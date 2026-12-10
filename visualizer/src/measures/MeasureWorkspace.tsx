@@ -14,11 +14,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { Definition } from "../catalog.ts";
-import { fetchDefinitions, fetchLibrarySource, fetchSpecification, fetchDataRequirements,
+import { fetchDefinitions, fetchLibrarySource, fetchSpecification, fetchDataRequirements, fetchCurrentVersion,
   type DataRequirement, type SpecificationOverlay } from "../library-client.ts";
 import { useRevision } from "../use-revision.ts";
 import { runMeasureStreaming, fetchEnvironments, fetchWarehouses, reopenResults, type RunTrigger } from "../run-client.ts";
-import { currentEnvironment, setCurrentEnvironment } from "../environment.ts";
+import { setCurrentEnvironment } from "../environment.ts";
 import { translate } from "../authoring/diagnostics.ts";
 import { CqlCode } from "../authoring/cqlHighlight.tsx";
 import { parseElmDefines, type ElmLibraryInfo } from "../authoring/elmDefines.ts";
@@ -121,11 +121,20 @@ export function MeasureWorkspace({ chrome, deepLink }: {
   // on the artifact you just left. State with two writers and a reconciler is three chances to
   // disagree; a derivation is none.
   const urlOpen = new URLSearchParams(location.search).get("open");
-  const selectedId = urlOpen ?? "";
   // RUN-ADDRESS-LOCATION, DOC-OPEN-SAVE — `?at=` is the location the catalog lists: one tagged store or one folder.
   // Absent, it lists all of tagged knowledge. Opening a measure from a folder IS setting this
   // to the folder, so it lives in the URL beside `?open=` and a pasted address reopens the same copy.
   const openAt = new URLSearchParams(location.search).get("at");
+  // APP-VISUALIZER-URL — `?env=` names the environment the link opens in; absent, the default.
+  const urlEnv = new URLSearchParams(location.search).get("env");
+  // KNOWLEDGE-LINK-IDENTIFIER — `?open=Name@version` opens that version; `?open=Name` opens the newest at the location,
+  // which the server names (`/api/libraries/{name}/current`). The URL keeps what the link said, so a link that means
+  // "the current one" still means it when it is copied on.
+  const unversioned = urlOpen && !urlOpen.includes("@") ? urlOpen : null;
+  const [linked, setLinked] = useState<{ key: string; id: string } | null>(null);
+  // APP-VISUALIZER-URL — what a link names that the reader cannot open: an environment they can't see, or a library
+  // the location does not hold. Said in the body rather than replaced by something else (KNOWLEDGE-FAIL-LOUD).
+  const [linkError, setLinkError] = useState<string | null>(null);
 
   // APP-URL-ROUTING — derive the view from URL path; push changes to history.
   const urlView = viewFromPath(location.pathname);
@@ -140,15 +149,6 @@ export function MeasureWorkspace({ chrome, deepLink }: {
   const [compiling, setCompiling] = useState(false);
 
   const [dep, setDep] = useState<{ name: string; source: string | null } | null>(null);
-
-  // Whatever `?open=` says — however it got there: the Open menu, a deep link, a pasted address,
-  // Back — is what is open, so the per-artifact side state follows it from ONE place. The dependency
-  // view is scoped to the artifact that included it, and the last-opened record is how the next
-  // session finds its way back (`pickDefault`).
-  useEffect(() => {
-    setDep(null);
-    if (selectedId) localStorage.setItem(LAST_MEASURE_KEY, selectedId);
-  }, [selectedId]);
 
   // APP-LOGIC-VIEW / APP-URL-ROUTING — the criterion selected across the nav ↔ Define view.
   //
@@ -229,8 +229,9 @@ export function MeasureWorkspace({ chrome, deepLink }: {
   // API-driven (APP-NO-UI-MOCK).
   const [environments, setEnvironments] = useState<EnvironmentRecord[]>([]);
   const [environmentError, setEnvironmentError] = useState<string | null>(null);
-  const [environment, setEnvironment] = useState<string | null>(currentEnvironment());
-  const [computing, setComputing] = useState<boolean>(stored.current.computing ?? false);
+  const [environment, setEnvironment] = useState<string | null>(urlEnv);
+  // A link that names an environment opens with it computing, so its figures show.
+  const [computing, setComputing] = useState<boolean>(urlEnv ? true : stored.current.computing ?? false);
   const runEnvironment = computing ? environment : null;
   const computed = runEnvironment !== null;
   // PIPE-MEASUREMENT-PERIOD — the selected measurement period year, dialled in the toolbar's parameter
@@ -268,12 +269,42 @@ export function MeasureWorkspace({ chrome, deepLink }: {
   useEffect(() => {
     fetchEnvironments().then((list) => {
       setEnvironments(list); setEnvironmentError(null);
-      // DOC-ENVIRONMENT-PICKER — the default is preselected; a picked environment missing from the list is not kept.
-      setEnvironment((picked) => (list.some((e) => e.name === picked) ? picked
-        : list.find((e) => e.default)?.name ?? null));
+      // APP-VISUALIZER-URL — an environment the link names but the reader can't see fails, naming the ones they can.
+      if (urlEnv && !list.some((e) => e.name === urlEnv)) {
+        setLinkError(`This link opens the environment ${urlEnv}, which you can't see. You can see: `
+          + (list.map((e) => e.name).join(", ") || "none") + ".");
+        return;
+      }
+      // DOC-ENVIRONMENT-PICKER — the default is preselected.
+      setEnvironment((picked) => picked ?? list.find((e) => e.default)?.name ?? null);
     }).catch((e) => setEnvironmentError(e instanceof Error ? e.message : String(e)));
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setCurrentEnvironment(environment); }, [environment]);
+  // A URL whose `env` changes under the page (Back, a pasted address) moves the page to it.
+  useEffect(() => {
+    if (urlEnv && urlEnv !== environment) { setEnvironment(urlEnv); setComputing(true); }
+  }, [urlEnv]); // eslint-disable-line react-hooks/exhaustive-deps
+  // KNOWLEDGE-LINK-IDENTIFIER — the version an unversioned `?open=` opens, at the location and in the environment.
+  const linkKey = `${unversioned ?? ""}\0${openAt ?? ""}\0${environment ?? ""}`;
+  useEffect(() => {
+    if (!unversioned) return;
+    let live = true;
+    fetchCurrentVersion(unversioned, openAt)
+      .then((version) => { if (live) { setLinked({ key: linkKey, id: `${unversioned}@${version}` }); setLinkError(null); } })
+      .catch((e) => { if (live) setLinkError(e instanceof Error ? e.message : String(e)); });
+    return () => { live = false; };
+  }, [linkKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const selectedId = unversioned ? (linked?.key === linkKey ? linked.id : "") : (urlOpen ?? "");
+
+  // Whatever `?open=` says — however it got there: the Open menu, a deep link, a pasted address,
+  // Back — is what is open, so the per-artifact side state follows it from ONE place. The dependency
+  // view is scoped to the artifact that included it, and the last-opened record is how the next
+  // session finds its way back (`pickDefault`).
+  useEffect(() => {
+    setDep(null);
+    if (selectedId) localStorage.setItem(LAST_MEASURE_KEY, selectedId);
+  }, [selectedId]);
+
   useEffect(() => {
     fetchWarehouses().then((list) => {
       setWarehouses(list.warehouses); setDefaultWarehouseId(list.default); setWarehouseError(null);
@@ -313,6 +344,8 @@ export function MeasureWorkspace({ chrome, deepLink }: {
         // Adopt the URL's artifact when it names a real one; otherwise land on the default — as a
         // REPLACE, since nobody chose the stale/absent id this corrects.
         const open = new URLSearchParams(window.location.search).get("open");
+        // An unversioned `?open=` is the link's to resolve (KNOWLEDGE-LINK-IDENTIFIER), never replaced by a default.
+        if (open && !open.includes("@")) return;
         if (!open || !d.some((x) => x.id === open)) openArtifact(pickDefault(d), { replace: true });
       }).catch((e) => {
         if (!live) return;
@@ -326,9 +359,11 @@ export function MeasureWorkspace({ chrome, deepLink }: {
     return () => { live = false; };
   }, [openArtifact, openAt]); // reloads when the location changes
 
+  // An unversioned link opens exactly the version it resolved to, or nothing while it resolves; never another.
   const definition = useMemo(
-    () => definitions.find((d) => d.id === selectedId) ?? definitions[0] ?? null,
-    [definitions, selectedId],
+    () => unversioned ? definitions.find((d) => d.id === selectedId) ?? null
+      : definitions.find((d) => d.id === selectedId) ?? definitions[0] ?? null,
+    [definitions, selectedId, unversioned],
   );
   // RUN-ADDRESS-LOCATION — where the open library is read, and so where its includes resolve first. Every read,
   // compile and run below carries it, so all of them describe the same copy.
@@ -911,7 +946,14 @@ export function MeasureWorkspace({ chrome, deepLink }: {
   // Content to render in the body — the chrome and toolbar render unconditionally.
   // KNOWLEDGE-FAIL-LOUD — an outage and an empty catalogue are different states and say so. Only
   // a catalogue that really came back empty says which tag declares a knowledge source.
-  const bodyContent = loadError && !definitions.length ? (
+  const bodyContent = linkError ? (
+    <div style={{ flex: 1, display: "grid", placeItems: "center" }}>
+      <div className="mw-empty" style={{ maxWidth: "52ch" }}>
+        <p>This link can't be opened.</p>
+        <p><span className="err">{linkError}</span></p>
+      </div>
+    </div>
+  ) : loadError && !definitions.length ? (
     <div style={{ flex: 1, display: "grid", placeItems: "center" }}>
       <div className="mw-empty" style={{ maxWidth: "52ch" }}>
         <p>We're having trouble connecting. Refreshing your browser, or try again later.</p>
@@ -928,6 +970,10 @@ export function MeasureWorkspace({ chrome, deepLink }: {
           ? <p>This folder holds no CQL.</p>
           : <p>No measures found. No schema you can read is tagged <code>cql_databricks_knowledge</code>.</p>}
       </div>
+    </div>
+  ) : unversioned && !definition ? (
+    <div style={{ flex: 1, display: "grid", placeItems: "center" }}>
+      <div className="mw-empty"><span className="mw-spin" /> Opening {unversioned}…</div>
     </div>
   ) : null;
 
@@ -1003,7 +1049,12 @@ export function MeasureWorkspace({ chrome, deepLink }: {
               warehouseError={warehouseError}
               updateMode={updateMode}
               onModeChange={() => { setComputing(false); setMode("static"); }}
-              onEnvironmentChange={(name) => { setEnvironment(name); setComputing(true); }}
+              onEnvironmentChange={(name) => {
+                setEnvironment(name); setComputing(true);
+                // APP-VISUALIZER-URL — the URL names the environment unless it is the default, so the address bar is a
+                // link that opens what is on screen.
+                setParams({ env: environments.find((e) => e.default)?.name === name ? null : name }, { replace: true });
+              }}
               onWarehouseChange={(id) => setWarehouseId(id === defaultWarehouseId ? null : id)}
               onUpdateModeChange={setUpdateMode}
               runDisabled={running || compiling || !source || !runEnvironment}

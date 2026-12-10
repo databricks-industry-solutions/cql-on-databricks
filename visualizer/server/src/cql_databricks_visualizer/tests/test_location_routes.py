@@ -59,6 +59,9 @@ class _Content:
             Library(name="Other", version="2.0.0", url="http://x/Library/Other", fhir_version="2.0.0",
                     source="library Other version '2.0.0'\n", description="", title="", kind="library", model="",
                     data_requirements=[{"type": "Patient"}], knowledge=self.stores[1]),
+            Library(name="Other", version="10.0.0", url="http://x/Library/Other", fhir_version="10.0.0",
+                    source="library Other version '10.0.0'\n", description="", title="", kind="library", model="",
+                    data_requirements=[{"type": "Patient"}], knowledge=self.stores[1]),
         ])
 
     def corpus(self):
@@ -98,7 +101,7 @@ def test_discover_at_a_store_lists_only_that_store(monkeypatch):
     every = client.get("/api/libraries/discover").json()
     assert {r["location"] for r in every} == {"store:k.first", "store:k.second"}
     only = client.get("/api/libraries/discover", params={"location": "store:k.second"}).json()
-    assert [r["id"]["name"] for r in only] == ["Other"]
+    assert {r["id"]["name"] for r in only} == {"Other"}
 
 
 def test_source_is_read_from_the_location(monkeypatch):
@@ -156,3 +159,16 @@ def test_an_include_the_folder_lacks_reads_its_data_requirements_from_knowledge(
     at = {"location": f"folder:{FOLDER}"}
     assert client.get("/api/libraries/Other/2.0.0/data-requirements", params=at).json() == {
         "dataRequirements": [{"type": "Patient"}]}
+
+
+def test_a_name_alone_opens_the_newest_version_at_the_location(monkeypatch):
+    """KNOWLEDGE-LINK-IDENTIFIER — a link with no version opens the newest, compared as versions (10.0.0 after 2.0.0),
+    in the environment's knowledge, a store, or a folder; an unknown name is a 404 that says what was asked."""
+    client = _client(monkeypatch)
+    assert client.get("/api/libraries/Other/current").json() == {"name": "Other", "version": "10.0.0"}
+    assert client.get("/api/libraries/Other/current", params={"location": "store:k.second"}).json()["version"] == "10.0.0"
+    assert client.get("/api/libraries/Measure/current",
+                      params={"location": f"folder:{FOLDER}"}).json() == {"name": "Measure", "version": "1.0.0"}
+    missing = client.get("/api/libraries/Other/current", params={"location": "store:k.first"})
+    assert missing.status_code == 404 and missing.json()["error"] == "no library Other in k.first"
+    assert client.get("/api/libraries/Nope/current").json()["error"] == "no library Nope in the default environment"

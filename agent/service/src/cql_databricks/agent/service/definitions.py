@@ -44,10 +44,11 @@ def list_definitions(*, corpus: CorpusSource) -> list[dict[str, Any]]:
     return sorted(entries, key=lambda e: (e["kind"] != "measure", e["library"], e["version"]))
 
 
-def get_definition(library: str, version: str, *, corpus: CorpusSource, location: str | None = None,
+def get_definition(library: str, version: str | None, *, corpus: CorpusSource, location: str | None = None,
                    files=None) -> dict[str, Any] | None:
     """One library's CQL as written, with its measure's title, description and declared scoring, read from
-    ``location`` when given (RUN-ADDRESS-LOCATION); a folder is read through ``files``.
+    ``location`` when given (RUN-ADDRESS-LOCATION); a folder is read through ``files``. KNOWLEDGE-LINK-IDENTIFIER —
+    with no ``version`` it is the newest there, and the answer names the version read.
 
     ``None`` when no library of that name and version is there, which is an answer, not a failure."""
     at = Location.parse(location) if location else None
@@ -72,7 +73,7 @@ def get_definition(library: str, version: str, *, corpus: CorpusSource, location
     return out
 
 
-def _folder_definition(library: str, version: str, at: Location, files) -> dict[str, Any] | None:
+def _folder_definition(library: str, version: str | None, at: Location, files) -> dict[str, Any] | None:
     """A folder library: its CQL from the folder, and its kind, title and scoring from the package's ``Measure``."""
     try:
         found = FileLibraryProvider([at.path], files=files).resolve(LibraryRef(library, version))

@@ -50,6 +50,8 @@ EXPECTED: dict[tuple[str, str], str] = {
     ("/api/locations", "GET"): "locations",
     ("/api/folders", "GET"): "folder",
     ("/api/libraries/discover", "GET"): "discover",
+    # KNOWLEDGE-LINK-IDENTIFIER — the version a link naming a library alone opens.
+    ("/api/libraries/{name}/current", "GET"): "library_current",
     ("/api/libraries/{name}/{version}/source", "GET"): "library_source",
     ("/api/libraries/{name}/{version}/data-requirements", "GET"): "library_data_requirements",
     ("/api/libraries/resolve", "POST"): "resolve_libraries",

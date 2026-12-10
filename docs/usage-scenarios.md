@@ -60,7 +60,7 @@ and reuse.
 
 | Today | Planned |
 |---|---|
-| MCP tools and skills for Genie One and other MCP clients, in the default environment; the Visualizer's assistant drawer, in the environment picked | Naming an environment per tool call, such as comparing UAT with PROD (`AGENT-ENVIRONMENT-ARGUMENT`); care-gap agents (`AGENT-CARE-GAPS`); Pages per clinical topic that link to the definitions (`CONTENT-TOPIC-PAGES`); tools that save drafts and publish into an environment (`AGENT-SAVE-DRAFTS`, `CONTENT-PUBLISH`); the Visualizer read-only, opened by a link, with Genie One inside (`APP-READ-ONLY`, `APP-VISUALIZER-URL`, `APP-GENIE-PANEL`). See [knowledge-layer.md](decisions/knowledge-layer.md) |
+| MCP tools and skills for Genie One and other MCP clients, in the default environment; the Visualizer's assistant drawer, in the environment picked; the Visualizer opened by a link that names the environment, the library (with or without a version) and a define (`APP-VISUALIZER-URL`) | Naming an environment per tool call, such as comparing UAT with PROD (`AGENT-ENVIRONMENT-ARGUMENT`); care-gap agents (`AGENT-CARE-GAPS`); Pages per clinical topic that link to the definitions (`CONTENT-TOPIC-PAGES`); tools that save drafts and publish into an environment (`AGENT-SAVE-DRAFTS`, `CONTENT-PUBLISH`); Genie One inside the Visualizer (`APP-GENIE-PANEL`). See [knowledge-layer.md](decisions/knowledge-layer.md) |
 
 ## Mapping your data, and checking its quality
 

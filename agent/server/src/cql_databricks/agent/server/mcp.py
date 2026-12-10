@@ -149,9 +149,10 @@ def create_mcp(*, warehouse: data.Warehouse,
         return definitions.list_definitions(corpus=research.corpus)
 
     @mcp.tool
-    def get_definition(library: str, version: str, location: str | None = None) -> dict[str, Any] | None:
+    def get_definition(library: str, version: str | None = None, location: str | None = None) -> dict[str, Any] | None:
         """One definition's CQL exactly as written, with its title, description and, for a measure, its
-        declared scoring. Null when no such library is there.
+        declared scoring. Null when no such library is there. Omit version to read the newest; the answer
+        names the version it read.
 
         Explain a criterion from this CQL and quote it, so the user can check your reading. This CQL is
         also the baseline_cql for an experiment. location is where the library is read: store:<catalog>.<schema> or folder:<path>; omit it for the environment's knowledge."""
@@ -175,11 +176,12 @@ def create_mcp(*, warehouse: data.Warehouse,
     # -- Saved results (AGENT-SAVED-RESULTS) ------------------------------------------------------
 
     @mcp.tool
-    def find_results(library: str, version: str,
+    def find_results(library: str, version: str | None = None,
                      period_start: str | None = None, period_end: str | None = None,
                      location: str | None = None) -> dict[str, Any]:
         """Whether you already saved a calculation of exactly this definition and measurement period, over
         the data you are working in: among your draft results, then your published ones. NEVER computes.
+        Omit version to look up the newest version; the answer names the version it looked up.
 
         When found, it says when it was computed (computedAt) and returns a resultSet locator. Tell the
         user when it was computed and ask whether to reuse it. A miss is found=false with a reason.

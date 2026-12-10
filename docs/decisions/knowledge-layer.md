@@ -1,6 +1,6 @@
 # Knowledge layer and the Visualizer (proposed)
 
-Status: agreed. `RENAME-VISUALIZER` is built; the rest is not. The steps are in the [roadmap](../roadmap.md#knowledge-layer-and-the-visualizer),
+Status: agreed. `RENAME-VISUALIZER`, `APP-READ-ONLY`, `KNOWLEDGE-LINK-IDENTIFIER` and `APP-VISUALIZER-URL` are built; the rest is not. The steps are in the [roadmap](../roadmap.md#knowledge-layer-and-the-visualizer),
 with the open decision `DEC-VERIFICATION-SURFACE`. When a step is built, its requirements move into their
 registries and the docs that describe the product change with it.
 

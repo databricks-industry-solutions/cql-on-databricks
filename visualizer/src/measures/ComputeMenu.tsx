@@ -104,7 +104,8 @@ export function ComputeMenu({ mode, running, compiling = false, progress = null,
       kind: "actions",
       label: "Refresh",
       actions: [
-        { id: "refresh", label: "Refresh", blurb: "Recompute every define from the current data.",
+        // APP-VISUALIZER-URL — whoever opens a link runs it as themselves, and the act that runs says so.
+        { id: "refresh", label: "Refresh", blurb: "Recompute every define from the current data, as you: the figures come from the data you can read.",
           disabled: runDisabled, onPick: () => onRefresh?.() },
       ],
     },

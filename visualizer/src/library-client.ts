@@ -103,6 +103,16 @@ export async function fetchLibrarySource(name: string, version: string, location
     });
 }
 
+/** KNOWLEDGE-LINK-IDENTIFIER — the version a link naming `name` alone opens: the newest at `location`, else in the
+ *  picked environment's knowledge. Fails with the server's reason when there is no such library. */
+export async function fetchCurrentVersion(name: string, location?: string | null): Promise<string> {
+  return readAt(`/api/libraries/${encodeURIComponent(name)}/current`, location, async (res) => {
+    const body = (await res.json().catch(() => ({}))) as { version?: string; error?: string };
+    if (!res.ok || !body.version) throw new Error(body.error ?? `no current version of ${name}: ${res.status}`);
+    return body.version;
+  });
+}
+
 /** DOC-OPEN-SAVE — where a library can be opened from: the picked environment's knowledge, and folders to browse
  *  from. */
 export interface Locations {

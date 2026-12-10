@@ -11,6 +11,10 @@ figures in the document come from the results.
   FHIR `Measure` resource: only the author's words ([narrative-tags.md](docs/narrative-tags.md)).
 - Read-only. It opens a library from an environment's knowledge or a workspace folder, as you, and edits
   nothing. CQL is written elsewhere, such as in Genie Code or a notebook (`APP-READ-ONLY`).
+- Links. The URL opens what it names: `env`, the environment (else the default); `at`, a location; `open`,
+  a library as `Name@version`, or `Name` for its newest version; and `crit`, a define. For example
+  `/measures/define?env=uat&open=DiabetesHighOrMissingA1c&crit=Numerator`. Whoever opens a link runs it as
+  themselves (`APP-VISUALIZER-URL`, `KNOWLEDGE-LINK-IDENTIFIER`).
 - Run. The execution menu at the top holds the environment, the warehouse and the run status. The default
   environment is preselected (`DOC-ENVIRONMENT-PICKER`). Refresh
   runs the measure through the Python client's durable calculations, as you, on the warehouse you picked.

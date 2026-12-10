@@ -14,14 +14,12 @@ describe("DOC-ENVIRONMENT-PICKER environment", () => {
     expect(withEnvironment("/api/folders?path=x")).toBe("/api/folders?path=x&environment=team%20a");
   });
 
-  it("keeps the pick across a reload", () => {
-    // This jsdom setup ships `localStorage` with no Storage API, so the test supplies one (as model.test.tsx does).
+  it("is not stored: the URL carries the environment, so a fresh load starts on the default", () => {
+    // APP-VISUALIZER-URL — a link with no `env` opens the default, whatever the reader picked last time.
     const held = new Map<string, string>();
     vi.stubGlobal("localStorage", { getItem: (k: string) => held.get(k) ?? null,
       setItem: (k: string, v: string) => { held.set(k, v); }, removeItem: (k: string) => { held.delete(k); } });
     setCurrentEnvironment("example");
-    expect(localStorage.getItem("cql-databricks:environment")).toBe("example");
-    setCurrentEnvironment(null);
-    expect(localStorage.getItem("cql-databricks:environment")).toBeNull();
+    expect(held.size).toBe(0);
   });
 });

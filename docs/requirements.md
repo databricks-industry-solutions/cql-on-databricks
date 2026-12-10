@@ -167,6 +167,7 @@ Measures, libraries and value sets as content the product reads.
 | ID | Requirement |
 |---|---|
 | `KNOWLEDGE-FAIL-LOUD` | Knowledge read failures propagate rather than returning empty results; failed loads are retried on next access and never cached. |
+| `KNOWLEDGE-LINK-IDENTIFIER` | A link names a library by its CQL identifier: a name, or a name and version. A name and version reads exactly that version. A name alone reads the newest version at the link's location, or in the environment's knowledge when it names no location, as an unpinned include resolves (`KNOWLEDGE-RESOLVE-API`). The identifier says what, and the environment says where, so a link names an environment only when it means one. The Visualizer URL (`APP-VISUALIZER-URL`) and the agent's `get_definition` and `find_results` take the same identifier, and each answer names the version it read. A name the location does not hold fails, saying what was asked. |
 
 ## Accelerator and compiler integration
 

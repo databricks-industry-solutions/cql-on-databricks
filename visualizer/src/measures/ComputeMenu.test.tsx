@@ -111,7 +111,8 @@ describe("the Refresh button (APP-UPDATE-MODE)", () => {
     renderPill({ onRefresh });
     fireEvent.click(trigger());
     expect(refresh()).not.toHaveClass("mw-selpill-row");
-    expect(refresh()).toHaveAttribute("title", "Recompute every define from the current data.");
+    // APP-VISUALIZER-URL — a run is the reader's own, on the data they can read.
+    expect(refresh()).toHaveAttribute("title", "Recompute every define from the current data, as you: the figures come from the data you can read.");
     expect(screen.queryByRole("button", { name: /^Run/ })).toBeNull();
     expect(screen.queryByText(/Recompute everything/)).toBeNull();
     fireEvent.click(refresh());

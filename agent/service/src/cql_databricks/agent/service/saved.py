@@ -41,11 +41,12 @@ class SavedResultsEnv:
     files: Any = None
 
 
-def find_results(library: str, version: str, period: tuple[str | None, str | None], *,
+def find_results(library: str, version: str | None, period: tuple[str | None, str | None], *,
                  env: SavedResultsEnv, location: str | None = None) -> dict[str, Any]:
     """AGENT-SAVED-RESULTS, RUN-CLIENT-REQUEST-REOPEN — a saved calculation of exactly this request in the
     environment: the caller's own in its ``draft_results``, else the official one in its ``results``
-    (`RUN-CLIENT-RESULT-OWNERSHIP`), or a miss. Reads only: a miss is ``found: false``, never a computation."""
+    (`RUN-CLIENT-RESULT-OWNERSHIP`), or a miss. Reads only: a miss is ``found: false``, never a computation.
+    KNOWLEDGE-LINK-IDENTIFIER — with no ``version`` it looks up the newest version, which the answer names."""
     prepared = prepare_calculation(content=env.content, run=env.run, compiler=env.compiler,
                                    resolvers=env.resolvers, library=library, version=version, period=period,
                                    runtime_catalog=env.runtime_catalog, runtime_schema=env.runtime_schema,

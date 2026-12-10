@@ -93,6 +93,26 @@ def router(*, contents: EnvironmentContents) -> APIRouter:
         records = contents.get(environment).corpus().discover()
         return JSONResponse(content=records if at is None else [r for r in records if r["location"] == str(at)])
 
+    @router.get("/api/libraries/{name}/current")
+    def library_current(name: str, location: str | None = None, environment: str | None = None) -> JSONResponse:
+        """KNOWLEDGE-LINK-IDENTIFIER — the version a link that names ``name`` alone opens: the newest at the location,
+        found as a run finds an unpinned include (`KNOWLEDGE-RESOLVE-API`), or in the environment's knowledge when
+        no location is given. 404 names what was asked, so an unknown library in a link fails loud."""
+        at = where(location)
+        if at is not None and at.kind == "folder":
+            try:
+                found = FileLibraryProvider([at.path], files=user_workspace_files()).resolve(LibraryRef(name, None))
+            except LibraryResolutionError:
+                return JSONResponse(status_code=404, content={"error": f"no library {name} in {at.path}"})
+            return JSONResponse(content={"name": found.name, "version": found.version or ""})
+        corpus = contents.get(environment).corpus()
+        library = corpus.library_in(at.catalog_schema, name, None) if at else corpus.library(name, None)
+        if library is None:
+            where_ = ".".join(at.catalog_schema) if at else (f"environment {environment}" if environment
+                                                   else "the default environment")
+            return JSONResponse(status_code=404, content={"error": f"no library {name} in {where_}"})
+        return JSONResponse(content={"name": library.name, "version": library.version})
+
     @router.get("/api/libraries/{name}/{version}/source")
     def library_source(name: str, version: str, location: str | None = None,
                        environment: str | None = None) -> JSONResponse:
