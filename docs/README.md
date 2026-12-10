@@ -1,12 +1,22 @@
 # Documentation
 
+## Start here
+
+| File | What it covers |
+|---|---|
+| [getting-started.md](getting-started.md) | A path for each kind of user: the default environment, named environments, your own data, deploying, developing |
+| [concepts.md](concepts.md) | Environments, resolvers, the data contract and results: how a run finds its inputs and keeps its outputs |
+| [usage-scenarios.md](usage-scenarios.md) | What people use it for, with what works today and what is planned |
+
+## Features
+
 Each feature's docs sit next to its code. Start with the feature you need.
 
 | Feature | What it covers |
 |---|---|
 | [compiler/](../compiler/README.md) | CQL to Spark: semantics, IR, execution, the binding contract, conformance |
 | [compiler/client/](../compiler/client/README.md) | Using the `cql-databricks` Python client in notebooks and Jobs |
-| [Data Bindings](../compiler/client/src/cql_databricks/data_bindings/README.md) | Finding data sources, value sets and libraries by Unity Catalog tag |
+| [Data Bindings](../compiler/client/src/cql_databricks/data_bindings/README.md) | Reading an environment's libraries, measures and value sets, and importing measures |
 | [Durable calculations](../compiler/client/docs/calculation-architecture.md) | How the client's durable calculations store, tag and reuse results; [data sources](../compiler/client/docs/data-sources.md) |
 | [loader/](../loader/README.md) | Importing eCQM content and generating synthetic patients |
 | [designer/](../designer/README.md) | The Designer App |

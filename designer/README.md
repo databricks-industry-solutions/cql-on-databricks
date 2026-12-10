@@ -1,7 +1,7 @@
 # Designer
 
 The Designer is an App for reading and running a measure. You open a measure and read it as a
-Specification document built from its ELM. You pick a data source and a SQL warehouse, then run it. The
+Specification document built from its ELM. You pick an environment and a SQL warehouse, then run it. The
 figures in the document come from the results.
 
 ## What it does
@@ -9,9 +9,10 @@ figures in the document come from the results.
 - Specification. Each define renders once, with its prose, its CQL and its dependencies, with dependency
   counts in both directions (`APP-DEP-COUNTS`). Prose comes from the CQL's narrative tags and the measure's
   FHIR `Measure` resource: only the author's words ([narrative-tags.md](docs/narrative-tags.md)).
-- Run. The execution menu at the top holds the data source, the warehouse and the run status. Refresh
+- Run. The execution menu at the top holds the environment, the warehouse and the run status. The default
+  environment is preselected (`DOC-ENVIRONMENT-PICKER`). Refresh
   runs the measure through the Python client's durable calculations, as you, on the warehouse you picked.
-  Results go to your private schema. Opening a measure reopens its last matching results when they exist
+  Results go to the environment's `draft_results`, as tables only you can read (`RUN-CLIENT-DRAFT-RESULTS`). Opening a measure reopens its last matching results when they exist
   (`RUN-CLIENT-REQUEST-REOPEN`).
 - Assistant. A drawer that answers questions about the measure and its results with the agent's tools
   ([agent](../agent/README.md)).

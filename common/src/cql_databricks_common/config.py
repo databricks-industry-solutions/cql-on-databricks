@@ -95,8 +95,7 @@ def target() -> str:
 
 
 def warehouse_id() -> str | None:
-    """The serverless SQL warehouse id for UDTF auto-provisioning (DATA-VIEW-SCAFFOLD).
-    When set, Data Source deploy auto-creates missing retrieve UDTFs on it (RUN-CLIENT-WAREHOUSE-CONNECTOR)."""
+    """The serverless SQL warehouse the Apps send their SQL statements to (RUN-CLIENT-WAREHOUSE-CONNECTOR)."""
     return os.environ.get("WAREHOUSE_ID") or os.environ.get("CQL_WAREHOUSE_ID") or None
 
 

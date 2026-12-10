@@ -301,24 +301,6 @@ object SqlQueryLowering {
   private def navPath(base: SqlExpr, path: String): SqlExpr =
     path.split("\\.").filter(_.nonEmpty).foldLeft(base)((b, seg) => Field(b, seg))
 
-  /** EMIT-SQL-RETRIEVE-DEMAND-BOUND: the physical top-level fields (`id` + demanded slots) a
-    * demand-bounded MOUNT of `rt` must carry — the union of every field navigated on this type in the
-    * linked library, a `value[x]` base already expanded by `RetrieveDemand` to its typed slots. This is
-    * the CONTRACT a narrow mount (the customer's typed subset, or a demand-pruned provider view) is built
-    * to; the SQL back end then reads the narrow `__resource` DIRECTLY (a bare passthrough Catalyst prunes),
-    * never RECONSTRUCTING a struct downstream — an explicit `named_struct` at the scan edge defeats
-    * Catalyst's nested-column pruning and, materialized across a barrier, blows the plan up (a measured
-    * heap regression). `None` when the type escalates to `Full` (a whole-body / het-Choice use). */
-  private[lower] def demandedFields(rt: String, env: SqlEvalEnv): Option[Seq[String]] =
-    env.retrieveDemand.get(rt) match {
-      case Some(com.databricks.cql.passes.RetrieveDemand.Narrow(fields)) =>
-        Some(fields.toSeq.sorted.flatMap { f =>
-          val expanded = ViewSlots.choiceSlots(rt, f)
-          if (expanded.nonEmpty) expanded else Seq(f)
-        }.distinct)
-      case _ => None
-    }
-
   /** The realized combined query: the relation (rows keyed by `__subject_id`, one struct column per
     * source alias, plus `__ord_<alias>`), the per-alias bindings, the value[x]-rewritten query, and the
     * `resolveRef` for a context `ExpressionRef` reached by a clause. The SQL twin of `QueryLowering.Combined`. */

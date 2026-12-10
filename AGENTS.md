@@ -87,6 +87,9 @@ Instructions for any AI coding agent working in this repository.
 | Topic | File |
 |---|---|
 | Docs map | `docs/README.md` |
+| Getting started, by kind of user | `docs/getting-started.md` |
+| Environments, resolvers, the data contract, results | `docs/concepts.md` |
+| What people use it for | `docs/usage-scenarios.md` |
 | A feature: what it does, components, build and test | `<feature>/README.md`, then `<feature>/docs/` |
 | Repo layout and feature names | `docs/structure.md`, `docs/systems.md` |
 | Code conventions (read before writing code) | `docs/coding-standards.md` |
