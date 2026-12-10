@@ -1,6 +1,6 @@
 """APP-DATA-PROFILE / APP-PROFILE-STRATA — the wire contract for one define's data profile.
 
-The Designer's right pane asks three things about a define: what it returns, what it produced, and how
+The Visualizer's right pane asks three things about a define: what it returns, what it produced, and how
 what it produced is distributed. `Returns` is answered CLIENT-SIDE from the ELM (`elmDefines.ts`) and
 does not appear here — the translator already emits result types, so a second server-side copy could
 disagree with the first (`APP-SPEC-MODEL`). What this module carries is everything that requires a

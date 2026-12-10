@@ -37,7 +37,7 @@ esac; done
 . "$here/scripts/lib/databricks-profile.sh"
 if [ ${#profile_args[@]} -eq 0 ]; then _p="$(config_profile -t "$target")"; [ -z "$_p" ] || profile_args=(-p "$_p"); fi
 
-# The published root. Mirrored by EXAMPLES_PATH in designer/src/measures/model.ts, which links to it.
+# The published root. Mirrored by EXAMPLES_PATH in visualizer/src/measures/model.ts, which links to it.
 shared_root="/Shared/cql_databricks/examples"
 src="$here/examples"
 

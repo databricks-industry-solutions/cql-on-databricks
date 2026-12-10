@@ -1,4 +1,4 @@
-# COMMON-LIBRARY (`DEC-COMMON-HOME`) — shared server infrastructure for the Designer, the agent and the local
+# COMMON-LIBRARY (`DEC-COMMON-HOME`) — shared server infrastructure for the Visualizer, the agent and the local
 # tools. Not part of Foundation's public interface; the client does not depend on it.
 [build-system]
 requires = ["setuptools>=61"]

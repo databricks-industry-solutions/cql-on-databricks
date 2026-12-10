@@ -306,13 +306,13 @@ def resolve_libraries(source: str, *, spark=None, environment: Optional[str] = N
 
     Resolved in this session, as the notebook's user, in the environment ``environment`` names, else
     ``CQL_DATABRICKS_ENVIRONMENT``, else the default (`CLIENT-ENVIRONMENT`). The resolver is
-    :func:`cql_databricks.compiler.resolve.resolve`, the one the Designer uses, so both resolve alike. An include not
+    :func:`cql_databricks.compiler.resolve.resolve`, the one the Visualizer uses, so both resolve alike. An include not
     found raises, naming it.
 
-    Before BUILD-RESOLVE-COMPILE this asked the Designer's App (``bff_app_name``), an edge against the feature
+    Before BUILD-RESOLVE-COMPILE this asked the Visualizer's App (``bff_app_name``), an edge against the feature
     order; that argument is refused rather than ignored."""
     if bff_app_name is not None:
-        raise TypeError("resolve_libraries no longer calls the Designer's App: it resolves in this session from "
+        raise TypeError("resolve_libraries no longer calls the Visualizer's App: it resolves in this session from "
                         "the environment's knowledge (BUILD-RESOLVE-COMPILE); drop bff_app_name")
     from .resolve import resolve
 

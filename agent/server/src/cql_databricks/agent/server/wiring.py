@@ -1,7 +1,7 @@
 """RUN-CLIENT-MIGRATION, SEC-OBO — agent reads share the durable client and caller SQL credentials.
 
 RUN-CLIENT-SESSION-REUSE — every tool reads on the signed-in user's held warehouse session
-(``cql_databricks_common.warehouse``), the same one the Designer's runs use in its process.
+(``cql_databricks_common.warehouse``), the same one the Visualizer's runs use in its process.
 """
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ from .registry import ToolRegistry
 #: The most value-set hits ``value_sets_with_code`` reads; a code in more is a code to narrow by system.
 CODE_HIT_LIMIT = 500
 
-#: AGENT-DEFAULT-ENVIRONMENT — the environment the Designer's drawer passes for one request; unset everywhere else,
+#: AGENT-DEFAULT-ENVIRONMENT — the environment the Visualizer's drawer passes for one request; unset everywhere else,
 #: so Genie and MCP clients run in the default. A ``ContextVar`` for the reason ``workspace._forwarded`` is one: the
 #: drawer dispatches tools in process, and no tool takes the environment as an argument.
 _environment: contextvars.ContextVar[str | None] = contextvars.ContextVar("cql_databricks_agent_environment",
@@ -45,7 +45,7 @@ _environment: contextvars.ContextVar[str | None] = contextvars.ContextVar("cql_d
 @contextmanager
 def in_environment(name: str | None) -> Iterator[None]:
     """AGENT-DEFAULT-ENVIRONMENT, DOC-ENVIRONMENT-PICKER — run the tools called inside in the environment ``name``,
-    the one the Designer has picked; None is the default."""
+    the one the Visualizer has picked; None is the default."""
     token = _environment.set(name)
     try:
         yield
@@ -86,7 +86,7 @@ def user_files() -> WorkspaceLibraryFiles:
 
 
 def assistant_server(*, contributed: ToolRegistry | None = None) -> FastMCP:
-    """RUN-CLIENT-RESULT-SETS — exact complete selections from Designer or publishing Jobs, read only."""
+    """RUN-CLIENT-RESULT-SETS — exact complete selections from Visualizer or publishing Jobs, read only."""
     def runner():
         warehouse = config.warehouse_id()
         if not warehouse:

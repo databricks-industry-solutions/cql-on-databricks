@@ -95,7 +95,7 @@ def test_a_selection_that_names_no_environment_is_refused(monkeypatch):
 
 def test_the_tools_run_in_the_default_environment_or_the_one_the_drawer_passes(monkeypatch):
     """AGENT-DEFAULT-ENVIRONMENT — no argument picks the environment: Genie and MCP get the default, and the
-    Designer's drawer binds its own around the call (`DOC-ENVIRONMENT-PICKER`)."""
+    Visualizer's drawer binds its own around the call (`DOC-ENVIRONMENT-PICKER`)."""
     monkeypatch.setattr(wiring.config, "runtime_catalog", lambda: "synthetic")
     research = wiring.research(lambda: Runner())
     assert research.saved().resolvers.environment == "synthetic"

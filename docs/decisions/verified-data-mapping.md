@@ -228,6 +228,6 @@ Nothing else in this record is measured.
 
 ## Open before building
 
-- `DEC-MAPPING-HOME`: a lens in the Designer or its own App, and where mappings, checks and their run history
+- `DEC-MAPPING-HOME`: a lens in the Visualizer or its own App, and where mappings, checks and their run history
   are stored.
 - Nested demand: the field-demand gap on nested elements is fixed before demand goes from fields to full paths.

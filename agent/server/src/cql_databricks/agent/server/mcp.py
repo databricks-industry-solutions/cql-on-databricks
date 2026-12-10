@@ -2,7 +2,7 @@
 
 **The tools live in the service (``cql_databricks.agent.service``: ``data.py``, ``definitions.py``,
 ``saved.py`` and ``experiments.py``); this file only publishes them.** That split is the requirement, not
-tidiness: the Designer's own assistant and an external Genie Agent are two CLIENTS of one surface, so the
+tidiness: the Visualizer's own assistant and an external Genie Agent are two CLIENTS of one surface, so the
 tools cannot acquire a shape that depends on either. Everything here is registration and argument
 plumbing — if logic starts appearing in this module, the surface has begun to be shaped by its
 transport.
@@ -73,12 +73,12 @@ def create_mcp(*, warehouse: data.Warehouse,
     **``instructions`` is the other half of that** (`SVC-MCP-SKILLS`). A client receives it at
     ``initialize``, before it reads any tool, and it carries what no single tool's docstring owns —
     whose number the caller is holding, that an output is a place rather than an event, that this
-    surface saves nothing. The Designer's own drawer uses the SAME string as its system prompt, which is
+    surface saves nothing. The Visualizer's own drawer uses the SAME string as its system prompt, which is
     what keeps one measure from having two accounts of how to be reasoned about.
 
-    **``contributed`` are tools another feature registers** (`AGENT-TOOL-REGISTRY`). The designer's
-    ``get_specification`` arrives this way: the Specification is the designer's, and the agent may not
-    import it (`DEC-AGENT-DESIGNER-CYCLE`). They are installed FIRST, so ``get_specification`` — the
+    **``contributed`` are tools another feature registers** (`AGENT-TOOL-REGISTRY`). The visualizer's
+    ``get_specification`` arrives this way: the Specification is the visualizer's, and the agent may not
+    import it (`DEC-AGENT-VISUALIZER-CYCLE`). They are installed FIRST, so ``get_specification`` — the
     tool the instructions say to start with — still leads the list. The sentence that says to start
     with it is the contributor's too (``ToolRegistry.instructions``): the agent's own App serves no
     ``get_specification``, so its instructions must not name one (`APP-PER-FEATURE`).
@@ -91,7 +91,7 @@ def create_mcp(*, warehouse: data.Warehouse,
     @mcp.tool
     def list_tables(result_set: dict) -> list[str]:
         """Compiler-issued output names in one complete result selection. Pass a resultSet locator
-        returned by Designer or a publishing Job: destination, session_id and selection_id.
+        returned by Visualizer or a publishing Job: destination, session_id and selection_id.
         Names are exact and library-qualified. This performs no computation or latest-result discovery."""
         return data.list_tables(computed_for, result_set)
 
@@ -189,7 +189,7 @@ def create_mcp(*, warehouse: data.Warehouse,
 
     @mcp.tool
     def get_population_summary(result_set: dict, scoring: str | None = None) -> dict[str, Any]:
-        """A saved calculation's populations and score, the figures the Designer shows. Pass the
+        """A saved calculation's populations and score, the figures the Visualizer shows. Pass the
         resultSet from find_results.
 
         Each population is counted as written: its own define's subjects. The score (proportion rate,
@@ -241,7 +241,7 @@ def create_mcp(*, warehouse: data.Warehouse,
     # -- The skill pair (`SVC-MCP-SKILLS`) ---------------------------------------------------
     # NOT a sixth and seventh question shape — the thing `SVC-MCP-TOOLS` refuses. These answer
     # nothing about a measure; they publish the CONTRACTS the product writes under, so an external
-    # agent and the Designer's own drawer explain a criterion in one voice. They are tools rather than MCP
+    # agent and the Visualizer's own drawer explain a criterion in one voice. They are tools rather than MCP
     # resources or prompts because a tool is the one primitive every client honours, and the client
     # this surface exists for is the one that has never seen our UI.
 

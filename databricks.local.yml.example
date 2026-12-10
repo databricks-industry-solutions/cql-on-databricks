@@ -43,12 +43,8 @@ targets:
       # DEPLOY-BASE-ENVIRONMENT — optional, false by default: true makes the "CQL on Databricks" base environment, which
       # carries the client wheel, the workspace default for new serverless notebooks. Workspace-wide, for every user.
       # default_base_environment: true
-      # DOC-OPEN-SAVE — the base of the canonical URL of every library and measure created in the Designer:
-      # <base>/Library/<Name>. Defaults to http://example.org/fhir, the examples' base. Set your own before
-      # anyone creates a library: the URL is an identity a library keeps.
-      # canonical_base: "https://<your-organization>/fhir"
-      # APP-RUN-LOG — the catalog of the shared `designer` schema (the run log). Defaults to uc_catalog.
-      # designer_catalog: "<catalog>"
+      # APP-RUN-LOG — the catalog of the shared `visualizer` schema (the run log). Defaults to uc_catalog.
+      # visualizer_catalog: "<catalog>"
       # APP-RUN-LOG — the account group that may read the run log. Required by scripts/deploy/deploy.sh.
       run_log_readers_group: "<operators-group>"
       # APP-ASSISTANT — the Model Serving chat endpoint the assistant drawer calls. Required: there is no

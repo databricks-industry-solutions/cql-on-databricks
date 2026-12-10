@@ -46,8 +46,8 @@ EXPECTED_TOOLS = DATA_TOOLS | RESEARCH_TOOLS | SKILL_TOOLS
 
 
 def _contributed() -> ToolRegistry:
-    """A stand-in for the designer's contribution (AGENT-TOOL-REGISTRY): the agent publishes whatever is
-    registered, and `get_specification` is the tool the designer registers in the real Apps."""
+    """A stand-in for the visualizer's contribution (AGENT-TOOL-REGISTRY): the agent publishes whatever is
+    registered, and `get_specification` is the tool the visualizer registers in the real Apps."""
     registry = ToolRegistry()
 
     @registry.tool
@@ -197,7 +197,7 @@ class TestSkillSurface:
         """Re-explaining is generation, and generation is what this is for.
 
         The read-only rule bounds the STORE, not the SUBJECT — a distinction that matters because
-        the Designer's Explain control sends re-explanation requests. The contract is asserted
+        the Visualizer's Explain control sends re-explanation requests. The contract is asserted
         both ways because dropping either one is a real failure with a plausible-looking diff:
         without the permission the feature is dead, and without the boundary a conversation appears
         to have rewritten a reviewed clinical document.
@@ -207,7 +207,7 @@ class TestSkillSurface:
         # Matched on the two halves rather than the whole clause: the sentence wraps, and a line break
         # inside an assertion is a test that fails the next time someone reflows a paragraph.
         assert "persisting a narration" in instructions
-        assert "is designer's own act" in instructions
+        assert "is visualizer's own act" in instructions
 
     def test_the_instructions_stay_short_enough_to_always_send(self, server):
         # The tier split is the design: this is paid for on EVERY conversation, and a skill body is

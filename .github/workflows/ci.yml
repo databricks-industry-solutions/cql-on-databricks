@@ -107,8 +107,8 @@ jobs:
           # Install each component with its TEST EXTRAS, not a hand-listed set of packages. Those extras
           # are where a component declares what its suite needs, and a missing one does not fail here —
           # it makes tests SKIP. The Specification-schema gate (25 tests) was skipping in CI for exactly
-          # that reason: `xmlschema` lives in the Designer server's `dev` extra and CI installed the bare package.
-          .venv/bin/pip install -q -e ./compiler/client -e './common[test]' -e './designer/server[dev]' \
+          # that reason: `xmlschema` lives in the Visualizer server's `dev` extra and CI installed the bare package.
+          .venv/bin/pip install -q -e ./compiler/client -e './common[test]' -e './visualizer/server[dev]' \
             -e './agent/service[test]' -e ./agent/skills -e './agent/server[test]' \
             -e './loader/synthesizer[dev]' -e './scripts/deploy/shipped_sources[dev,spark]' pytest
           # testpaths in the root pytest.ini names every directory holding Python tests, so this covers
@@ -116,7 +116,7 @@ jobs:
           .venv/bin/python -m pytest -q
 
       - name: Frontend tests
-        working-directory: designer
+        working-directory: visualizer
         run: |
           npm ci
           npm test

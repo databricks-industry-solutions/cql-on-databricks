@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from urllib.parse import urlsplit
 
 
 def compiler_endpoint() -> str:
@@ -118,33 +117,15 @@ def assistant_endpoint() -> str:
     return endpoint
 
 
-def canonical_base() -> str:
-    """DOC-OPEN-SAVE — the base of the canonical URL a library or measure created in the Designer gets:
-    ``<base>/Library/<Name>`` and ``<base>/Measure/<Name>``.
-
-    One base for the whole deployment, set by the bundle variable `canonical_base`, whose default is the
-    base the example measures use. Unset here means the bundle was not read, which fails rather than
-    inventing an identity a library keeps for good.
-    """
-    base = os.environ.get("CQL_CANONICAL_BASE", "").strip().rstrip("/")
-    if not base:
-        raise RuntimeError("CQL_CANONICAL_BASE is not set. Set the bundle variable canonical_base "
-                           "in databricks.local.yml (DOC-OPEN-SAVE).")
-    parts = urlsplit(base)
-    if parts.scheme not in ("http", "https") or not parts.netloc or parts.query or parts.fragment:
-        raise RuntimeError(f"CQL_CANONICAL_BASE must be an absolute http(s) URL, got {base!r} (DOC-OPEN-SAVE).")
-    return base
-
-
-def designer_catalog() -> str:
-    """APP-RUN-LOG, DEC-RUN-LOG-LOCATION — the catalog holding the shared ``designer`` schema (the run log).
+def visualizer_catalog() -> str:
+    """APP-RUN-LOG, DEC-RUN-LOG-LOCATION — the catalog holding the shared ``visualizer`` schema (the run log).
 
     Falls back to ``UC_CATALOG``, as the
     bundle variable defaults to ``uc_catalog``. Neither set is an error: there is no default catalog name.
     """
-    catalog = (os.environ.get("CQL_DESIGNER_CATALOG") or os.environ.get("UC_CATALOG") or "").strip()
+    catalog = (os.environ.get("CQL_VISUALIZER_CATALOG") or os.environ.get("UC_CATALOG") or "").strip()
     if not catalog:
-        raise RuntimeError("CQL_DESIGNER_CATALOG and UC_CATALOG are not configured: set uc_catalog "
+        raise RuntimeError("CQL_VISUALIZER_CATALOG and UC_CATALOG are not configured: set uc_catalog "
                            "in databricks.local.yml")
     return catalog
 

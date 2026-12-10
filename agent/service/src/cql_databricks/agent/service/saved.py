@@ -2,12 +2,12 @@
 
 ``find_results`` · ``get_population_summary``.
 
-**NOTICE, THEN ASK.** A population question usually has an answer already: a Designer run in the environment's
+**NOTICE, THEN ASK.** A population question usually has an answer already: a Visualizer run in the environment's
 ``draft_results``, or a Job's published results in its ``results`` (`RUN-CLIENT-DRAFT-RESULTS`). ``find_results``
 says whether the caller's own, or an official one, exists for exactly this measure, environment and period, and when
 it was computed (`RUN-CLIENT-RESULT-OWNERSHIP`). It never computes; the model tells the user and asks whether to reuse it.
 
-**THE SAME FIGURES THE DESIGNER SHOWS.** ``get_population_summary`` counts each population as written and
+**THE SAME FIGURES THE VISUALIZER SHOWS.** ``get_population_summary`` counts each population as written and
 scores the measure with the client's scorer (`RUN-CLIENT-MEASURE-SCORE`), over one complete selection.
 """
 from __future__ import annotations

@@ -1,6 +1,6 @@
 """APP-COHORT-ALGEBRA, APP-DECISIVE-COUNT — where the cohort went, and why it left.
 
-The Designer reads this for each gate of a measure. The population counts are `insights/metrics.py`'s. This module
+The Visualizer reads this for each gate of a measure. The population counts are `insights/metrics.py`'s. This module
 answers the harder half: of the subjects who entered a gate and did not pass it, which criterion was responsible.
 
 **IT IS A SET DIFFERENCE, NOT A NEGATION.** "How many were in the Initial Population and failed the

@@ -26,7 +26,7 @@ from agent.server.tests.research_fixture import RESEARCH_TOOLS, fake_research
 
 
 def _contributed() -> ToolRegistry:
-    """The designer's contribution, stood in (AGENT-TOOL-REGISTRY)."""
+    """The visualizer's contribution, stood in (AGENT-TOOL-REGISTRY)."""
     registry = ToolRegistry()
 
     @registry.tool

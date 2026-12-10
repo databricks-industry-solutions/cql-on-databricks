@@ -1,10 +1,10 @@
 """Guarded LIVE tests of the resolvers (CLIENT-ENVIRONMENT-RESOLVER, CLIENT-DATA-RESOLVER, CLIENT-TERMINOLOGY-RESOLVER,
 BIND-CALL-SITE, BIND-PUBLISHED-VIEW, BIND-RELATION), as the caller.
 
-On a SQL warehouse, the paths the Designer and the agent's MCP tools run in an environment (`CLIENT-ENVIRONMENT`): an
+On a SQL warehouse, the paths the Visualizer and the agent's MCP tools run in an environment (`CLIENT-ENVIRONMENT`): an
 inline run through ``run_inline`` (the agent's ``run_cql``), a code lookup through the environment's terminology (its
 ``value_sets_with_code``), and a durable preparation and materialization into the environment's ``draft_results`` (the
-Designer's run), then the same run reused. On serverless Spark, one run on each shipped data resolver: the
+Visualizer's run), then the same run reused. On serverless Spark, one run on each shipped data resolver: the
 environment's views, tables, a volume folder and DataFrames, and value sets from a volume folder.
 
 Every run is in the environment ``CQL_DATABRICKS_ENVIRONMENT`` names, else the default one; scratch copies of its
@@ -99,7 +99,7 @@ def scratch(warehouse, environment):
         warehouse(f"DROP SCHEMA IF EXISTS {target} CASCADE")
 
 
-# ------------------------------------------------------------------ warehouse: the Designer and the agent
+# ------------------------------------------------------------------ warehouse: the Visualizer and the agent
 
 
 def test_an_inline_run_reads_the_environments_views(warehouse, environment):
@@ -123,7 +123,7 @@ def test_a_code_is_found_in_the_environments_terminology(environment):
 
 
 def test_a_draft_run_is_kept_then_reused_by_its_owner(warehouse, environment):
-    """RUN-CLIENT-DRAFT-RESULTS, RUN-CLIENT-RESULT-OWNERSHIP: the Designer's run, then the same run reused."""
+    """RUN-CLIENT-DRAFT-RESULTS, RUN-CLIENT-RESULT-OWNERSHIP: the Visualizer's run, then the same run reused."""
     from cql_databricks.result import materialize, prepare_calculation
 
     environments, env, content = environment

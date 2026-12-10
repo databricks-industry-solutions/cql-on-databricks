@@ -55,7 +55,7 @@ FORWARDED_TOKEN_HEADER = "x-forwarded-access-token"
 #: `run_as` comes from `current_user.me()` on the token's own client, not from a header.
 FORWARDED_EMAIL_HEADER = "x-forwarded-email"
 
-#: Bound per request by `cql_databricks_designer.app`'s middleware. A `ContextVar` rather than a parameter
+#: Bound per request by `cql_databricks_visualizer.app`'s middleware. A `ContextVar` rather than a parameter
 #: because the seam it feeds is `user_client()`, which is reached from ~30 call sites across the
 #: orchestrator, the executor and the readers — threading a client through all of them would put the
 #: identity decision in every signature between the route and the call. Starlette runs sync endpoints

@@ -7,7 +7,7 @@ fastapi>=0.115
 # is the release that stopped `GZipMiddleware` compressing `text/event-stream` (0.46, "Don't compress on
 # server sent events"). Below it the middleware gzips the SSE progress streams; `GZipResponder` never
 # flushes per chunk, so every `/api/run-stream` event sits in zlib's buffer until the stream closes and
-# the Designer's compute gauge reads "connecting…" for the whole of a Job that is running normally
+# the Visualizer's compute gauge reads "connecting…" for the whole of a Job that is running normally
 # (SVC-RUN-STAGE, RUN-PROGRESS-TASKS). This is the databricks-sdk failure mode below, exactly: the Apps
 # base image preinstalls an older starlette, `fastapi>=0.115` is satisfied by the image's fastapi, pip
 # skips the upgrade, and local dev — which resolves a current starlette — never sees it.

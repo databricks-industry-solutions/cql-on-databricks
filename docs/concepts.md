@@ -30,7 +30,7 @@ An environment is a catalog with three tags and four standard schemas (`CLIENT-E
 | `data` | One table or view per FHIR type, named for the type in lower case (`patient`, `condition`) | The implementer |
 | `knowledge` | `library`, `measure` and `valueset` | The deploy for the default environment; otherwise whoever the implementer grants |
 | `results` | Official results, reused by everyone | Whoever the implementer grants, usually a scheduled Job |
-| `draft_results` | Each user's own results | Each user, through the Designer and the agent's tools. Users can't read each other's tables |
+| `draft_results` | Each user's own results | Each user, through the Visualizer and the agent's tools. Users can't read each other's tables |
 
 The deploy builds the default environment in the catalog you configure, with the example measures and synthetic
 patients (`DEPLOY-DEFAULT-ENVIRONMENT`). The three tags are governed tags, so only the project's admins can make a
@@ -42,7 +42,7 @@ catalog an environment or the default (`DEPLOY-ENVIRONMENT-TAG-POLICIES`).
 |---|---|---|
 | Business users, quality leads, data scientists | Genie One and the agent's tools | The default, always (`AGENT-DEFAULT-ENVIRONMENT`) |
 | The same people | A notebook with `cql()` | The default, unless they name one |
-| Analysts and measure authors | The Designer | The default is preselected; they can pick any environment they can see (`DOC-ENVIRONMENT-PICKER`) |
+| Analysts and measure authors | The Visualizer | The default is preselected; they can pick any environment they can see (`DOC-ENVIRONMENT-PICKER`) |
 | Engineers and data scientists | Notebooks and Jobs | Any environment by name, or their own resolvers |
 
 Environments are found as the caller, through Unity Catalog (`CLIENT-ENVIRONMENT-RESOLVER`). A user who has no
@@ -90,7 +90,7 @@ Pass resolvers to `connect()`, or set them for a notebook's `%%cql` cells with `
 (`CLIENT-SESSION-RESOLVERS`). The [client README](../compiler/client/README.md#your-own-data-value-sets-and-libraries)
 shows each one.
 
-Custom resolvers work from notebooks and Jobs only. The Designer, Genie One and the agent's tools see
+Custom resolvers work from notebooks and Jobs only. The Visualizer, Genie One and the agent's tools see
 environments, not schemas. To give non-engineers data you prepared, make it an environment.
 
 ## The data contract
@@ -130,7 +130,7 @@ People evaluate CQL definitions. Results are kept so the next evaluation can reu
   bound to (`RUN-CLIENT-RESULT-IDENTITY`). A change to any of them computes again.
 - A run reuses the caller's own results first, then the environment's official ones (`RUN-CLIENT-RESULT-OWNERSHIP`).
   Only what neither holds is computed.
-- The Designer and the agent's tools keep each user's results in `draft_results`. Official results in `results` are
+- The Visualizer and the agent's tools keep each user's results in `draft_results`. Official results in `results` are
   written by whoever the implementer grants. The repository ships no publishing Job (`RUN-CLIENT-PUBLISHED`).
 - Results from DataFrames, `%%cql` cells and CQL with no `library` header are never kept.
 
@@ -141,7 +141,7 @@ results, make your own tables from them.
 
 | Compute | Who uses it | Notes |
 |---|---|---|
-| SQL warehouse | The Designer, the agent's tools, notebooks that choose it | The fast path. Reads tables, views and volumes |
+| SQL warehouse | The Visualizer, the agent's tools, notebooks that choose it | The fast path. Reads tables, views and volumes |
 | Spark (serverless or a cluster) | Notebooks, Jobs and pipelines | Also reads DataFrames |
 
 Both run the same compiled SQL, as the signed-in user, under their Unity Catalog grants (`SEC-OBO`).

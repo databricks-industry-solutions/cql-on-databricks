@@ -1,7 +1,7 @@
 """SVC-MCP-TRANSPORT, AGENT-TOOL-REGISTRY — the standalone MCP App, against the real `create_mcp_app`.
 
 The standalone App is the agent's own (APP-PER-FEATURE): it serves the agent's tools and not the
-Designer's `get_specification`.
+Visualizer's `get_specification`.
 """
 from __future__ import annotations
 
@@ -108,14 +108,14 @@ class TestStandaloneTransport:
 
 
 def test_the_agent_app_serves_no_specification_and_does_not_name_one(monkeypatch):
-    """APP-PER-FEATURE — `get_specification` is the Designer's; the agent's App neither serves nor names it."""
+    """APP-PER-FEATURE — `get_specification` is the Visualizer's; the agent's App neither serves nor names it."""
     import anyio
 
     monkeypatch.delenv("CQL_LAKEBASE_DSN", raising=False)
     from cql_databricks.agent.server.app import create_mcp_app
     from cql_databricks.agent.server.wiring import assistant_server
 
-    create_mcp_app()  # builds without the Designer installed in its import graph
+    create_mcp_app()  # builds without the Visualizer installed in its import graph
     server = assistant_server()
     names = {t.name for t in anyio.run(server.list_tools)}
     assert names == EXPECTED_TOOLS

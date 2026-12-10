@@ -163,7 +163,7 @@ def test_a_library_by_name_records_the_knowledge_it_came_from():
     by_name = prepare(Compiler(), cql=None, library="Synthetic", version="1")
     assert by_name.identities["knowledge"] == "synthetic.knowledge"
     official.admit(by_name)
-    # CQL text read with a folder's includes, as the Designer runs a folder library.
+    # CQL text read with a folder's includes, as the Visualizer runs a folder library.
     folder = prepare(Compiler(), location="folder:/Workspace/m", files=_FolderFiles())
     assert folder.identities["knowledge"] == "cql"
     with pytest.raises(PermissionError, match="knowledge is cql"):

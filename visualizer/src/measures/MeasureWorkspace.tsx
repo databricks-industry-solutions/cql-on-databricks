@@ -1,0 +1,1131 @@
+// APP-MEASURE-DOC / APP-LIVING-MEASURE — the Visualizer workspace: one focused screen for
+// READING and COMPUTING a living clinical specification. ONE top bar (VISUALIZER-TOP-BAR) + the
+// structure nav on the left + the document + the data inspector on the right.
+//
+// ONE SURFACE (APP-ONE-SURFACE). There is one destination, the document, so there are no lenses and no
+// shared spine. Validate's readiness content is not part of the Visualizer (VISUALIZER-ONE-MODULE), and Analyze's
+// funnel is the document's own `ReportedResult`; its trend needed run history nothing accumulates.
+//
+// The spec reads STATIC by default; selecting a Data Source (APP-LIVING-MEASURE) gates the run
+// (SVC-RUN-EVAL) that streams the funnel and counts into the document. The registry provides the
+// artifact and its source; /api/translate drives the CQL compile status (part of reading the doc, so it
+// runs regardless of Live). Narrative / CQL / Data Requirements reuse the wired authoring components.
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import type { Definition } from "../catalog.ts";
+import { fetchDefinitions, fetchLibrarySource, fetchSpecification, fetchDataRequirements,
+  type DataRequirement, type SpecificationOverlay } from "../library-client.ts";
+import { useRevision } from "../use-revision.ts";
+import { runMeasureStreaming, fetchEnvironments, fetchWarehouses, reopenResults, type RunTrigger } from "../run-client.ts";
+import { currentEnvironment, setCurrentEnvironment } from "../environment.ts";
+import { translate } from "../authoring/diagnostics.ts";
+import { CqlCode } from "../authoring/cqlHighlight.tsx";
+import { parseElmDefines, type ElmLibraryInfo } from "../authoring/elmDefines.ts";
+import type { EnvironmentRecord, RunResult, RunStage, TranslateResult, WarehouseRecord } from "../wire.ts";
+import { MeasureNarrative } from "./MeasureNarrative.tsx";
+import { TopBar, type TopBarChrome } from "./TopBar.tsx";
+import { Navigator } from "./Navigator.tsx";
+import { stageLabel, stageProgress } from "./Inspector.tsx";
+import { Workbench, type ProfileScope } from "./Workbench.tsx";
+import { ComputeMenu } from "./ComputeMenu.tsx";
+import { ExecParamBar } from "./ExecParamBar.tsx";
+import { NavPane } from "./NavPane.tsx";
+import { AssistantDrawer, useAssistantShortcut } from "./AssistantDrawer.tsx";
+import { useSpecLens } from "./specLens.ts";
+import type { AssistantSelection } from "../assistant-client.ts";
+import { buildFlow, buildFlowRequest } from "./specFlow.ts";
+import { useSelectionDerivations } from "./selection-derivations.ts";
+import { Sparkle, ShowCql } from "../icons.tsx";
+import { ErrorBanner } from "./ErrorBanner.tsx";
+import type { NavScope } from "./ScopeNav.tsx";
+import {
+  defaultExampleId, periodYears, periodParam, themeAttr,
+  parseSelection, selectionToken, parseNavTab, loadPanes, savePanes, citableParams, storedUpdateMode, runStatusText, runStatusWhen,
+  type MeasureView, type ExecMode, type ComputeTarget, type UpdateMode, type DeepLink, type Selection, type RunStatus,
+  type PaneSize, type PaneState,
+} from "./model.ts";
+import { buildMetricCohorts, buildMetricSet, cohortOf, metricFunnel, type MetricSet } from "./specMetrics.ts";
+import { buildSpecModel, filterSpecModel, sortSpecModel, type SpecEntry, type SpecModel, type SpecSortKey } from "./specModel.ts";
+import { buildSpecDocument, type SpecDocument } from "./specDocument.ts";
+import { buildRetrieves, referencedTerminology, type SpecRetrieve } from "./specRetrieves.ts";
+
+const VALID_VIEWS = new Set<MeasureView>(["define", "cql"]);
+
+/** One compile of one library's CQL. */
+type Compiled = { lib: string; source: string; result: TranslateResult };
+
+// Persist the Compute menu selections across page reloads via localStorage.
+const STORAGE_KEY = "cql-databricks:compute";
+// APP-COMPUTE-TARGET — `warehouseId` is the chosen SQL warehouse; null or absent means the deployment's.
+// DOC-ENVIRONMENT-PICKER — `computing` is whether the picked environment computes (None when false); the
+// environment itself is kept by `environment.ts`, which every knowledge read uses.
+interface StoredCompute { mode?: ExecMode; compute?: ComputeTarget; computing?: boolean; updateMode?: UpdateMode;
+  periodYear?: number; warehouseId?: string | null; }
+function loadCompute(): StoredCompute {
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"); } catch { return {}; }
+}
+function saveCompute(s: StoredCompute) {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); } catch { /* quota / private mode */ }
+}
+
+/** Derive the active view from the second URL segment (e.g. /measures/validate → "validate"). */
+function viewFromPath(pathname: string): MeasureView | null {
+  const seg = pathname.split("/").filter(Boolean)[1] ?? "";
+  if (VALID_VIEWS.has(seg as MeasureView)) return seg as MeasureView;
+  return null; // no explicit view in URL — use default
+}
+
+/** Scroll the Specification to a criterion selected in the left-pane nav (APP-NAV-FILTER).
+ *  Selection is by NAME across the views, while spec anchors are library-qualified (APP-SPEC-MODEL),
+ *  so resolve through the cell's `data-crit-name`. */
+function scrollToCrit(name: string) {
+  const el = document.querySelector<HTMLElement>(`[data-crit-name="${CSS.escape(name)}"]`);
+  if (!el) return;
+  el.scrollIntoView({ behavior: "smooth", block: "start" });
+  el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+}
+
+const LAST_MEASURE_KEY = "cql-databricks:lastOpenMeasure";
+
+function pickDefault(defs: Definition[]): string {
+  // 1. URL ?open= param (explicit navigation).
+  const url = new URL(window.location.href).searchParams.get("open");
+  if (url && defs.some((d) => d.id === url)) return url;
+  // 2. Last-used measure persisted in localStorage.
+  const last = localStorage.getItem(LAST_MEASURE_KEY);
+  if (last && defs.some((d) => d.id === last)) return last;
+  // 3. First registry-backed measure (has real CQL source — not a mock stub).
+  const real = defs.find((d) => d.cat !== "lib" && d.source !== undefined);
+  if (real) return real.id;
+  // 4. Fallback to the bundled default example.
+  return defaultExampleId(defs);
+}
+
+export function MeasureWorkspace({ chrome, deepLink }: {
+  /** VISUALIZER-TOP-BAR — the shared bar's invariants (module · theme · tour · palette), owned by Root. */
+  chrome: TopBarChrome;
+  /** APP-TOUR — a Product Tour "Show me" opens the workspace on an example at a given view/mode. */
+  deepLink?: DeepLink;
+}) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [definitions, setDefinitions] = useState<Definition[]>([]);
+  const [loaded, setLoaded] = useState(false);
+
+  // APP-URL-ROUTING — `?open=` IS the open artifact. There is no second copy: `selectedId` is derived
+  // from the URL and never held in state. A state copy synced with the URL in BOTH directions would
+  // need a raw `replaceState` write one way and an effect the other, and the raw write is what
+  // react-router never sees. Any navigation built from the router's stale search then resurrects the
+  // previous `?open=`, and the sync effect adopts it: open a measure, watch the URL flicker, land back
+  // on the artifact you just left. State with two writers and a reconciler is three chances to
+  // disagree; a derivation is none.
+  const urlOpen = new URLSearchParams(location.search).get("open");
+  const selectedId = urlOpen ?? "";
+  // RUN-ADDRESS-LOCATION, DOC-OPEN-SAVE — `?at=` is the location the catalog lists: one tagged store or one folder.
+  // Absent, it lists all of tagged knowledge. Opening a measure from a folder IS setting this
+  // to the folder, so it lives in the URL beside `?open=` and a pasted address reopens the same copy.
+  const openAt = new URLSearchParams(location.search).get("at");
+
+  // APP-URL-ROUTING — derive the view from URL path; push changes to history.
+  const urlView = viewFromPath(location.pathname);
+  const view: MeasureView = deepLink?.lens ?? urlView ?? "define";
+
+  const [run, setRun] = useState<RunResult | null>(null);
+  const [runStage, setRunStage] = useState<RunStage | null>(null);
+  const running = runStage !== null;
+  const [runError, setRunError] = useState<string | null>(null);
+  // The compile of the open library, with the library and the exact source it compiled (`page`, below).
+  const [compiled, setCompiled] = useState<Compiled | null>(null);
+  const [compiling, setCompiling] = useState(false);
+
+  const [dep, setDep] = useState<{ name: string; source: string | null } | null>(null);
+
+  // Whatever `?open=` says — however it got there: the Open menu, a deep link, a pasted address,
+  // Back — is what is open, so the per-artifact side state follows it from ONE place. The dependency
+  // view is scoped to the artifact that included it, and the last-opened record is how the next
+  // session finds its way back (`pickDefault`).
+  useEffect(() => {
+    setDep(null);
+    if (selectedId) localStorage.setItem(LAST_MEASURE_KEY, selectedId);
+  }, [selectedId]);
+
+  // APP-LOGIC-VIEW / APP-URL-ROUTING — the criterion selected across the nav ↔ Define view.
+  //
+  // The URL IS the state (`?crit=`), not a copy of it. A reader who has scrolled to `Denominator
+  // Exclusions` and pastes the address bar to a colleague has to land them there, and Back has to undo
+  // the last jump — both fall out for free when selection lives in history rather than beside it.
+  // Selecting therefore PUSHES an entry; only the initial sync-from-URL replaces.
+  const selectedToken = new URLSearchParams(location.search).get("crit");
+  // ONE conversion point (`model.ts`): the URL and the DOM carry a token because they are string-shaped;
+  // every consumer below is handed the union.
+  const selected = useMemo(() => parseSelection(selectedToken), [selectedToken]);
+  // What THIS component last selected. Anything in the URL that does not match it arrived from
+  // outside — a pasted address, Back, Forward — and has to move the page, not merely tint a row.
+  const selfSelected = useRef<string | null>(selectedToken);
+  // APP-URL-ROUTING — the ONE writer for the workspace's ENTIRE URL: the query state (`open`,
+  // `crit`, `nav`) and, when the gesture changes it, the view path. It takes a PATCH rather than a
+  // single param because a gesture that changes several has to land as ONE history entry — two
+  // `navigate` calls in one tick both build from the search as it stood before either committed, so
+  // the second silently drops the first's write (and Back would undo half a move even if it didn't).
+  // That drop is how a second writer, such as a raw `replaceState`, makes the Open menu bounce back to
+  // the previous measure. There is no second writer, and nothing here may call `navigate` on its own.
+  //
+  // Built from `window.location`, not the router's copy: a push updates `window.location`
+  // synchronously while `useLocation` waits for the router's commit, so this is the one read that is
+  // correct even between a write and its render.
+  const setParams = useCallback((patch: Record<string, string | null>,
+    opts: { replace?: boolean; view?: MeasureView } = {}) => {
+    const params = new URLSearchParams(window.location.search);
+    for (const [k, v] of Object.entries(patch)) { if (v) params.set(k, v); else params.delete(k); }
+    const qs = params.toString();
+    const path = opts.view ? `/measures/${opts.view}` : window.location.pathname;
+    navigate(`${path}${qs ? `?${qs}` : ""}`, { replace: opts.replace ?? false });
+  }, [navigate]);
+  const setView = useCallback((v: MeasureView) => setParams({}, { view: v }), [setParams]);
+  const setSelected = useCallback((sel: Selection | null) => {
+    const name = sel ? selectionToken(sel) : null;
+    selfSelected.current = name;
+    setParams({ crit: name });
+  }, [setParams]);
+  // VISUALIZER-TOP-BAR / APP-URL-ROUTING — open an artifact: ONE history write carrying the id, the
+  // cleared criterion (the selection in place may name a define the new artifact does not have — and clearing
+  // it AT THE WRITE is what lets Back keep the criterion of the entry it returns to), and, when the
+  // gesture implies one, the view. Everything per-artifact — the workspace state, the last-opened
+  // record, the dependency reset — follows from the URL this writes.
+  const openArtifact = useCallback((id: string, opts: { replace?: boolean; view?: MeasureView } = {},
+                                    at?: string | null) => {
+    selfSelected.current = null;
+    setParams({ open: id, crit: null, ...(at !== undefined ? { at } : {}) }, opts);
+  }, [setParams]);
+
+  // SPEC-NAV-COMPOSITION — which arrangement the left pane is in. It lives in the URL for the same
+  // reason `?crit=` does: a pasted address has to reproduce what the sender was looking at.
+  //
+  // `?pop=` is not read. Composition draws every population at once, so there is no root to
+  // address; a link carrying one is simply ignored.
+  const navTab = useMemo(
+    () => parseNavTab(new URLSearchParams(location.search).get("nav")), [location.search]);
+  // APP-EXEC-MODE — the OFFLINE state: `static` reads the spec. The real targets are the environments
+  // (`runEnvironment`) below.
+  // Restore from localStorage so the last selection survives a page reload.
+  const stored = useRef(loadCompute());
+  const [mode, setMode] = useState<ExecMode>(deepLink?.mode ?? stored.current.mode ?? "static");
+  // APP-COMPUTE-TARGET — a fixed literal; the warehouse is the choice that varies.
+  const compute: ComputeTarget = "serverless";
+  // APP-COMPUTE-TARGET — the SQL warehouse a run and every result read use, remembered per user. null
+  // is the deployment's WAREHOUSE_ID. A chosen warehouse the user cannot use fails; nothing falls back.
+  const [warehouseId, setWarehouseId] = useState<string | null>(stored.current.warehouseId ?? null);
+  const [warehouses, setWarehouses] = useState<WarehouseRecord[]>([]);
+  const [defaultWarehouseId, setDefaultWarehouseId] = useState<string | null>(null);
+  const [warehouseError, setWarehouseError] = useState<string | null>(null);
+  const chosenWarehouse = warehouseId ?? undefined;
+  // APP-UPDATE-MODE — Manual is the default. Automatic computes missing results after CQL, source,
+  // period or warehouse changes that find no results; it does not detect source-data changes, which
+  // need Recompute everything. A stored `paused` or a missing value is Manual (`storedUpdateMode`).
+  const [updateMode, setUpdateMode] = useState<UpdateMode>(storedUpdateMode(stored.current.updateMode));
+  // DOC-ENVIRONMENT-PICKER — the environments the picker offers and the one the Visualizer runs in: the picked one,
+  // else the default once the list is read. `runEnvironment` is it while it computes, and null for None.
+  // API-driven (APP-NO-UI-MOCK).
+  const [environments, setEnvironments] = useState<EnvironmentRecord[]>([]);
+  const [environmentError, setEnvironmentError] = useState<string | null>(null);
+  const [environment, setEnvironment] = useState<string | null>(currentEnvironment());
+  const [computing, setComputing] = useState<boolean>(stored.current.computing ?? false);
+  const runEnvironment = computing ? environment : null;
+  const computed = runEnvironment !== null;
+  // PIPE-MEASUREMENT-PERIOD — the selected measurement period year, dialled in the toolbar's parameter
+  // bar (VISUALIZER-TOP-BAR); the selected year is passed to compile_pipeline as "Measurement Period" so the
+  // SQL is baked with the correct period literals. Sticky with the rest of the compute selection:
+  // a stored year the menu doesn't offer reverts to the current one.
+  const [periodYear, setPeriodYear] = useState(() => {
+    const offered = periodYears();
+    const saved = stored.current.periodYear;
+    return saved !== undefined && offered.includes(saved) ? saved : offered[0]!;
+  });
+  const periodStart = `${periodYear}-01-01`;
+  const periodEnd = `${periodYear}-12-31`;
+  // APP-DATA-PROFILE — the evaluation a define's profile is a fact ABOUT, resolved ONCE. Both surfaces
+  // that render a profile read this same object: the inspector pane, and the reference lens inside the
+  // Specification, which renders the inspector's own tabs (`SPEC-REF-LENS`). Memoised rather than written
+  // as a literal at each of the two call sites — an object rebuilt every render is a new identity every
+  // render, which would re-run the lens context's memo continuously, and two literals are two places for
+  // the period to be forgotten from.
+  // RUN-CLIENT-RESULT-SETS — `draft` labels the last run's complete selection; every figure on the page reads that
+  // selection's results.
+  const draft = run?.draft || undefined;
+  const profileScope = useMemo<ProfileScope | null>(() => (
+    runEnvironment && draft && run?.resultSet
+      ? { environment: runEnvironment, periodStart, periodEnd, draft, resultSet: run.resultSet,
+          warehouseId: chosenWarehouse } : null
+  ), [runEnvironment, periodStart, periodEnd, draft, run?.resultSet, chosenWarehouse]);
+  // APP-EXEC-PARAMS — the execution parameters this run is compiled with. The measurement period is
+  // the only one the app has a source for today; the rest belong to the measure package the compiler
+  // emits (a measure declares its own parameters), so they join this list when that data is wired — the
+  // parameter bar needs no change to show them.
+  const execParams = useMemo(() => [periodParam(periodYear, setPeriodYear)], [periodYear]);
+  const token = useRef(0);
+  const busy = useRef(false);
+  useEffect(() => {
+    fetchEnvironments().then((list) => {
+      setEnvironments(list); setEnvironmentError(null);
+      // DOC-ENVIRONMENT-PICKER — the default is preselected; a picked environment missing from the list is not kept.
+      setEnvironment((picked) => (list.some((e) => e.name === picked) ? picked
+        : list.find((e) => e.default)?.name ?? null));
+    }).catch((e) => setEnvironmentError(e instanceof Error ? e.message : String(e)));
+  }, []);
+  useEffect(() => { setCurrentEnvironment(environment); }, [environment]);
+  useEffect(() => {
+    fetchWarehouses().then((list) => {
+      setWarehouses(list.warehouses); setDefaultWarehouseId(list.default); setWarehouseError(null);
+    }).catch((e) => setWarehouseError(e instanceof Error ? e.message : String(e)));
+  }, []);
+  // Persist every change so the next page load restores the last selection.
+  useEffect(() => { saveCompute({ mode, compute, computing, updateMode, periodYear, warehouseId }); },
+    [mode, compute, computing, updateMode, periodYear, warehouseId]);
+
+  // APP-TOUR — apply a deep-link when it changes (a "Show me" while the workspace is already
+  // mounted). The artifact and the view land as ONE write — two would race (`setParams`).
+  useEffect(() => {
+    if (!deepLink) return;
+    if (deepLink.openId) openArtifact(deepLink.openId, { replace: true, view: deepLink.lens });
+    else if (deepLink.lens) setView(deepLink.lens);
+    if (deepLink.mode) setMode(deepLink.mode);
+  }, [deepLink, setView, openArtifact]);
+
+  // Registry-backed definitions — the registry is the single source of truth (no mock fallback).
+  // Only override the selected id when there is no current selection or it is absent from the new
+  // definitions (stale/removed); an explicit user or deep-link selection always wins.
+  //
+  // KNOWLEDGE-FAIL-LOUD — a failed fetch is NOT an empty catalogue. An empty list from an unreachable
+  // store would read as "No measures found" and send the reader to Settings to fix a configuration
+  // that is not wrong. The error is surfaced on the FIRST failure (retries continue underneath) so a
+  // real outage reads as an outage.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    let retries = 0;
+    function load() {
+      fetchDefinitions(openAt).then((d) => {
+        if (!live) return;
+        setLoaded(true);
+        setLoadError(null);
+        setDefinitions(d);
+        // Adopt the URL's artifact when it names a real one; otherwise land on the default — as a
+        // REPLACE, since nobody chose the stale/absent id this corrects.
+        const open = new URLSearchParams(window.location.search).get("open");
+        if (!open || !d.some((x) => x.id === open)) openArtifact(pickDefault(d), { replace: true });
+      }).catch((e) => {
+        if (!live) return;
+        setLoadError(e instanceof Error ? e.message : String(e));
+        // Backend may not be ready yet (proxy ETIMEDOUT on cold start) — retry a few times.
+        if (retries < 5) { retries++; setTimeout(load, 1500); }
+        else setLoaded(true);
+      });
+    }
+    load();
+    return () => { live = false; };
+  }, [openArtifact, openAt]); // reloads when the location changes
+
+  const definition = useMemo(
+    () => definitions.find((d) => d.id === selectedId) ?? definitions[0] ?? null,
+    [definitions, selectedId],
+  );
+  // RUN-ADDRESS-LOCATION — where the open library is read, and so where its includes resolve first. Every read,
+  // compile and run below carries it, so all of them describe the same copy.
+  const libLocation = definition?.location ?? null;
+  // Which library a compile belongs to, so one library's compile never renders another's.
+  const libKey = `${libLocation ?? ""}\0${definition?.id ?? ""}`;
+
+  // PERF-DISCOVER-LIGHTWEIGHT — the discover endpoint omits CQL source; lazy-load it
+  // from /api/libraries/{name}/{version}/source when a definition is selected. While the
+  // fetch is in-flight, `source` is empty and the UI shows a loading state. If the fetch
+  // fails, the error is surfaced — never silently fall back to a generated stub.
+  const [loadedSource, setLoadedSource] = useState<string | null>(null);
+  const [sourceLoading, setSourceLoading] = useState(false);
+  const [sourceError, setSourceError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!definition) { setLoadedSource(null); setSourceError(null); return; }
+    if (definition.source !== undefined && definition.source.trim() !== "") {
+      setLoadedSource(definition.source);
+      setSourceError(null);
+      return;
+    }
+    setLoadedSource(null);
+    setSourceError(null);
+    setSourceLoading(true);
+    const { name, version } = definition;
+    if (!name || !version) { setSourceLoading(false); return; }
+    let live = true;
+    fetchLibrarySource(name, version, definition.location)
+      .then((s) => { if (live) { setLoadedSource(s); setSourceError(null); } })
+      .catch((e) => { if (live) setSourceError(`Failed to load source: ${e instanceof Error ? e.message : e}`); })
+      .finally(() => { if (live) setSourceLoading(false); });
+    return () => { live = false; };
+  }, [definition?.id, libLocation]); // eslint-disable-line react-hooks/exhaustive-deps
+  // APP-READ-ONLY — the CQL as read; nothing here changes it. Empty while loading or on error, never a
+  // generated stub.
+  const source = loadedSource ?? "";
+
+  // DOC-ENVIRONMENT-PICKER / SVC-RUN-EVAL — run in the picked environment, by its name; the backend binds its
+  // published views.
+  // RUN-CLIENT-REQUEST-REOPEN — the calculation whose results were last looked up or shown, so a finished
+  // run is not followed by a redundant reopen of what it just returned.
+  const scopeKey = `${libLocation ?? ""}\0${definition?.id ?? ""}\0${source}\0${runEnvironment ?? ""}\0${periodStart}\0${periodEnd}\0${warehouseId ?? ""}\0${updateMode}`;
+  const currentKey = useRef(scopeKey);
+  currentKey.current = scopeKey;
+  const lookedUp = useRef<string | null>(null);
+  // APP-UPDATE-MODE — "Calculation changed since last run": the last results shown were for this measure,
+  // environment and period, but other CQL. `shownNow` is this render's calculation, read through a ref so
+  // the memoized callbacks below never record a stale one.
+  type Shown = { id: string; environment: string; period: string; source: string };
+  const shownNow = useRef<Shown | null>(null);
+  shownNow.current = definition && runEnvironment
+    ? { id: definition.id, environment: runEnvironment, period: `${periodStart}/${periodEnd}`, source } : null;
+  const shownFor = useRef<Shown | null>(null);
+  // APP-RUN-LOG — each caller names its action; Refresh recomputes, Automatic computes only what is missing.
+  const doRunSource = useCallback((src: string, inEnvironment: string, trigger: RunTrigger) => {
+    const recompute = trigger === "refresh";
+    if (!src.trim() || busy.current) return;
+    busy.current = true;
+    const my = ++token.current;
+    setRunStage({ stage: "connecting", message: "Starting…" });
+    setRunError(null);
+    runMeasureStreaming(src, { environment: inEnvironment, periodStart, periodEnd, recompute, trigger,
+                               warehouseId: chosenWarehouse, location: libLocation }, (stage) => {
+      if (my !== token.current) return;
+      setRunStage(stage);
+    }).then((r) => {
+      if (my !== token.current) return;
+      if (r.ok) { setRun(r); setRunError(null); lookedUp.current = currentKey.current; shownFor.current = shownNow.current; }
+      else { setRunError(r.error || (r.diagnostics ?? []).join("; ") || "run failed"); }
+    }).catch((e) => {
+      if (my !== token.current) return;
+      setRunError(e instanceof Error ? e.message : "backend unreachable");
+    }).finally(() => {
+      // RUN-CLIENT-REFRESH — changing the displayed scope does not cancel the writer. Wait for it
+      // before starting another operation in this tab. Cross-tab/process serialization is the owner's.
+      busy.current = false;
+      setRunStage(null);
+    });
+  }, [periodStart, periodEnd, chosenWarehouse, libLocation]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // RUN-CLIENT-RESULT-SETS — another scope must not display this selection's figures. A different
+  // warehouse re-reads them, so a warehouse the user cannot use fails visibly (APP-COMPUTE-TARGET).
+  useEffect(() => {
+    ++token.current;
+    setRun(null);
+    setRunError(null);
+  }, [source, runEnvironment, periodStart, periodEnd, definition?.id, warehouseId, libLocation]);
+
+  const [lookup, setLookup] = useState<"checking" | "not-computed" | "changed" | null>(null);
+
+  // RUN-CLIENT-REQUEST-REOPEN — opening a measure, or changing its CQL, data source, period or warehouse,
+  // opens the user's own results for exactly that calculation, read-only. It never computes. Results
+  // are always private: there is no published-results lookup (RUN-CLIENT-PUBLISHED).
+  // A miss is "Not computed"; in Automatic it then runs Compute missing, in Manual it does not.
+  useEffect(() => {
+    if (!definition || !runEnvironment || !source) { setLookup(null); lookedUp.current = null; return; }
+    if (running || busy.current || lookedUp.current === scopeKey) return;
+    lookedUp.current = scopeKey;
+    const my = ++token.current;
+    setLookup("checking");
+    reopenResults(source, { environment: runEnvironment, periodStart, periodEnd, warehouseId: chosenWarehouse,
+                            location: libLocation })
+      .then((r) => {
+        if (my !== token.current) return;
+        if (r.found) {
+          setRun(r.result); setRunError(null); setLookup(null); shownFor.current = shownNow.current;
+          return;
+        }
+        const prev = shownFor.current;
+        setLookup(prev && prev.id === definition.id && prev.environment === runEnvironment
+          && prev.period === `${periodStart}/${periodEnd}` && prev.source !== source ? "changed" : "not-computed");
+        if (updateMode === "live") doRunSource(source, runEnvironment, "automatic");
+      })
+      .catch((e) => {
+        if (my !== token.current) return;
+        setLookup(null);
+        setRunError(e instanceof Error ? e.message : String(e));
+      });
+  }, [scopeKey, running]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // APP-UPDATE-MODE — why the page shows what it shows; never a bare "Idle".
+  const tasks = runStage?.tasks ?? [];
+  const runStatus: RunStatus = !runEnvironment ? { kind: "no-environment", error: environmentError ?? undefined }
+    : running ? (tasks.length
+      ? { kind: "running", total: tasks.length,
+          done: tasks.filter((t) => ["completed", "skipped", "failed"].includes(t.status)).length }
+      : { kind: "running" })
+    : runError ? { kind: "failed" }
+    : run ? { kind: "shown", computedAt: run.computedAt }
+    // Until this calculation has been looked up (source still loading, or the lookup not yet started),
+    // nothing is known: "Not computed" here would be a claim made before asking.
+    : lookup === "checking" || (!source && !sourceError) || lookedUp.current !== scopeKey ? { kind: "checking" }
+    : lookup === "changed" ? { kind: "changed" }
+    : { kind: "not-computed" };
+
+  // Compile status is part of READING the doc (APP-MEASURE-DOC) — refresh it on every source change,
+  // regardless of Live; clear any prior run so a new artifact never shows the previous one's numbers.
+  // Criterion is cleared where the artifact SWITCHES — `openArtifact` patches `crit: null` into the
+  // same history write as `open`.
+  useEffect(() => {
+    if (!source) return;
+    setRun(null);
+    setCompiling(true);
+    let current = true;
+    // APP-SPEC-MODEL — compile the include closure too: the Define view derives its whole model
+    // from ELM, so the includes must arrive compiled, not merely resolved.
+    const settle = (result: TranslateResult) => {
+      if (!current) return;
+      setCompiled({ lib: libKey, source, result });
+    };
+    translate(source, [], { includeElm: true, location: libLocation }).then(settle).catch((e) => {
+      if (!current) return;
+      console.error("translate failed:", e);
+      settle({ elm: "", diagnostics: [`Compile failed: ${e instanceof Error ? e.message : e}`], ok: false });
+    }).finally(() => { if (current) setCompiling(false); });
+    return () => { current = false; };
+  }, [source, libLocation]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // What the page renders: the open library's compile when it succeeded. CQL that does not compile leaves
+  // no page, and its problems are a banner.
+  const latest = compiled?.lib === libKey ? compiled : null;
+  const page = latest?.result.ok ? latest : null;
+  const trans = page?.result ?? null;
+  const pageSource = page?.source ?? "";
+
+  // SPEC-MEASURE-METADATA — the prose the measure's FHIR resource states, quoted and attributed: the
+  // Overview's description, intent, rationale, recommendation and guidance, and the measure's scoring.
+  // Prose only; the document's STRUCTURE is derived from the ELM below and this cannot move it. Read
+  // again when the server's revision moves (`PERF-CLIENT-REVISION`).
+  const revision = useRevision();
+  const [overlay, setOverlay] = useState<SpecificationOverlay | null>(null);
+  useEffect(() => {
+    if (!definition) { setOverlay(null); return; }
+    const { name, version } = definition;
+    if (!name || !version) return;
+    let live = true;
+    fetchSpecification(name, version, definition.location).then((o) => { if (live) setOverlay(o); })
+      .catch(() => { if (live) setOverlay(null); });
+    return () => { live = false; };
+  }, [definition?.id, libLocation, revision]); // eslint-disable-line react-hooks/exhaustive-deps
+
+
+  // RUN-CLIENT-RESULT-SETS — figures arrive from the run's complete selection. Ordinary runs reuse
+  // matching completed results across sessions; no independent latest-result discovery is needed.
+
+  // APP-CQL-AUTHORITATIVE — the authoritative define catalog from the compiler's ELM output.
+  // This replaces regex-based CQL parsing as the source of truth for what defines exist; consumers
+  // (MeasureNarrative, DefineNav) read it, and show "Waiting for source" until it exists.
+  const elmInfo = useMemo(() => (trans?.ok && trans.elm ? parseElmDefines(trans.elm) : null), [trans]);
+
+  // APP-LOGIC-VIEW — selecting in the NAV scrolls the Define view to the criterion and keeps it
+  // selected; selecting IN the spec just toggles selection (no scroll — you're already there).
+  // Selecting from the NAV — and, since SPEC-REF-LENS, following a reference inside the document —
+  // scrolls to the section that renders the define. Highlighting it in the nav and leaving the reader
+  // where they were is not "following a link".
+  //
+  // EVERY nav selection scrolls through the landing effect below, not from
+  // here. Selection lives in the URL (`setSelected` → `navigate`), and a router update does not
+  // commit in the click's own flush — so a scroll launched from this handler, on any frame timer,
+  // RACES the commit that renders the selection and the reveals that expand what holds it
+  // (`MeasureNarrative`): it measures the page before the expansion, and the expansion then moves its
+  // destination out from under the smooth scroll. Clearing the stamp `setSelected` just wrote makes
+  // the landing effect treat the token's arrival as something that must MOVE the page — and that
+  // effect runs after the commit it is keyed on, so it always measures the expanded page. This is
+  // also what makes the pane view-invariant for free: a row clicked under the CQL view lands the
+  // same way, once the Specification has mounted — one scroll path, not two.
+  //
+  // RE-SELECTING the selected criterion is the one case with no commit to wait for: the URL is the
+  // state and it is already there, so nothing downstream renders, reveals or lands. Scroll directly
+  // over the page exactly as it stands.
+  const selectFromNav = useCallback((sel: Selection) => {
+    if (dep) setDep(null);
+    const token = selectionToken(sel);
+    if (token === selectedToken && view === "define") {
+      requestAnimationFrame(() => scrollToCrit(token));
+      return;
+    }
+    selfSelected.current = null;
+    // The criterion and, from another view, the view itself: ONE write (`setParams`) — as two they
+    // would race and Back would undo half the move.
+    setParams({ crit: token }, { view: view !== "define" ? "define" : undefined });
+  }, [dep, selectedToken, view, setParams]);
+
+  // APP-URL-ROUTING — land the reader on a document HEADING from the nav, from any view.
+  //
+  // The nav's anchor targets come through here: Overview anchors, Terminology's two rows, the notices
+  // rows and a read group's resource. The heading only exists while the Specification is mounted, so
+  // the scroll has to wait for it when the pane is on another view.
+  const pendingAnchor = useRef<string | null>(null);
+  const landOnAnchor = useCallback((domId: string) => {
+    if (dep) setDep(null);
+    if (view === "define") { document.getElementById(domId)?.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
+    pendingAnchor.current = domId;
+    setView("define");
+  }, [dep, view, setView]);
+  const selectInSpec = useCallback((sel: Selection) => (
+    setSelected(selectionToken(sel) === selectedToken ? null : sel)
+  ), [setSelected, selectedToken]);
+  // APP-SPEC-CELLS — a cell "Run": select it and ensure the doc is computed so its inline figure
+  // appears. Per-define isolated runs are future work (needs a define-scoped run).
+  const runCell = useCallback((name: string) => {
+    setSelected({ kind: "define", name });
+    scrollToCrit(name);
+  }, [setSelected]);
+
+
+  // Clear stale run results when the definition or data source changes. In Live mode, the
+  // auto-kick-off effect will immediately start a fresh run after this clears.
+  useEffect(() => {
+    setRun(null); setRunError(null);
+  }, [source, runEnvironment]);
+
+
+  // APP-SPEC-MODEL — the include closure arrives COMPILED on the translate result, so there are no
+  // per-include source fetches and no source scan: each include is a parsed ELM catalog plus its CQL
+  // (needed only to resolve statement locators to text).
+  const compiledIncludes = useMemo(() => {
+    const out: { info: ElmLibraryInfo; elm: unknown; source: string }[] = [];
+    const failed: { name: string }[] = [];
+    for (const inc of trans?.includes ?? []) {
+      const info = inc.elm ? parseElmDefines(inc.elm) : null;
+      if (!info || !inc.elm) { failed.push({ name: inc.name }); continue; }
+      out.push({ info, elm: JSON.parse(inc.elm), source: inc.source });
+    }
+    return { ok: out, failed };
+  }, [trans]);
+  // SPEC-DATA-REQUIREMENTS — `Library.dataRequirement` for the WHOLE CLOSURE, keyed by library.
+  //
+  // ENRICHMENT ONLY. What is read, and by which define, is derived from the ELM (`specRetrieves.ts`);
+  // the published resource supplies `mustSupport`, the element paths the logic touches, which nothing
+  // else knows. Per library because the resource is per library — and the closure, not just the root,
+  // because the root's copy stops at its own defines: a root that reads an encounter only through a
+  // helper library carries no row for it, though the measure plainly reads it.
+  //
+  // A library whose ingested resource has none still contributes its reads; only the mustSupport
+  // column is empty. Some ingested copies genuinely lack it (one version of a helper library may ship
+  // the resource while another does not), so this must degrade rather than fail.
+  const [dataReqs, setDataReqs] = useState<Map<string, DataRequirement[]>>(new Map());
+  // KNOWLEDGE-FAIL-LOUD — a library whose read failed is named by its reason, never shown as reading nothing.
+  const [dataReqsError, setDataReqsError] = useState<string | null>(null);
+  useEffect(() => {
+    const libraries = elmInfo ? [elmInfo.name, ...compiledIncludes.ok.map((i) => i.info.name)] : [];
+    if (libraries.length === 0) { setDataReqs(new Map()); setDataReqsError(null); return; }
+    let live = true;
+    const versionOf = (name: string) =>
+      name === elmInfo?.name ? elmInfo.version
+        : compiledIncludes.ok.find((i) => i.info.name === name)?.info.version ?? "";
+    // Each library settles on its own: one failed read must not discard the others' rows.
+    void Promise.all(libraries.map(async (name) => {
+      const version = versionOf(name);
+      if (!version) return { name, requirements: [] as DataRequirement[], error: null };
+      try {
+        return { name, requirements: await fetchDataRequirements(name, version, libLocation), error: null };
+      } catch (e) {
+        return { name, requirements: [] as DataRequirement[], error: e instanceof Error ? e.message : String(e) };
+      }
+    })).then((settled) => {
+      if (!live) return;
+      setDataReqs(new Map(settled.map((r) => [r.name, r.requirements] as const)));
+      setDataReqsError(settled.map((r) => r.error).find((e) => e !== null) ?? null);
+    });
+    return () => { live = false; };
+  }, [elmInfo, compiledIncludes, libLocation]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The read-only dependency view still wants name + source.
+  const resolvedIncludes = useMemo(
+    () => (trans?.includes ?? []).map((i) => ({ name: i.name, source: i.source })),
+    [trans],
+  );
+
+  // The ONE model of what this specification contains. Built once here and handed to BOTH Define-view
+  // surfaces, so the left nav and the Specification page can never disagree about which entries exist,
+  // how overloads collapse, what is eliminated, or WHAT ORDER THEY COME IN. "Show eliminated defines"
+  // and the catalogue's order are properties of the document (not of one pane), so their state lives
+  // here and each is applied once (SPEC-SHARED-ORDER).
+  const [showEliminated, setShowEliminated] = useState(false);
+  // SPEC-SHARED-ORDER — `declared` is the CQL's own statement order: opening on anything else would
+  // reorder the published document before the reader asked for it.
+  const [defineSort, setDefineSort] = useState<SpecSortKey>("declared");
+  // Per library: opening another resets them.
+  useEffect(() => { setShowEliminated(false); setDefineSort("declared"); }, [libKey]);
+  const specModel = useMemo<SpecModel | null>(() => {
+    if (!elmInfo || !trans?.elm) return null;
+    return buildSpecModel({
+      root: { info: elmInfo, elm: JSON.parse(trans.elm), source: pageSource },
+      includes: compiledIncludes.ok,
+      unresolved: compiledIncludes.failed,
+    });
+  }, [elmInfo, trans, pageSource, compiledIncludes]);
+  // Filtered, then ordered — ONE model, so everything derived below it (the page, the nav, the data
+  // requirements) reads the same catalogue in the same order.
+  const visibleSpec = useMemo(
+    () => (specModel ? sortSpecModel(filterSpecModel(specModel, showEliminated), defineSort) : null),
+    [specModel, showEliminated, defineSort],
+  );
+
+  // APP-PANE-STATE — normal / expanded / collapsed, per side pane. A preference, so localStorage
+  // rather than the URL (`model.ts` records why).
+  const [panes, setPanes] = useState<PaneState>(loadPanes);
+  useEffect(() => { savePanes(panes); }, [panes]);
+  const setPaneSize = useCallback((pane: keyof PaneState, size: PaneSize) => {
+    setPanes((p) => ({ ...p, [pane]: size }));
+  }, []);
+
+  // SPEC-DOCUMENT — the derived Specification: populations decomposed into Concepts and Rules, with
+  // everything shared hoisted into COMMON. Derived from the SAME model both surfaces render, so the
+  // document and the nav still cannot disagree (APP-SPEC-MODEL). Built off the UNFILTERED model:
+  // "show eliminated" governs the Definitions catalogue, and an eliminated define is by definition
+  // unreachable from a population, so it can never appear in a derived section anyway.
+  // SPEC-EXPLAIN-INPUTS — the server's resolved reference sets for this closure, as returned with the
+  // ELM they were derived from. Empty until the compile lands, which is the same state `elmByLibrary` is
+  // in, so nothing downstream needs a second "not ready yet".
+  const referenceSets = useMemo(() => trans?.referenceSets ?? [], [trans]);
+  const elmByLibrary = useMemo(() => {
+    const out = new Map<string, unknown>();
+    if (elmInfo && trans?.elm) out.set(elmInfo.name, JSON.parse(trans.elm));
+    for (const inc of compiledIncludes.ok) out.set(inc.info.name, inc.elm);
+    return out;
+  }, [elmInfo, trans, compiledIncludes]);
+  // APP-ASSISTANT — the drawer's open state. NOT in the URL and NOT persisted: a conversation is a
+  // session, not a place. `APP-PANE-STATE` persists the panes because a pane is a layout preference the
+  // reader wants back tomorrow; an open drawer restored on load would be a transcript with no
+  // conversation in it.
+  const [askOpen, setAskOpen] = useState(false);
+
+  /* APP-ASSISTANT — Control+` opens and closes the drawer. The binding and its reasoning live with
+   *  the drawer (`useAssistantShortcut`); what belongs here is the STATE it flips.
+   *
+   *  THE SAME ACT AS THE BAR BUTTON — one toggle, so the button's `aria-pressed` reports the keyboard's
+   *  result and the two cannot disagree about whether the drawer is open. The drawer follows the
+   *  selection (`askSelection`). */
+  const toggleAssistant = useCallback(() => setAskOpen((open) => !open), []);
+  useAssistantShortcut(Boolean(definition), toggleAssistant);
+
+  // APP-ASSISTANT-CONTEXT — the scope, resolved ONCE here and handed down, exactly as the workbench's
+  // is (`profileScope`). It PREFILLS tool arguments and is never read as ambient state: the drawer sends
+  // it explicitly, the endpoint puts it in the prompt as values, and every tool still takes its own
+  // arguments — which is what keeps the same tools usable by an agent that has no UI (`SVC-MCP-TOOLS`).
+  const askSelection = useMemo<AssistantSelection>(() => ({
+    resultSet: run?.resultSet,
+    library: definition?.name,
+    version: definition?.version,
+    location: libLocation ?? undefined,
+    // Only a DEFINE is a node the tools can address — a retrieve scopes the inspector but is not a
+    // `NodeAddress`, so sending one would prefill an argument no tool could use.
+    define: selected?.kind === "define" ? selected.name : undefined,
+    periodStart, periodEnd,
+    // The LABELS — what the screen calls those identifiers. Not tool arguments; the assistant writes
+    // with them so it does not say `HypertensionBPControl` at a clinician who calls it something else. Resolved here because this is where both are already
+    // known — the alternative is the assistant spending a tool round-trip on what is on the screen.
+    measureTitle: definition?.title ?? undefined,
+    environmentName: environment ?? undefined,
+  }), [definition, selected, environment, periodStart, periodEnd, run?.resultSet]);
+
+  const specDoc = useMemo(
+    () => (specModel ? buildSpecDocument(specModel, elmByLibrary, overlay) : null),
+    [specModel, elmByLibrary, overlay],
+  );
+
+  // SPEC-DATA-REQUIREMENTS — every read the VISIBLE logic performs. Built from `visibleSpec`, so
+  // ELIMINATION EXTENDS TO READS by construction: a define nothing reaches contributes no data
+  // requirement, which is what keeps a helper library's hundreds of published rows out of a short table.
+  //
+  // THE READS ARE THE SERVER'S ANSWER (`SPEC-EXPLAIN-INPUTS`): `referenceSets` rides back on the
+  // same `/api/translate` response as the ELM, so the model this renders and the reads resolved into it
+  // describe one compilation. What happens here is the INVERSION into per-read-with-call-sites plus the
+  // `mustSupport` join, neither of which is a fact about the CQL.
+  const retrieves = useMemo(
+    () => (visibleSpec ? buildRetrieves(visibleSpec, referenceSets, dataReqs) : []),
+    [visibleSpec, referenceSets, dataReqs],
+  );
+
+  // SPEC-POPULATION-CASCADE — the cohort each define is counted among, from placement and the declared
+  // scoring. One map for the request and the metric set, so a figure is named by the cohort it was
+  // counted in.
+  const metricCohorts = useMemo(
+    () => buildMetricCohorts(specDoc, overlay?.scoring ?? null), [specDoc, overlay]);
+  const metricDefines = useMemo(() => {
+    if (!specModel) return [];
+    // Every entry the document can render a figure for — populations and library entries alike, since
+    // the nav shows the same figure as the section it points at (`APP-NAV-METRIC`).
+    //
+    // FUNCTIONS ARE EXCLUDED HERE, once, rather than filtered at each surface. A function has no figure
+    // and never will: it is evaluated per call site with arguments, not once per subject, so there is no
+    // population it counts (`SPEC-METRIC`). The page already knew this and rendered no metric for one;
+    // the nav did not, so 52 `fn` rows carried subject counts for something that has no subjects. Not
+    // asking for the figure is the fix — a filter on each surface is two chances to disagree.
+    return [...specModel.populations, ...specModel.libraries.flatMap((l) => l.entries)]
+      .filter((e) => e.kind !== "function")
+      .map((e) => {
+        const { allOf, noneOf } = cohortOf(metricCohorts, e.library, e.name);
+        return { name: e.name, library: e.library, resultType: e.variants[0]?.returns ?? null,
+                 cohort: { allOf, noneOf } };
+      });
+  }, [specModel, metricCohorts]);
+  const readRequest = useMemo(
+    () => retrieves.map((r) => ({ key: r.key, type: r.type, profiles: r.profiles })), [retrieves]);
+  const flowGates = useMemo(
+    () => buildFlowRequest(specDoc, overlay?.scoring ?? null), [specDoc, overlay]);
+  // RUN-CLIENT-RESULT-SETS — every figure on the document arrives together from these exact pins.
+  const resultLibrary = definition?.name, resultVersion = definition?.version;
+  const derivations = useSelectionDerivations(
+    resultLibrary && resultVersion && runEnvironment && draft && run?.resultSet ? {
+      library: resultLibrary, version: resultVersion,
+      scope: { environment: runEnvironment, periodStart, periodEnd, draft, resultSet: run.resultSet,
+               warehouseId: chosenWarehouse },
+      defines: metricDefines, reads: readRequest, gates: flowGates, scoring: overlay?.scoring ?? null,
+    } : null);
+  // APP-ERROR-DISMISS — the failed read the reader closed. The hook returns one object per settled read,
+  // so comparing identity hides exactly that failure.
+  const [dismissedDerivations, setDismissedDerivations] = useState<typeof derivations | null>(null);
+  const metrics = useMemo(
+    () => buildMetricSet(derivations.metrics, overlay?.scoring ?? null, metricCohorts),
+    [derivations.metrics, overlay, metricCohorts]);
+  const readCounts = useMemo(() => derivations.reads
+    ? new Map(derivations.reads.reads.map((r) => [r.key, r.subjects])) : null, [derivations.reads]);
+  const flow = useMemo(() => buildFlow(computed ? derivations.flow : null), [derivations.flow, computed]);
+
+  // The mode gates what the document DISPLAYS: with no data source the published specification reads on
+  // its own, and every inline figure is ABSENT rather than each printing "not computed" — one statement
+  // of absence (the compute pill's own gray dot) instead of one per element, forty to a page.
+  const dispMetrics = computed ? metrics : null;
+  const dispFunnel = useMemo(() => metricFunnel(dispMetrics), [dispMetrics]);
+
+  // SPEC-DERIVED-APPENDIX — the terminology the VISIBLE logic names. Built from `visibleSpec`, so
+  // elimination reaches terminology by the same rule it reaches defines and reads.
+  const namedTerminology = useMemo(() => {
+    // SHOW ELIMINATED reveals everything the document holds back — and terminology is held back for
+    // TWO different reasons, only one of which is elimination. A value set referenced only by an
+    // unreachable define is hidden by reachability. One a helper library DECLARES and nothing references
+    // — its define reads a Patient element, not the value set — is never hidden by a reachability rule.
+    //
+    // Filtering on reference alone made the toggle reveal the first kind and not the second, which
+    // reads as the toggle being broken: the reader asked to see what was hidden and something stayed
+    // hidden. On, the filter is every DECLARATION; off, it is what live logic names.
+    if (showEliminated && specDoc) {
+      return {
+        valueSets: new Set(specDoc.appendix.valuesets.map((v) => `${v.library}::${v.name}`)),
+        codes: new Set(specDoc.appendix.codes.map((c) => `${c.library}::${c.name}`)),
+      };
+    }
+    return visibleSpec ? referencedTerminology(visibleSpec, referenceSets)
+      : { valueSets: new Set<string>(), codes: new Set<string>() };
+  }, [showEliminated, specDoc, visibleSpec, referenceSets]);
+
+  // APP-ASSISTANT-REFS — the reference lens, built HERE because two surfaces render references now:
+  // the document, and the assistant's answers in the drawer under it. It is the same hook the document
+  // calls with the same inputs (`specLens.ts`), so a define named in an answer resolves to the entry a
+  // define named in a sentence resolves to — one lens, one gesture, one set of verbs.
+  //
+  // Called UNCONDITIONALLY, before there is a model to resolve against, because that is what a hook
+  // requires. Nothing is lost by it: an absent model resolves nothing, and a reference that resolves to
+  // nothing renders as the words the assistant wrote, which is the degradation every binding in the
+  // document already follows.
+  const assistantLens = useSpecLens({
+    definitionId: definition?.id ?? "", spec: visibleSpec, doc: specDoc, metrics: dispMetrics,
+    live: computed, funnel: dispFunnel, profileScope, retrieves, namedTerminology,
+    readCounts: computed ? readCounts : null, parameters: citableParams(execParams),
+    selected, onSelect: selectInSpec, onNavigate: selectFromNav,
+  });
+
+  // The nav's section INVENTORIES, derived here rather than inside the pane so the pane takes two
+  // computed objects instead of the whole overlay. Both are contracts with the page: a nav row must
+  // never scroll nowhere, and must never carry a different number from the heading it scrolls to.
+  const overviewSections = useMemo(() => ({
+    intent: Boolean(overlay?.overview?.intent?.statement),
+    rationale: Boolean(overlay?.overview?.intent?.clinicalRationale),
+    recommendation: Boolean(overlay?.overview?.intent?.recommendation),
+    scope: Boolean(overlay?.overview?.scope?.inScope || overlay?.overview?.scope?.nonGoals?.length),
+    guidance: Boolean(overlay?.overview?.guidance),
+  }), [overlay]);
+
+  // SPEC-DERIVED-APPENDIX — the nav counts the DERIVED rows, the same ones the page renders.
+  const appendixSections = useMemo(() => {
+    if (!specDoc) return undefined;
+    return {
+      // Per RESOURCE, matching how the section is grouped — the nav points INTO the section, not
+      // merely at it, so each row has to name a heading that exists.
+      dataRequirements: [...retrieves.reduce((m, r) => m.set(r.type, (m.get(r.type) ?? 0) + 1),
+        new Map<string, number>())].map(([type, count]) => ({ type, count })),
+      // The COMPARED-AGAINST subset only: terminology that filters a read is stated with that read
+      // under Data requirements, so counting it here too would double it in the nav. The full
+      // registry, minus only what elimination removed.
+      valuesets: specDoc.appendix.valuesets.filter(
+        (v) => namedTerminology.valueSets.has(`${v.library}::${v.name}`)).length,
+      codes: specDoc.appendix.codes.filter(
+        (c) => namedTerminology.codes.has(`${c.library}::${c.name}`)).length,
+      parameters: specDoc.appendix.parameters.length,
+      // A row exists exactly when the licence section carries the heading it scrolls to.
+      notices: [
+        ...(overlay?.citations?.length ? [{ id: "mw-app-refs", label: "References" }] : []),
+        ...(overlay?.copyright ? [{ id: "mw-app-copyright", label: "Copyright" }] : []),
+        ...(overlay?.disclaimer ? [{ id: "mw-app-disclaimer", label: "Disclaimer" }] : []),
+      ],
+    };
+  }, [specDoc, retrieves, namedTerminology, overlay]);
+
+  // APP-URL-ROUTING — land the reader on a criterion: one arriving in the
+  // URL from outside (a pasted address, Back), or one the nav selected (`selectFromNav` clears the
+  // stamp so this fires). Placed after `specDoc` because it is the document's existence that decides
+  // whether the section is in the DOM yet: a pasted address resolves only once the compile and the
+  // overlay have landed, so the effect re-runs on `specDoc` rather than firing once into an empty
+  // article. Running AFTER the commit it is keyed on is the point: the reveals that expand a collapsed
+  // card, group or section for this selection are layout effects of that same commit, so the scroll a
+  // frame later always measures the expanded page. Selection made IN the spec is skipped —
+  // `selfSelected` matches then, and the reader is already there.
+  useEffect(() => {
+    if (view !== "define" || !specDoc) return;
+    if (!selectedToken || selectedToken === selfSelected.current) return;
+    selfSelected.current = selectedToken;
+    const frame = requestAnimationFrame(() => scrollToCrit(selectedToken));
+    return () => cancelAnimationFrame(frame);
+  }, [selectedToken, view, specDoc]);
+
+  // The same gate for a HEADING queued by `landOnAnchor` from another view — one frame after the
+  // Specification mounts, or the query runs against an article that is not there yet.
+  useEffect(() => {
+    if (view !== "define" || !specDoc || !pendingAnchor.current) return;
+    const id = pendingAnchor.current;
+    pendingAnchor.current = null;
+    const frame = requestAnimationFrame(
+      () => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    return () => cancelAnimationFrame(frame);
+  }, [view, specDoc]);
+
+  function navigateDep(name: string) {
+    setDep({ name, source: resolvedIncludes.find((i) => i.name === name)?.source ?? null });
+    setView("cql");
+  }
+
+  // DOC-SCOPE-OPEN — the open scope is the location the catalog lists (`?at=`); its libraries are the catalog.
+  const navScope = useMemo<NavScope | null>(() => (openAt && definition ? {
+    at: openAt, libraries: definitions, openId: definition.id,
+    onOpen: (id) => openArtifact(id, { view: "define" }),
+  } : null), [openAt, definition, definitions, openArtifact]);
+  // The compile of the open library failed.
+  const broken = !compiling && latest && !latest.result.ok ? latest : null;
+  const [dismissedCompile, setDismissedCompile] = useState<Compiled | null>(null);
+
+  // Content to render in the body — the chrome and toolbar render unconditionally.
+  // KNOWLEDGE-FAIL-LOUD — an outage and an empty catalogue are different states and say so. Only
+  // a catalogue that really came back empty says which tag declares a knowledge source.
+  const bodyContent = loadError && !definitions.length ? (
+    <div style={{ flex: 1, display: "grid", placeItems: "center" }}>
+      <div className="mw-empty" style={{ maxWidth: "52ch" }}>
+        <p>We're having trouble connecting. Refreshing your browser, or try again later.</p>
+        <p><span className="err">{loadError}</span></p>
+        {!loaded ? <p><span className="mw-spin" /> Retrying…</p> : null}
+      </div>
+    </div>
+  ) : !loaded ? (
+    <div style={{ flex: 1, display: "grid", placeItems: "center" }}><div className="mw-empty">Loading measures…</div></div>
+  ) : !definitions.length ? (
+    <div style={{ flex: 1, display: "grid", placeItems: "center" }}>
+      <div className="mw-empty" style={{ maxWidth: "44ch" }}>
+        {openAt?.startsWith("folder:")
+          ? <p>This folder holds no CQL.</p>
+          : <p>No measures found. No schema you can read is tagged <code>cql_databricks_knowledge</code>.</p>}
+      </div>
+    </div>
+  ) : null;
+
+  return (
+    <div className="mw" data-mw-theme={themeAttr(chrome.theme)}>
+      <div className="mw-app">
+
+        {/* VISUALIZER-TOP-BAR — ONE bar, three zones. The breadcrumb's tail is the artifact selector (which
+            is also the File surface, Navigator); the CENTRE carries the execution context passed below;
+            the right end holds the app's own toggles, which this screen does not supply.
+
+            APP-ONE-SURFACE — the centre holds no view bar at all.
+            With Validate in its own module and Analyze withdrawn there is one destination, and a switcher
+            between one place and itself is chrome a reader pays a glance for and gets nothing back from.
+            Execution sits in the middle of the bar; the compute pill is on the right beside controls
+            touched once a session. */}
+        {/* APP-ASSISTANT — `moduleTools` is the drawer's door. A toggle, so it shows its state
+            (`aria-pressed`): the same argument that keeps tour/Settings/appearance out of the
+            account menu. `Sparkle` because that is the assistant mark, and a reader should meet one mark
+            for one thing. Rendered only with a measure open:
+            the assistant's scope is the measure, and a door onto an empty room is not a door. */}
+        <TopBar {...chrome}
+          moduleTools={definition && (<>
+            {/* APP-LOGIC-VIEW — the library's whole CQL, read-only. */}
+            <button className="mw-icon-btn" aria-pressed={view === "cql" && !dep}
+              aria-label="CQL" title={view === "cql" ? "Back to the Specification" : "Show the CQL"}
+              onClick={() => { setDep(null); setView(view === "cql" ? "define" : "cql"); }}>
+              <ShowCql size={16} aria-hidden="true" />
+            </button>
+            <button className="mw-icon-btn" aria-pressed={askOpen}
+              aria-label="Assistant" title="Ask about this measure"
+              onClick={toggleAssistant}>
+              <Sparkle size={16} aria-hidden="true" />
+            </button>
+          </>)}
+          crumb={definition && (<>
+            <Navigator definition={definition} definitions={definitions}
+              onOpenDefinition={(id) => openArtifact(id, { view: "define" })}
+              dep={dep} onBack={() => { setDep(null); setView("define"); }}
+              /* DOC-OPEN-SAVE — a location lists its libraries; opening one from a folder sets the location. */
+              at={openAt}
+              onOpenAt={(at, id) => {
+                if (id) openArtifact(id, { view: "define" }, at);
+                else setParams({ at, open: null, crit: null });
+              }} />
+          </>)}
+          context={definition && <>
+            {/* Show the active Data Source name when the measure belongs to one. */}
+            {/* APP-EXEC-PARAMS — the execution parameters, dialled in the bar. They scope every count,
+                rate and funnel on the page, and a value a reader changes while reading is right here. */}
+            <ExecParamBar params={execParams} />
+            {/* APP-EXECUTION-PILL — the execution states: Data Source, Compute (the SQL warehouse) and
+                Updates (Manual or Automatic, APP-UPDATE-MODE). */}
+            {/* ONE progress figure, read once and given to both surfaces — the collapsed trigger's
+                hairline and the popover's badge bar. Derived twice, the pill could report a different
+                fraction from the badge it opens onto, which is the two-surfaces-disagreeing failure in
+                miniature. */}
+            <ComputeMenu mode={mode} running={running} compiling={compiling}
+              progress={running && runStage ? stageProgress(runStage) : null}
+              stageBadge={
+                <span className={"badge" + (computed ? "" : " static") + (running ? " running" : "")
+                  + (runStatus.kind === "failed" ? " failed" : "")}
+                  style={running && runStage ? { "--run-pct": `${stageProgress(runStage) * 100}%` } as React.CSSProperties : undefined}>
+                  <span className="d" />
+                  {running ? stageLabel(runStage ?? null) : runStatusWhen(runStatus) ? (
+                    <span className="tx"><span>{runStatusText(runStatus)}</span>
+                      <span className="when">{runStatusWhen(runStatus)}</span></span>
+                  ) : runStatusText(runStatus)}
+                </span>
+              }
+              environments={environments} environment={runEnvironment}
+              warehouses={warehouses} defaultWarehouseId={defaultWarehouseId} warehouseId={warehouseId}
+              warehouseError={warehouseError}
+              updateMode={updateMode}
+              onModeChange={() => { setComputing(false); setMode("static"); }}
+              onEnvironmentChange={(name) => { setEnvironment(name); setComputing(true); }}
+              onWarehouseChange={(id) => setWarehouseId(id === defaultWarehouseId ? null : id)}
+              onUpdateModeChange={setUpdateMode}
+              runDisabled={running || compiling || !source || !runEnvironment}
+              onRefresh={() => { if (runEnvironment) doRunSource(source, runEnvironment, "refresh"); }} />
+          </>} />
+
+        {/* Loading / empty body — shown while definitions load or when none exist. */}
+        {bodyContent}
+
+        {/* definition-dependent content: error banner, body, inspector */}
+        {definition ? <>
+          {/* APP-ERROR-DISMISS — closing hides this failed read; a new one is a new object and shows. */}
+          {derivations.error && derivations !== dismissedDerivations && (
+            <ErrorBanner message={derivations.error} onDismiss={() => setDismissedDerivations(derivations)} />
+          )}
+          {/* The CQL does not compile, so there is no page to read; the CQL view lists the same problems. */}
+          {broken && view === "define" && !dep && broken !== dismissedCompile && (
+            <ErrorBanner message="The CQL does not compile."
+              detail={broken.result.diagnostics.join("\n")} collapsible onDismiss={() => setDismissedCompile(broken)} />
+          )}
+          {/* Run error banner — subtle, dismissible, collapsible. Keyed by the error, so a new failure opens
+              collapsed. */}
+          {runError && (
+            <ErrorBanner key={runError} message={runError.split("\n")[0]!}
+              detail={runError.includes("\n") ? runError : null} collapsible onDismiss={() => setRunError(null)} />
+          )}
+
+          {/* body */}
+          <div className="mw-body" data-nav={panes.nav} data-wb={panes.workbench}>
+            <NavPane
+              dep={dep} definition={definition} source={source}
+              selected={selected} onSelectDefine={selectFromNav} onAnchor={landOnAnchor}
+              specModel={specModel} visibleSpec={visibleSpec} specDoc={specDoc} retrieves={retrieves}
+              overviewSections={overviewSections} appendixSections={appendixSections}
+              metrics={dispMetrics}
+              showEliminated={showEliminated} onShowEliminatedChange={setShowEliminated}
+              defineSort={defineSort} onDefineSortChange={setDefineSort}
+              navTab={navTab} onNavTab={(t) => setParams({ nav: t === "outline" ? null : t }, { replace: true })}
+              size={panes.nav} onSize={(s) => setPaneSize("nav", s)}
+              scope={navScope}
+            />
+
+            <main className="mw-doc">
+              <div className={"mw-doc-inner" + (!dep && view === "define" ? " read" : "")}>
+                {dep ? (
+                  <>
+                    <div className="mw-dep-ribbon"><span className="ro">read-only dependency</span>
+                      <span>Viewing <b>{dep.name}</b>, included by {definition.title ?? definition.name}.</span></div>
+                    <div className="mw-embed">
+                      <div className="mw-embed-bar"><span className="fn">{dep.name}.cql</span><span className="st">included library</span></div>
+                      {dep.source
+                        ? <CqlCode className="mw-spec-logic mw-embed-src" source={dep.source} />
+                        : <div className="mw-empty">Source for <b>{dep.name}</b> isn’t in the registry yet.</div>}
+                    </div>
+                  </>
+                ) : view === "define" ? (
+                  sourceLoading ? (
+                    <div className="mw-empty"><span className="mw-spin" /> Loading source…</div>
+                  ) : sourceError ? (
+                    <div className="mw-empty"><span className="err">{sourceError}</span></div>
+                  ) : elmInfo && visibleSpec && specDoc ? (
+                    <MeasureNarrative definition={definition} metrics={dispMetrics} live={computed}
+                      readCounts={computed ? readCounts : null}
+                      funnel={dispFunnel}
+                      selected={selected} onSelect={selectInSpec} onNavigate={selectFromNav}
+                      onRunCell={runCell}
+                      results={computed ? (run?.results ?? null) : null}
+                      spec={visibleSpec} elmInfo={elmInfo}
+                      overlay={overlay} doc={specDoc}
+                      retrieves={retrieves} dataRequirementsError={dataReqsError} namedTerminology={namedTerminology}
+                      parameters={citableParams(execParams)}
+                      /* SPEC-REF-LENS — the same scope the inspector pane resolves, so a define popped from
+                         a sentence and the same define pinned in the pane profile one evaluation. */
+                      profileScope={profileScope} />
+                  ) : <div className="mw-empty">{compiling ? <><span className="mw-spin" /> Compiling…</> : broken ? "The CQL does not compile." : "Waiting for source…"}</div>
+                ) : view === "cql" ? (
+                  /* APP-LOGIC-VIEW — the whole library's CQL, read-only, with its compile problems. */
+                  sourceLoading ? <div className="mw-empty"><span className="mw-spin" /> Loading source…</div>
+                  : sourceError ? <div className="mw-empty"><span className="err">{sourceError}</span></div>
+                  : (
+                    <div className="mw-embed">
+                      <div className="mw-embed-bar">
+                        <span className="fn">{definition.name}-{definition.version}.cql</span>
+                        <span className="at" title={definition.location}>{definition.location.replace(/^(store|folder):/, "")}</span>
+                        <span className="st">{compiling ? "Compiling…" : latest?.result.ok ? "Compiles" : latest ? `${latest.result.diagnostics.length} problem${latest.result.diagnostics.length === 1 ? "" : "s"}` : ""}</span>
+                      </div>
+                      <CqlCode className="mw-spec-logic mw-embed-src" source={source} />
+                      {latest && !latest.result.ok && latest.result.diagnostics.length > 0 && (
+                        <ul className="mw-cql-diags" aria-label="Problems">
+                          {latest.result.diagnostics.map((d, i) => <li key={i}>{d}</li>)}
+                        </ul>
+                      )}
+                    </div>
+                  )
+                ) : null}
+              </div>
+            </main>
+
+            {/* APP-WORKBENCH — the right pane. Selection SCOPES it; it does not mirror the
+                Specification, which already renders everything an inspector would have repeated. */}
+            <Workbench definition={definition} spec={specModel} doc={specDoc}
+              selected={selected} onSelect={setSelected} onNavigate={selectFromNav}
+              retrieves={retrieves}
+              metrics={dispMetrics} live={computed}
+              scope={profileScope}
+              funnel={dispFunnel}
+              size={panes.workbench} onSize={(s) => setPaneSize("workbench", s)}
+              referenceSets={referenceSets} />
+
+            {/* APP-ASSISTANT — the conversation. A SIBLING of the three panes, sharing the reading
+                column's grid cell so it overlays the document rather than resizing it
+                (`APP-STABLE-LAYOUT`); the CSS carries why that beats a fourth track. */}
+            <AssistantDrawer open={askOpen} onClose={() => setAskOpen(false)}
+              selection={askSelection}
+              /* APP-ASSISTANT-REFS — what an answer's inline references resolve against, and the
+                 funnel a `cql-databricks:funnel` artifact renders. The SAME bundle the document resolves
+                 through, so the two surfaces cannot disagree about what a reference means. */
+              lens={assistantLens} funnel={dispFunnel} />
+
+          </div>
+        </> : null}
+      </div>
+    </div>
+  );
+}

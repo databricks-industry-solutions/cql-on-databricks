@@ -9,7 +9,7 @@ description: "The prose contract for explaining a clinical quality measure to a 
   This file is a RUNTIME ASSET, not documentation. The generation path loads it verbatim as the
   instruction for every narration it produces, so editing it changes what the product writes. It is
   the single source of the voice: the same contract governs the hand-authored instances under
-  `cql_databricks_designer/specifications/` and the generated overlays that will replace them, because a
+  `cql_databricks_visualizer/specifications/` and the generated overlays that will replace them, because a
   document whose voice changes with its author is not one document.
 
   Vocabulary and device provenance: doc/narrative-tags.md sections 3 and 6.
@@ -301,7 +301,7 @@ measure that uses it, that is a sign the narration belongs in the measure, not h
 
 ## What the schema will and will not accept
 
-`designer/server/src/cql_databricks_designer/schema/specification.xsd` is the normative contract (`SPEC-XSD`) — read it, do not guess.
+`visualizer/server/src/cql_databricks_visualizer/schema/specification.xsd` is the normative contract (`SPEC-XSD`) — read it, do not guess.
 Every element and attribute below is defined there with its own documentation:
 
 - `Overview` — `Intent/Statement`, `Intent/ClinicalRationale`, `Intent/Recommendation`,

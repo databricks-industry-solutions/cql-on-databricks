@@ -52,7 +52,7 @@ flowchart LR
 | Calculate measure populations over everyone, and keep the results as tables | Available |
 | Dashboards, alerts and pipelines on the results | Available. Results are ordinary Delta tables |
 | Ask questions about results from Genie or any MCP client | Available. Read-only MCP tools ([agent](agent/README.md)) |
-| Read a measure as a document, run it, and trace a count down to one patient | Available ([Designer](designer/README.md)) |
+| Read a measure as a document, run it, and trace a count down to one patient | Available ([Visualizer](visualizer/README.md)) |
 | Find each patient's open care gap, with the evidence, from the measure's own definitions | Planned (`AGENT-CARE-GAPS`) |
 | Care-management cohorts, model features, payment-integrity rules | Build on the result tables. Not separate features |
 
@@ -89,7 +89,7 @@ populations of more than a million patients and completed in minutes.
 | [Python client](compiler/client/README.md) (`cql-databricks`) | Run CQL from a notebook or Job and get a DataFrame back |
 | [Durable calculations](compiler/client/docs/calculation-architecture.md) | Compute the defines you ask for, and what they depend on, into Delta tables you own, with reuse |
 | [Compiler service](compiler/README.md) | Compiles CQL to run on Spark. Stateless; stores nothing |
-| [Designer](designer/README.md) | An App to read, run and review a measure |
+| [Visualizer](visualizer/README.md) | An App to read, run and review a measure |
 | [Agent](agent/README.md) | MCP tools and skills over the results |
 | [Loader](loader/README.md) | Imports FHIR content, and generates synthetic patients |
 
@@ -105,7 +105,7 @@ cql('define "Two": 2 + 2').exec("Two").display()
 ```
 
 [docs/getting-started.md](docs/getting-started.md) has a path for each kind of user: business users in a
-notebook, Genie One or the Designer; named environments such as PROD and UAT; engineers bringing their own data;
+notebook, Genie One or the Visualizer; named environments such as PROD and UAT; engineers bringing their own data;
 and contributors building locally. [docs/concepts.md](docs/concepts.md) explains environments, resolvers, the
 data contract and results, and [docs/usage-scenarios.md](docs/usage-scenarios.md) what people use it for.
 
@@ -129,7 +129,7 @@ Spark server, and the build checks it (`./gradlew checkNeutrality`).
 | Next | A synthetic demo population as a free Marketplace listing (`DATA-SYNTH-MARKETPLACE`). Care-gap agents: CQL probes derived from a measure's own logic explain each failure, computed in bulk, as the caller (`AGENT-CARE-GAPS`) |
 | Next | Genie One integration: ask a population question from Genie One, and the agent's research tools answer it as the signed-in user (`AGENT-RESEARCH-TOOLS`, `DEPLOY-AGENT-REGISTRATION`). More agentic features: CQL and measurement packaged as composable agents for Genie, custom apps and third-party systems (`SVC-AGENTS`) |
 | Through 2026 | The remaining upstream operator tests, and a published CQL support table |
-| Later | Scale acceptance for durable calculations (`RUN-CLIENT-DURABLE`). Natural-language authoring in the Designer (`APP-CREATE-NL`) |
+| Later | Scale acceptance for durable calculations (`RUN-CLIENT-DURABLE`) |
 
 
 ## Repository layout
@@ -141,7 +141,7 @@ Each feature has a `README.md` in its folder.
 | [Compiler](compiler/README.md) | `compiler/{core,service,server,runtime}` | CQL to Spark, the compile service and its App, the runtime functions |
 | [Client](compiler/client/README.md) | `compiler/client` | The `cql-databricks` Python package. Includes Data Bindings and durable calculations |
 | Conformance | `compiler/conformance`, `compiler/cqf` | Measure corpus, test patients, expected results, the reference engine |
-| [Designer](designer/README.md) | `designer/`, `designer/server/` | An App to read, edit and run measures |
+| [Visualizer](visualizer/README.md) | `visualizer/`, `visualizer/server/` | An App to read, edit and run measures |
 | [Agent](agent/README.md) | `agent/` | MCP tools and skills |
 | [Loader](loader/README.md) | `loader/{synthesizer,scripts}` | Synthetic patients, and landing them as a data source |
 | [Common](common/README.md) | `common/` | The shared server library |

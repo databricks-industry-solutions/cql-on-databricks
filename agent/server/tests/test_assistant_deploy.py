@@ -29,7 +29,7 @@ def _repo_root() -> Path:
 
 _REPO_ROOT = _repo_root()
 _BUNDLE = yaml.safe_load((_REPO_ROOT / "databricks.yml").read_text())
-_APP_YAML = yaml.safe_load((_REPO_ROOT / "designer" / "server" / "deploy" / "app.yaml").read_text())
+_APP_YAML = yaml.safe_load((_REPO_ROOT / "visualizer" / "server" / "deploy" / "app.yaml").read_text())
 
 #: The resource key this App does not declare. Kept as a name so the assertions read as one story.
 _RESOURCE = "assistant_model"
@@ -51,13 +51,13 @@ def _env(name: str) -> dict | None:
 
 
 def test_the_model_call_is_scoped_to_the_user_and_not_granted_to_the_app():
-    app = _BUNDLE["resources"]["apps"]["cql_databricks_designer"]
+    app = _BUNDLE["resources"]["apps"]["cql_databricks_visualizer"]
     assert _SCOPE in app["user_api_scopes"], (
-        f"the Designer App must declare `{_SCOPE}` (SEC-OBO): the forwarded user token is what the "
+        f"the Visualizer App must declare `{_SCOPE}` (SEC-OBO): the forwarded user token is what the "
         "assistant's FM call authenticates with, and a scope the App does not declare is one the "
         "platform will not forward — every question 403s in the deployed App while local dev, where "
         "the loop is already the developer, keeps working")
-    assert _RESOURCE not in _app_resources("cql_databricks_designer"), (
+    assert _RESOURCE not in _app_resources("cql_databricks_visualizer"), (
         "the App must NOT hold CAN_QUERY on the endpoint any more: the call runs as the reader, so a "
         "grant here is an authority nothing uses — the ambient authority SEC-OBO gives up on purpose")
 
@@ -133,8 +133,8 @@ def test_the_mcp_app_reaches_no_model_endpoint_at_all():
     assert _SCOPE not in _BUNDLE["resources"]["apps"]["cql_databricks_agent"]["user_api_scopes"]
 
 
-def test_only_the_designer_reaches_the_model():
-    """APP-PER-FEATURE — the drawer is the Designer's; the compiler App runs no model loop and takes no user scope."""
+def test_only_the_visualizer_reaches_the_model():
+    """APP-PER-FEATURE — the drawer is the Visualizer's; the compiler App runs no model loop and takes no user scope."""
     assert "user_api_scopes" not in _BUNDLE["resources"]["apps"]["cql_databricks_compiler"]
     # EVALUATOR-RETIRE — no evaluator or point App.
     assert not {"cql_databricks_evaluator", "cql_databricks_point"} & set(_BUNDLE["resources"]["apps"])
@@ -142,7 +142,7 @@ def test_only_the_designer_reaches_the_model():
 
 def test_each_feature_app_grants_its_users_can_use():
     """APP-PER-FEATURE, APP-TO-APP-OBO — a user reached through another App is reached as themselves."""
-    for key in ("cql_databricks_designer", "cql_databricks_agent"):
+    for key in ("cql_databricks_visualizer", "cql_databricks_agent"):
         perms = _BUNDLE["resources"]["apps"][key].get("permissions", [])
         assert {"level": "CAN_USE", "group_name": "${var.app_users_group}"} in perms, key
     assert "app_users_group" in (_REPO_ROOT / "scripts" / "deploy" / "deploy.sh").read_text()
@@ -150,11 +150,11 @@ def test_each_feature_app_grants_its_users_can_use():
 
 def test_feature_apps_find_each_other_by_name():
     """APP-PER-FEATURE — `valueFrom` an `app` resource is that App's NAME; config.py reads its URL."""
-    designer = {e["name"]: e for e in _APP_YAML["env"]}
-    # EVALUATOR-REMOVE — no evaluator App to find: the Designer serves its routes itself.
-    assert "CQL_EVALUATOR_APP" not in designer
-    assert "evaluator" not in _app_resources("cql_databricks_designer")
-    for key, path in (("cql_databricks_designer", "designer/server/deploy/app.yaml"),
+    visualizer = {e["name"]: e for e in _APP_YAML["env"]}
+    # EVALUATOR-REMOVE — no evaluator App to find: the Visualizer serves its routes itself.
+    assert "CQL_EVALUATOR_APP" not in visualizer
+    assert "evaluator" not in _app_resources("cql_databricks_visualizer")
+    for key, path in (("cql_databricks_visualizer", "visualizer/server/deploy/app.yaml"),
                       ("cql_databricks_agent", "agent/server/deploy/app.yaml")):
         env = {e["name"]: e for e in yaml.safe_load((_REPO_ROOT / path).read_text())["env"]}
         assert env["CQL_COMPILER_APP"].get("valueFrom") == "compiler", path

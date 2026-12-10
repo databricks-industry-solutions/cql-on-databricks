@@ -3,7 +3,7 @@
 #
 # `mcp.py` publishes every tool and the skill pair on a FastMCP server, `app.py` is the App that serves it at
 # `/mcp`, `wiring.py` binds the service's seams to the signed-in user's session, `registry.py` takes the tools
-# another feature contributes, and `ask.py` is the Designer drawer's tool loop over the same server.
+# another feature contributes, and `ask.py` is the Visualizer drawer's tool loop over the same server.
 [build-system]
 requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"

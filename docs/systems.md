@@ -9,7 +9,7 @@ does. No feature builds its own store for it.
 ```mermaid
 flowchart TD
   subgraph APPS["Apps"]
-    DESIGNER["Designer"]
+    VISUALIZER["Visualizer"]
     AGENT["Agent"]
   end
   subgraph FOUNDATION["Foundation"]
@@ -19,8 +19,8 @@ flowchart TD
   LOADER["Loader"]
   LAKE[("Unity Catalog and Delta")]
 
-  DESIGNER --> AGENT
-  DESIGNER --> CLIENT
+  VISUALIZER --> AGENT
+  VISUALIZER --> CLIENT
   AGENT --> CLIENT
   CLIENT --> COMPILER
   CLIENT --> LAKE
@@ -74,7 +74,7 @@ An arrow means "depends on".
     predicate and the explain, flow, strata and metrics derivations (`cql_databricks.result.insights`). The
     expiry of private results that the maintenance Job runs (`RUN-CLIENT-MAINTENANCE`).
 - **Doesn't own:** writing FHIR data, content or value sets (loader), value-set expansion (done upstream),
-  rendering (designer), the Jobs and principals the deploy creates (`DEPLOY-OWNS-PRINCIPALS`), publishing
+  rendering (visualizer), the Jobs and principals the deploy creates (`DEPLOY-OWNS-PRINCIPALS`), publishing
   shared results (the implementer's, `RUN-CLIENT-PUBLISHED`). It has no Lakebase state.
 - **Interface:** the `cql_databricks.compiler`, `cql_databricks.resolvers`, `cql_databricks.data_bindings` and
   `cql_databricks.result` packages. A result's UC tags are the contract another client discovers and reuses it by.
@@ -85,15 +85,15 @@ An arrow means "depends on".
 
 - **Owns:** the tools over the client's results and data bindings (`service`), the MCP surface, a tool registry
   and the MCP App (`server`), and the skills the server serves and the deploy publishes (`skills`).
-- **Doesn't own:** the Specification tools. The Designer registers those.
+- **Doesn't own:** the Specification tools. The Visualizer registers those.
 - **Interface:** MCP.
 
-## designer
+## visualizer
 
-`designer/`, `designer/server/`.
+`visualizer/`, `visualizer/server/`.
 
-- **Owns:** the Specification document (narrative, provenance, lenses, outline), the authoring
-  experience, the run log and its assistant.
+- **Owns:** the Specification document (narrative, provenance, lenses, outline), opening and running a
+  library without editing it (`APP-READ-ONLY`), the run log and its assistant.
 - **Doesn't own:** running measures or deriving results. It calls the client, as the signed-in user, like
   any other caller (`SEC-OBO`).
 - **Interface:** an App.
@@ -103,7 +103,7 @@ An arrow means "depends on".
 | App | Feature |
 |---|---|
 | `cql-databricks-compiler` | compiler |
-| `cql-databricks-designer` | designer |
+| `cql-databricks-visualizer` | visualizer |
 | `mcp-cql-databricks` | agent |
 
 The Apps find each other by name (`SVC-APP-TOPOLOGY`). None of them uses Lakebase.
@@ -129,5 +129,5 @@ The client's mode is fixed when you construct it. It never switches per call (`B
 6. Contracts customers implement, the data contract (the per-type views returning a `resource` struct)
    and the change log, are versioned on purpose (`DATA-CONTRACT`).
 
-Known crossings: the agent reads result tables through the client's reader (`agent/wiring.py`). The Designer and agent servers import `cql_databricks_common`. A dependency check
+Known crossings: the agent reads result tables through the client's reader (`agent/wiring.py`). The Visualizer and agent servers import `cql_databricks_common`. A dependency check
 (`CHECK-FEATURE-DEPS`) is not built yet.

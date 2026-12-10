@@ -8,8 +8,8 @@ it does not need and should not expose.
 ``mcp-`` for AI Playground to recognize it. Only the deployed `name:` in `databricks.yml` carries the
 platform's prefix (`ACC-BRAND-NAMING`).
 
-**It serves the agent's own tools only.** The Designer's ``get_specification`` is served where the
-Designer is, in its assistant drawer; the agent may not import the Designer (`DEC-AGENT-DESIGNER-CYCLE`),
+**It serves the agent's own tools only.** The Visualizer's ``get_specification`` is served where the
+Visualizer is, in its assistant drawer; the agent may not import the Visualizer (`DEC-AGENT-VISUALIZER-CYCLE`),
 so this App does not have it, and its standing instructions do not name it.
 
 Run: ``python -m cql_databricks.agent.server.app`` (the App's `app.yaml` command).

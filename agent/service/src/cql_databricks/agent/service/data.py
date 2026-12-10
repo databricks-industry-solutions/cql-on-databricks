@@ -56,8 +56,8 @@ class ReadOnlyViolation(ValueError):
 
 
 # ---------------------------------------------------------------------------
-# 1. get_specification — CONTRIBUTED by the designer (AGENT-TOOL-REGISTRY), not defined here: the
-#    Specification is the designer's, and the agent may not import it (DEC-AGENT-DESIGNER-CYCLE).
+# 1. get_specification — CONTRIBUTED by the visualizer (AGENT-TOOL-REGISTRY), not defined here: the
+#    Specification is the visualizer's, and the agent may not import it (DEC-AGENT-VISUALIZER-CYCLE).
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------

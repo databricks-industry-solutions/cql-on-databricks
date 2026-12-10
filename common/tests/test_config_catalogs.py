@@ -14,7 +14,7 @@ def _clean_env(monkeypatch):
     """No catalog var is set unless a test sets it (a developer's shell exports them)."""
     monkeypatch.delenv("UC_CATALOG", raising=False)
     monkeypatch.delenv("CQL_RUNTIME_CATALOG", raising=False)
-    monkeypatch.delenv("CQL_DESIGNER_CATALOG", raising=False)
+    monkeypatch.delenv("CQL_VISUALIZER_CATALOG", raising=False)
 
 
 def test_runtime_catalog_still_tracks_the_product_catalog(monkeypatch):
@@ -27,8 +27,8 @@ def test_runtime_catalog_still_tracks_the_product_catalog(monkeypatch):
 def test_the_run_log_catalog_follows_the_product_catalog_unless_set(monkeypatch):
     """APP-RUN-LOG, DEC-RUN-LOG-LOCATION — the shared log is not private data, so it may sit in uc_catalog."""
     with pytest.raises(RuntimeError, match="UC_CATALOG"):
-        config.designer_catalog()
+        config.visualizer_catalog()
     monkeypatch.setenv("UC_CATALOG", "synthetic_product")
-    assert config.designer_catalog() == "synthetic_product"
-    monkeypatch.setenv("CQL_DESIGNER_CATALOG", "synthetic_shared")
-    assert config.designer_catalog() == "synthetic_shared"
+    assert config.visualizer_catalog() == "synthetic_product"
+    monkeypatch.setenv("CQL_VISUALIZER_CATALOG", "synthetic_shared")
+    assert config.visualizer_catalog() == "synthetic_shared"

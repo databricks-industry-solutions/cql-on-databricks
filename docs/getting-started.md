@@ -53,15 +53,15 @@ the MCP Service as a connector in Genie One ([deploy guide](deploy.md#the-agent-
 question. The tools find the definition, reuse a saved result if one exists, and show you the CQL they ran
 ([agent](../agent/README.md)).
 
-**In the Designer.** Open the Designer App. The default environment is preselected. Open a measure to read it as
-a document, run it, and trace a count down to one patient ([Designer](../designer/README.md)).
+**In the Visualizer.** Open the Visualizer App. The default environment is preselected. Open a measure to read it as
+a document, run it, and trace a count down to one patient ([Visualizer](../visualizer/README.md)).
 
 ## Work in a named environment
 
 Some organizations keep formal environments, each a catalog: for example `prod`, `uat` and `demo`. You see only the
 ones your grants let you see.
 
-- **Designer:** pick the environment in the picker. Runs, results and the assistant drawer all use it
+- **Visualizer:** pick the environment in the picker. Runs, results and the assistant drawer all use it
   (`DOC-ENVIRONMENT-PICKER`).
 - **Notebook or Job:** name it, or set `CQL_DATABRICKS_ENVIRONMENT`.
 
@@ -95,7 +95,7 @@ reads a path your view leaves out, the compile fails and names it.
    use_resolvers(data=TableDataResolver({"Patient": "acme.fhir.patient", "Encounter": "acme.fhir.encounter"}))
    ```
 
-2. **Make it an environment for other people.** The Designer and Genie One see environments only. Create a catalog
+2. **Make it an environment for other people.** The Visualizer and Genie One see environments only. Create a catalog
    with the standard schemas, put one view per type in its `data` schema, and load its `knowledge`. If your tables
    already hold one FHIR type each, `publish_data_source()` writes the views
    ([client README](../compiler/client/README.md#publish-data-into-an-environment)). A project admin sets the

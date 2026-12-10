@@ -1,6 +1,6 @@
-"""AGENT-TOOL-REGISTRY, DEC-AGENT-DESIGNER-CYCLE — tools another feature contributes to the agent.
+"""AGENT-TOOL-REGISTRY, DEC-AGENT-VISUALIZER-CYCLE — tools another feature contributes to the agent.
 
-The agent owns the tool surface and the loop; a feature ABOVE it in the dependency order (the designer)
+The agent owns the tool surface and the loop; a feature ABOVE it in the dependency order (the visualizer)
 contributes the tools only it can answer, by registering them here. The agent never imports that
 feature: the edge points one way, from the contributor to the agent (`docs/systems.md`).
 

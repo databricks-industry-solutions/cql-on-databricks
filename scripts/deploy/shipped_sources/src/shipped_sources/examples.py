@@ -22,7 +22,7 @@ reads files instead of tables (:func:`volume_files`, :func:`sync_volume`): ``dat
 ``knowledge/files/valuesets/<name>.json`` (one FHIR ``ValueSet`` per file, its codes as its expansion) and
 ``knowledge/files/libraries/<Library>.cql``.
 
-The Designer catalog and ``cql(library=...)`` find the measures there by name (``BIND-PUBLISHED-VIEW``).
+The Visualizer catalog and ``cql(library=...)`` find the measures there by name (``BIND-PUBLISHED-VIEW``).
 """
 from __future__ import annotations
 

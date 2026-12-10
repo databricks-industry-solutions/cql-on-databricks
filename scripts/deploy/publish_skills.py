@@ -20,7 +20,7 @@ example notebooks.
 Every skill is read through the agent's skills package (`SVC-MCP-SKILLS`), the same file the agent serves through
 ``get_skill``, so the two cannot drift. A skill holds no deployment value, because the agent serves the same file
 verbatim (`CONTENT-IMPORT-SKILL`). `clinical-explain` is not published: it is the
-Designer's narration contract.
+Visualizer's narration contract.
 
     DATABRICKS_CONFIG_PROFILE=<profile> python scripts/deploy/publish_skills.py --schema <catalog.schema> \\
         --users-group <account group> --workspace-users-group <group>

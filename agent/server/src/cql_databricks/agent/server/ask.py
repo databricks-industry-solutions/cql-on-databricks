@@ -225,7 +225,7 @@ def tool_definitions(server: FastMCP) -> list[dict[str, Any]]:
 #: APP-ASSISTANT-MARKDOWN — what the DRAWER renders, told to the model that writes into it.
 #:
 #: **It lives here and NOT in `ANSWERING_INSTRUCTIONS`, which is the whole point.** That module is the
-#: guidance both clients answer from — the Designer's drawer and the external agent over MCP — and it holds
+#: guidance both clients answer from — the Visualizer's drawer and the external agent over MCP — and it holds
 #: only what is true of the TOOLS (`SVC-MCP-SKILLS`). This is true of one client's RENDERER: the set
 #: below is exactly what `markdown.tsx` parses, and telling an external agent that its own chat surface
 #: cannot show a heading would be a fact about our React component stated as though it were a fact
@@ -381,7 +381,7 @@ def ask_events(question: str, *, server: FastMCP, selection: Selection | None = 
     ``endpoint`` are injected for the reason the warehouse is in the service's `data.py`: testable against a fake
     completion rather than a workspace and a metered model.
 
-    ``environment`` is the one the Designer has picked (`DOC-ENVIRONMENT-PICKER`); every tool runs in it, and None
+    ``environment`` is the one the Visualizer has picked (`DOC-ENVIRONMENT-PICKER`); every tool runs in it, and None
     runs them in the default (`AGENT-DEFAULT-ENVIRONMENT`). The model never sees it as an argument.
     """
     client = client or serving_client()

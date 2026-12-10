@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Run CQL on Databricks locally — the Apps the Designer uses (SVC-APP-TOPOLOGY, APP-PER-FEATURE):
+# Run CQL on Databricks locally — the Apps the Visualizer uses (SVC-APP-TOPOLOGY, APP-PER-FEATURE):
 #   1. CQL Compiler Service  (JVM, :8080)    — translates CQL to ELM/SQL
 #   2. agent MCP server      (Python, :3002) — the agent's tools at /mcp
-#   3. Designer + SPA        (Python, :3000) — serves the UI + /api; runs calculations on the SQL warehouse
+#   3. Visualizer + SPA        (Python, :3000) — serves the UI + /api; runs calculations on the SQL warehouse
 #   4. Vite dev server       (:5173)         — HMR + proxy to :3000 (dev mode only, --dev flag)
 # The evaluator's point App is not started: nothing here calls it (`./gradlew :evaluator:service:run` runs it).
 #
@@ -17,7 +17,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 venv_py="$here/.venv/bin/python"
-designer="$here/designer"
+visualizer="$here/visualizer"
 compiler="$here/compiler/server"
 
 dev=false; skip_build=false
@@ -49,7 +49,7 @@ if ! $skip_build; then
 
   if ! $dev; then
     echo "==> building CQL on Databricks SPA (npm run ui:build)…"
-    ( cd "$designer" && npm install --silent && npm run ui:build )
+    ( cd "$visualizer" && npm install --silent && npm run ui:build )
   fi
 fi
 
@@ -59,8 +59,8 @@ if [ ! -x "$compiler_bin" ]; then
   echo "ERROR: Compiler not built. Run: ./gradlew :compiler:server:installDist" >&2
   exit 1
 fi
-if ! $dev && [ ! -d "$designer/dist" ]; then
-  echo "ERROR: SPA not built. Run: cd designer && npm run ui:build" >&2
+if ! $dev && [ ! -d "$visualizer/dist" ]; then
+  echo "ERROR: SPA not built. Run: cd visualizer && npm run ui:build" >&2
   exit 1
 fi
 
@@ -73,24 +73,24 @@ echo "==> starting Compiler Service on :8080…"
 PORT=8080 "$compiler_bin" &
 pids+=($!)
 
-# ── 4. Start the agent (:3002) and the Designer (:3000) ──────────────────────
+# ── 4. Start the agent (:3002) and the Visualizer (:3000) ──────────────────────
 echo "==> starting the agent's MCP server on :3002…"
 PORT=3002 "$venv_py" -m cql_databricks.agent.server.app &
 pids+=($!)
 
-echo "==> starting the Designer on :3000…"
-PORT=3000 "$venv_py" -m cql_databricks_designer &
+echo "==> starting the Visualizer on :3000…"
+PORT=3000 "$venv_py" -m cql_databricks_visualizer &
 pids+=($!)
 
 # ── 5. Wait for the backends, then start Vite (--dev) or open browser ──────────
 # The backends must be accepting connections BEFORE Vite starts, otherwise the SPA
 # loads instantly and its /api calls hit ETIMEDOUT while uvicorn is still booting.
-echo "==> waiting for the Designer…"
+echo "==> waiting for the Visualizer…"
 until curl -sf http://127.0.0.1:3000/api/health >/dev/null 2>&1; do sleep 0.5; done
 
 if $dev; then
   echo "==> starting Vite dev server on :5173 (HMR)…"
-  ( cd "$designer" && npx vite --host 127.0.0.1 ) &
+  ( cd "$visualizer" && npx vite --host 127.0.0.1 ) &
   pids+=($!)
   url="http://localhost:5173"
 else

@@ -1,7 +1,7 @@
 """SVC-MCP-TOOLS, BUILD-TAXONOMY — the agent's tools, as host-agnostic functions (`agent/README.md`).
 
 The data tools (``data.py``), the definition and value-set lookups (``definitions.py``), the saved results
-(``saved.py``) and the inline experiments (``experiments.py``). The Designer's drawer and an external MCP client
+(``saved.py``) and the inline experiments (``experiments.py``). The Visualizer's drawer and an external MCP client
 both reach them through the server (``cql_databricks.agent.server.mcp``), which publishes them. They hold no
 transport and no App, so they are testable without one and cannot acquire a shape only one client could use.
 """

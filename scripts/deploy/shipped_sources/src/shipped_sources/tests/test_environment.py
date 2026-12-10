@@ -24,7 +24,7 @@ def _build(tags, *, default=True, maintenance="maint-sp"):
 
     counts = environment.build(statements.append, run, catalog="env_cat", name="example", description="It's synthetic",
                                default=default, load=load, users="app users", maintenance=maintenance,
-                               content_readers=["designer-sp"])
+                               content_readers=["visualizer-sp"])
     return statements, order[0], counts
 
 
@@ -64,12 +64,12 @@ def test_users_read_published_schemas_and_create_only_their_own_draft_tables():
                    for s in users)
 
 
-def test_maintenance_manages_draft_results_and_the_designer_reads_only_content():
+def test_maintenance_manages_draft_results_and_the_visualizer_reads_only_content():
     statements, _, _ = _build(TAGS)
     assert "GRANT USE SCHEMA, MANAGE ON SCHEMA `env_cat`.`draft_results` TO `maint-sp`" in statements
-    designer = [s for s in statements if s.endswith("TO `designer-sp`")]
-    assert designer == ["GRANT USE CATALOG ON CATALOG `env_cat` TO `designer-sp`",
-                        "GRANT USE SCHEMA, SELECT ON SCHEMA `env_cat`.`knowledge` TO `designer-sp`"]
+    visualizer = [s for s in statements if s.endswith("TO `visualizer-sp`")]
+    assert visualizer == ["GRANT USE CATALOG ON CATALOG `env_cat` TO `visualizer-sp`",
+                        "GRANT USE SCHEMA, SELECT ON SCHEMA `env_cat`.`knowledge` TO `visualizer-sp`"]
     statements, _, _ = _build(TAGS, maintenance=None)
     assert not any("MANAGE" in s for s in statements)
 
