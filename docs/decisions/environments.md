@@ -1,4 +1,4 @@
-# Environments (proposed)
+# Environments
 
 Status: agreed in review. It overlays
 [providers.md](providers.md): what that record says about role interfaces, relations, the compile request,

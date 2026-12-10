@@ -52,9 +52,9 @@ def measurement_period_literal(start: str, end: str, point_type: str = "DateTime
     ``@2026-01-01`` stays a day-precision Date even against an ``Interval<DateTime>`` parameter. Precision
     is ISO-STRING LENGTH, and a comparison whose operands share a prefix but differ in length is
     UNCERTAIN -> ``null`` -> the row fails its ``WHERE``. A 10-char bound against a 23-char resource
-    instant therefore DROPS every boundary-day resource, silently and with no error. It also reaches the
-    retrieve UDTF's pushdown hint, which is derived from this same value, so a coarse bound can narrow the
-    SCAN before any predicate runs.
+    instant therefore DROPS every boundary-day resource, silently and with no error. It also reaches each
+    retrieve's request (`BIND-RETRIEVE-REQUEST`), which is derived from this same value, so a resolver that
+    picks its relation by the date range can narrow the SCAN before any predicate runs.
 
     `LANG-INTERVAL-PRECISION` independently makes a NAMED precision (`during day of`) truncate both
     operands, so a coarse bound is harmless *there*; this keeps it from arising in the first place, and

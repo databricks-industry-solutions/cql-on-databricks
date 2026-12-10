@@ -53,13 +53,6 @@ final case class SqlEvalEnv(
       * resource member slot carries `{__resource_type, __resource_id, <demand fields>}`, never the whole
       * body (the boundary renders a resource by identity anyway, `JsonNormalize.isResourceHandle`). */
     choiceDemand: Map[String, com.databricks.cql.passes.ChoiceDemand.Demand] = Map.empty,
-    /** EMIT-SQL-RETRIEVE-DEMAND-BOUND: the projection demand per FHIR resource TYPE, from
-      * `passes.RetrieveDemand.analyze` (the SAME pure Spark-free pass). A plain retrieve's scanned
-      * `__resource` is pruned to `Narrow(fields)` — identity lineage + only the top-level fields
-      * navigated anywhere in the linked library (+ scan-filter fields) — instead of the whole modeled
-      * body; `Full` (a whole-body escape / het-Choice arm) keeps the whole struct. Empty → no pruning (every retrieve keeps the
-      * full body). */
-    retrieveDemand: Map[String, com.databricks.cql.passes.RetrieveDemand.Demand] = Map.empty,
     /** `DATA-RETRIEVE-BARRIER-OPT`: the FILTERED reads this lowering materialized as their own objects,
       * mapped from every [[com.databricks.cql.ir.Retrieve]] node that reads them to the object
       * name. Selected by `passes.RetrieveReads.selected` (empty under the default

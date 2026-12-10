@@ -105,7 +105,7 @@ object CqlRuntimeUdfs {
 
   // ------------------------------------------------------- variant schema-validation (general QA aid)
   // A JSON-FREE, UC-safe conformance check that a VARIANT payload matches an expected model schema — a
-  // general aid usable on any VARIANT (e.g. the retrieve UDTF's `parameters` map). The
+  // general aid usable on any VARIANT. The
   // SQL arg is the built-in `schema_of_variant(v)` (a STRING — no raw VARIANT/Spark type crosses into the
   // sandbox-safe handler, and no `to_json` round trip), compared against the model DDL. Usage:
   // `cql_variant_valid(schema_of_variant(v), '<expectedDdl>')`.

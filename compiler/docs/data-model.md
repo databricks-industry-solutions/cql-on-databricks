@@ -148,9 +148,8 @@ types every path from the model either way, and a struct lets the reshape check 
 instead of a measure meeting it at run time. [docs/decisions/resource-schema.md](../../docs/decisions/resource-schema.md)
 records the comparison.
 
-`VARIANT` appears in one place: the retrieve function's `parameters MAP<STRING, VARIANT>` argument
-The heterogeneous-choice `VARIANT` encoding is not used; the flat carrier
-(`EMIT-SQL-FLAT-CHOICE`) replaces it.
+`VARIANT` is not part of the encoding. The heterogeneous-choice `VARIANT` encoding is not used either; the flat
+carrier (`EMIT-SQL-FLAT-CHOICE`) replaces it.
 
 ### 4.5 Demand-pruned resources — `ARCH-RETRIEVE-PROJECT`, `ARCH-RESOURCE-HANDLE`
 
@@ -159,9 +158,12 @@ mechanisms narrow it. Both use the static model, never a runtime schema read.
 
 - Ordinary retrieves (`ARCH-RETRIEVE-PROJECT`): `passes.RetrieveDemand` collects the top-level fields the
   library navigates, expands `value[x]` bases to their slots, and keeps the identity fields and the
-  scan-filter properties. The retrieve's `__resource` is projected to that set. A type falls back to the
-  full struct when a whole resource escapes the analysis, or when it takes part in a heterogeneous choice.
-  Every retrieve reads the relation its call site binds (`BIND-CALL-SITE`).
+  scan-filter properties. A type falls back to the full struct when a whole resource escapes the analysis,
+  or when it takes part in a heterogeneous choice. `describe` returns the demand as `retrieveDemand`. In SQL,
+  every retrieve reads the relation its call site binds (`BIND-CALL-SITE`) and passes its `resource` through
+  unchanged: rebuilding the struct would defeat Catalyst's nested-column pruning, which narrows the scan to
+  the paths the plan reads. A JVM `DataProvider` (`BIND-ESCAPE`) is given the demand and may read only those
+  fields.
 - Heterogeneous choices (`ARCH-RESOURCE-HANDLE`, `EMIT-SQL-FLAT-CHOICE`): `[A] union [B]` carries a
   handle, not every arm's full body. The handle is the identity columns (`__choice`, `__resource_type`,
   `__resource_id`, `__subject_id`, `__ordinal`) plus the fields consumers navigate (`passes.ChoiceDemand`),

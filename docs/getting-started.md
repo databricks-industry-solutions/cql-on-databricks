@@ -1,0 +1,132 @@
+# Getting started
+
+Pick the path that fits you. Each one is short and ends in links. For the model behind them (environments,
+resolvers, the data contract and results), read [concepts.md](concepts.md).
+
+| You are | You want to | Path |
+|---|---|---|
+| A business user, quality lead or data scientist | Ask questions and run CQL with no setup | [Use the default environment](#use-the-default-environment) |
+| Anyone in an organization with PROD, UAT or DEMO | Work in a named environment | [Work in a named environment](#work-in-a-named-environment) |
+| A data engineer or data scientist | Bring your own data, or prepare data for others | [Bring your own data](#bring-your-own-data) |
+| An administrator | Deploy the product | [Deploy](#deploy) |
+| A contributor | Build and test the code | [Develop locally](#develop-locally) |
+
+Every path assumes the product is deployed in your workspace. If it isn't, start with [Deploy](#deploy).
+
+## Use the default environment
+
+You don't choose a data source. Everything runs in the default environment: its data, value sets and libraries
+(`CLIENT-ENVIRONMENT`). On a fresh deploy that is the example measures over 4,000 synthetic patients. Your
+administrator may have made another catalog, such as production, the default.
+
+**In a notebook.** On serverless, pick the **CQL on Databricks** base environment in the notebook's Environment
+pane. The client is in it, so there is nothing to install.
+
+```python
+from cql_databricks.compiler import cql
+
+cql('define "Two": 2 + 2').exec("Two").display()
+
+# An example measure from the environment's libraries
+(cql(library="HypertensionBPControl")
+   .with_measurement_period("2026-01-01", "2026-12-31")
+   .exec("Numerator")
+   .display())
+```
+
+Then open `00_start_here` under `/Shared/cql_databricks/examples`. It links to every example notebook, in reading
+order:
+
+| Notebook | Covers |
+|---|---|
+| `01_getting_started` | The two ways to run CQL, `%%cql` cells and `cql()`, and how results reach Python and SQL |
+| `02_cql_language_tour` | What the language can express, one idea per cell |
+| `03_authoring_libraries` | A library and a measure written in cells, then a folder of measures |
+| `04_inspection` | Reading a measure without running it: its define graph, ELM and Spark plan |
+| `05_data_and_knowledge_resolution` | Where a run's data, value sets, libraries and results come from, and how to replace each |
+| `06_mapping_your_data` | Mapping a non-FHIR source to FHIR and checking the mapping against plain SQL |
+| `07_quality_measurement` | An example measure run by name: per-patient results, the rate, a follow-up question |
+| `08_clinical_research` | A cohort, predictors and outcome in CQL, then a model in Python |
+
+**In Genie One.** Sign in once to the CQL on Databricks connection (Catalog, External data, Connections), then add
+the MCP Service as a connector in Genie One ([deploy guide](deploy.md#the-agent-in-genie-one)). Ask a population
+question. The tools find the definition, reuse a saved result if one exists, and show you the CQL they ran
+([agent](../agent/README.md)).
+
+**In the Designer.** Open the Designer App. The default environment is preselected. Open a measure to read it as
+a document, run it, and trace a count down to one patient ([Designer](../designer/README.md)).
+
+## Work in a named environment
+
+Some organizations keep formal environments, each a catalog: for example `prod`, `uat` and `demo`. You see only the
+ones your grants let you see.
+
+- **Designer:** pick the environment in the picker. Runs, results and the assistant drawer all use it
+  (`DOC-ENVIRONMENT-PICKER`).
+- **Notebook or Job:** name it, or set `CQL_DATABRICKS_ENVIRONMENT`.
+
+  ```python
+  from cql_databricks.compiler import connect
+
+  client = connect(spark, environment="uat")
+  ```
+
+- **Genie One:** always the default environment today (`AGENT-DEFAULT-ENVIRONMENT`). Naming an environment per
+  call is planned (`AGENT-ENVIRONMENT-ARGUMENT` in the [roadmap](roadmap.md)).
+
+## Bring your own data
+
+CQL reads FHIR. Your data reaches it as tables or views that return each resource as a `resource` struct in FHIR
+R4 shape, holding only the fields your measures read ([concepts.md](concepts.md#the-data-contract)). If a measure
+reads a path your view leaves out, the compile fails and names it.
+
+1. **Develop the mapping in a notebook.** Write a view per FHIR type over your tables and run CQL over it with your
+   own resolvers. [06_mapping_your_data](../examples/06_mapping_your_data.ipynb) does this with DataFrames and
+   checks the answers against plain SQL over the source.
+
+   ```python
+   from cql_databricks.compiler import use_resolvers
+   from cql_databricks.resolvers import DataFrameDataResolver, TableDataResolver
+
+   # While developing, on Spark: DataFrames, never kept
+   use_resolvers(data=DataFrameDataResolver({"Patient": patients_df, "Encounter": encounters_df}))
+
+   # Once the views are in Unity Catalog: tables or views by name, on a warehouse too
+   use_resolvers(data=TableDataResolver({"Patient": "acme.fhir.patient", "Encounter": "acme.fhir.encounter"}))
+   ```
+
+2. **Make it an environment for other people.** The Designer and Genie One see environments only. Create a catalog
+   with the standard schemas, put one view per type in its `data` schema, and load its `knowledge`. If your tables
+   already hold one FHIR type each, `publish_data_source()` writes the views
+   ([client README](../compiler/client/README.md#publish-data-into-an-environment)). A project admin sets the
+   environment tags, and you grant the people who will use it ([deploy guide](deploy.md#content)).
+
+3. **Keep official results, if you want them.** A Job you schedule can write the environment's `results`, which
+   everyone then reuses (`RUN-CLIENT-PUBLISHED`). The repository ships no such Job.
+
+Every resolver, and how to layer them, is in the [client README](../compiler/client/README.md#your-own-data-value-sets-and-libraries)
+and [concepts.md](concepts.md#resolvers).
+
+## Deploy
+
+One command deploys everything, and builds the default environment with the example measures and synthetic
+patients:
+
+```bash
+scripts/setup.sh
+cp databricks.local.yml.example databricks.local.yml   # your workspace, catalog, SQL warehouse and groups
+scripts/deploy/deploy.sh -t default
+```
+
+The [deploy guide](deploy.md) lists what the first deploy needs and every setting.
+
+## Develop locally
+
+```bash
+scripts/setup.sh        # Python venv and npm packages
+scripts/test.sh         # fast offline tests
+./gradlew checkAll      # JVM build, tests and the conformance suite
+```
+
+The compiler's own build and test guide is [compiler/docs/getting-started.md](../compiler/docs/getting-started.md).
+Read [coding-standards.md](coding-standards.md) before writing code.

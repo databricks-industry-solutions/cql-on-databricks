@@ -95,72 +95,19 @@ populations of more than a million patients and completed in minutes.
 
 ## Get started
 
-In a serverless Databricks notebook, after deploying the bundle ([deploy guide](docs/deploy.md)), pick the
-**CQL on Databricks** base environment in the notebook's Environment pane. It has the client in it, so there is
-nothing to install. On other compute, install the wheel the deploy put in the runtime Volume:
-`%pip install /Volumes/<catalog>/runtime/artifacts/wheels/cql_databricks-*.whl`.
+After the bundle is deployed ([deploy guide](docs/deploy.md)), open a serverless notebook and pick the
+**CQL on Databricks** base environment in its Environment pane. The client is in it, so there is nothing to
+install. With nothing named, CQL runs in the default environment: its data, value sets and libraries.
 
 ```python
 from cql_databricks.compiler import cql
 cql('define "Two": 2 + 2').exec("Two").display()
 ```
 
-Or use the `%%cql` cell magic, where the cell itself is the CQL. Load it once:
-
-```python
-%load_ext cql_databricks.compiler
-```
-
-Then, in its own cell:
-
-```
-%%cql
-define "BirthYears": { 1990, 2010, 1975 }
-```
-
-A `%%cql` cell declares, like a Python `def`: running it checks the CQL and
-runs nothing. A cell with no `library` line joins the session library, like a
-view in a SQL notebook. A later cell sees its defines by name, and redefining a
-name replaces it:
-
-```
-%%cql
-define "Oldest": Min("BirthYears")
-```
-
-A Python cell runs what the cells declared. `cql()` is the session library;
-`cql(library="<Name>")` is a cell with a `library` line:
-
-```python
-cql().exec("Oldest").display()
-```
-
-After a run of the session library, each of its defines is a temp view that
-`%sql` can query (`SELECT * FROM Oldest`). `cql('define "Youngest": Max("BirthYears")').exec("Youngest")`
-joins and runs in one step.
-
-To run a measure from a folder of `.cql` files:
-
-```python
-from cql_databricks.compiler import connect
-client = connect(spark, library_path="/Workspace/Users/me/cql")
-client.cql(library="<YourMeasure>") \
-      .with_measurement_period("2026-01-01", "2026-12-31") \
-      .exec("Numerator")
-```
-
-The [client guide](compiler/client/README.md) covers data sources, value sets, durable results and discovery
-scopes. The notebooks in [`examples/`](examples/) walk through the same steps.
-
-To build and test locally, with no workspace:
-
-```bash
-scripts/setup.sh        # Python venv and npm packages
-scripts/test.sh         # fast offline tests
-./gradlew checkAll      # JVM build, tests and the conformance suite
-```
-
-The conformance suite runs the compiled measures on a local Spark server that the build starts itself.
+[docs/getting-started.md](docs/getting-started.md) has a path for each kind of user: business users in a
+notebook, Genie One or the Designer; named environments such as PROD and UAT; engineers bringing their own data;
+and contributors building locally. [docs/concepts.md](docs/concepts.md) explains environments, resolvers, the
+data contract and results, and [docs/usage-scenarios.md](docs/usage-scenarios.md) what people use it for.
 
 ## How it works
 

@@ -2,7 +2,7 @@ package com.databricks.cql.transpiler.lower
 
 import com.databricks.cql.error.UnsupportedNode
 import com.databricks.cql.ir.{Case => CqlCase, _}
-import com.databricks.cql.passes.{ChoiceDemand, Materialize, RetrieveDemand, RetrieveReads, Schedule, SchemaPaths, TypeEncoding}
+import com.databricks.cql.passes.{ChoiceDemand, Materialize, RetrieveReads, Schedule, SchemaPaths, TypeEncoding}
 import com.databricks.cql.sema.{FhirModel, ViewSlots}
 import com.databricks.cql.spark.SystemColumns
 import com.databricks.cql.transpiler.emit.SqlExpr._
@@ -93,9 +93,6 @@ object SqlFrameLowering {
       reuseCounts    = Materialize.reuseCounts(lib),
       skipUnfiltered = Materialize.skipUnfilteredNames(lib, env0.config),
       choiceDemand   = ChoiceDemand.analyze(lib, typeOf),
-      // EMIT-SQL-RETRIEVE-DEMAND-BOUND: the fields navigated anywhere in the linked library (per resource
-      // TYPE — the mount is shared), used to bound a demand-pruned mount.
-      retrieveDemand = RetrieveDemand.analyze(lib, typeOf),
       // Every node that reads a selected read resolves to that read's object at the retrieve seam.
       materializedReads = reads.flatMap(s => s.nodes.map(_ -> s.obj)).toMap)
 
