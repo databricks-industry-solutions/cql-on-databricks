@@ -106,8 +106,12 @@ command -v python3.11 >/dev/null 2>&1 || {
 PYTHONPYCACHEPREFIX="$(mktemp -d)" python3.11 -m compileall -q "$here/compiler/client/src/cql_databricks" || {
   echo "!!! the client wheel's source does not parse under Python 3.11, which is what the Apps run (SVC-PY311-SYNTAX)."
   exit 1; }
+# Each payload's own packages: the Visualizer's is cql_databricks_visualizer and common; the agent's adds
+# cql_databricks (the agent, from stage_agent).
 for o in "$out_visualizer" "$out_agent"; do
-  python3.11 -m compileall -q "$o"/cql_databricks_* "$o"/cql_databricks || {
+  packages=("$o"/cql_databricks_*)
+  [ "$o" = "$out_agent" ] && packages+=("$o/cql_databricks")
+  python3.11 -m compileall -q "${packages[@]}" || {
     echo "!!! the staged source in $o does not parse under Python 3.11, which is what the App runs."
     echo "    It would deploy cleanly and then crash at import (SVC-PY311-SYNTAX). Fix the syntax above."
     exit 1; }
@@ -140,7 +144,7 @@ mapping = {
     "__CQL_VISUALIZER_CATALOG__": os.environ.get("BUNDLE_VAR_visualizer_catalog", ""),
     "__CQL_APP_VERSION__": os.environ.get("CQL_APP_VERSION", ""),
     "__WAREHOUSE_ID__": os.environ.get("BUNDLE_VAR_warehouse_id", ""),
-    # APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — whether the Visualizer's Genie panel is set up: `true` or `false`.
+    # APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — whether the Genie panel of the Visualizer is set up: true or false.
     "__CQL_GENIE_PANEL__": os.environ.get("BUNDLE_VAR_genie_panel", ""),
 }
 for placeholder, val in mapping.items():
