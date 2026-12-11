@@ -13,7 +13,8 @@ import com.databricks.cql.ir._
   * `exists ((Visit.diagnoses()) D where D.code in "Injury")`). Lowered as a nested source, such a query loses the
   * enclosing alias; fused, it is one query whose `where` reads it, the form a correlated `exists` already lowers.
   * An uncorrelated nested source lowers as it is, so it is left untouched and every existing plan stays
-  * byte-identical. Nor does it fire when `p` already reads the name `L`, since the rename would capture it. */
+  * byte-identical. Nor does it fire when `p` already reads a different binding named `L`, since the rename would
+  * capture it; when `A` and `L` are the same name (an inlined fluent filter often reuses it), the rename is a no-op. */
 object CorrelatedSourceFusion {
 
   def normalize(lib: Library): Library =
@@ -48,7 +49,8 @@ object CorrelatedSourceFusion {
     case Seq(QuerySource(outerAlias, qi: Query))
         if qi.sources.sizeIs == 1 && qi.returnExpr.isEmpty && !qi.returnDistinct && qi.sort.isEmpty &&
           qi.aggregate.isEmpty && qi.relationships.isEmpty && qi.lets.isEmpty &&
-          reads(qi, enclosing) && !qi.where.exists(readsAlias(_, outerAlias)) =>
+          reads(qi, enclosing) &&
+          (qi.sources.head.alias == outerAlias || !qi.where.exists(readsAlias(_, outerAlias))) =>
       val src = qi.sources.head
       val p = qi.where.map(renameAlias(_, src.alias, outerAlias))
       val where = (p, q.where) match {

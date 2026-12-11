@@ -36,6 +36,17 @@ class CorrelatedSourceFusionSpec extends AnyFunSuite {
       Not(IsNull(prop("Linked", "clinicalStatus"))))))
   }
 
+  test("a correlated filter source whose alias is the outer alias fuses, the rename a no-op") {
+    val sameAlias = Query(Seq(QuerySource("Linked", conditions)),
+      where = Some(EndsWith(prop("Linked", "encounter"), prop("Visit", "id"))), returnExpr = None)
+    val fused = innerOf(CorrelatedSourceFusion.normalize(lib(edef("D", outer(sameAlias)))))
+
+    assert(fused.sources == Seq(QuerySource("Linked", conditions)))
+    assert(fused.where.contains(And(
+      EndsWith(prop("Linked", "encounter"), prop("Visit", "id")),
+      Not(IsNull(prop("Linked", "clinicalStatus"))))))
+  }
+
   test("an uncorrelated filter source is left untouched") {
     val uncorrelated = Query(Seq(QuerySource("C", conditions)),
       where = Some(Not(IsNull(prop("C", "onset")))), returnExpr = None)
