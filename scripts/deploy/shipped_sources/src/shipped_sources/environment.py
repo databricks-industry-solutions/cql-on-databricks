@@ -98,7 +98,7 @@ def grant_statements(catalog: str, *, users: str, maintenance: str | None,
     ``users`` (the App users' group) read the published schemas and create their own tables in ``draft_results``,
     with no ``SELECT`` or ``MODIFY`` on it, so each reads only the tables they own. ``maintenance``, the maintenance
     Job's principal, gets ``MANAGE`` on ``draft_results`` to expire its tables (`RUN-CLIENT-MAINTENANCE`).
-    ``content_readers`` (the Designer App's service principal) read the knowledge tables, whose libraries and value
+    ``content_readers`` (the Visualizer App's service principal) read the knowledge tables, whose libraries and value
     sets it holds in memory (`KNOWLEDGE-LAKE-DIRECT`) and nothing else: never data or a result."""
     statements = [catalog_grant(catalog, users),
                   *(f"GRANT USE SCHEMA, SELECT ON SCHEMA {quote(catalog, schema)} TO {quote(users)}"

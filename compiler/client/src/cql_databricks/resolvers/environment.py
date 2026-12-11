@@ -307,7 +307,7 @@ class EnvironmentResolver:
 
     def draft_store(self, env: Environment, *, capacity: int | None = None) -> Overlay:
         """RUN-CLIENT-DRAFT-RESULTS: the caller's own results in ``env``'s ``draft_results``, where it writes, over the
-        official ones in its ``results``: the Designer's runs."""
+        official ones in its ``results``: the Visualizer's runs."""
         from cql_databricks.result.store import SchemaResultStore
 
         return Overlay(SchemaResultStore(env.address(DRAFT_RESULTS), self._run, capacity=capacity),

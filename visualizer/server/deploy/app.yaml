@@ -1,0 +1,58 @@
+# Databricks App descriptor — the Visualizer (SVC-APP-TOPOLOGY, APP-PER-FEATURE).
+#
+# A React/TS SPA + a Python/FastAPI backend (cql_databricks_visualizer/). It hosts no JVM: it reaches the compiler
+# App over HTTP for authoring compiles, and runs calculations, result reads and the data-source lookups through
+# the client (cql_databricks.result, cql_databricks.compiler.data_source) on the SQL warehouse. The container runs the Python backend, which serves the built SPA (dist/) and the /api surface.
+#
+# SEC-OBO — every data-touching call acts as the SIGNED-IN USER, from the OAuth access token the
+# platform forwards as `x-forwarded-access-token` (cql_databricks_common/workspace.py `user_client()`).
+# What turns it on is the App's
+# `user_api_scopes` declaration in databricks.yml plus a workspace admin enabling user authorization.
+
+command:
+  - "python"
+  - "-m"
+  - "cql_databricks_visualizer"
+
+env:
+  # No PORT here: the App injects DATABRICKS_APP_PORT and cql_databricks_visualizer/serve.py binds it on 0.0.0.0.
+
+  # The other feature Apps, by NAME (APP-PER-FEATURE). `valueFrom` an `app` resource resolves to that
+  # App's name; config.py reads its URL from the Apps API. The resources are declared on this App in
+  # databricks.yml, which is also what grants this App's service principal CAN_USE on them.
+  - name: "CQL_COMPILER_APP"
+    valueFrom: "compiler"
+
+  # Deploy target label surfaced on /api/health.
+  - name: "CQL_APP_TARGET"
+    value: "dev"
+
+  # UC catalog = the product (SVC-CATALOG-LAYOUT). Substituted at stage
+  # time by stage-app.sh from the bundle's uc_catalog variable. A `__PLACEHOLDER__` value is never
+  # shipped: with no value to substitute, stage-app.sh DROPS the entry entirely
+  # (PIPE-DEPLOY-NO-PLACEHOLDER-ENV) so config.py's fallback chain is what decides.
+  - name: "UC_CATALOG"
+    value: "__UC_CATALOG__"
+
+  # SVC-RUNTIME-UDF-UC, RUN-CLIENT-MIGRATION — the catalog holding the cql_* runtime UDFs and knowledge
+  # views. Visualizer runs compile and execute against it (calculation_env.py refuses to run without it).
+  - name: "CQL_RUNTIME_CATALOG"
+    value: "__CQL_RUNTIME_CATALOG__"
+
+  # APP-RUN-LOG, DEC-RUN-LOG-LOCATION — the catalog of the shared `visualizer` schema the run log is written to.
+  - name: "CQL_VISUALIZER_CATALOG"
+    value: "__CQL_VISUALIZER_CATALOG__"
+
+  # APP-RUN-LOG — the deployed build (source revision), recorded on every run log row.
+  - name: "CQL_APP_VERSION"
+    value: "__CQL_APP_VERSION__"
+
+  # The serverless SQL warehouse the content resolver reads through.
+  - name: "WAREHOUSE_ID"
+    value: "__WAREHOUSE_ID__"
+
+  # APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — `true` when the deploy set up the Genie panel (bundle variable
+  # `genie_panel`), substituted at stage time (stage-app.sh). Unset at stage time => entry dropped
+  # (PIPE-DEPLOY-NO-PLACEHOLDER-ENV) and the panel is off.
+  - name: "CQL_GENIE_PANEL"
+    value: "__CQL_GENIE_PANEL__"

@@ -1,7 +1,7 @@
 # Repository structure
 
 The repository is split into **features**. A feature has a name you can say to a user ("use the
-compiler", "open the Designer"), its own `README.md` and its own requirement family (`BUILD-TAXONOMY`).
+compiler", "open the Visualizer"), its own `README.md` and its own requirement family (`BUILD-TAXONOMY`).
 What each feature owns is in [`systems.md`](systems.md).
 
 ## Levels
@@ -45,7 +45,7 @@ Lowest first. A feature may depend only on features above it.
 | loader | tools | `synthesizer`, `scripts` | Jobs run by a user |
 | compiler | Foundation | `core`, `service`, `server`, `runtime/{udf,uc}`, `client`, `conformance`, `cqf` | App, library |
 | agent | app | `service`, `server`, `skills` | App (MCP) |
-| designer | app | `web`, `server`, `assistant` | App |
+| visualizer | app | `web`, `server` | App |
 
 The apps use Foundation only through its public interface: its clients and HTTP API.
 

@@ -37,7 +37,7 @@ object FhirModel {
     * by the closure (`CodeableConcept`, `Quantity`, `code`, …). Derived from the generated allow-list
     * closure (`BUILD-FHIR-CODEGEN`, `compiler/docs/data-model.md`) filtered by the model's `isResource`
     * flag (the XSD `base` chain reaching `Resource`). The single ENUMERATION over the modeled set — the
-    * per-type companion of [[isModeled]]/[[isPatientContext]] — served over HTTP so Designer's Data Rooms
+    * per-type companion of [[isModeled]]/[[isPatientContext]] — served over HTTP so Visualizer's Data Rooms
     * editor offers only bindable entities (`SVC-RESOURCE-SCHEMA`). Deterministic (a `Set`); callers sort
     * at the wire (`TECH-DETERMINISM`). FHIR R4 only — OMOP/QDM are mapped to FHIR in a customer's view (`BIND-RELATION`), never here. */
   def resourceTypes: Set[String] =

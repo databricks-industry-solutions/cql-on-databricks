@@ -80,7 +80,7 @@ endpoint, a new `cql_*` function name, a new bundle variable with a default.
 | Knowledge and terminology table columns | `scripts/deploy/shipped_sources/src/shipped_sources/knowledge_tables.py` | `COMPAT-DATA` | Add columns only |
 | Result tables: name pattern, format and tags | `result/_catalog_completion.py` | `COMPAT-DATA` | Bump the format. Old tables become misses and are orphaned; say how they are cleaned up |
 | Fingerprint inputs: identity format, resolver identity strings, value-set digest, key order | `DurablePlan.scala`, `value_set_digest.py`, `resolvers/` | `COMPAT-DATA` | Any change makes every kept result recompute. Plan it and announce it |
-| Run log `designer.runs` and `designer.run_steps` | `run_log.py`, `provision-run-log.py` | `COMPAT-DATA` | Add columns only. A rename needs Delta column mapping, which older readers can't read |
+| Run log `visualizer.runs` and `visualizer.run_steps` | `run_log.py`, `provision-run-log.py` | `COMPAT-DATA` | Add columns only. A rename needs Delta column mapping, which older readers can't read |
 | Folder package layout | `compiler/folder_content.py` | `COMPAT-DATA` | Keep reading every older layout |
 | Resolver, provider and plugin interfaces: abstract methods and signatures, the `cql_databricks.libraries` and `cql_databricks.engines` entry-point groups | `resolvers/interfaces.py`, `providers.py`, `libraries.py`, `engines.py`, `runner.py` | `COMPAT-CODE` | A new method gets a concrete default. A new parameter is a keyword with a default. A new abstract method breaks every customer subclass |
 | Exported names (each package's `__all__`) and exception classes with their bases | each package's `__init__.py` | `COMPAT-CODE` | Never remove. Re-export when moving |
@@ -93,7 +93,7 @@ endpoint, a new `cql_*` function name, a new bundle variable with a default.
 | App names, Job name, maintenance principal name | `databricks.yml`, `provider.py` | `COMPAT-CONFIG` | Never rename. The client finds the compiler App by name |
 | Bundle variables, `databricks.local.yml` keys, script and `cql-synth` flags, `<Measure>.synth.json` and recipe formats | `databricks.yml`, `scripts/`, `loader/synthesizer/` | `COMPAT-CONFIG` | Keep an old name as an alias. Add a format version before the first break |
 
-Not contracts: the Designer's `/api/*` routes (only its own web UI calls them), the emitted SQL text, the
+Not contracts: the Visualizer's `/api/*` routes (only its own web UI calls them), the emitted SQL text, the
 Specification XSD (rebuilt on every read), and imports between this repository's features, which deploy together.
 
 The note, in the PR description, one per contract changed:

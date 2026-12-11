@@ -1,7 +1,7 @@
 """SVC-MCP-SKILLS, DEPLOY-AGENT-SKILLS — one contract, served to every client.
 
-The skills have readers that must not diverge: the server, which serves them to the Designer's drawer and to
-an external MCP client, and the deploy, which publishes the same files to Genie One and Genie Code. The
+The skills have readers that must not diverge: the server, which serves them to
+an MCP client such as Genie One, and the deploy, which publishes the same files to Genie One and Genie Code. The
 transport half is pinned in the server's `test_assistant_server.py`; what is pinned here is the loader and the
 FILE it reads — a skill folder whose frontmatter is missing or names another skill.
 """

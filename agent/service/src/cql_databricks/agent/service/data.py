@@ -1,6 +1,6 @@
 """SVC-MCP-TOOLS — the data tools, as plain functions (`agent/README.md`).
 
-``get_specification`` · ``list_tables`` · ``get_output`` · ``query_data`` · ``get_freshness``.
+``list_tables`` · ``get_output`` · ``query_data`` · ``get_freshness``.
 
 **``get_output`` is why the list is short.** Given the output of a define, membership, distributions,
 demographic cuts and cross-source comparison are the AGENT reasoning over data — not tools we specify,
@@ -12,8 +12,8 @@ says what has been computed. There is nothing to choose to compute against: the 
 (`AGENT-DEFAULT-ENVIRONMENT`). The discovery half is what makes the surface usable by a caller that has never seen
 CQL on Databricks. A discovery tool adds no question shape, which is the ceiling the count exists to protect.
 
-**Every tool takes explicit arguments** (`APP-ASSISTANT-CONTEXT`). The UI's active selection
-prefills them; nothing here reads ambient state. A tool that did would work inside CQL on Databricks and break
+**Every tool takes explicit arguments** (`SVC-MCP-TOOLS`). The caller passes the result-set locator and
+the define name; nothing here reads ambient state. A tool that did would work inside CQL on Databricks and break
 for every other client, and the other clients are the point (`SVC-MCP-TOOLS`).
 
 **The warehouse arrives as a seam** (:class:`Warehouse`), not as an import of the SQL execution
@@ -56,8 +56,8 @@ class ReadOnlyViolation(ValueError):
 
 
 # ---------------------------------------------------------------------------
-# 1. get_specification — CONTRIBUTED by the designer (AGENT-TOOL-REGISTRY), not defined here: the
-#    Specification is the designer's, and the agent may not import it (DEC-AGENT-DESIGNER-CYCLE).
+# 1. get_specification — not defined here: the Specification is the visualizer's, and the agent may not
+#    import it (DEC-AGENT-VISUALIZER-CYCLE).
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------

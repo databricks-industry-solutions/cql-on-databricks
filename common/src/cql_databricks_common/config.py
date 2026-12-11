@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from urllib.parse import urlsplit
 
 
 def compiler_endpoint() -> str:
@@ -99,52 +98,31 @@ def warehouse_id() -> str | None:
     return os.environ.get("WAREHOUSE_ID") or os.environ.get("CQL_WAREHOUSE_ID") or None
 
 
-def assistant_endpoint() -> str:
-    """APP-ASSISTANT — the Model Serving chat endpoint the assistant drawer's tool loop calls.
+def genie_panel() -> bool:
+    """APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — whether the deployment set up the Visualizer's Genie panel.
 
-    Reached as the signed-in user (`SEC-OBO`), so there is no key to store (`agent/README.md`). Set by
-    the bundle variable `assistant_endpoint`, which deploys and local runs both read. There is no
-    default: the workspace chooses the model, and an unset name fails here rather than calling a
-    model nobody picked. Any chat endpoint on Model Serving works.
-
-    It is a NAME, not a discovery call — resolving the "best available" model at startup would mean the
-    answer a clinician got changed when the workspace's endpoint list did, with nothing recording
-    which model produced it.
+    Set by the bundle variable `genie_panel`, which deploys and local runs both read. Unset is off: a deployment
+    without Genie One has no panel, and the Visualizer says so where the panel would be. Any value but `true` or
+    `false` fails here rather than guessing.
     """
-    endpoint = os.environ.get("CQL_ASSISTANT_ENDPOINT", "").strip()
-    if not endpoint:
-        raise RuntimeError("CQL_ASSISTANT_ENDPOINT is not set. Set the bundle variable assistant_endpoint "
-                           "in databricks.local.yml to a chat endpoint in your workspace (APP-ASSISTANT).")
-    return endpoint
+    value = os.environ.get("CQL_GENIE_PANEL", "").strip().lower()
+    if value in ("", "false"):
+        return False
+    if value == "true":
+        return True
+    raise RuntimeError(f"CQL_GENIE_PANEL is {value!r}. Set the bundle variable genie_panel to true or false "
+                       "(DEPLOY-WITHOUT-ADMIN).")
 
 
-def canonical_base() -> str:
-    """DOC-OPEN-SAVE — the base of the canonical URL a library or measure created in the Designer gets:
-    ``<base>/Library/<Name>`` and ``<base>/Measure/<Name>``.
-
-    One base for the whole deployment, set by the bundle variable `canonical_base`, whose default is the
-    base the example measures use. Unset here means the bundle was not read, which fails rather than
-    inventing an identity a library keeps for good.
-    """
-    base = os.environ.get("CQL_CANONICAL_BASE", "").strip().rstrip("/")
-    if not base:
-        raise RuntimeError("CQL_CANONICAL_BASE is not set. Set the bundle variable canonical_base "
-                           "in databricks.local.yml (DOC-OPEN-SAVE).")
-    parts = urlsplit(base)
-    if parts.scheme not in ("http", "https") or not parts.netloc or parts.query or parts.fragment:
-        raise RuntimeError(f"CQL_CANONICAL_BASE must be an absolute http(s) URL, got {base!r} (DOC-OPEN-SAVE).")
-    return base
-
-
-def designer_catalog() -> str:
-    """APP-RUN-LOG, DEC-RUN-LOG-LOCATION — the catalog holding the shared ``designer`` schema (the run log).
+def visualizer_catalog() -> str:
+    """APP-RUN-LOG, DEC-RUN-LOG-LOCATION — the catalog holding the shared ``visualizer`` schema (the run log).
 
     Falls back to ``UC_CATALOG``, as the
     bundle variable defaults to ``uc_catalog``. Neither set is an error: there is no default catalog name.
     """
-    catalog = (os.environ.get("CQL_DESIGNER_CATALOG") or os.environ.get("UC_CATALOG") or "").strip()
+    catalog = (os.environ.get("CQL_VISUALIZER_CATALOG") or os.environ.get("UC_CATALOG") or "").strip()
     if not catalog:
-        raise RuntimeError("CQL_DESIGNER_CATALOG and UC_CATALOG are not configured: set uc_catalog "
+        raise RuntimeError("CQL_VISUALIZER_CATALOG and UC_CATALOG are not configured: set uc_catalog "
                            "in databricks.local.yml")
     return catalog
 

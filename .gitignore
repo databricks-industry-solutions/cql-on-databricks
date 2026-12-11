@@ -35,6 +35,6 @@ databricks.local.yml
 *.swp
 
 # ELM is always GENERATED from CQL by the compiler, never authored. The UI test fixture is produced by
-# designer/scripts/build-ui-fixtures.sh (npm `pretest` calls it), from the vendored corpus in this repo.
+# visualizer/scripts/build-ui-fixtures.sh (npm `pretest` calls it), from the vendored corpus in this repo.
 *.elm.json
 

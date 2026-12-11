@@ -208,9 +208,9 @@ class ResolveLibrariesTest(unittest.TestCase):
         self.assertEqual([s.name for s in provider.closure(draft)], ["Exclusions", "StatusHelpers"])
         self.assertEqual(sum("catalog_tags" in s for s in spark.statements), 1)
 
-    def test_the_designer_app_is_no_longer_asked(self):
-        with self.assertRaisesRegex(TypeError, "no longer calls the Designer"):
-            resolve_libraries("library X version '1'", spark=_KnowledgeSpark([]), bff_app_name="cql-databricks-designer")
+    def test_the_visualizer_app_is_no_longer_asked(self):
+        with self.assertRaisesRegex(TypeError, "no longer calls the Visualizer"):
+            resolve_libraries("library X version '1'", spark=_KnowledgeSpark([]), bff_app_name="cql-databricks-visualizer")
 
 
 if __name__ == "__main__":

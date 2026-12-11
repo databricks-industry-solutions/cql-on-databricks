@@ -2,12 +2,12 @@
 
 ``find_results`` · ``get_population_summary``.
 
-**NOTICE, THEN ASK.** A population question usually has an answer already: a Designer run in the environment's
+**NOTICE, THEN ASK.** A population question usually has an answer already: a Visualizer run in the environment's
 ``draft_results``, or a Job's published results in its ``results`` (`RUN-CLIENT-DRAFT-RESULTS`). ``find_results``
 says whether the caller's own, or an official one, exists for exactly this measure, environment and period, and when
 it was computed (`RUN-CLIENT-RESULT-OWNERSHIP`). It never computes; the model tells the user and asks whether to reuse it.
 
-**THE SAME FIGURES THE DESIGNER SHOWS.** ``get_population_summary`` counts each population as written and
+**THE SAME FIGURES THE VISUALIZER SHOWS.** ``get_population_summary`` counts each population as written and
 scores the measure with the client's scorer (`RUN-CLIENT-MEASURE-SCORE`), over one complete selection.
 """
 from __future__ import annotations
@@ -41,11 +41,12 @@ class SavedResultsEnv:
     files: Any = None
 
 
-def find_results(library: str, version: str, period: tuple[str | None, str | None], *,
+def find_results(library: str, version: str | None, period: tuple[str | None, str | None], *,
                  env: SavedResultsEnv, location: str | None = None) -> dict[str, Any]:
     """AGENT-SAVED-RESULTS, RUN-CLIENT-REQUEST-REOPEN — a saved calculation of exactly this request in the
     environment: the caller's own in its ``draft_results``, else the official one in its ``results``
-    (`RUN-CLIENT-RESULT-OWNERSHIP`), or a miss. Reads only: a miss is ``found: false``, never a computation."""
+    (`RUN-CLIENT-RESULT-OWNERSHIP`), or a miss. Reads only: a miss is ``found: false``, never a computation.
+    KNOWLEDGE-LINK-IDENTIFIER — with no ``version`` it looks up the newest version, which the answer names."""
     prepared = prepare_calculation(content=env.content, run=env.run, compiler=env.compiler,
                                    resolvers=env.resolvers, library=library, version=version, period=period,
                                    runtime_catalog=env.runtime_catalog, runtime_schema=env.runtime_schema,

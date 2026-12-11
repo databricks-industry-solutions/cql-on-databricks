@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Create (or reuse) the maintenance service principal and grant it USE CATALOG on the default environment's catalog,
-# uc_catalog (RUN-CLIENT-MAINTENANCE). The daily cql-databricks-designer-maintenance Job runs as it and drops expired
+# uc_catalog (RUN-CLIENT-MAINTENANCE). The daily cql-databricks-visualizer-maintenance Job runs as it and drops expired
 # results in the environment's draft_results, on which the deploy's environment step grants it USE SCHEMA and MANAGE
 # once the schema exists (DEPLOY-DEFAULT-ENVIRONMENT). It also gets CAN_USE on the configured warehouse, which the
 # Job's SQL runs on. The principal has no secret.
@@ -10,7 +10,7 @@
 # fails the deploy.
 #
 # Prints the principal's application ID on stdout: deploy.sh passes it to the bundle as `maintenance_principal`,
-# the run-as of the `cql-databricks-designer-maintenance` Job.
+# the run-as of the `cql-databricks-visualizer-maintenance` Job.
 #
 # Usage: scripts/deploy/grant-maintenance-access.sh [-t <target>] [-p <profile>]
 set -euo pipefail

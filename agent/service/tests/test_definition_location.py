@@ -60,3 +60,17 @@ def test_a_folder_location_reads_the_cql_and_the_packages_measure():
                                                                        MEASURE)
     assert definitions.folder_scoring(files, "/W/m", "Measure", "1.0.0") == "proportion"
     assert definitions.get_definition("Nope", "1", corpus=_corpus, location="folder:/W/m", files=files) is None
+
+
+def test_a_definition_named_without_a_version_is_the_newest():
+    """KNOWLEDGE-LINK-IDENTIFIER — a name alone reads the newest version, compared as versions, and says which."""
+    first = TaggedSchema(tag=KNOWLEDGE_TAG, name="first", catalog="k", schema="first", position=0)
+    corpus = Corpus(lambda *a: [], [first], [
+        Library(name="Measure", version=v, url="http://x/Library/Measure", fhir_version=v,
+                source=f"library Measure version '{v}'\n", description="", title="", kind="library", model="",
+                data_requirements=[], knowledge=first) for v in ("2.0.0", "10.0.0")])
+    out = definitions.get_definition("Measure", None, corpus=lambda: corpus)
+    assert out["version"] == "10.0.0" and out["cql"] == "library Measure version '10.0.0'\n"
+    files = _Files({"/W/m/cql/Measure-1.0.0.cql": MEASURE})
+    assert definitions.get_definition("Measure", None, corpus=_corpus, location="folder:/W/m",
+                                      files=files)["version"] == "1.0.0"

@@ -2,7 +2,7 @@
 
 **The tools live in the service (``cql_databricks.agent.service``: ``data.py``, ``definitions.py``,
 ``saved.py`` and ``experiments.py``); this file only publishes them.** That split is the requirement, not
-tidiness: the Designer's own assistant and an external Genie Agent are two CLIENTS of one surface, so the
+tidiness: the Visualizer and an external Genie Agent are two CLIENTS of one surface, so the
 tools cannot acquire a shape that depends on either. Everything here is registration and argument
 plumbing — if logic starts appearing in this module, the surface has begun to be shaped by its
 transport.
@@ -15,7 +15,7 @@ on ``fastmcp`` alone, which brings the official ``mcp`` SDK with it — two pins
 mutually compatible is a version puzzle with no upside.
 
 **Collaborators are injected** (`create_mcp`): caller-owned SQL, complete-selection readers, the research
-collaborators and contributed tools. No latest-output discovery or change-log lookup. Every tool runs in one
+collaborators. No latest-output discovery or change-log lookup. Every tool runs in one
 environment, which the wiring picks (`AGENT-DEFAULT-ENVIRONMENT`); no tool takes one as an argument.
 """
 from __future__ import annotations
@@ -32,8 +32,7 @@ from cql_databricks.agent.service import data, definitions, experiments, saved
 from cql_databricks.agent.service.model import NodeAddress
 from cql_databricks.result.selection_reading import SelectedOutput
 
-from .instructions import standing_instructions
-from .registry import ToolRegistry
+from .instructions import ANSWERING_INSTRUCTIONS
 
 log = logging.getLogger("cql_databricks.agent.server.mcp")
 
@@ -60,8 +59,7 @@ class Research:
 def create_mcp(*, warehouse: data.Warehouse,
                reference_for: ReferenceLookup,
                computed_for: data.ComputedLookup,
-               research: Research,
-               contributed: ToolRegistry | None = None) -> FastMCP:
+               research: Research) -> FastMCP:
     """The CQL on Databricks MCP server: the data tools over saved results, the research tools (definitions,
     saved results, inline experiments) and the skill pair. None of them saves anything (`SVC-MCP-TOOLS`).
 
@@ -73,25 +71,14 @@ def create_mcp(*, warehouse: data.Warehouse,
     **``instructions`` is the other half of that** (`SVC-MCP-SKILLS`). A client receives it at
     ``initialize``, before it reads any tool, and it carries what no single tool's docstring owns —
     whose number the caller is holding, that an output is a place rather than an event, that this
-    surface saves nothing. The Designer's own drawer uses the SAME string as its system prompt, which is
-    what keeps one measure from having two accounts of how to be reasoned about.
-
-    **``contributed`` are tools another feature registers** (`AGENT-TOOL-REGISTRY`). The designer's
-    ``get_specification`` arrives this way: the Specification is the designer's, and the agent may not
-    import it (`DEC-AGENT-DESIGNER-CYCLE`). They are installed FIRST, so ``get_specification`` — the
-    tool the instructions say to start with — still leads the list. The sentence that says to start
-    with it is the contributor's too (``ToolRegistry.instructions``): the agent's own App serves no
-    ``get_specification``, so its instructions must not name one (`APP-PER-FEATURE`).
+    surface saves nothing.
     """
-    mcp = FastMCP("cql-databricks", instructions=standing_instructions(
-        contributed.instructions if contributed else ""))
-    for fn in contributed or ():
-        mcp.tool(fn)
+    mcp = FastMCP("cql-databricks", instructions=ANSWERING_INSTRUCTIONS)
 
     @mcp.tool
     def list_tables(result_set: dict) -> list[str]:
         """Compiler-issued output names in one complete result selection. Pass a resultSet locator
-        returned by Designer or a publishing Job: destination, session_id and selection_id.
+        returned by Visualizer or a publishing Job: destination, session_id and selection_id.
         Names are exact and library-qualified. This performs no computation or latest-result discovery."""
         return data.list_tables(computed_for, result_set)
 
@@ -149,9 +136,10 @@ def create_mcp(*, warehouse: data.Warehouse,
         return definitions.list_definitions(corpus=research.corpus)
 
     @mcp.tool
-    def get_definition(library: str, version: str, location: str | None = None) -> dict[str, Any] | None:
+    def get_definition(library: str, version: str | None = None, location: str | None = None) -> dict[str, Any] | None:
         """One definition's CQL exactly as written, with its title, description and, for a measure, its
-        declared scoring. Null when no such library is there.
+        declared scoring. Null when no such library is there. Omit version to read the newest; the answer
+        names the version it read.
 
         Explain a criterion from this CQL and quote it, so the user can check your reading. This CQL is
         also the baseline_cql for an experiment. location is where the library is read: store:<catalog>.<schema> or folder:<path>; omit it for the environment's knowledge."""
@@ -175,11 +163,12 @@ def create_mcp(*, warehouse: data.Warehouse,
     # -- Saved results (AGENT-SAVED-RESULTS) ------------------------------------------------------
 
     @mcp.tool
-    def find_results(library: str, version: str,
+    def find_results(library: str, version: str | None = None,
                      period_start: str | None = None, period_end: str | None = None,
                      location: str | None = None) -> dict[str, Any]:
         """Whether you already saved a calculation of exactly this definition and measurement period, over
         the data you are working in: among your draft results, then your published ones. NEVER computes.
+        Omit version to look up the newest version; the answer names the version it looked up.
 
         When found, it says when it was computed (computedAt) and returns a resultSet locator. Tell the
         user when it was computed and ask whether to reuse it. A miss is found=false with a reason.
@@ -189,7 +178,7 @@ def create_mcp(*, warehouse: data.Warehouse,
 
     @mcp.tool
     def get_population_summary(result_set: dict, scoring: str | None = None) -> dict[str, Any]:
-        """A saved calculation's populations and score, the figures the Designer shows. Pass the
+        """A saved calculation's populations and score, the figures the Visualizer shows. Pass the
         resultSet from find_results.
 
         Each population is counted as written: its own define's subjects. The score (proportion rate,
@@ -241,7 +230,7 @@ def create_mcp(*, warehouse: data.Warehouse,
     # -- The skill pair (`SVC-MCP-SKILLS`) ---------------------------------------------------
     # NOT a sixth and seventh question shape — the thing `SVC-MCP-TOOLS` refuses. These answer
     # nothing about a measure; they publish the CONTRACTS the product writes under, so an external
-    # agent and the Designer's own drawer explain a criterion in one voice. They are tools rather than MCP
+    # agent and the Visualizer explain a criterion in one voice. They are tools rather than MCP
     # resources or prompts because a tool is the one primitive every client honours, and the client
     # this surface exists for is the one that has never seen our UI.
 

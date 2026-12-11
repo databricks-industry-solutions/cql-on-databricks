@@ -13,7 +13,7 @@
 # asked for the live run. Exits non-zero iff a suite that RAN failed.
 set -o pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
-designer="$here/designer"
+visualizer="$here/visualizer"
 venv_py="$here/.venv/bin/python"
 
 mode="${1:-unit}"
@@ -42,14 +42,14 @@ if [ "$mode" = "unit" ] || [ "$mode" = "all" ]; then
   fi
 
   # ---------------------------------------------------------------------------- 2. servers and libraries (pytest)
-  # The shared server library (COMMON-LIBRARY), the Designer's server and the agent.
+  # The shared server library (COMMON-LIBRARY), the Visualizer's server and the agent.
   if [ -x "$venv_py" ]; then
     run "common pytest" "$here/common" "$venv_py" -m pytest -q
-    run "designer server pytest" "$designer/server" "$venv_py" -m pytest -q
+    run "visualizer server pytest" "$visualizer/server" "$venv_py" -m pytest -q
     run "agent pytest" "$here/agent" "$venv_py" -m pytest -q
   else
     skip "common pytest" "venv absent — run: scripts/setup.sh"
-    skip "designer server pytest" "venv absent — run: scripts/setup.sh"
+    skip "visualizer server pytest" "venv absent — run: scripts/setup.sh"
     skip "agent pytest" "venv absent — run: scripts/setup.sh"
   fi
 
@@ -78,11 +78,11 @@ if [ "$mode" = "unit" ] || [ "$mode" = "all" ]; then
   fi
 
   # ---------------------------------------------------------------------------- 3. app frontend (tsc + vitest)
-  if [ -d "$designer/node_modules" ]; then
-    run "designer frontend" "$designer" npm run typecheck
-    run "designer frontend vitest" "$designer" npm run test
+  if [ -d "$visualizer/node_modules" ]; then
+    run "visualizer frontend" "$visualizer" npm run typecheck
+    run "visualizer frontend vitest" "$visualizer" npm run test
   else
-    skip "designer frontend" "node_modules absent — run: scripts/setup.sh"
+    skip "visualizer frontend" "node_modules absent — run: scripts/setup.sh"
   fi
 fi
 
@@ -105,7 +105,7 @@ if [ "$mode" = "integration" ] || [ "$mode" = "all" ]; then
     # BIND-PUBLISH: the live publish writes a scratch schema here, and drops it.
     catalog="$(jqpy "print(((d.get('variables') or {}).get('uc_catalog') or {}).get('value') or '')")"
     [ -n "$catalog" ] || { echo "  could not resolve uc_catalog from the bundle"; return 1; }
-    # The provider live tests run the Designer's and the agent's paths on this warehouse.
+    # The provider live tests run the Visualizer's and the agent's paths on this warehouse.
     warehouse="$(jqpy "print(((d.get('variables') or {}).get('warehouse_id') or {}).get('value') or '')")"
     [ -n "$warehouse" ] || { echo "  could not resolve warehouse_id from the bundle"; return 1; }
     app="$(jqpy "print(d['resources']['apps']['cql_databricks_compiler']['name'])")" || return 1

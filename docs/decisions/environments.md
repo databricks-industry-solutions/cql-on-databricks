@@ -9,7 +9,7 @@ in their registries; which steps are built is in the [roadmap](../roadmap.md).
 
 The client finds data, terminology and knowledge by schema tag, within a list of catalog scopes the caller sets.
 A workspace with two tagged data sources makes every notebook and tool name one, and business users in Genie
-and the Designer are asked to choose among sources they should never see. Published data is read through
+and the Visualizer are asked to choose among sources they should never see. Published data is read through
 `retrieve_<Type>` SQL functions whose parameters are read from `information_schema` on every run, and a user's
 results need a schema of their own.
 
@@ -26,13 +26,13 @@ default environment, so no business user is ever asked which one.
 | Environment | A catalog tagged as one, with the standard schemas below |
 | Resolver | Anything that answers a role or picks an environment. The role interfaces are `DataResolver`, `TerminologyResolver`, `KnowledgeResolver` and `ResultResolver`; every implementation also ends in `Resolver`. `EnvironmentResolver` finds an environment and returns its four role resolvers. "Provider" is retired as a term |
 | Published | What runs bind to by name: the tables and views in `data` and `knowledge`. Business users and Genie read these |
-| Draft | A Designer library in a workspace folder, as now (`DOC-AUTHOR-IN-FOLDERS`, `DOC-AUTO-SAVE`) |
+| Draft | A library in a workspace folder of the user's own, which the Visualizer opens and runs (`APP-WORKSPACE-FOLDER`) |
 
 ### The environment catalog
 
 | Tag or property | Holds |
 |---|---|
-| `cql_databricks_environment` | The environment's name, shown in the Designer's picker |
+| `cql_databricks_environment` | The environment's name, shown in the Visualizer's picker |
 | `cql_databricks_environment_version` | The layout version. The client refuses an environment whose layout it does not support, naming both versions. It is not part of any result's identity |
 | `cql_databricks_environment_default` | `true` on the default environment |
 | Catalog comment | The description. Keep it short |
@@ -49,7 +49,7 @@ see are found. Two visible defaults fail, naming both; no visible default fails,
 | `data` | One table or view per FHIR type, named for the type in lower case (`condition`), returning the resource as a `resource` struct and optionally `patient_id`, `min_date` and `max_date` (`BIND-CONTRACT`, `DATA-SUBJECT-KEY`, `BIND-PREFILTER`), and `change_log` | The customer; the deploy and the synthetic loader, as tables, for the environments this repository ships |
 | `knowledge` | `library`, `measure` and `valueset(valueset_id, system, code, version)` | The deploy, as tables, for the environment this repository ships; otherwise whoever the implementer grants. Nothing a user runs in the product writes it (`DEC-NO-CONTENT-PUBLISHING`) |
 | `results` | Official results, reused by every identity: runs that bind only the environment's own resolvers | Whoever the implementer grants: publishing Jobs |
-| `draft_results` | Each user's own results, in one shared schema | The Designer, as the user; the agent's tools read it |
+| `draft_results` | Each user's own results, in one shared schema | The Visualizer, as the user; the agent's tools read it |
 
 Terminology lives in `knowledge`, not in schemas of its own. A schema is the grant boundary, and value sets have
 the same readers and writers as libraries and measures, and no patient data. Patient data (`data`) and results,
@@ -84,7 +84,7 @@ resolver, in two layers, in order (`RUN-CLIENT-RESULT-OWNERSHIP`, `CLIENT-RESULT
 
 The resolver owns the chain; a run never composes layers. `EnvironmentResolver` builds them: `results(env)` reads
 both layers and writes nothing, for the agent's tools and inline runs; `draft_store(env)` also writes the caller's
-own into `draft_results`, for the Designer; `official_store(env)` writes `results`, for publishers. A notebook may
+own into `draft_results`, for the Visualizer; `official_store(env)` writes `results`, for publishers. A notebook may
 pass a store over a schema of its own. The client manages no other sandbox.
 
 - Users get `USE SCHEMA` and `CREATE TABLE` on `draft_results`, and no `SELECT` or `MODIFY` on the schema. The
@@ -102,7 +102,7 @@ pass a store over a schema of its own. The client manages no other sandbox.
 - Concurrent writers of one result write the same rows to the same table, so a collision costs duplicate work or
   one failed writer, never a wrong result. The writer looks the result up again right before writing and after a
   conflict, and reuses it if it is done.
-- Per-user schemas (`cql_private_<digest>`) and `designer_results_catalog` go.
+- Per-user schemas (`cql_private_<digest>`) and `visualizer_results_catalog` go.
 
 ### Binding at the call site
 
@@ -133,8 +133,8 @@ whether it came from the rule or the map.
 
 | Caller | Environment |
 |---|---|
-| Designer | The one the user picks; the data-source picker goes |
-| Agent tools in the Designer's assistant drawer | The one picked in the Designer, passed by the Designer; never asked |
+| Visualizer | The one the user picks; the data-source picker goes |
+| Genie One in the Visualizer's Genie panel | The one picked in the Visualizer, told to Genie One as context; never asked |
 | Agent tools from Genie or MCP | The default, always. No tool takes an environment argument |
 | Notebooks and Jobs | The default, or one named in `connect()`, or resolvers passed in |
 
@@ -172,7 +172,7 @@ With the renamed role IDs `CLIENT-DATA-RESOLVER`, `CLIENT-TERMINOLOGY-RESOLVER`,
 | `RUN-CLIENT-DRAFT-RESULTS` | The shared `draft_results` schema, its grants, its expiry, and published-only writes to `results` |
 | `RUN-CLIENT-RESULT-OWNERSHIP` | A result belongs to the identity that computed it, and only that identity reuses it |
 | `DEPLOY-DEFAULT-ENVIRONMENT` | The deploy builds and loads the default environment and tags it default only if none is |
-| `DOC-ENVIRONMENT-PICKER` | The Designer picks an environment, not a data source |
+| `DOC-ENVIRONMENT-PICKER` | The Visualizer picks an environment, not a data source |
 | `AGENT-DEFAULT-ENVIRONMENT` | The agent's tools run in the default environment and never ask for one |
 
 ## Plan
@@ -185,6 +185,6 @@ With the renamed role IDs `CLIENT-DATA-RESOLVER`, `CLIENT-TERMINOLOGY-RESOLVER`,
 | `CLIENT-ENVIRONMENT-RESOLVER` | Discovery, layout version check, binding by view name (`DATA-ENVIRONMENT-LAYOUT`, `BIND-PUBLISHED-VIEW`) | `CLIENT-RESOLVERS`, `BIND-CALL-SITE` |
 | `RUN-CLIENT-DRAFT-RESULTS` | The shared draft schema, ownership and reuse by identity (`RUN-CLIENT-RESULT-OWNERSHIP`), table names, grants, maintenance, the value-set code digest: measure its query on the warehouse before building on it, and report | `CLIENT-ENVIRONMENT-RESOLVER` |
 | `DEPLOY-DEFAULT-ENVIRONMENT` | Deploy the default environment; move the workspace's large population to its own catalog | `CLIENT-ENVIRONMENT-RESOLVER` |
-| `DOC-ENVIRONMENT-PICKER` | The Designer's picker and draft runs; the agent's default (`AGENT-DEFAULT-ENVIRONMENT`) | `RUN-CLIENT-DRAFT-RESULTS`, `DEPLOY-DEFAULT-ENVIRONMENT` |
+| `DOC-ENVIRONMENT-PICKER` | The Visualizer's picker and draft runs; the agent's default (`AGENT-DEFAULT-ENVIRONMENT`) | `RUN-CLIENT-DRAFT-RESULTS`, `DEPLOY-DEFAULT-ENVIRONMENT` |
 | `CLIENT-ENVIRONMENT-REMOVALS` | Remove everything in "What this replaces", and what `CLIENT-PROVIDER-REMOVALS` listed | `DOC-ENVIRONMENT-PICKER` |
 | `CLIENT-ENVIRONMENT-DOCS` | Client README, notebooks, deploy docs | `CLIENT-ENVIRONMENT-REMOVALS` |

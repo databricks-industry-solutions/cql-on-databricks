@@ -223,7 +223,7 @@ results.read("Initial Population").display()
   own knowledge over its own data and terminology. CQL text, a folder library, a volume, a DataFrame or a custom
   resolver is refused before it computes (`RUN-CLIENT-DRAFT-RESULTS`).
 - `environments.draft_store(env)` is the same overlay over the environment's shared `draft_results`, as the
-  Designer's runs use. It needs `CREATE TABLE` on that schema. `environments.results(env)` reads both layers and
+  Visualizer's runs use. It needs `CREATE TABLE` on that schema. `environments.results(env)` reads both layers and
   writes nothing.
 - `SessionResultStore(spark=spark)` (or `run=`) keeps results for the session only, as temporary tables
   (`CLIENT-SESSION-RESULTS`). Nothing outside the session sees them, and they go when it ends.

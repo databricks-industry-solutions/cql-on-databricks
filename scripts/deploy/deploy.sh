@@ -11,7 +11,7 @@
 #      session (needs `warehouse_id`; skipped with a notice if unset).
 #   6.7 Publish the example notebooks to /Shared/cql_databricks/examples (SVC-EXAMPLE-NOTEBOOKS) — the shared,
 #      every-user copy.
-#   5.8 Create the Designer run log tables and grant them, as the deployer (APP-RUN-LOG).
+#   5.8 Create the Visualizer run log tables and grant them, as the deployer (APP-RUN-LOG).
 #   7. `databricks bundle run` EVERY App the bundle declares (an App is not started by `deploy` alone).
 #   7.5 Publish every skill, from one definition, as a Unity Catalog skill and to the workspace skills folder
 #      (DEPLOY-AGENT-SKILLS).
@@ -21,7 +21,7 @@
 #      (DEPLOY-DEFAULT-ENVIRONMENT).
 # Before 2, the workspace settings set to true in databricks.local.yml are turned on (DEPLOY-WORKSPACE-SETTINGS), and
 # the maintenance principal is created and granted (RUN-CLIENT-MAINTENANCE): it is the run-as of the
-# cql-databricks-designer-maintenance Job the bundle deploys at 3.
+# cql-databricks-visualizer-maintenance Job the bundle deploys at 3.
 # Re-run any time to redeploy + restart.
 #
 # Prereqs (one-time): `databricks auth login` / a CLI profile (U2M OAuth) — all auth is OAuth. Nothing
@@ -49,7 +49,7 @@ if [ ${#profile_args[@]} -eq 0 ]; then _p="$(config_profile -t "$target")"; [ -z
 # Ensure source_code_path dirs exist so `bundle validate` doesn't fail before staging runs. On a fresh clone
 # they are empty, and every bundle call before [2/7] warns that their sync.include pattern matches no files;
 # a placeholder keeps it quiet. Staging replaces each dir (rm -rf), so the placeholder is never deployed.
-for d in "$here/compiler/server/build/app" "$here/designer/server/build/app" "$here/agent/server/build/app"; do
+for d in "$here/compiler/server/build/app" "$here/visualizer/server/build/app" "$here/agent/server/build/app"; do
   mkdir -p "$d"
   [ -n "$(ls -A "$d")" ] || : > "$d/.unstaged"
 done
@@ -85,7 +85,7 @@ echo "==> runtime volume=$volume"
 users_group="$(jqpy "v=d.get('variables') or {};print((v.get('app_users_group') or {}).get('value') or '')")"
 [ -n "$users_group" ] || {
   echo "!!! app_users_group is empty. Set it in databricks.local.yml to the account group whose members use"
-  echo "!!! the Apps (they get CAN_USE on the Designer and agent Apps; APP-PER-FEATURE)."; exit 1; }
+  echo "!!! the Apps (they get CAN_USE on the Visualizer and agent Apps; APP-PER-FEATURE)."; exit 1; }
 echo "==> app users group=$users_group"
 # DEPLOY-AGENT-SKILLS — the workspace group that reads the workspace skills folder, a workspace object: Unity Catalog's
 # account groups and workspace groups are not the same, so app_users_group (an account group) cannot serve.
@@ -99,7 +99,7 @@ echo "==> workspace users group=$workspace_users_group"
 readers_group="$(jqpy "v=d.get('variables') or {};print((v.get('run_log_readers_group') or {}).get('value') or '')")"
 [ -n "$readers_group" ] || {
   echo "!!! run_log_readers_group is empty. Set it in databricks.local.yml to the account group that may read"
-  echo "!!! the Designer run log (it gets SELECT on the <designer_catalog>.designer schema; APP-RUN-LOG)."; exit 1; }
+  echo "!!! the Visualizer run log (it gets SELECT on the <visualizer_catalog>.visualizer schema; APP-RUN-LOG)."; exit 1; }
 echo "==> run log readers group=$readers_group"
 # DEPLOY-AGENT-SKILLS — the schema the agent's skills are published in as UC skills. No default, so an empty one
 # stops the deploy here.
@@ -128,7 +128,18 @@ if [ -n "$_agent_account_profile" ]; then
 else
   echo "==> no agent_account_profile: the deploy connects Genie One only if its connection is already in place"
 fi
-# RUN-CLIENT-MAINTENANCE — the maintenance principal is the cql-databricks-designer-maintenance Job's run-as, so it
+# APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — the Visualizer's Genie panel, OPTIONAL and off by default. True: checked
+# here, before anything is built, that the deployer can open an MCP Apps session with Genie One. False: the panel
+# is off and the Visualizer says so where it would be.
+_genie_panel="$(jqpy "v=d.get('variables') or {};print(str((v.get('genie_panel') or {}).get('value', False)).lower())")"
+case "$_genie_panel" in
+  true)
+    ( if [ -n "$profile_name" ]; then export DATABRICKS_CONFIG_PROFILE="$profile_name"; fi
+      "$venv_py" "$here/scripts/deploy/check_genie_one.py" ) || exit 1;;
+  false) echo "==> genie_panel is false: the Visualizer's Genie panel is off (DEPLOY-WITHOUT-ADMIN)";;
+  *) echo "!!! genie_panel is '$_genie_panel'. Set it to true or false in databricks.local.yml."; exit 1;;
+esac
+# RUN-CLIENT-MAINTENANCE — the maintenance principal is the cql-databricks-visualizer-maintenance Job's run-as, so it
 # must exist before [3/7] deploys the Job. Its MANAGE on the default environment's draft_results is granted at [8],
 # after [3/7] makes the schema (DEPLOY-DEFAULT-ENVIRONMENT).
 _maintenance_principal="$(bash "$here/scripts/deploy/grant-maintenance-access.sh" -t "$target" ${profile_args[@]+"${profile_args[@]}"} | tail -1)"
@@ -137,25 +148,12 @@ export BUNDLE_VAR_maintenance_principal="$_maintenance_principal"
 
 # Export catalog + warehouse vars so stage-app.sh bakes them into each App's app.yaml.
 # Values come from the resolved bundle variables (authoritative).
-_designer_catalog="$(jqpy "v=d.get('variables') or {};print((v.get('designer_catalog') or {}).get('value') or '')")"
+_visualizer_catalog="$(jqpy "v=d.get('variables') or {};print((v.get('visualizer_catalog') or {}).get('value') or '')")"
 _warehouse_id="$(jqpy "v=d.get('variables') or {};print((v.get('warehouse_id') or {}).get('value') or '')")"
-# APP-ASSISTANT — the FM endpoint NAME. The App resolves it from the signed-in user (`SEC-OBO`), which
-# provides the endpoint without needing an App `serving_endpoint` resource.
-_assistant_endpoint="$(jqpy "v=d.get('variables') or {};print((v.get('assistant_endpoint') or {}).get('value') or '')")"
-[ -n "$_assistant_endpoint" ] || {
-  echo "!!! assistant_endpoint is empty. Set it in databricks.local.yml to the Model Serving chat endpoint"
-  echo "!!! the assistant drawer calls (APP-ASSISTANT). There is no default."; exit 1; }
 export BUNDLE_VAR_uc_catalog="${_uc_catalog}"
-export BUNDLE_VAR_designer_catalog="${_designer_catalog}"
+export BUNDLE_VAR_visualizer_catalog="${_visualizer_catalog}"
 export BUNDLE_VAR_warehouse_id="${_warehouse_id}"
-export BUNDLE_VAR_assistant_endpoint="${_assistant_endpoint}"
-# DOC-OPEN-SAVE — the canonical URL base of libraries created in the Designer. databricks.yml has a default, so
-# empty here means it was set empty on purpose.
-_canonical_base="$(jqpy "v=d.get('variables') or {};print((v.get('canonical_base') or {}).get('value') or '')")"
-[ -n "$_canonical_base" ] || {
-  echo "!!! canonical_base is empty. Set it in databricks.local.yml to the base URL of libraries created in"
-  echo "!!! the Designer (DOC-OPEN-SAVE), or remove it to use the default."; exit 1; }
-export BUNDLE_VAR_canonical_base="${_canonical_base}"
+export BUNDLE_VAR_genie_panel="${_genie_panel}"
 
 echo "==> [1.5] workspace settings (DEPLOY-WORKSPACE-SETTINGS)"
 # Each is workspace-wide, so it is the implementer's to choose: a setting is turned on only when its variable is
@@ -193,13 +191,13 @@ export CQL_DATABRICKS_ARTIFACT_VOLUME="$volume"
 # step [4/7] builds, even if the tree changes in between.
 . "$here/scripts/lib/client-wheel-version.sh"
 CQL_CLIENT_WHEEL_VERSION="$(client_wheel_version)"; export CQL_CLIENT_WHEEL_VERSION
-# The cql-databricks-designer-maintenance Job installs this same wheel from the runtime volume.
+# The cql-databricks-visualizer-maintenance Job installs this same wheel from the runtime volume.
 export BUNDLE_VAR_client_wheel_version="$CQL_CLIENT_WHEEL_VERSION"
 echo "==> client wheel version=$CQL_CLIENT_WHEEL_VERSION"
 echo "$keys" | grep -qx "cql_databricks_compiler" && "$here/scripts/deploy/stage-compiler.sh"
-# ONE staging call for the two Python Apps (Designer, agent; APP-PER-FEATURE), so the placeholder substitution
+# ONE staging call for the two Python Apps (Visualizer, agent; APP-PER-FEATURE), so the placeholder substitution
 # runs once over every descriptor and cannot drift between them.
-for k in cql_databricks_designer cql_databricks_agent; do
+for k in cql_databricks_visualizer cql_databricks_agent; do
   echo "$keys" | grep -qx "$k" || { echo "!!! $k is not in the bundle; stage-app.sh stages both"; exit 1; }
 done
 "$here/scripts/deploy/stage-app.sh"
@@ -222,15 +220,15 @@ echo "==> [5.7/7] grant each App's service principal its access (DEPLOY-APP-GRAN
 # deploy produced Apps that start and immediately crash: no UC USE_CATALOG.
 "$here/scripts/deploy/grant-app-access.sh" -t "$target" ${profile_args[@]+"${profile_args[@]}"}
 
-echo "==> [5.8] create the Designer run log tables and grant them, as the deployer (APP-RUN-LOG)"
-# After [3/7], which creates the `designer` schema and the Designer App whose service principal gets MODIFY.
+echo "==> [5.8] create the Visualizer run log tables and grant them, as the deployer (APP-RUN-LOG)"
+# After [3/7], which creates the `visualizer` schema and the Visualizer App whose service principal gets MODIFY.
 # FATAL on failure: a run log the App cannot write fails every write at ERROR, run after run.
 [ -n "$_warehouse_id" ] || { echo "!!! warehouse_id is not set — the run log tables need it"; exit 1; }
-_designer_app="$(jqpy "a=(d.get('resources') or {}).get('apps') or {};print((a.get('cql_databricks_designer') or {}).get('name') or '')")"
+_visualizer_app="$(jqpy "a=(d.get('resources') or {}).get('apps') or {};print((a.get('cql_databricks_visualizer') or {}).get('name') or '')")"
 (
   if [ -n "$profile_name" ]; then export DATABRICKS_CONFIG_PROFILE="$profile_name"; fi
-  "$venv_py" "$here/scripts/deploy/provision-run-log.py" --catalog "$_designer_catalog" --warehouse "$_warehouse_id" \
-    --designer-app "$_designer_app" --readers-group "$readers_group"
+  "$venv_py" "$here/scripts/deploy/provision-run-log.py" --catalog "$_visualizer_catalog" --warehouse "$_warehouse_id" \
+    --visualizer-app "$_visualizer_app" --readers-group "$readers_group"
 )
 
 echo "==> [6.7/7] publish the example notebooks to /Shared (SVC-EXAMPLE-NOTEBOOKS)"

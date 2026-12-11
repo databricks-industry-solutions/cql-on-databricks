@@ -70,7 +70,7 @@ through a resolver and never compute on a miss.
 
 | Store | Destination | Who uses it |
 |---|---|---|
-| `EnvironmentResolver.draft_store(env)` | the environment's `draft_results`, shared, each user's tables their own | the Designer |
+| `EnvironmentResolver.draft_store(env)` | the environment's `draft_results`, shared, each user's tables their own | the Visualizer |
 | `EnvironmentResolver.official_store(env)` | the environment's `results`, only for the environment's own content | the implementer's publishing Jobs |
 | `Overlay(SchemaResultStore((catalog, schema)), ...)` | a schema of your own | notebooks and Jobs |
 | `Overlay(SessionResultStore(), ...)` | the session's temporary tables, gone when it ends | notebooks and Jobs |

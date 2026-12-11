@@ -1,9 +1,9 @@
 """SVC-MCP-SKILLS — the standing instructions every client answers from (`agent/README.md`).
 
-Two clients receive this and neither may have a private copy: the Designer's own drawer, which puts it in the FM
-API system prompt, and an external MCP client such as Genie One, which receives it at ``initialize``. The tools
-already work that way (``mcp.py``); guidance that did not would produce the failure the tool split exists to
-prevent one level up — an agent and a person given the same tools and two different accounts of how to use them.
+Every MCP client receives this at ``initialize``, and none may have a private copy: an external MCP client such as
+Genie One. The tools already work that way (``mcp.py``); guidance that did not would produce the failure the tool
+split exists to prevent one level up — an agent and a person given the same tools and two different accounts of how
+to use them.
 
 **This is the always-on tier.** :data:`ANSWERING_INSTRUCTIONS` is SHORT and goes in FastMCP's ``instructions``.
 It holds only the CROSS-TOOL rules — the ones no single tool's docstring owns. A skill
@@ -41,7 +41,7 @@ with `query_data` is YOUR derivation. Both are legitimate and they are not the s
 them. Never present something you computed as the measure's own result — if the two disagree, both
 may be right, and saying which is which is the whole answer.
 
-**Use one complete selection.** Pass the result_set locator supplied by Designer or a publishing Job
+**Use one complete selection.** Pass the result_set locator supplied by Visualizer or a publishing Job
 to list_tables, get_output and get_freshness. It pins exact versions, including dependencies. Use the
 exact library-qualified define names from list_tables. Do not infer addresses or combine independent
 latest outputs into a measure. With no locator, find one with find_results. A superseded locator fails;
@@ -62,14 +62,13 @@ the whole library for a new one) or at least offer to. With its results, say the
 offer to show the exact CQL the tool returned.
 
 **Re-explaining is the ONE exception, and only in your answer.** You WILL be asked to explain a
-criterion again — the Designer's own Explain control sends that request, scoped to one define
-(`SPEC-EXPLAIN-AGAIN`). Write the fresh explanation: that is generation, it is what you are for, and
+criterion again, scoped to one define (`SPEC-EXPLAIN-AGAIN`). Write the fresh explanation: that is generation, it is what you are for, and
 refusing it because the surface saves nothing would be reading the rule as being about the SUBJECT when
 it is about the STORE. What you must not do is imply the document changed. Your explanation is an
 answer beside the specification, not a replacement for the paragraph in it — **persisting a narration
-is Designer's own act**, there is no tool here that does it, and a reader who thinks their measure's
+is Visualizer's own act**, there is no tool here that does it, and a reader who thinks their measure's
 published prose was rewritten by a chat has been misled about an artifact other people review. If they
-want it to become the document's words, that is a step they take in Designer.
+want it to become the document's words, that is a step they take in Visualizer.
 
 **Load the contract before you write prose about the logic.** `list_skills` shows what is published;
 `get_skill` returns it. Explaining what a criterion does is writing narration, and it is governed by
@@ -78,16 +77,3 @@ the document above it is a second author on one measure. This is what keeps a re
 comparable to the paragraph it was asked about: same persona, same banned vocabularies, same rule that
 a figure is cited rather than stated.
 """
-
-
-def standing_instructions(contributed: str = "") -> str:
-    """`ANSWERING_INSTRUCTIONS`, with what a contributing feature adds placed after its first paragraph.
-
-    AGENT-TOOL-REGISTRY — a feature that registers tools may say how to start with them (the designer's
-    ``get_specification`` is the map of what can be addressed). Where that tool is not served — the
-    agent's own App (`APP-PER-FEATURE`) — the instructions must not name it.
-    """
-    if not contributed:
-        return ANSWERING_INSTRUCTIONS
-    intro, rest = ANSWERING_INSTRUCTIONS.split("\n\n", 1)
-    return f"{intro}\n\n{contributed.strip()}\n\n{rest}"

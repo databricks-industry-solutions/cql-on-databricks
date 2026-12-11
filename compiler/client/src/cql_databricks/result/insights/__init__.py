@@ -1,4 +1,4 @@
-"""APP-DATA-PROFILE / APP-SPEC-MODEL — the figures the Designer renders.
+"""APP-DATA-PROFILE / APP-SPEC-MODEL — the figures the Visualizer renders.
 
 Two payloads, one boundary. `DefineProfile` is what the right pane's Data tab asks about ONE define;
 `MeasureMetrics` is every figure the document, the nav and the reported result share, fetched once so

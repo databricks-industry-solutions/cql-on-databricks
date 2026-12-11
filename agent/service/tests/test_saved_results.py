@@ -70,3 +70,11 @@ def test_a_miss_is_an_answer_not_a_computation(client):
     client["miss"] = True
     found = saved.find_results("Diabetes", "1", (None, None), env=env())
     assert found == {"found": False, "reason": "no completed result for Diabetes.Numerator"}
+
+
+def test_a_lookup_named_without_a_version_looks_up_the_newest_and_says_which(client):
+    """KNOWLEDGE-LINK-IDENTIFIER — no version is passed on as none, so the calculation resolves the newest (as a run
+    resolves an unpinned include), and the answer names the version it looked up."""
+    found = saved.find_results("Diabetes", None, (None, None), env=env())
+    assert client["prepared"]["library"] == "Diabetes" and client["prepared"]["version"] is None
+    assert found["version"] == PREPARED.version

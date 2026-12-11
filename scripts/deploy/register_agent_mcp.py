@@ -138,6 +138,23 @@ def ensure_connection(workspace, account, name: str, host: str, app_url: str) ->
     return "updated"
 
 
+def bound_connection(workspace, schema: str) -> str | None:
+    """The connection the agent's MCP Service is already bound to, or None when there is no service yet.
+
+    A redeploy keeps that connection whatever it is named: it is the one every user has signed in to, and a new
+    name would mean a second connection and OAuth client that nothing uses."""
+    from databricks.sdk.errors import NotFound
+
+    try:
+        service = workspace.ai_gateway.get_mcp_service(f"mcp-services/{schema}.{SERVICE_ID}")
+    except NotFound:
+        return None
+    source = service.config.source_connection if service.config else None
+    if source is None or not source.name:
+        raise RegistrationError(f"the MCP Service {schema}.{SERVICE_ID} is bound to no connection")
+    return source.name.removeprefix("connections/")
+
+
 def ensure_service(workspace, schema: str, connection: str) -> None:
     from databricks.sdk.errors import NotFound
     from databricks.sdk.service.catalog import McpService, McpServiceConfig, McpServiceConfigSourceConnection
@@ -171,7 +188,7 @@ def register(workspace, account, *, app_name: str, schema: str, users_group: str
     if not users_group:
         raise RegistrationError("no users group: set agent_users_group in databricks.local.yml")
     host = workspace.config.host.rstrip("/")
-    connection = connection_name(workspace.get_workspace_id())
+    connection = bound_connection(workspace, schema) or connection_name(workspace.get_workspace_id())
     app = workspace.apps.get(app_name)
     if not app.url:
         raise RegistrationError(f"App {app_name} has no URL yet; it must be deployed first")

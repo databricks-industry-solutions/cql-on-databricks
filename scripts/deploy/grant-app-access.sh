@@ -6,7 +6,7 @@
 # Nothing then granted that identity anything, so every deploy produced Apps that start and immediately
 # die. It is invisible in local dev because a developer runs as themselves, and they own everything.
 #
-# SCOPE: Unity Catalog only. The Designer's Lakebase is removed. An App `uc_securable` resource
+# SCOPE: Unity Catalog only. The Visualizer's Lakebase is removed. An App `uc_securable` resource
 # covers only CONNECTION/FUNCTION/TABLE/VOLUME, and what the readers need is CATALOG-level. Without
 # USE_CATALOG an App dies with `PERMISSION_DENIED: User does not have USE CATALOG on Catalog '<catalog>'`.
 #
@@ -37,17 +37,17 @@ catalog="$(jqpy "v=d.get('variables') or {};print((v.get('uc_catalog') or {}).ge
 # this script looped over every app in the bundle and handed the compiler the full set; that is
 # over-permissioning a non-human identity for no capability it uses.
 app_name() { jqpy "a=(d.get('resources') or {}).get('apps') or {};x=a.get('$1') or {};print(x.get('name') or '')"; }
-designer_app="$(app_name cql_databricks_designer)"
+visualizer_app="$(app_name cql_databricks_visualizer)"
 agent_app="$(app_name cql_databricks_agent)"
 [ -n "$catalog" ] || { echo "!!! could not resolve uc_catalog from the bundle"; exit 1; }
-for v in designer_app agent_app; do
+for v in visualizer_app agent_app; do
   [ -n "${!v}" ] || { echo "!!! could not resolve the ${v%_app} App from the bundle"; exit 1; }
 done
-echo "==> catalog=$catalog apps=$designer_app $agent_app"
+echo "==> catalog=$catalog apps=$visualizer_app $agent_app"
 
 # DEPLOY-APP-GRANTS, RUN-CLIENT-DRAFT-RESULTS — the App service principals get USE_CATALOG on the catalog and nothing
 # that reaches data: the catalog is the default environment, and a catalog-wide SELECT would be inherited by every
-# user's table in draft_results. Every result read is the signed-in user's (SEC-OBO). The Designer's principal reads
+# user's table in draft_results. Every result read is the signed-in user's (SEC-OBO). The Visualizer's principal reads
 # the environment's knowledge, with its value sets, as itself (KNOWLEDGE-LAKE-DIRECT); those schema grants are bundle
 # resources (databricks.yml). USE_CATALOG is here because a bundle grants on a catalog only when it holds the catalog,
 # and this one is the deployer's. An earlier deploy granted USE_SCHEMA and SELECT catalog-wide, so they are revoked.
@@ -69,7 +69,7 @@ grant_on() {
   echo "    UC: granted $4 on $1 $2"
 }
 
-for app in "$designer_app" "$agent_app"; do
+for app in "$visualizer_app" "$agent_app"; do
   sp="$(databricks apps get "$app" ${profile_args[@]+"${profile_args[@]}"} -o json \
         | python3 -c "import sys,json;print(json.load(sys.stdin).get('service_principal_client_id') or '')")"
   if [ -z "$sp" ]; then echo "    !! $app: no service principal yet (deploy it first) — skipping"; continue; fi

@@ -41,6 +41,10 @@ Package: @monaco-editor/react
 Project URL: https://github.com/suren-atoyan/monaco-react  
 Copyright: Copyright (c) 2018 Suren Atoyan
 
+Package: Zod  
+Project URL: https://github.com/colinhacks/zod  
+Copyright: Copyright (c) 2025 Colin McDonnell
+
 ## Apache License 2.0
 
 This Software contains code from the following open source projects, licensed under the Apache License 2.0
@@ -82,9 +86,13 @@ Package: Requests
 Project URL: https://github.com/psf/requests  
 Copyright: Copyright 2019 Kenneth Reitz
 
-Package: OpenAI Python library (openai)  
-Project URL: https://github.com/openai/openai-python  
-Copyright: Copyright 2026 OpenAI
+Package: MCP TypeScript SDK (@modelcontextprotocol/core, @modelcontextprotocol/client)  
+Project URL: https://github.com/modelcontextprotocol/typescript-sdk  
+Copyright: Copyright the Model Context Protocol contributors
+
+Package: MCP Apps SDK (@modelcontextprotocol/ext-apps), Apache-2.0, with contributions still under MIT  
+Project URL: https://github.com/modelcontextprotocol/ext-apps  
+Copyright: Copyright the Model Context Protocol contributors
 
 Package: FastMCP  
 Project URL: https://github.com/PrefectHQ/fastmcp  

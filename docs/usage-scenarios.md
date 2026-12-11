@@ -26,7 +26,7 @@ whole population, so the rate becomes a line you watch all year.
 
 | Today | Planned |
 |---|---|
-| Run a measure over everyone in a notebook or a Job you schedule; per-patient results as Delta tables; follow-up defines in the same library ([07_quality_measurement](../examples/07_quality_measurement.ipynb)); read the measure and trace a count to one patient in the [Designer](../designer/README.md) | Care-gap agents that explain each patient's failure in bulk (`AGENT-CARE-GAPS`) |
+| Run a measure over everyone in a notebook or a Job you schedule; per-patient results as Delta tables; follow-up defines in the same library ([07_quality_measurement](../examples/07_quality_measurement.ipynb)); read the measure and trace a count to one patient in the [Visualizer](../visualizer/README.md) | Care-gap agents that explain each patient's failure in bulk (`AGENT-CARE-GAPS`) |
 
 ## Shared clinical definitions for models
 
@@ -56,11 +56,11 @@ and reuse.
 
 - In Genie One, the agent's tools find a definition, reuse a saved result, run an experiment that saves nothing,
   and show the CQL they ran, so a person can review it ([agent](../agent/README.md)).
-- In the Designer, the assistant drawer answers questions about the open measure with the same tools.
+- In the Visualizer, the Genie panel hosts Genie One's own view, with the open measure as context. Genie One uses the same tools there.
 
 | Today | Planned |
 |---|---|
-| MCP tools and skills for Genie One and other MCP clients, in the default environment; the Designer's assistant drawer, in the environment picked | Naming an environment per tool call, such as comparing UAT with PROD (`AGENT-ENVIRONMENT-ARGUMENT`); care-gap agents (`AGENT-CARE-GAPS`) |
+| MCP tools and skills for Genie One and other MCP clients, in the default environment; Genie One inside the Visualizer, in the Genie panel, told the environment picked (`APP-GENIE-PANEL`); the Visualizer opened by a link that names the environment, the library (with or without a version) and a define (`APP-VISUALIZER-URL`) | Naming an environment per tool call, such as comparing UAT with PROD (`AGENT-ENVIRONMENT-ARGUMENT`); care-gap agents (`AGENT-CARE-GAPS`); Pages per clinical topic that link to the definitions (`CONTENT-TOPIC-PAGES`); tools that save drafts and publish into an environment (`AGENT-SAVE-DRAFTS`, `CONTENT-PUBLISH`). See [knowledge-layer.md](decisions/knowledge-layer.md) |
 
 ## Mapping your data, and checking its quality
 
@@ -90,10 +90,10 @@ that runs the measure, and a mapping error can surface months later as a wrong r
 
 - **Start with nothing to choose.** A business user, quality lead or data scientist opens a notebook or Genie One
   and runs CQL in the default environment.
-- **Formal environments.** An organization with PROD, UAT and DEMO makes each an environment. Designer users pick
+- **Formal environments.** An organization with PROD, UAT and DEMO makes each an environment. Visualizer users pick
   one; notebooks and Jobs name one. Grants decide who sees which.
 - **Projects.** An engineer prepares data for a team, makes it an environment, and grants the team. The team uses
-  it from the Designer and notebooks like any other environment.
+  it from the Visualizer and notebooks like any other environment.
 
 The model behind this is in [concepts.md](concepts.md#environments).
 

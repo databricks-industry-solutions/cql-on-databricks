@@ -5,7 +5,7 @@ It lives in ``scripts/``, not in the synthesizer, because landing a population i
 their own data, and it is built from the shipped sources' lander (``DEPLOY-SHIPPED-SOURCES``).
 
     python loader/scripts/synthetic-population/load.py --ndjson-dir <generate --out dir> --cohort <measure> \
-        --catalog <its own catalog> --users-group <group> --designer-app <app> [--profile <profile>]
+        --catalog <its own catalog> --users-group <group> --visualizer-app <app> [--profile <profile>]
 
 The large population is an environment of its own, in its own catalog, never the default (``DATA-SYNTH-LARGE``,
 ``CLIENT-ENVIRONMENT``): this builds it there (``shipped_sources.environment.build``) with the example measures and
@@ -108,7 +108,7 @@ def _landed_types(cohorts_path: str) -> set[str]:
 
 
 def load(*, profile: str | None, catalog: str, ndjson_dir: str, cohort: str, users_group: str,
-         designer_app: str) -> dict[str, int]:
+         visualizer_app: str) -> dict[str, int]:
     """Land one cohort under ``cohorts/<cohort>/`` and rebuild the environment's data tables from every landed
     cohort, then its tags and grants. Returns per-type row counts (of the whole population)."""
     from pathlib import Path
@@ -121,9 +121,9 @@ def load(*, profile: str | None, catalog: str, ndjson_dir: str, cohort: str, use
     from shipped_sources.population import land
     from shipped_sources.sources import SYNTHETIC_LARGE_DESCRIPTION, SYNTHETIC_LARGE_ENVIRONMENT
 
-    designer = service_principal_client().apps.get(designer_app).service_principal_client_id
-    if not designer:
-        raise RuntimeError(f"the App {designer_app} has no service principal")
+    visualizer = service_principal_client().apps.get(visualizer_app).service_principal_client_id
+    if not visualizer:
+        raise RuntimeError(f"the App {visualizer_app} has no service principal")
     spark = _spark(profile)
     cohorts_path = f"/Volumes/{catalog}/{DATA}/{SEED_VOLUME}/cohorts"
     examples = Path(__file__).resolve().parents[3] / "examples"
@@ -139,7 +139,7 @@ def load(*, profile: str | None, catalog: str, ndjson_dir: str, cohort: str, use
 
     return build(spark.sql, spark_runner(spark), catalog=catalog, name=SYNTHETIC_LARGE_ENVIRONMENT,
                  description=SYNTHETIC_LARGE_DESCRIPTION, default=False, load=content, users=users_group,
-                 content_readers=[designer])
+                 content_readers=[visualizer])
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -155,8 +155,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="the environment's own catalog; never uc_catalog, the default environment's")
     parser.add_argument("--users-group", required=True,
                         help="the account group that reads the environment (app_users_group)")
-    parser.add_argument("--designer-app", required=True,
-                        help="the Designer App, whose service principal reads the environment's knowledge")
+    parser.add_argument("--visualizer-app", required=True,
+                        help="the Visualizer App, whose service principal reads the environment's knowledge")
     parser.add_argument("--profile",
                         help="~/.databrickscfg profile (default: databricks.local.yml, then "
                              "DATABRICKS_CONFIG_PROFILE)")
@@ -173,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
     if profile:
         os.environ["DATABRICKS_CONFIG_PROFILE"] = profile
     counts = load(profile=profile, catalog=args.catalog, ndjson_dir=args.ndjson_dir, cohort=args.cohort,
-                  users_group=args.users_group, designer_app=args.designer_app)
+                  users_group=args.users_group, visualizer_app=args.visualizer_app)
     for name, n in counts.items():
         print(f"  {name}  {n} rows")
     return 0

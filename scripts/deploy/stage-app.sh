@@ -2,12 +2,12 @@
 # Stage the two Python App payloads (SVC-APP-TOPOLOGY, APP-PER-FEATURE, SVC-PACKAGING) for `databricks bundle deploy`.
 #
 # One payload per feature App, each with its app.yaml at the ROOT (where a Databricks App expects it):
-#   designer   designer/server/build/app  — cql_databricks_designer/ + the agent + common (COMMON-LIBRARY)
+#   visualizer   visualizer/server/build/app  — cql_databricks_visualizer/ + common (COMMON-LIBRARY)
 #              + the built SPA (dist/)
 #   agent      agent/server/build/app     — cql_databricks.agent + common
 # The client (`cql_databricks.compiler`, `.data_bindings`, `.resolvers`, `.result`) arrives in the client wheel each App
 # pip-installs (BINDINGS-INTO-CLIENT, RESULT-INTO-CLIENT), so it is not staged as source.
-# The agent and common are staged INTO the payload, not installed by the App from wheels: the agent's server
+# The agent and common are staged INTO the payloads that run them, not installed by the App from wheels: the agent's server
 # declares cql-databricks-common, which is not on PyPI, so pip in the App cannot resolve it (found on the first
 # deploy, 2026-10-03, for the distribution common came from then). Common is copied as source; the agent's
 # three packages are pip-installed into the payload here (stage_agent), because the skills package is mapped
@@ -21,17 +21,17 @@
 # separate copies of it would drift, and the failure mode is an App that starts with an unsubstituted value.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/../.." && pwd)"
-designer_src="$here/designer/server/src"
+visualizer_src="$here/visualizer/server/src"
 common_src="$here/common/src"
-out_designer="$here/designer/server/build/app"
+out_visualizer="$here/visualizer/server/build/app"
 out_agent="$here/agent/server/build/app"
 # BUILD-TAXONOMY — the agent's components, all three in every payload that serves the agent.
 agent_components=("$here/agent/service" "$here/agent/skills" "$here/agent/server")
 venv_py="$here/.venv/bin/python"
 [ -x "$venv_py" ] || { echo "!!! $venv_py not found — run scripts/setup.sh; staging builds the agent's packages with it"; exit 1; }
 
-echo "==> build the Designer SPA (vite) -> designer/dist/"
-( cd "$here/designer" && npm install --no-audit --no-fund && npm run ui:build )
+echo "==> build the Visualizer SPA (vite) -> visualizer/dist/"
+( cd "$here/visualizer" && npm install --no-audit --no-fund && npm run ui:build )
 
 # stage <out> <deploy dir> <src root>... — app.yaml + requirements.txt from <deploy dir>, then EVERY
 # top-level `cql_databricks_*` package and EVERY `cql_databricks.*` namespace package under each source
@@ -80,10 +80,9 @@ stage_agent() {
   done
 }
 
-echo "==> assemble the Designer App at $out_designer (+ dist/)"
-stage "$out_designer" "$here/designer/server/deploy" "$designer_src" "$common_src"
-stage_agent "$out_designer"
-cp -R "$here/designer/dist" "$out_designer/dist"
+echo "==> assemble the Visualizer App at $out_visualizer (+ dist/)"
+stage "$out_visualizer" "$here/visualizer/server/deploy" "$visualizer_src" "$common_src"
+cp -R "$here/visualizer/dist" "$out_visualizer/dist"
 echo "==> assemble the agent App at $out_agent"
 stage "$out_agent" "$here/agent/server/deploy" "$common_src"
 stage_agent "$out_agent"
@@ -107,8 +106,12 @@ command -v python3.11 >/dev/null 2>&1 || {
 PYTHONPYCACHEPREFIX="$(mktemp -d)" python3.11 -m compileall -q "$here/compiler/client/src/cql_databricks" || {
   echo "!!! the client wheel's source does not parse under Python 3.11, which is what the Apps run (SVC-PY311-SYNTAX)."
   exit 1; }
-for o in "$out_designer" "$out_agent"; do
-  python3.11 -m compileall -q "$o"/cql_databricks_* "$o"/cql_databricks || {
+# Each payload's own packages: the Visualizer's is cql_databricks_visualizer and common; the agent's adds
+# cql_databricks (the agent, from stage_agent).
+for o in "$out_visualizer" "$out_agent"; do
+  packages=("$o"/cql_databricks_*)
+  [ "$o" = "$out_agent" ] && packages+=("$o/cql_databricks")
+  python3.11 -m compileall -q "${packages[@]}" || {
     echo "!!! the staged source in $o does not parse under Python 3.11, which is what the App runs."
     echo "    It would deploy cleanly and then crash at import (SVC-PY311-SYNTAX). Fix the syntax above."
     exit 1; }
@@ -128,7 +131,7 @@ export CQL_APP_VERSION
 # BUNDLE_VAR_* before calling
 # this script; a var it leaves unset has its env entry DROPPED from the staged descriptor
 # (PIPE-DEPLOY-NO-PLACEHOLDER-ENV) so config.py's own fallback chain is what applies.
-for y in "$out_designer/app.yaml" "$out_agent/app.yaml"; do
+for y in "$out_visualizer/app.yaml" "$out_agent/app.yaml"; do
 python3 -c '
 import os, re, sys
 p = sys.argv[1]
@@ -137,15 +140,12 @@ s = open(p).read()
 mapping = {
     "__UC_CATALOG__": os.environ.get("BUNDLE_VAR_uc_catalog", ""),
     "__CQL_RUNTIME_CATALOG__": os.environ.get("BUNDLE_VAR_uc_catalog", ""),
-    # APP-RUN-LOG — the catalog of the shared `designer` schema, and the build the log records.
-    "__CQL_DESIGNER_CATALOG__": os.environ.get("BUNDLE_VAR_designer_catalog", ""),
+    # APP-RUN-LOG — the catalog of the shared `visualizer` schema, and the build the log records.
+    "__CQL_VISUALIZER_CATALOG__": os.environ.get("BUNDLE_VAR_visualizer_catalog", ""),
     "__CQL_APP_VERSION__": os.environ.get("CQL_APP_VERSION", ""),
     "__WAREHOUSE_ID__": os.environ.get("BUNDLE_VAR_warehouse_id", ""),
-    # APP-ASSISTANT — a NAME, not a resource binding: the FM call runs as the signed-in user
-    # (SEC-OBO), so there is no App-side grant for a `valueFrom` to keep in step with.
-    "__CQL_ASSISTANT_ENDPOINT__": os.environ.get("BUNDLE_VAR_assistant_endpoint", ""),
-    # DOC-OPEN-SAVE — the canonical URL base of libraries created in the Designer.
-    "__CQL_CANONICAL_BASE__": os.environ.get("BUNDLE_VAR_canonical_base", ""),
+    # APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — whether the Genie panel of the Visualizer is set up: true or false.
+    "__CQL_GENIE_PANEL__": os.environ.get("BUNDLE_VAR_genie_panel", ""),
 }
 for placeholder, val in mapping.items():
     if val and val != placeholder:
@@ -209,7 +209,7 @@ fi
 client_ver="$(client_wheel_version)"
 [ -n "$client_ver" ] || { echo "!!! could not compute the client wheel version (SVC-WHEEL-VERSION)"; exit 1; }
 # EVERY payload: each one installs the client wheel, and a placeholder left in any of them fails its pip.
-for r in "$out_designer/requirements.txt" "$out_agent/requirements.txt"; do
+for r in "$out_visualizer/requirements.txt" "$out_agent/requirements.txt"; do
   CQL_DATABRICKS_ARTIFACT_VOLUME="$vol" CQL_SPARK_CLIENT_VERSION="$client_ver" python3 -c 'import os,sys;p=sys.argv[1];s=open(p).read()
 for k in ("CQL_DATABRICKS_ARTIFACT_VOLUME","CQL_SPARK_CLIENT_VERSION"): s=s.replace("__%s__"%k,os.environ[k])
 open(p,"w").write(s)' "$r"
@@ -224,6 +224,6 @@ open(p,"w").write(s)' "$r"
 done
 echo "==> requirements.txt CQL_DATABRICKS_ARTIFACT_VOLUME=$vol (cql_databricks-$client_ver wheel)"
 
-for o in "$out_designer" "$out_agent"; do
+for o in "$out_visualizer" "$out_agent"; do
   echo "==> staged OK ($(du -sh "$o" | cut -f1)): $o"
 done

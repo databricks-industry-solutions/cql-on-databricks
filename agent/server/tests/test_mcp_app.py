@@ -1,7 +1,7 @@
-"""SVC-MCP-TRANSPORT, AGENT-TOOL-REGISTRY — the standalone MCP App, against the real `create_mcp_app`.
+"""SVC-MCP-TRANSPORT — the standalone MCP App, against the real `create_mcp_app`.
 
 The standalone App is the agent's own (APP-PER-FEATURE): it serves the agent's tools and not the
-Designer's `get_specification`.
+Visualizer's `get_specification`.
 """
 from __future__ import annotations
 
@@ -108,15 +108,27 @@ class TestStandaloneTransport:
 
 
 def test_the_agent_app_serves_no_specification_and_does_not_name_one(monkeypatch):
-    """APP-PER-FEATURE — `get_specification` is the Designer's; the agent's App neither serves nor names it."""
+    """APP-PER-FEATURE — `get_specification` is the Visualizer's; the agent's App neither serves nor names it."""
     import anyio
 
     monkeypatch.delenv("CQL_LAKEBASE_DSN", raising=False)
     from cql_databricks.agent.server.app import create_mcp_app
     from cql_databricks.agent.server.wiring import assistant_server
 
-    create_mcp_app()  # builds without the Designer installed in its import graph
+    create_mcp_app()  # builds without the Visualizer installed in its import graph
     server = assistant_server()
     names = {t.name for t in anyio.run(server.list_tools)}
     assert names == EXPECTED_TOOLS
     assert "get_specification" not in (server.instructions or "")
+
+
+def test_the_agent_app_binds_the_identity():
+    """SEC-OBO — the agent's App binds the signed-in user, so every tool call runs as them (`APP-PER-FEATURE`)."""
+    from unittest.mock import patch
+
+    with patch("cql_databricks.agent.server.app.assistant_server"), \
+         patch("cql_databricks.agent.server.app.mcp_http_app"):
+        from cql_databricks.agent.server.app import create_mcp_app
+        app = create_mcp_app()
+    assert any("_bind_signed_in_user" in getattr(m.kwargs.get("dispatch"), "__name__", "")
+               for m in app.user_middleware if m.kwargs.get("dispatch"))

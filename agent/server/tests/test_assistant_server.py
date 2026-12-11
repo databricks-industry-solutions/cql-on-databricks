@@ -1,8 +1,8 @@
-"""SVC-MCP-TOOLS — the MCP transport publishes the five tools and nothing else.
+"""SVC-MCP-TOOLS — the MCP transport publishes the data tools, the research tools and the skill pair, and nothing else.
 
 What these pin is the CONTRACT AN EXTERNAL AGENT SEES, which no other test covers: the tool names it
 can call, the fact that every one of them takes its scope as explicit arguments
-(`APP-ASSISTANT-CONTEXT` — a tool reading ambient state would work in CQL on Databricks and break for a Genie
+(`SVC-MCP-TOOLS` — a tool reading ambient state would work in CQL on Databricks and break for a Genie
 Agent), and that each carries the description MCP hands the model as its only documentation.
 
 A tool that loses its docstring still passes every test in the service's `test_assistant_tools.py` and is useless
@@ -26,16 +26,14 @@ from types import SimpleNamespace
 
 from cql_databricks.agent import skills
 from cql_databricks.agent.server import instructions
-from cql_databricks.agent.server.registry import ToolRegistry
 from cql_databricks.agent.server.mcp import create_mcp
 from cql_databricks.agent.server.wiring import mcp_http_app
 from agent.server.tests.research_fixture import RESEARCH_TOOLS, fake_research
 
-#: The five that answer questions ABOUT a measure. This set is the one that must not grow
+#: The four that answer questions ABOUT a measure. This set is the one that must not grow
 #: (`SVC-MCP-TOOLS`): `get_output` is the primitive precisely so that a new question shape is the
 #: agent reasoning over data rather than a sixth entry here.
-DATA_TOOLS = {"get_specification", "list_tables", "get_output",
-              "query_data", "get_freshness"}
+DATA_TOOLS = {"list_tables", "get_output", "query_data", "get_freshness"}
 
 #: The skill pair (`SVC-MCP-SKILLS`). Counted separately because they are a different KIND of thing —
 #: they answer nothing about a measure, they publish the contracts the answer is written under — and
@@ -45,53 +43,13 @@ SKILL_TOOLS = {"list_skills", "get_skill"}
 EXPECTED_TOOLS = DATA_TOOLS | RESEARCH_TOOLS | SKILL_TOOLS
 
 
-def _contributed() -> ToolRegistry:
-    """A stand-in for the designer's contribution (AGENT-TOOL-REGISTRY): the agent publishes whatever is
-    registered, and `get_specification` is the tool the designer registers in the real Apps."""
-    registry = ToolRegistry()
-
-    @registry.tool
-    def get_specification(library: str, version: str) -> dict | None:
-        """What a measure DECLARES: its defines and populations. Start here; every other tool takes a
-        define name that this one lists."""
-        return {"library": library}
-
-    return registry
-
-
 @pytest.fixture
 def server():
     return create_mcp(
         warehouse=lambda sql: None,
         reference_for=lambda address: None, computed_for=lambda *scope: None,
         research=fake_research(),
-        contributed=_contributed(),
     )
-
-
-class TestContributedTools:
-    """AGENT-TOOL-REGISTRY — tools another feature registers, published like the agent's own."""
-
-    def test_without_a_contribution_the_specification_tool_is_absent(self):
-        bare = create_mcp(warehouse=lambda sql: None,
-                          reference_for=lambda *args: None, computed_for=lambda *scope: [],
-                          research=fake_research())
-        assert "get_specification" not in _tools(bare)
-
-    def test_a_contributed_tool_leads_the_list(self, server):
-        assert next(iter(_tools(server))) == "get_specification"
-
-    def test_a_name_registered_twice_is_refused(self):
-        registry = ToolRegistry()
-
-        @registry.tool
-        def twin() -> None:
-            """One."""
-
-        with pytest.raises(ValueError, match="already registered"):
-            def twin() -> None:  # noqa: F811 — the duplicate is the point
-                """Two."""
-            registry.tool(twin)
 
 
 def _tools(server) -> dict:
@@ -105,7 +63,7 @@ class TestPublishedSurface:
         # drift this asserts against.
         assert set(_tools(server)) == EXPECTED_TOOLS
 
-    def test_the_question_answering_surface_is_still_five(self, server):
+    def test_the_question_answering_surface_is_still_four(self, server):
         # The load-bearing half. `SVC-MCP-SKILLS` adds two tools that answer nothing about a
         # measure, and the research tools (SVC-MCP-TOOLS) are a named group of
         # their own; neither may let a new question shape arrive among the data tools.
@@ -132,8 +90,7 @@ class TestPublishedSurface:
             assert len(tool.description) > 80, f"{name}'s description is too thin to act on"
 
     def test_the_data_tools_take_their_scope_explicitly(self, server):
-        # APP-ASSISTANT-CONTEXT: the UI's selection PREFILLS these; nothing is read from ambient
-        # state. If a required argument ever disappears from one of these signatures, an external
+        # SVC-MCP-TOOLS: the caller passes the scope; nothing is read from ambient state. If a required argument ever disappears from one of these signatures, an external
         # caller has lost the ability to say what it means.
         tools = _tools(server)
         for name in ("get_output", "get_freshness"):
@@ -172,20 +129,19 @@ class TestPublishedSurface:
 class TestSkillSurface:
     """SVC-MCP-SKILLS — the guidance reaches the client that has never seen CQL on Databricks.
 
-    The drawer can read the skills off disk, so none of this is about it. What is asserted here is
-    the half that only MCP can carry: an external Genie Agent gets the same standing instructions and
+    What is asserted here is the half that only MCP can carry: an external Genie Agent gets the same standing instructions and
     can reach the same contracts, because otherwise "one implementation, two clients" holds for the
     tools and quietly fails for everything governing how they are used.
     """
 
     def test_the_server_hands_the_client_its_standing_instructions(self, server):
-        # Delivered at `initialize`, before any tool is read. Identity, not similarity: the drawer's
-        # system prompt is this same object, and a copy is what would drift.
+        # Delivered at `initialize`, before any tool is read. Identity, not similarity: a copy is what
+        # would drift.
         assert server.instructions == instructions.ANSWERING_INSTRUCTIONS
 
     def test_the_instructions_carry_what_no_single_tool_docstring_owns(self, server):
         # Each of these spans the surface, so none of them has a tool to live on. They are the four
-        # things a caller gets wrong reading the five tools one at a time.
+        # things a caller gets wrong reading the data tools one at a time.
         instructions = server.instructions.lower()
         assert "your derivation" in instructions          # SVC-ANSWER-PROVENANCE
         assert "one complete selection" in instructions  # RUN-CLIENT-RESULT-SETS
@@ -197,7 +153,7 @@ class TestSkillSurface:
         """Re-explaining is generation, and generation is what this is for.
 
         The read-only rule bounds the STORE, not the SUBJECT — a distinction that matters because
-        the Designer's Explain control sends re-explanation requests. The contract is asserted
+        the Visualizer sends re-explanation requests. The contract is asserted
         both ways because dropping either one is a real failure with a plausible-looking diff:
         without the permission the feature is dead, and without the boundary a conversation appears
         to have rewritten a reviewed clinical document.
@@ -207,7 +163,7 @@ class TestSkillSurface:
         # Matched on the two halves rather than the whole clause: the sentence wraps, and a line break
         # inside an assertion is a test that fails the next time someone reflows a paragraph.
         assert "persisting a narration" in instructions
-        assert "is designer's own act" in instructions
+        assert "is visualizer's own act" in instructions
 
     def test_the_instructions_stay_short_enough_to_always_send(self, server):
         # The tier split is the design: this is paid for on EVERY conversation, and a skill body is
@@ -238,7 +194,7 @@ class TestMounted:
     """The two ways the mount silently stops serving, both found by wiring it and trying it.
 
     Neither is visible in `create_app`'s code, and neither raises at startup — the server comes up,
-    lists five tools, and fails only when an agent calls one. `create_app` itself needs a live
+    lists its tools, and fails only when an agent calls one. `create_app` itself needs a live
     Lakebase, so these reconstruct its two structural decisions against the real MCP app.
     """
 

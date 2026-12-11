@@ -134,6 +134,6 @@ Report what was imported: the measures, the libraries, how many value sets, the 
 explain how the rest of the deployment sees it:
 
 - In notebooks, `use_resolvers` as above runs it from the folder; the folder's owner decides who else may read it.
-- If it is a workspace folder, the Designer opens it there, as a library to edit.
+- If it is a workspace folder, the Visualizer opens it there, as a library to edit.
 - It is not in any environment's knowledge, so Genie and the agent's tools don't find it by name, and its results
   are never official. Putting it in an environment is the implementer's process.

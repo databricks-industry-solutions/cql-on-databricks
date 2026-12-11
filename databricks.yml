@@ -1,7 +1,7 @@
 # CQL on Databricks — Databricks Asset Bundle (SVC-DEPLOY-BUNDLE, docs/deploy.md).
 #
 # THE atomic deploy/redeploy/permissions unit for CQL on Databricks. `scripts/deploy/deploy.sh -t default` installs
-# the feature Apps — compiler, Designer, agent (SVC-APP-TOPOLOGY, APP-PER-FEATURE) — as ONE bundle; there is no other install tooling (only the thin
+# the feature Apps — compiler, Visualizer, agent (SVC-APP-TOPOLOGY, APP-PER-FEATURE) — as ONE bundle; there is no other install tooling (only the thin
 # helper scripts in scripts/ and the VS Code tasks). OAuth throughout — the CLI authenticates with a
 # `databricks auth login` profile (U2M OAuth), and the deployed Apps use their App service principal +
 # serverless->App token-exchange (SVC-DISCOVERY-PLUGIN); static bearer tokens are a local-dev fallback.
@@ -29,7 +29,7 @@ include:
 sync:
   include:
     - compiler/server/build/app/**
-    - designer/server/build/app/**
+    - visualizer/server/build/app/**
     # SVC-MCP-TOOLS — the agent's App payload. `build/` is gitignored, so a staged payload reaches the
     # workspace ONLY by being listed here. A payload left off this list once deployed "successfully"
     # (`bundle deploy` validates the LOCAL path) and then failed on the App's own source:
@@ -39,7 +39,7 @@ sync:
 
 # DEPLOY-APP-GRANTS — the App service-principal grants, as part of the bundle.
 #
-# The Designer has no Lakebase. The Apps' SCHEMA grants are bundle resources (the
+# The Visualizer has no Lakebase. The Apps' SCHEMA grants are bundle resources (the
 # environment schemas under `resources.schemas`, naming each App's service principal). Their CATALOG grant, USE CATALOG,
 # cannot be: an App `uc_securable` resource covers only CONNECTION/FUNCTION/TABLE/VOLUME, and the only declarative
 # route would be `resources.catalogs`, which would put the product's data catalog under bundle management — and
@@ -82,7 +82,7 @@ scripts:
 variables:
   compiler_token:
     description: >-
-      RFC 6750 bearer the Designer BFF / notebook client send to the Compiler Service. Local-dev fallback
+      RFC 6750 bearer the Visualizer BFF / notebook client send to the Compiler Service. Local-dev fallback
       only; on Databricks this is replaced by serverless->App OAuth token-exchange (SVC-COMPILE-ENDPOINT).
     default: ""
   # The runtime LAYER (SVC-CATALOG-LAYOUT): catalog = product, `runtime` schema = the execution machinery
@@ -109,36 +109,29 @@ variables:
       (SVC-RUNTIME-UDF-UC) in one SQL session. Also the warehouse the run log, the
       example provisioning and the Apps use. Required: scripts/deploy/deploy.sh stops while it is empty.
     default: ""
-  assistant_endpoint:
+  genie_panel:
     description: >-
-      APP-ASSISTANT — the Model Serving chat endpoint the assistant drawer's tool loop calls
-      (agent/README.md). Any chat endpoint works. A NAME rather than a discovery call: resolving
-      "the best available model" at startup would change the answer a clinician got whenever the
-      workspace's endpoint list changed, with nothing recording which model produced it. Set it in
-      databricks.local.yml; scripts/deploy/deploy.sh refuses to deploy while it is empty.
-    default: ""
-  canonical_base:
+      APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — true sets up the Visualizer's Genie panel, which hosts Genie One's own
+      View and reaches the Genie One MCP server as the signed-in user. Before it builds anything, the deploy checks
+      that the deployer can open an MCP Apps session with Genie One, and stops if not. False leaves the panel off,
+      and the Visualizer says so where the panel would be. Genie One reaches the agent's tools only when the agent
+      is connected (DEPLOY-AGENT-REGISTRATION).
+    default: false
+  visualizer_catalog:
     description: >-
-      DOC-OPEN-SAVE — the base of the canonical URL every library and measure created in the Designer (New,
-      Save As) gets: <base>/Library/<Name> and <base>/Measure/<Name>. One base for the deployment. The default
-      is the base the example measures use; set your organization's own in databricks.local.yml before anyone
-      creates a library, since a canonical URL is an identity a library keeps.
-    default: "http://example.org/fhir"
-  designer_catalog:
-    description: >-
-      APP-RUN-LOG, DEC-RUN-LOG-LOCATION — the catalog of the shared, bundle-created `designer` schema, which
-      holds the Designer run log (`designer.runs`, `designer.run_steps`) and later Designer-owned shared
+      APP-RUN-LOG, DEC-RUN-LOG-LOCATION — the catalog of the shared, bundle-created `visualizer` schema, which
+      holds the Visualizer run log (`visualizer.runs`, `visualizer.run_steps`) and later Visualizer-owned shared
       tables. The deployer needs CREATE SCHEMA on it.
     default: "${var.uc_catalog}"
   run_log_readers_group:
     description: >-
-      APP-RUN-LOG — the account group granted SELECT on the Designer's shared schema, which holds the run log
+      APP-RUN-LOG — the account group granted SELECT on the Visualizer's shared schema, which holds the run log
       (operators). Set it in
       databricks.local.yml; scripts/deploy/deploy.sh refuses to deploy while it is empty.
     default: ""
   app_users_group:
     description: >-
-      APP-PER-FEATURE — the account group granted CAN_USE on the Designer and agent Apps. A user
+      APP-PER-FEATURE — the account group granted CAN_USE on the Visualizer and agent Apps. A user
       reached through another App is reached as themselves (APP-TO-APP-OBO), so each App must grant them.
       Set it in databricks.local.yml; scripts/deploy/deploy.sh refuses to deploy while it is empty. Empty by
       default so local runs, which read the bundle, do not need it.
@@ -211,14 +204,14 @@ variables:
     default: ""
   maintenance_principal:
     description: >-
-      RUN-CLIENT-MAINTENANCE — the application ID of the service principal the cql-databricks-designer-maintenance
+      RUN-CLIENT-MAINTENANCE — the application ID of the service principal the cql-databricks-visualizer-maintenance
       Job runs as. scripts/deploy/deploy.sh creates the principal (scripts/deploy/grant-maintenance-access.sh) and
       passes its ID here; there is nothing to set by hand.
     default: ""
   client_wheel_version:
     description: >-
       SVC-WHEEL-VERSION — the cql-databricks wheel version this deploy builds and uploads to the runtime volume,
-      which the cql-databricks-designer-maintenance Job installs. scripts/deploy/deploy.sh sets it; there is nothing
+      which the cql-databricks-visualizer-maintenance Job installs. scripts/deploy/deploy.sh sets it; there is nothing
       to set by hand.
     default: ""
 
@@ -263,20 +256,20 @@ resources:
             securable_full_name: ${resources.volumes.cql_databricks_runtime_volume.id}
             permission: READ_VOLUME
 
-    # --- The Designer — React/TS SPA + Python/FastAPI BFF (SVC-APP-TOPOLOGY, APP-PER-FEATURE).
-    # source_code_path is the STAGED payload (scripts/deploy/stage-app.sh): app.yaml + cql_databricks_designer/ +
-    # the agent + common + the built SPA (dist/) + requirements.txt. It serves the SPA + its /api,
+    # --- The Visualizer — React/TS SPA + Python/FastAPI BFF (SVC-APP-TOPOLOGY, APP-PER-FEATURE).
+    # source_code_path is the STAGED payload (scripts/deploy/stage-app.sh): app.yaml + cql_databricks_visualizer/ +
+    # common + the built SPA (dist/) + requirements.txt. It serves the SPA + its /api,
     # proxies /translate to the compiler App (SEC-APP-TO-APP), runs durable calculations through the client
     # (`cql_databricks.result`) and serves the data sources and the Bind action itself, all as the signed-in user
     # (`DEC-EVALUATOR-APP-REHOME`).
-    cql_databricks_designer:
-      name: cql-databricks-designer
+    cql_databricks_visualizer:
+      name: cql-databricks-visualizer
       # DEPLOY-APP-GRANTS — the reference to the agent App orders this App after it. Both declare the compiler App as
       # a resource, so creating each writes its service principal into the compiler App's permissions; created at
       # once (they otherwise depend on the same two resources), one write failed with RESOURCE_CONFLICT and left this
       # App in a fatal state. A bundle has no depends_on for resources: a reference is the only ordering edge.
-      description: "CQL-on-Databricks Designer — the Specification authoring UI (SPA + FastAPI BFF). SVC-APP-TOPOLOGY. Deployed with ${resources.apps.cql_databricks_agent.name}."
-      source_code_path: ./designer/server/build/app
+      description: "CQL-on-Databricks Visualizer — the Specification authoring UI (SPA + FastAPI BFF). SVC-APP-TOPOLOGY. Deployed with ${resources.apps.cql_databricks_agent.name}."
+      source_code_path: ./visualizer/server/build/app
       # SEC-OBO — USER AUTHORIZATION. Declaring these scopes is what makes the platform forward the
       # signed-in user's OAuth access token (`x-forwarded-access-token`), which is the whole of
       # `workspace.user_client()`. Without them the App receives only the two IAM defaults the
@@ -312,17 +305,17 @@ resources:
       #
       # This App's scopes:
       #   sql — every warehouse statement as the user: durable calculations, result reads, the data-source
-      #         lookups and the knowledge-view Bind, and the assistant drawer's result reads.
-      #   serving.serving-endpoints — the assistant drawer's Foundation Model call (`APP-ASSISTANT`). The
-      #         prompt carries whatever the tool loop just read, so it is a data-touching call and runs
-      #         as the reader.
+      #         lookups and the knowledge-view Bind.
+      #   ai-gateway — the Genie panel's calls to the Genie One MCP server, as the reader (`APP-GENIE-PANEL`).
+      #         Requested whether or not `genie_panel` is set, because a bundle can't make a scope conditional;
+      #         unused while the panel is off.
       #   workspace.workspace — Save writes a library's CQL to a /Workspace folder as the user, through the
       #         Workspace API (`DOC-OPEN-SAVE`). The Files API refuses /Workspace paths.
       #   files — Save writes a library's CQL to a /Volumes folder as the user, through the Files API.
       #         Both checked on the workspace (`DOC-WRITE-SCOPE-CHECK`).
       user_api_scopes:
         - sql
-        - serving.serving-endpoints
+        - ai-gateway
         - workspace.workspace
         - files
       # APP-PER-FEATURE — the users who reach this App, directly or through another App, need CAN_USE on it:
@@ -352,17 +345,6 @@ resources:
             securable_type: VOLUME
             securable_full_name: ${resources.volumes.cql_databricks_runtime_volume.id}
             permission: READ_VOLUME
-        # APP-ASSISTANT — NO `serving_endpoint` RESOURCE HERE, and its absence is the decision.
-        # The drawer's tool loop queries the FM API endpoint as the SIGNED-IN USER
-        # (`SEC-OBO`, `assistant/ask.py`), because the prompt carries whatever the loop just read —
-        # measure results, define profiles, the rows behind a rate — which makes it a data-touching
-        # call. A CAN_QUERY grant to the App would leave it holding an authority nothing uses, which
-        # is the ambient authority `SEC-OBO` gives up on purpose. The `serving.serving-endpoints`
-        # scope above is what carries the call.
-        #
-        # THE GRANT MOVES TO THE USER, and a deploy does not do it: the reader needs `CAN QUERY` on
-        # ${var.assistant_endpoint}, the same shape as the UC grants under `SEC-OBO`. Grant the
-        # `app_users_group` once rather than a person at a time (`docs/deploy.md`).
 
     # --- The agent's MCP server (SVC-MCP-TOOLS, APP-PER-FEATURE, agent/README.md). The
     # AGENT-FACING surface: the agent's tools and nothing else — no SPA, no /api, no compiler proxy.
@@ -455,17 +437,17 @@ resources:
       catalog_name: ${var.uc_catalog}
       name: ${var.uc_schema}
       comment: "CQL on Databricks runtime layer (SVC-CATALOG-LAYOUT): cql_* UC Scala UDF catalog + the artifact volume."
-    # APP-RUN-LOG, DEC-RUN-LOG-LOCATION — the Designer's shared schema: the run log, and later other Designer-owned
+    # APP-RUN-LOG, DEC-RUN-LOG-LOCATION — the Visualizer's shared schema: the run log, and later other Visualizer-owned
     # shared tables. Bundle-created so it is deploy-owned; its tables are created as the deployer by
     # scripts/deploy/provision-run-log.py (deploy.sh), never by the App. Its grants are the schema's whole grant list:
-    # the Designer App inserts the run log, and the readers group reads every table in the schema.
-    # Keyed `_shared`: `cql_databricks_designer` is the Designer App's key, and bundle keys are unique across types.
-    cql_databricks_designer_shared:
-      catalog_name: ${var.designer_catalog}
-      name: designer
-      comment: "CQL on Databricks Designer shared schema (APP-RUN-LOG): the run log, runs and run_steps."
+    # the Visualizer App inserts the run log, and the readers group reads every table in the schema.
+    # Keyed `_shared`: `cql_databricks_visualizer` is the Visualizer App's key, and bundle keys are unique across types.
+    cql_databricks_visualizer_shared:
+      catalog_name: ${var.visualizer_catalog}
+      name: visualizer
+      comment: "CQL on Databricks Visualizer shared schema (APP-RUN-LOG): the run log, runs and run_steps."
       grants:
-        - principal: ${resources.apps.cql_databricks_designer.service_principal_client_id}
+        - principal: ${resources.apps.cql_databricks_visualizer.service_principal_client_id}
           privileges: [USE_SCHEMA, MODIFY]
         - principal: ${var.run_log_readers_group}
           privileges: [USE_SCHEMA, SELECT]
@@ -489,9 +471,9 @@ resources:
       grants:
         - principal: ${var.app_users_group}
           privileges: [USE_SCHEMA, SELECT]
-        # KNOWLEDGE-LAKE-DIRECT — the Designer App's principal reads the knowledge and value sets it holds in memory,
+        # KNOWLEDGE-LAKE-DIRECT — the Visualizer App's principal reads the knowledge and value sets it holds in memory,
         # and nothing else: never data or a result.
-        - principal: ${resources.apps.cql_databricks_designer.service_principal_client_id}
+        - principal: ${resources.apps.cql_databricks_visualizer.service_principal_client_id}
           privileges: [USE_SCHEMA, SELECT]
     environment_results:
       catalog_name: ${var.uc_catalog}
@@ -522,7 +504,7 @@ resources:
     # (DEPLOY-DEFAULT-ENVIRONMENT). The schedule deploys PAUSED: unpause it once one run has been checked on the
     # workspace, because MANAGE exposing every user's tables to the principal is not yet verified.
     cql_databricks_maintenance:
-      name: cql-databricks-designer-maintenance
+      name: cql-databricks-visualizer-maintenance
       description: "Deployment maintenance: expire completed draft results (RUN-CLIENT-MAINTENANCE)."
       run_as:
         service_principal_name: ${var.maintenance_principal}

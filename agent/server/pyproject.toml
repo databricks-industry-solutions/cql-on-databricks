@@ -2,8 +2,7 @@
 # the App that hosts it.
 #
 # `mcp.py` publishes every tool and the skill pair on a FastMCP server, `app.py` is the App that serves it at
-# `/mcp`, `wiring.py` binds the service's seams to the signed-in user's session, `registry.py` takes the tools
-# another feature contributes, and `ask.py` is the Designer drawer's tool loop over the same server.
+# `/mcp`, and `wiring.py` binds the service's seams to the signed-in user's session.
 [build-system]
 requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
@@ -27,7 +26,7 @@ dependencies = [
     # SVC-MCP-TOOLS — the MCP surface, mounted at /mcp. `fastmcp` alone, which brings the official `mcp` SDK
     # transitively: two pins that must stay mutually compatible is a version puzzle with no upside.
     "fastmcp>=2.0",
-    # The Foundation Model API endpoint the tool loop calls, reached with the signed-in user's identity.
+    # The workspace client the signed-in user's sessions are built on (`cql_databricks_common.workspace`, SEC-OBO).
     "databricks-sdk>=0.122",
 ]
 
