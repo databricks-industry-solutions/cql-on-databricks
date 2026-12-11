@@ -307,6 +307,10 @@ object ElmCodec {
       case "List"     => ListExpr(arrField(v, "element").map(loadExpr))
       case "Coalesce" => Coalesce(arrField(v, "operand").map(loadExpr))
       case "Concatenate" => Concatenate(arrField(v, "operand").map(loadExpr))
+      // `flatten X` (LANG-LIST): the operand, and the element type its ELM result type names.
+      case "Flatten" =>
+        Flatten(field(v, "operand").map(loadExpr).getOrElse(throw ElmLoadError("Flatten missing 'operand'")),
+          field(v, "resultTypeSpecifier").flatMap(t => field(t, "elementType")).flatMap(t => str(t, "name")))
       case "Interval" =>
         val iv = IntervalExpr(
           low = field(v, "low").map(loadExpr),
@@ -666,6 +670,14 @@ object ElmCodec {
     case Split(stringToSplit, separator) =>
       ujson.Obj("type" -> ujson.Str("Split"),
         "stringToSplit" -> emitExpr(stringToSplit), "separator" -> emitExpr(separator))
+
+    // Flatten carries its element type as an ELM result type; emit before the generic unary case.
+    case Flatten(operand, elementType) =>
+      val o = scala.collection.mutable.LinkedHashMap[String, ujson.Value](
+        "type" -> ujson.Str("Flatten"), "operand" -> emitExpr(operand))
+      elementType.foreach(n => o("resultTypeSpecifier") = ujson.Obj("type" -> ujson.Str("ListTypeSpecifier"),
+        "elementType" -> ujson.Obj("type" -> ujson.Str("NamedTypeSpecifier"), "name" -> ujson.Str(n))))
+      ujson.Obj.from(o)
 
     case u: UnaryExpr  => ujson.Obj("type" -> ujson.Str(u.elmType), "operand" -> emitExpr(u.operand))
     case b: BinaryExpr =>

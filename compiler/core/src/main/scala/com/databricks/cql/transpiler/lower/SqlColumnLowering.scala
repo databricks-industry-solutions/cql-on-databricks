@@ -1141,6 +1141,15 @@ object SqlColumnLowering {
       // semantics"), so Spark's `array_distinct` is the faithful lowering. This node previously did not
       // decode at all and failed the Normalize verifier as `UnknownExpr(Distinct)`.
       case Distinct(o)      => Call("array_distinct", Seq(go(o)))
+      // CQL Reference, List Operators, Flatten: the inner lists' elements in order, null for a null argument.
+      // An empty list literal or a null list lowers untyped (`array()`, `NULL`), which `flatten` refuses, so the
+      // operand is cast to its typed form when the inner element has a primitive Spark type (a no-op on a typed
+      // array). Lists of resources and tuples are never untyped literals.
+      case f @ Flatten(o, _) =>
+        val inner = elementOfList(f)
+        val arg = primitiveSparkType(inner).fold(go(o))(t => Cast(go(o), s"array<array<$t>>"))
+        // The Java CQF reference skips a null inner list; Spark `flatten` would return null, so drop them first.
+        Call("flatten", Seq(Call("filter", Seq(arg, Lambda(Seq("__fl"), Col("__fl").isNotNull)))))
       case SingletonFrom(o) => val a = go(o); ifc(Call("size", Seq(a)) === int(1), Call("get", Seq(a, int(0))), Null)
       case ToList(o)        =>
         val c = go(o); ifc(c.isNull, Cast(Call("array", Nil), s"array<${sparkType(typeOf(o))}>"), Call("array", Seq(c)))
@@ -1525,5 +1534,15 @@ object SqlColumnLowering {
     case _: CqlType.QuantityType => "struct<value:decimal(28,8),unit:string>"
     case CqlType.IntervalType(p) => s"struct<low:${sparkType(p)},high:${sparkType(p)}>"
     case _                   => "string"
+  }
+
+  /** The Spark type of a primitive CQL value (the cases [[sparkType]] knows), or `None` for any other type, whose
+    * Spark type comes from the data model rather than from the CQL type alone. */
+  private def primitiveSparkType(t: CqlType): Option[String] = t match {
+    case CqlType.IntegerType | CqlType.LongType | CqlType.DecimalType | CqlType.BooleanType | CqlType.StringType |
+         _: CqlType.DateType | _: CqlType.DateTimeType | _: CqlType.TimeType | _: CqlType.QuantityType =>
+      Some(sparkType(t))
+    case CqlType.IntervalType(p) => primitiveSparkType(p).map(_ => sparkType(t))
+    case _ => None
   }
 }

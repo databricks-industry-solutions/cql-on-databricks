@@ -169,6 +169,11 @@ object TypeEncoding {
       case ToList(o)              => ListType(go(o)) // singleton → list (null → empty list)
       case Indexer(list, _)       => elementOf(go(list))
       case Distinct(o)            => go(o)   // dedupe preserves the list type (LANG-EQUIV)
+      // List<List<T>> -> List<T> (LANG-LIST); the ELM's element type when the operand's is unknown.
+      case Flatten(o, et)         => elementOf(go(o)) match {
+        case l @ ListType(t) if t != AnyType => l
+        case other => et.map(n => ListType(CqlType.parse(n))).getOrElse(other)
+      }
       case Count(_)               => IntegerType
       case AggregateFunction(op, src) => aggregateType(op, elementOf(go(src)))
       case _: Split              => ListType(StringType) // split a string -> List<String>

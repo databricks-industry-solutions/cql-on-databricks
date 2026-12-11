@@ -520,6 +520,14 @@ final case class Distinct(operand: Expr) extends UnaryExpr {
   val elmType = "Distinct"; protected def rebuild(o: Expr) = Distinct(o)
 }
 
+/** ELM `Flatten` (LANG-LIST; CQL Reference, List Operators, Flatten): a list of lists becomes one list of their
+  * elements, in order; null when the argument is null. `elementType` is the element type name the ELM result type
+  * records (`resultTypeSpecifier`), which types an operand that carries none, such as an empty list literal or a
+  * null cast to a list. A non-`Expr` attribute, preserved across `rebuild`. */
+final case class Flatten(operand: Expr, elementType: Option[String] = None) extends UnaryExpr {
+  val elmType = "Flatten"; protected def rebuild(o: Expr) = Flatten(o, elementType)
+}
+
 // List set operators (LANG-LIST): combine two lists, eliminating duplicates by equality.
 final case class Union(left: Expr, right: Expr) extends BinaryExpr {
   val elmType = "Union"; protected def rebuild(l: Expr, r: Expr) = Union(l, r)
