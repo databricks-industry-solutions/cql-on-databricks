@@ -421,6 +421,13 @@ final case class CalculateAgeAt(left: Expr, right: Expr, precision: Option[Strin
   val elmType = "CalculateAgeAt"; protected def rebuild(l: Expr, r: Expr) = CalculateAgeAt(l, r, precision)
 }
 
+/** ELM `DurationBetween(a, b)` at a calendar `precision` (`Year`…`Millisecond`, or `Week`) — `days between a and b`,
+  * and `duration in days of X` over its start and end (LANG-INTERVAL; CQL Reference, Date and Time Operators,
+  * Duration): the whole periods of the unit from `a` to `b`, negative when `a` is later, null when either is null. */
+final case class DurationBetween(left: Expr, right: Expr, precision: String) extends BinaryExpr {
+  val elmType = "DurationBetween"; protected def rebuild(l: Expr, r: Expr) = DurationBetween(l, r, precision)
+}
+
 final case class Exists(operand: Expr) extends UnaryExpr {
   val elmType = "Exists"; protected def rebuild(o: Expr) = Exists(o)
 }

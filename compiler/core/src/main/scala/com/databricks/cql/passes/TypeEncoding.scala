@@ -197,6 +197,7 @@ object TypeEncoding {
       case _: ToDateTimeExpr      => DateTimeType()
       case Message(o)             => go(o)
       case _: CalculateAgeAt      => IntegerType
+      case _: DurationBetween     => IntegerType // whole periods of the unit (LANG-INTERVAL)
       // Code->Concept promotion and its resolved literal (LANG-TERMINOLOGY).
       case _: ToConcept | _: ConceptValue => NamedType("Concept")
 

@@ -251,6 +251,13 @@ object ElmCodec {
         if (ops.size != 2) throw ElmLoadError(s"'CalculateAgeAt' expects 2 operands, got ${ops.size}")
         CalculateAgeAt(loadExpr(ops.head), loadExpr(ops(1)), str(v, "precision"))
 
+      // DurationBetween: two `operand`s plus the unit's `precision` NAME, which CQL requires. LANG-INTERVAL.
+      case "DurationBetween" =>
+        val ops = arrField(v, "operand")
+        if (ops.size != 2) throw ElmLoadError(s"'DurationBetween' expects 2 operands, got ${ops.size}")
+        DurationBetween(loadExpr(ops.head), loadExpr(ops(1)),
+          str(v, "precision").getOrElse(throw ElmLoadError("'DurationBetween' missing 'precision'")))
+
       // Message: returns its `source`; condition/code/severity/message are logging-only (dropped).
       case "Message" =>
         Message(field(v, "source").map(loadExpr).getOrElse(throw ElmLoadError("Message missing 'source'")))
@@ -660,6 +667,10 @@ object ElmCodec {
         "type" -> ujson.Str("CalculateAgeAt"), "operand" -> ujson.Arr(emitExpr(left), emitExpr(right)))
       precision.foreach(p => o("precision") = ujson.Str(p))
       ujson.Obj.from(o)
+
+    case DurationBetween(left, right, precision) =>
+      ujson.Obj("type" -> ujson.Str("DurationBetween"), "precision" -> ujson.Str(precision),
+        "operand" -> ujson.Arr(emitExpr(left), emitExpr(right)))
 
     // Message carries its value in `source` (not `operand`); emit before the generic unary case.
     case Message(source) =>

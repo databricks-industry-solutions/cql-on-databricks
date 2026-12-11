@@ -1188,6 +1188,24 @@ object SqlColumnLowering {
           (Call("year", Seq(at)) - Call("year", Seq(bt)) - ifc(notYet, int(1), int(0))).cast("int"))
         }
 
+      // CQL Reference, Date and Time Operators, Duration: the whole periods of the unit from `a` to `b`. A value is
+      // an ISO string whose length is its precision; a FHIR value keeps its offset (`+00:00`, `Z`), so the
+      // precision is read with the offset stripped, and the cast to TIMESTAMP honors it. A value coarser than the
+      // unit makes CQL's result an uncertainty interval, which lowers to null (compiler/docs/known-limitations.md).
+      // Native only, so it also lowers inside a higher-order function's lambda.
+      case DurationBetween(a, b, precision) =>
+        val (unit, rank) = precision match {
+          case "Week" => ("WEEK", DateTimePrecision.Day.rank)
+          case p      => (p.toUpperCase, precRank(p))
+        }
+        val (ca, cb) = (go(a), go(b))
+        def precise(s: SqlExpr): SqlExpr =
+          Call("length", Seq(Call("regexp_replace", Seq(s, str("(Z|[+-][0-9]{2}:[0-9]{2})$"), str(""))))) >=
+            int(lenOfRank(rank))
+        ifc(precise(ca) && precise(cb),
+          Cast(Call("timestampdiff", Seq(Lit(unit), Cast(ca, "TIMESTAMP"), Cast(cb, "TIMESTAMP"))), "INT"),
+          Cast(Null, "INT"))
+
       // --- Allen interval relations (LANG-INTERVAL). ---
       case Before(a, b) if isInterval(a) => ivGuard(a, b){ val (_, ah) = ivOperand(a); val (bl, _) = ivOperand(b); cmpB(ah, bl, ivIsDate(a))(Lt) }
       case After(a, b)  if isInterval(a) => ivGuard(a, b){ val (al, _) = ivOperand(a); val (_, bh) = ivOperand(b); cmpB(al, bh, ivIsDate(a))(Gt) }

@@ -1,10 +1,9 @@
 library DurationBetween version '1.0.0'
 
-// Gap (LANG-INTERVAL): the whole-unit duration between two dates or date-times fails at Normalize
-// (`UnknownExpr(DurationBetween)`). HL7 CQL 1.5.3 Reference, Date and Time Operators, Duration: the number of
-// whole calendar periods of the unit between the two values; negative when the first is later; null when either
-// is null. `duration in days of` an interval is the duration between its start and end. The larger example
-// measures use it for result spacing, follow-up length, days covered and minutes to a result.
+// The whole-unit duration between two dates or date-times (LANG-INTERVAL). HL7 CQL 1.5.3 Reference, Date and Time
+// Operators, Duration: the number of whole calendar periods of the unit between the two values; negative when the
+// first is later; null when either is null. `duration in days of` an interval is the duration between its start
+// and end.
 
 define "DaysBetweenDates": days between @2026-01-01 and @2026-03-01                                 // 59
 define "DaysBetweenDateTimes": days between @2026-01-01T23:00:00.000Z and @2026-01-03T01:00:00.000Z  // 1
