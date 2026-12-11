@@ -1,9 +1,7 @@
 library FhirQueryOverCorrelatedQuery version '1.0.0'
 
-// Gap (LANG-QUERY): a query whose source is itself a query correlated with an outer alias fails at lowering with
-// "unbound query alias" for the outer alias. `exists` directly over the correlated query lowers; filtering it
-// again does not. HL7 CQL 1.5.3 Author's Guide, Queries: a query source may be any expression, and the outer
-// alias stays in scope. The larger example measures filter the diagnoses linked to a visit by value set.
+// A query whose source is a query correlated with an outer alias (LANG-QUERY). HL7 CQL 1.5.3 Author's Guide,
+// Queries: a query source may be any expression, and the outer alias stays in scope.
 
 using FHIR version '4.0.1'
 include FHIRHelpers version '4.0.1' called FHIRHelpers

@@ -19,7 +19,8 @@ project instead of joining and exploding.
 ELM JSON
 → Load: lift into the sealed-ADT IR
 → Resolve: build the define graph, reject reference cycles
-→ Normalize: inline functions, bind parameters, resolve codes and concepts, inline let-queries
+→ Normalize: inline functions, bind parameters, resolve codes and concepts, inline let-queries, fuse correlated
+  filter sources
 → Optimize: retrieve pushdown (terminology, date range, Period range)
 → Lower: one SQL statement per define; native SQL first, opaque UDF where needed
 → Schedule: order the define graph, pick materialization cut points, assemble the script
