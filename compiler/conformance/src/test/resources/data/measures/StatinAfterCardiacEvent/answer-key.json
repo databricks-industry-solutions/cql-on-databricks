@@ -1,0 +1,191 @@
+{
+  "measure": "StatinAfterCardiacEvent",
+  "version": "1.0.0",
+  "measurementPeriod": "Interval[@2026-01-01T00:00:00.000, @2026-12-31T23:59:59.999]",
+  "populations": {
+    "Initial Population": "initial-population",
+    "Denominator": "denominator",
+    "Denominator Exclusions": "denominator-exclusion",
+    "Numerator": "numerator",
+    "Denominator Exceptions": "denominator-exception"
+  },
+  "supplemental": [
+    "Index Event Type",
+    "Statin Proportion Of Days Covered",
+    "LDL Below 70",
+    "Stratum Age 21 To 64",
+    "Stratum Age 65 To 85",
+    "Payer Category"
+  ],
+  "about": "Written for this repository. For each example patient, the value of each population define (1 true or a non-empty list, 0 false, null or empty) over the measurement period, and why. These are the defines' own values: a patient can be in the numerator define and also excluded.",
+  "patients": {
+    "sac-01": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "Heart attack stay discharged February 14; atorvastatin from discharge for 360 days covers all 321 days of follow-up; LDL in April."
+    },
+    "sac-02": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 0,
+      "why": "Statin started 45 days after discharge: not within 30 days."
+    },
+    "sac-03": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 0,
+      "why": "180 days of statin over a 321-day follow-up: 56%, below 80%."
+    },
+    "sac-04": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 0,
+      "why": "Three fills, two overlapping: 195 distinct days of 321, 61%. Counting overlap twice would give 93%."
+    },
+    "sac-05": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "Coronary intervention September 3 2025; 450 days of statin over 485 days of follow-up, 93%; LDL in November."
+    },
+    "sac-06": {
+      "initial-population": 0,
+      "denominator": 0,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 0,
+      "why": "Heart attack discharge May 2025, before the intake period: no index event."
+    },
+    "sac-07": {
+      "initial-population": 0,
+      "denominator": 0,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 0,
+      "why": "Heart attack discharge August 2026, after the intake period: no index event."
+    },
+    "sac-08": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "Discharged June 30: 184 days to the end of the period, enough. 180 of 185 days covered; LDL in September."
+    },
+    "sac-09": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 0,
+      "why": "Unstable angina in October 2025 is the earliest event; the statin started after the later heart attack, months after the index date."
+    },
+    "sac-10": {
+      "initial-population": 0,
+      "denominator": 0,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "90 at the end of the period: over 85. Treated, so the numerator define is true."
+    },
+    "sac-11": {
+      "initial-population": 0,
+      "denominator": 0,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 0,
+      "why": "A stay for pneumonia: not a cardiac event."
+    },
+    "sac-12": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 1,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "Hospice encounter in September: excluded."
+    },
+    "sac-13": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 1,
+      "why": "Rhabdomyolysis in May and no statin: an exception."
+    },
+    "sac-14": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 1,
+      "why": "Statin not ordered at the patient's request: an exception."
+    },
+    "sac-15": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 0,
+      "why": "LDL checked only six days after discharge, before the four weeks."
+    },
+    "sac-16": {
+      "initial-population": 0,
+      "denominator": 0,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 0,
+      "why": "The heart attack diagnosis was refuted: no index event."
+    },
+    "sac-17": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "denominator-exception": 1,
+      "why": "Cirrhosis since 2024, still present: an exception. Fully treated too."
+    },
+    "sac-18": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 1,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "End-stage renal disease: excluded."
+    },
+    "sac-19": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "Covered by Medicare; fully treated."
+    },
+    "sac-20": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "70 with a walker but no advanced illness: not excluded."
+    },
+    "sac-21": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 1,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "Referred to palliative care in August: excluded."
+    }
+  }
+}

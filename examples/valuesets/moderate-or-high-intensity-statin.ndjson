@@ -1,0 +1,14 @@
+{"valueset_id": "http://example.org/fhir/ValueSet/moderate-or-high-intensity-statin", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "259255", "display": "atorvastatin 80 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/moderate-or-high-intensity-statin", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "617310", "display": "atorvastatin 20 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/moderate-or-high-intensity-statin", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "617311", "display": "atorvastatin 40 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/moderate-or-high-intensity-statin", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "617312", "display": "atorvastatin 10 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/moderate-or-high-intensity-statin", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "859419", "display": "rosuvastatin calcium 40 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/moderate-or-high-intensity-statin", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "859424", "display": "rosuvastatin calcium 5 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/moderate-or-high-intensity-statin", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "859747", "display": "rosuvastatin calcium 10 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/moderate-or-high-intensity-statin", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "859751", "display": "rosuvastatin calcium 20 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/moderate-or-high-intensity-statin", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "198211", "display": "simvastatin 40 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/moderate-or-high-intensity-statin", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "312961", "display": "simvastatin 20 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/moderate-or-high-intensity-statin", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "757703", "display": "simvastatin 20 MG Disintegrating Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/moderate-or-high-intensity-statin", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "757704", "display": "simvastatin 40 MG Disintegrating Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/moderate-or-high-intensity-statin", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "904475", "display": "pravastatin sodium 40 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/moderate-or-high-intensity-statin", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "904481", "display": "pravastatin sodium 80 MG Oral Tablet"}

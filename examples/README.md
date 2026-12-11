@@ -18,19 +18,37 @@ workspace folder of libraries (`SVC-EXAMPLE-KNOWLEDGE`).
 
 ## measures/
 
-Four example quality measures in the shape of published FHIR quality measures (`CONTENT-EXAMPLE-STANDARDS`): QI-Core
-6.0.0, proportion scoring, a measurement period passed in at run time, exclusions and
-exceptions. Each has a `.cql` and a `.measure.json`:
+Ten example quality measures in the shape of published FHIR quality measures (`CONTENT-EXAMPLE-STANDARDS`): QI-Core
+6.0.0, a measurement period passed in at run time, exclusions and exceptions. Each has a `.cql` and a
+`.measure.json`:
 
-| Library | What it computes | Better |
-|---|---|---|
-| `HypertensionBPControl` | Adults 18–85 with hypertension whose most recent blood pressure in the period is below 140/90 mmHg | Higher |
-| `DiabetesHighOrMissingA1c` | Adults 18–75 with diabetes whose most recent HbA1c is above 9%, has no result, or was not done | Lower |
-| `AdultFluImmunization` | Adults seen in the flu season who were vaccinated in it; declined or contraindicated vaccines are exceptions | Higher |
-| `ColorectalScreening` | Adults 45–75 current on colorectal cancer screening, each test with its own lookback | Higher |
+| Library | What it computes | Scoring and basis | Better |
+|---|---|---|---|
+| `HypertensionBPControl` | Adults 18–85 with hypertension whose most recent blood pressure in the period is below 140/90 mmHg | Proportion, patient | Higher |
+| `DiabetesHighOrMissingA1c` | Adults 18–75 with diabetes whose most recent HbA1c is above 9%, has no result, or was not done | Proportion, patient | Lower |
+| `AdultFluImmunization` | Adults seen in the flu season who were vaccinated in it; declined or contraindicated vaccines are exceptions | Proportion, patient | Higher |
+| `ColorectalScreening` | Adults 45–75 current on colorectal cancer screening, each test with its own lookback | Proportion, patient | Higher |
+| `DiabetesKidneyProtection` | Adults 18–80 with diabetes and chronic kidney disease covered by a renin-angiotensin blocker for 180 days, on an SGLT2 inhibitor, and monitored | Proportion, patient | Higher |
+| `StatinAfterCardiacEvent` | Adults 21–85 after a heart attack, unstable angina or revascularization who started a statin within 30 days, stayed on it for 80% of the days, and had an LDL check | Proportion, patient | Higher |
+| `OlderAdultPreventiveCare` | Adults 65 and older with vaccines current, cognition assessed and depression screened and followed up | Proportion, patient | Higher |
+| `ChildAsthmaEmergencyFollowUp` | Emergency visits for asthma by patients 5–17 with a controller medication and a follow-up visit within 14 days | Proportion, encounter | Higher |
+| `EmergencyReturnWithin72Hours` | Unplanned returns within 72 hours, per emergency visit that ended at home | Ratio, encounter | Lower |
+| `EmergencyTimeToGlucose` | Minutes from arrival to the first blood glucose for adults with altered mental status, as a median | Continuous variable, encounter | Lower |
 
-They include one helper library, `MeasureCommon.cql`: qualifying visits, age, condition and procedure
-timing, hospice and palliative care.
+The first four include one helper library, `MeasureCommon.cql`: qualifying visits, age, condition and procedure
+timing, hospice and palliative care. The other six share five:
+
+| Library | What it holds |
+|---|---|
+| `ClinicalStatusHelpers` | Whether a condition, procedure, result, order or vaccine counts, and the span of time it applies to |
+| `CommonExclusions` | Hospice, palliative care, frailty with advanced illness, end-stage kidney disease and pregnancy |
+| `MedicationCoverage` | Days a medication order supplies, the dates it covers, days covered once over a window, and proportion of days covered |
+| `EmergencyEncounters` | Emergency visits, admissions, arrival and departure, how a visit ended, returns and follow-up visits |
+| `PayerCategory` | The patient's payer category in the period, for stratifiers |
+
+The compiler does not compile these six: each uses forms listed in `compiler/docs/known-limitations.md`, and the
+compile fails naming the form. The example patients in `data/`
+were synthesized for the first four, so the other six find few or no patients there.
 
 `FHIRHelpers.cql` is FHIRHelpers 4.0.1, unmodified, from the cqframework `quick` 4.8.0 artifact (Apache License
 2.0). Every library includes it. The compiler bundles no FHIRHelpers, so an include of it resolves from this
@@ -53,18 +71,21 @@ Over the example patients, for 2026-01-01 to 2026-12-31, `HypertensionBPControl`
 
 One NDJSON file per value set, one row per code: `{valueset_id, system, code, display}`. The value sets are
 the repository's own (`http://example.org/fhir/ValueSet/*`), not published value sets. Their codes come
-only from code systems that are free to use:
+only from these code systems:
 
 | Code system | Used for | Terms |
 |---|---|---|
 | ICD-10-CM, ICD-10-PCS | Diagnoses; dialysis, transplant, colectomy, colonoscopy | Free to use |
-| HCPCS Level II | Wellness visits, hospice care, colonoscopy, sigmoidoscopy | Free to use |
-| LOINC | Blood pressure, HbA1c, stool tests | Free, under the LOINC license |
-| CVX | Influenza vaccines | Free to use |
-| HL7 terminology | Reasons a vaccine was not given, discharge to hospice, coverage type | CC0 |
+| HCPCS Level II | Wellness visits, hospice care, colonoscopy, sigmoidoscopy, mobility and bed devices | Free to use |
+| LOINC | Blood pressure, laboratory results, screening scores | Free, under the LOINC license (`NOTICE.md`) |
+| SNOMED CT | Encounter types, referrals, procedures, some diagnoses | Free in the United States under the NLM license; elsewhere it may need a license (`NOTICE.md`) |
+| RxNorm | Medications | Free to use |
+| CVX | Vaccines | Free to use |
+| Source of Payment Typology | Payer category of a coverage | Free to use |
+| HL7 terminology | Reasons a vaccine or medication was not given, discharge dispositions, coverage type | CC0 |
 | `http://example.org/fhir/CodeSystem/local-codes` | Office, telehealth and preventive visits; CT colonography | Written for this repository |
 
-No CPT or SNOMED CT code is used: both need a license. Visit types and CT colonography use local codes instead.
+No CPT code is used: it needs a license. Visit types and CT colonography use local codes instead.
 
 ## data/
 

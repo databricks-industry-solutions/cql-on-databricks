@@ -1,0 +1,4 @@
+{"valueset_id": "http://example.org/fhir/ValueSet/pneumococcal-conjugate-vaccine", "system": "http://hl7.org/fhir/sid/cvx", "code": "133", "display": "Pneumococcal conjugate PCV 13"}
+{"valueset_id": "http://example.org/fhir/ValueSet/pneumococcal-conjugate-vaccine", "system": "http://hl7.org/fhir/sid/cvx", "code": "215", "display": "Pneumococcal conjugate PCV15, polysaccharide CRM197 conjugate, adjuvant, PF"}
+{"valueset_id": "http://example.org/fhir/ValueSet/pneumococcal-conjugate-vaccine", "system": "http://hl7.org/fhir/sid/cvx", "code": "216", "display": "Pneumococcal conjugate PCV20, polysaccharide CRM197 conjugate, adjuvant, PF"}
+{"valueset_id": "http://example.org/fhir/ValueSet/pneumococcal-conjugate-vaccine", "system": "http://hl7.org/fhir/sid/cvx", "code": "327", "display": "Pneumococcal conjugate PCV21, polysaccharide CRM197 conjugate, PF"}

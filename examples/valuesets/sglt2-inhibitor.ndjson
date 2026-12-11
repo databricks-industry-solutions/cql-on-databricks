@@ -1,0 +1,6 @@
+{"valueset_id": "http://example.org/fhir/ValueSet/sglt2-inhibitor", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "1545658", "display": "empagliflozin 10 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/sglt2-inhibitor", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "1545666", "display": "empagliflozin 25 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/sglt2-inhibitor", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "1488569", "display": "dapagliflozin 10 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/sglt2-inhibitor", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "1488574", "display": "dapagliflozin 5 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/sglt2-inhibitor", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "1373463", "display": "canagliflozin 100 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/sglt2-inhibitor", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "1373471", "display": "canagliflozin 300 MG Oral Tablet"}

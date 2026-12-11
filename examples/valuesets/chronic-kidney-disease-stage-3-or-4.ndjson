@@ -1,0 +1,6 @@
+{"valueset_id": "http://example.org/fhir/ValueSet/chronic-kidney-disease-stage-3-or-4", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "N18.30", "display": "Chronic kidney disease, stage 3 unspecified"}
+{"valueset_id": "http://example.org/fhir/ValueSet/chronic-kidney-disease-stage-3-or-4", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "N18.31", "display": "Chronic kidney disease, stage 3a"}
+{"valueset_id": "http://example.org/fhir/ValueSet/chronic-kidney-disease-stage-3-or-4", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "N18.32", "display": "Chronic kidney disease, stage 3b"}
+{"valueset_id": "http://example.org/fhir/ValueSet/chronic-kidney-disease-stage-3-or-4", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "N18.4", "display": "Chronic kidney disease, stage 4 (severe)"}
+{"valueset_id": "http://example.org/fhir/ValueSet/chronic-kidney-disease-stage-3-or-4", "system": "http://snomed.info/sct", "code": "433144002", "display": "Chronic kidney disease stage 3"}
+{"valueset_id": "http://example.org/fhir/ValueSet/chronic-kidney-disease-stage-3-or-4", "system": "http://snomed.info/sct", "code": "431857002", "display": "Chronic kidney disease stage 4"}

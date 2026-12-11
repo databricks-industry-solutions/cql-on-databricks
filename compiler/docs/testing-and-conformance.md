@@ -31,7 +31,7 @@ define and the reason. The CQL lives under `src/test/resources/cql/measures/`, a
 read from the translated ELM. Adding a measure is adding its CQL and that directory.
 
 The measures are written for this repository, with synthetic test patients. Their CQL is a copy of the example
-measures in `examples/`, kept the same for now (`CONTENT-EXAMPLE-PRELOAD`). The 48 hand-written patients are the
+measures in `examples/`, kept the same for now (`CONTENT-EXAMPLE-PRELOAD`). The hand-written patients are the
 conformance corpus's own: `examples/` ships a synthesized population instead (`DATA-SYNTH-SMALL`). Their expected
 results are worked out per patient and checked against the reference by `RefScoreSpec`.
 
@@ -41,6 +41,16 @@ results are worked out per patient and checked against the reference by `RefScor
 | `DiabetesHighOrMissingA1c`: most recent HbA1c above 9% or missing | `MeasureCommon` | 48 |
 | `AdultFluImmunization`: vaccinated in the flu season, with exceptions | `MeasureCommon` | 48 |
 | `ColorectalScreening`: current on screening, per-test lookbacks | `MeasureCommon` | 48 |
+| `DiabetesKidneyProtection`: kidney-protective therapy days and monitoring | `ClinicalStatusHelpers`, `CommonExclusions`, `MedicationCoverage`, `PayerCategory` | 26 |
+| `StatinAfterCardiacEvent`: statin start and proportion of days covered after an index event | `ClinicalStatusHelpers`, `CommonExclusions`, `MedicationCoverage`, `PayerCategory` | 21 |
+| `OlderAdultPreventiveCare`: vaccines, cognition and depression follow-up, all or none | `ClinicalStatusHelpers`, `CommonExclusions`, `PayerCategory` | 23 |
+| `ChildAsthmaEmergencyFollowUp`: per emergency visit, controller and follow-up | `ClinicalStatusHelpers`, `CommonExclusions`, `EmergencyEncounters`, `MedicationCoverage`, `PayerCategory` | 19 |
+| `EmergencyReturnWithin72Hours`: returns per index visit, a ratio | `ClinicalStatusHelpers`, `CommonExclusions`, `EmergencyEncounters` | 12 |
+| `EmergencyTimeToGlucose`: minutes to the first glucose, continuous variable | `ClinicalStatusHelpers`, `EmergencyEncounters` | 12 |
+
+The six larger measures use forms the compiler does not handle (`known-limitations.md`), so their engine gates
+fail; `RefScoreSpec` checks their answer keys against the reference. An encounter-based
+population is a list per patient, which the answer key reduces to 1 when it is not empty.
 
 The measurement period is declared with no default. Both engines get it at run time as a parameter, from
 the answer key (`LANG-PARAMETER`); no library's CQL is edited for a run.

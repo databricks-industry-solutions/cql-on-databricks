@@ -1,0 +1,5 @@
+{"valueset_id": "http://example.org/fhir/ValueSet/transferred-out", "system": "http://terminology.hl7.org/CodeSystem/discharge-disposition", "code": "other-hcf", "display": "Other healthcare facility"}
+{"valueset_id": "http://example.org/fhir/ValueSet/transferred-out", "system": "http://terminology.hl7.org/CodeSystem/discharge-disposition", "code": "snf", "display": "Skilled nursing facility"}
+{"valueset_id": "http://example.org/fhir/ValueSet/transferred-out", "system": "http://terminology.hl7.org/CodeSystem/discharge-disposition", "code": "rehab", "display": "Rehabilitation"}
+{"valueset_id": "http://example.org/fhir/ValueSet/transferred-out", "system": "http://terminology.hl7.org/CodeSystem/discharge-disposition", "code": "psy", "display": "Psychiatric hospital"}
+{"valueset_id": "http://example.org/fhir/ValueSet/transferred-out", "system": "http://terminology.hl7.org/CodeSystem/discharge-disposition", "code": "long", "display": "Long-term care"}

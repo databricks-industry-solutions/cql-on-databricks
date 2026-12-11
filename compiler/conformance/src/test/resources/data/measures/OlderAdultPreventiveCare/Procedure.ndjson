@@ -1,0 +1,1 @@
+{"resourceType":"Procedure","id":"oap-23-proc-1","meta":{"profile":["http://hl7.org/fhir/us/qicore/StructureDefinition/qicore-procedure"]},"status":"completed","code":{"coding":[{"system":"http://snomed.info/sct","code":"103735009","display":"Palliative care"}]},"subject":{"reference":"Patient/oap-23"},"performedDateTime":"2026-07-01T10:00:00+00:00"}

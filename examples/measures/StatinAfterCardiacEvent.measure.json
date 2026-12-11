@@ -1,0 +1,163 @@
+{
+  "resourceType": "Measure",
+  "id": "StatinAfterCardiacEvent",
+  "url": "http://example.org/fhir/Measure/StatinAfterCardiacEvent",
+  "version": "1.0.0",
+  "name": "StatinAfterCardiacEvent",
+  "title": "Statin therapy after a cardiac event",
+  "status": "active",
+  "experimental": true,
+  "publisher": "CQL on Databricks examples",
+  "description": "Adults 21 to 85 with a heart attack, unstable angina or a coronary revascularization in the six months either side of the start of the measurement period who, after that event, started a moderate- or high-intensity statin within 30 days, had statin supply for at least 80% of the days to the end of the period, and had an LDL cholesterol result at least four weeks after the event. An example measure, written for this repository; not a published measure.",
+  "rationale": "After a heart attack, unstable angina or a coronary procedure, taking a statin without long gaps lowers the risk of another cardiac event.",
+  "guidance": "The index event is the earliest qualifying inpatient discharge or procedure in the intake period, and the follow-up window runs from it to the end of the period and must be at least 180 days. Supply is counted once where orders overlap. Patients in hospice or palliative care, with frailty and advanced illness from age 66, with end-stage kidney disease, or pregnant are excluded. A statin intolerance, active liver disease, or a statin not ordered for a reason is an exception.",
+  "library": [
+    "http://example.org/fhir/Library/StatinAfterCardiacEvent"
+  ],
+  "scoring": {
+    "coding": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/measure-scoring",
+        "code": "proportion"
+      }
+    ]
+  },
+  "type": [
+    {
+      "coding": [
+        {
+          "system": "http://terminology.hl7.org/CodeSystem/measure-type",
+          "code": "process"
+        }
+      ]
+    }
+  ],
+  "improvementNotation": {
+    "coding": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/measure-improvement-notation",
+        "code": "increase"
+      }
+    ]
+  },
+  "group": [
+    {
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/us/cqfmeasures/StructureDefinition/cqfm-populationBasis",
+          "valueCode": "boolean"
+        }
+      ],
+      "population": [
+        {
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "initial-population"
+              }
+            ]
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Initial Population"
+          }
+        },
+        {
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Denominator"
+          }
+        },
+        {
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator-exclusion"
+              }
+            ]
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Denominator Exclusions"
+          }
+        },
+        {
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "numerator"
+              }
+            ]
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Numerator"
+          }
+        },
+        {
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator-exception"
+              }
+            ]
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Denominator Exceptions"
+          }
+        }
+      ],
+      "stratifier": [
+        {
+          "code": {
+            "text": "Index event type"
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Index Event Type"
+          }
+        },
+        {
+          "code": {
+            "text": "Age 21 to 64"
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Stratum Age 21 To 64"
+          }
+        },
+        {
+          "code": {
+            "text": "Age 65 to 85"
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Stratum Age 65 To 85"
+          }
+        },
+        {
+          "code": {
+            "text": "Payer category"
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Payer Category"
+          }
+        }
+      ]
+    }
+  ]
+}

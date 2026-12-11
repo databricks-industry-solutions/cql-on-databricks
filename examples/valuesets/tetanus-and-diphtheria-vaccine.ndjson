@@ -1,0 +1,4 @@
+{"valueset_id": "http://example.org/fhir/ValueSet/tetanus-and-diphtheria-vaccine", "system": "http://hl7.org/fhir/sid/cvx", "code": "115", "display": "Tdap"}
+{"valueset_id": "http://example.org/fhir/ValueSet/tetanus-and-diphtheria-vaccine", "system": "http://hl7.org/fhir/sid/cvx", "code": "113", "display": "Td (adult), 5 Lf tetanus toxoid, preservative free, adsorbed"}
+{"valueset_id": "http://example.org/fhir/ValueSet/tetanus-and-diphtheria-vaccine", "system": "http://hl7.org/fhir/sid/cvx", "code": "139", "display": "Td(adult) unspecified formulation"}
+{"valueset_id": "http://example.org/fhir/ValueSet/tetanus-and-diphtheria-vaccine", "system": "http://hl7.org/fhir/sid/cvx", "code": "09", "display": "Td (adult), 2 Lf tetanus toxoid, preservative free, adsorbed"}

@@ -1,0 +1,92 @@
+{
+  "measure": "EmergencyTimeToGlucose",
+  "version": "1.0.0",
+  "measurementPeriod": "Interval[@2026-01-01T00:00:00.000, @2026-12-31T23:59:59.999]",
+  "populations": {
+    "Initial Population": "initial-population",
+    "Measure Population": "measure-population",
+    "Measure Population Exclusions": "measure-population-exclusion"
+  },
+  "supplemental": [
+    "Visit Observations",
+    "Median Minutes To First Glucose",
+    "Stratum Age 18 To 64",
+    "Stratum Age 65 And Older",
+    "Stratum Known Diabetes"
+  ],
+  "about": "Written for this repository. For each example patient, the value of each population define (1 true or a non-empty list, 0 false, null or empty) over the measurement period, and why. These are the defines' own values: a patient can be in the numerator define and also excluded.",
+  "patients": {
+    "etg-01": {
+      "initial-population": 1,
+      "measure-population": 1,
+      "measure-population-exclusion": 0,
+      "why": "Altered mental status, arrived 10:00, glucose collected 10:25."
+    },
+    "etg-02": {
+      "initial-population": 1,
+      "measure-population": 1,
+      "measure-population-exclusion": 0,
+      "why": "Disorientation given as the reason for the visit; glucose at 11:40."
+    },
+    "etg-03": {
+      "initial-population": 1,
+      "measure-population": 1,
+      "measure-population-exclusion": 1,
+      "why": "No glucose before departure: excluded."
+    },
+    "etg-04": {
+      "initial-population": 1,
+      "measure-population": 1,
+      "measure-population-exclusion": 1,
+      "why": "Glucose taken half an hour before arrival: excluded."
+    },
+    "etg-05": {
+      "initial-population": 1,
+      "measure-population": 1,
+      "measure-population-exclusion": 1,
+      "why": "Left against advice: excluded."
+    },
+    "etg-06": {
+      "initial-population": 1,
+      "measure-population": 1,
+      "measure-population-exclusion": 1,
+      "why": "Died 20 minutes after arrival: excluded."
+    },
+    "etg-07": {
+      "initial-population": 0,
+      "measure-population": 0,
+      "measure-population-exclusion": 0,
+      "why": "Seventeen: under 18."
+    },
+    "etg-08": {
+      "initial-population": 0,
+      "measure-population": 0,
+      "measure-population-exclusion": 0,
+      "why": "Ankle sprain, not altered mental status."
+    },
+    "etg-09": {
+      "initial-population": 0,
+      "measure-population": 0,
+      "measure-population-exclusion": 0,
+      "why": "The visit ended in 2025."
+    },
+    "etg-10": {
+      "initial-population": 1,
+      "measure-population": 1,
+      "measure-population-exclusion": 0,
+      "why": "Arrived 9:00, visit opened 9:20; fingerstick glucose at 9:50."
+    },
+    "etg-11": {
+      "initial-population": 1,
+      "measure-population": 1,
+      "measure-population-exclusion": 1,
+      "why": "The only glucose is preliminary, so none counts: excluded."
+    },
+    "etg-12": {
+      "initial-population": 1,
+      "measure-population": 1,
+      "measure-population-exclusion": 0,
+      "why": "Known diabetes; glucose at 10:05."
+    }
+  }
+}

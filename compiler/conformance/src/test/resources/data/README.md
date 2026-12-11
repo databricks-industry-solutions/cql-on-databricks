@@ -18,11 +18,17 @@ measure gates find them there (`CONF-MEASURE-DISCOVERY`):
 | `measures/DiabetesHighOrMissingA1c/` | Adults with diabetes whose most recent HbA1c is above 9% or missing | 48 |
 | `measures/AdultFluImmunization/` | Adults seen in the flu season who were vaccinated in it | 48 |
 | `measures/ColorectalScreening/` | Adults 45 to 75 current on colorectal cancer screening | 48 |
+| `measures/DiabetesKidneyProtection/` | Adults with diabetes and kidney disease on kidney-protective therapy and monitored | 26 |
+| `measures/StatinAfterCardiacEvent/` | Adults on a statin after a heart attack, unstable angina or revascularization | 21 |
+| `measures/OlderAdultPreventiveCare/` | Adults 65 and older with preventive care complete | 23 |
+| `measures/ChildAsthmaEmergencyFollowUp/` | Asthma emergency visits by patients 5 to 17 with a controller and follow-up | 19 |
+| `measures/EmergencyReturnWithin72Hours/` | Returns within 72 hours of an emergency visit that ended at home | 12 |
+| `measures/EmergencyTimeToGlucose/` | Minutes to the first glucose for altered mental status | 12 |
 
-Their CQL (and the `MeasureCommon` library they include) in `cql/measures/` and the
+Their CQL (and the libraries they include) in `cql/measures/` and the
 `valueset-*.ndjson` expansions are copies of the example measures in `examples/` (`CONTENT-EXAMPLE-PRELOAD`),
 kept the same for now and changed in lock step, by hand. Nothing reads one copy from the other, so they can
-diverge later. The 48 hand-written patients in each directory and their answer keys are the corpus's own:
+diverge later. The hand-written patients in each directory and their answer keys are the corpus's own:
 `examples/` ships a synthesized population with no expected results instead (`DATA-SYNTH-SMALL`).
 
 Each has an `answer-key.json`. It names the measure, its version, its measurement period
@@ -43,7 +49,8 @@ reference (`CONF-REF-ANSWER-KEY`) and `MeasureScoreSpec` against the engine (`CO
 ## Terminology
 
 The `qicore/` data and the `valueset-cql-test-*` expansions use only the synthetic code system `http://example.org/fhir/CodeSystem/cql-test`. The example measure copies use codes
-from code systems that are free to use (ICD-10-CM, ICD-10-PCS, HCPCS Level II, LOINC, CVX, HL7 terminology) and
+from ICD-10-CM, ICD-10-PCS, HCPCS Level II, RxNorm, CVX, the Source of Payment Typology, HL7 terminology, and LOINC
+and SNOMED CT under their licenses (`NOTICE.md`), and
 local codes in `http://example.org/fhir/CodeSystem/local-codes` (`CONTENT-EXAMPLE-STANDARDS`). The `fhir/` data references a few standard codes (SNOMED CT, LOINC, RxNorm, UCUM and HL7 code systems),
 used **solely to exercise logic against synthetic patients**. This directory is **not a terminology
 distribution**: no code system is reproduced in whole or in part.

@@ -230,6 +230,12 @@ object Corpus {
     scalar("ChoiceTypes", "ChoiceTypes: heterogeneous if/case + as/is over a discriminated struct diff clean (LANG-CHOICE)"),
     scalar("QueryClauses", "QueryClauses: list set-ops + sort/distinct/aggregate diff clean (LANG-QUERY/LANG-LIST)"),
     scalar("MultiSource", "MultiSource: multi-source Cartesian queries + tuple encoding diff clean (LANG-QUERY-MULTISOURCE)"),
+    // Forms the compiler does not handle (compiler/docs/known-limitations.md), used by the larger example measures.
+    scalar("DurationBetween", "DurationBetween: whole-unit duration between dates and date-times, and of an interval, diff clean (LANG-INTERVAL)"),
+    scalar("Collapse", "Collapse: overlapping and meeting intervals merge, nulls dropped, diff clean (LANG-INTERVAL)"),
+    scalar("Flatten", "Flatten: a list of lists becomes one list in order diff clean (LANG-LIST)"),
+    scalar("IntervalContainsPoint", "IntervalContainsPoint: an interval contains or includes a point, open ends and null honored, diff clean (LANG-INTERVAL)"),
+    scalar("FunctionOverloads", "FunctionOverloads: a call resolves to the overload whose operand types match diff clean (LANG-FUNCTION)"),
 
     // --- FHIR Patient (DATA-RETRIEVER, LANG-TERMINOLOGY, LANG-QUERY, DATA-LIST-ENCODING) ---
     fhir("FhirRetrieve", withTerminology = false, "FhirRetrieve: exists [Condition] per patient diffs clean"),
@@ -291,6 +297,9 @@ object Corpus {
     fhir("FhirReferenceFollowValue", withTerminology = false, "FhirReferenceFollowValue: a `singleton from ([Encounter] E where E.id = <ref>)` read for its VALUE (a followed resource's field navigated in a return/where) lowers as a correlated projecting LEFT JOIN — the value cousin of the with-join; an `encounterFor().class.code` shape isolated to a plain-field follow (LANG-REFERENCE-FOLLOW)"),
     fhir("FhirScalarDefInWhere", withTerminology = false, "FhirScalarDefInWhere: a RELATION query whose `where` references a per-subject SCALAR sibling define (`where \"ObsCount\" >= 2`) LEFT-joins that define's per-subject view and resolves the reference to its value column — the `… same day as \"Most Recent Day\"` shape (LANG-QUERY-WHERE over a define DAG)"),
     fhir("FhirFluentSingletonQuery", withTerminology = false, "FhirFluentSingletonQuery: a fluent function whose SINGLETON-resource param body is a QUERY, called on an outer query alias — the inner query's source is an AliasRef to the outer singleton alias; combined's scope-aware `typeOf` augmentation types it as a singleton source (not a list `transform`), a medication-request period helper's shape (LANG-CHOICE-MODEL)"),
+    fhir("FhirCorrelatedScalarQuery", withTerminology = false, "FhirCorrelatedScalarQuery: a query correlated with an outer alias, used as one value through First or Count, over a define or a retrieve, diff clean (LANG-QUERY)"),
+    fhir("FhirQueryOverCorrelatedQuery", withTerminology = false, "FhirQueryOverCorrelatedQuery: a query whose source is a query correlated with an outer alias diff clean (LANG-QUERY)"),
+    fhir("FhirSortKeyReadsPatient", withTerminology = false, "FhirSortKeyReadsPatient: a sort key that reads the Patient diff clean (LANG-QUERY-SORT)"),
     fhir("FhirDeepNavigation", withTerminology = false, "FhirDeepNavigation: navigation the old depth cap dropped — a value in an extension nested inside a resource extension, a dose bound five levels down, and a read through the Identifier.assigner cut (DATA-MODEL-SCHEMA/DATA-MODEL-CUTS)"),
     fhir("FhirNestedChoiceValue", withTerminology = false, "FhirNestedChoiceValue: a value[x] choice reached through a `let`/nav CHAIN (`comp.value as Quantity` where `comp` = `singleton from R.component`) has no alias root — rewriteNestedChoiceValueX resolves the base type via the query scope and dispatches to the `valueQuantity` slot; the nested-value[x] shape of a medication-request period helper (LANG-CHOICE-MODEL)"),
     fhir("FhirNestedQuantityValue", withTerminology = false, "FhirNestedQuantityValue: `( comp.value as Quantity ).value` (comp a let off R.component) — scope-aware body typing + `.value` reading a System.Quantity's numeric FIELD + `as Quantity` normalizing an already-quantity slot to {value,unit}; a medication-request period helper's `dose.value`/`quantity.value` shape (LANG-CHOICE-MODEL/LANG-QUANTITY)"),
