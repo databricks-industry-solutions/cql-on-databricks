@@ -120,3 +120,15 @@ def test_the_agent_app_serves_no_specification_and_does_not_name_one(monkeypatch
     names = {t.name for t in anyio.run(server.list_tools)}
     assert names == EXPECTED_TOOLS
     assert "get_specification" not in (server.instructions or "")
+
+
+def test_the_agent_app_binds_the_identity():
+    """SEC-OBO — the agent's App binds the signed-in user, so every tool call runs as them (`APP-PER-FEATURE`)."""
+    from unittest.mock import patch
+
+    with patch("cql_databricks.agent.server.app.assistant_server"), \
+         patch("cql_databricks.agent.server.app.mcp_http_app"):
+        from cql_databricks.agent.server.app import create_mcp_app
+        app = create_mcp_app()
+    assert any("_bind_signed_in_user" in getattr(m.kwargs.get("dispatch"), "__name__", "")
+               for m in app.user_middleware if m.kwargs.get("dispatch"))

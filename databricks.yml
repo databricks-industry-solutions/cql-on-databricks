@@ -258,7 +258,7 @@ resources:
 
     # --- The Visualizer — React/TS SPA + Python/FastAPI BFF (SVC-APP-TOPOLOGY, APP-PER-FEATURE).
     # source_code_path is the STAGED payload (scripts/deploy/stage-app.sh): app.yaml + cql_databricks_visualizer/ +
-    # the agent + common + the built SPA (dist/) + requirements.txt. It serves the SPA + its /api,
+    # common + the built SPA (dist/) + requirements.txt. It serves the SPA + its /api,
     # proxies /translate to the compiler App (SEC-APP-TO-APP), runs durable calculations through the client
     # (`cql_databricks.result`) and serves the data sources and the Bind action itself, all as the signed-in user
     # (`DEC-EVALUATOR-APP-REHOME`).

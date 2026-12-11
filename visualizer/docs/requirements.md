@@ -65,7 +65,7 @@ What the Visualizer does for a user.
 | `APP-PATIENT-FOCUS` | Selecting a member re-centres the document on them: their value at every define, their timeline and the deciding criterion. It needs a per-member result feed, which the run path doesn't provide yet. |
 | `APP-PILL-MENU` | The reusable selector-pill control carries a status dot and trailing chevron, opening a popover with independent single-select groups for an execution-context axis. |
 | `APP-PREDICT-FOUNDATION` | The product provides foundational predictive modeling where factors are CQL defines, grounded in the customer's clinical logic and glass-box interpretable. The accelerator computes factors and hosts the module; the customer controls the model and threshold. |
-| `APP-PREDICT-NL` | Users build predictions in natural language through the assistant, which translates intent to factor definitions in CQL, selects model classes, and wires MLflow automation. |
+| `APP-PREDICT-NL` | Users build predictions in natural language through Genie One, which translates intent to factor definitions in CQL, selects model classes, and wires MLflow automation. |
 | `APP-PROBE` | Inspecting a sub-expression runs it in-process against the scoped cohort; the query and results are displayed. |
 | `APP-PROFILE-STRATA` | Definitions are stratified by grain (subject or element) with labels, units, and notes stating the distinction; stratifications use the subject grain by default and never show element cuts for boolean defines. |
 | `APP-RATE-AT-RISK` | The reported rate beside the band it could occupy once identified data gaps resolve, stating only failing checks widen it and only members who could cross a population boundary count. |

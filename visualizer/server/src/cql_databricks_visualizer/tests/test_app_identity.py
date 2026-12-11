@@ -1,17 +1,16 @@
 """SEC-OBO — every deployed App binds the signed-in user, outermost of its middleware.
 
-Asserted on the assembled Apps (the Visualizer's and the agent's), because the defect is a MISSING call and only
+Asserted on the assembled Visualizer App (the agent App's twin is in `agent/server/tests/test_mcp_app.py`), because the defect is a MISSING call and only
 the installed stack can show it. The seam itself (`workspace.user_client()`) is tested in `common/tests/test_obo.py`.
 """
 from __future__ import annotations
 
-from unittest.mock import patch
 
 from fastapi import FastAPI
 
 
-def test_every_deployment_binds_the_identity():
-    """SEC-OBO — each feature's App binds the signed-in user (`APP-PER-FEATURE`).
+def test_the_visualizer_binds_the_identity():
+    """SEC-OBO — the Visualizer's App binds the signed-in user (`APP-PER-FEATURE`).
 
     Each App has its own entrypoint and its own service principal, so a middleware installed on only
     one would leave the others running with the App's authority. Asserted on the installed stack rather
@@ -28,10 +27,6 @@ def test_every_deployment_binds_the_identity():
     install_forwarded_identity(probe)
     assert bound(probe), "the installer under test does not register what this looks for"
 
-    with patch("cql_databricks.agent.server.app.assistant_server"), \
-         patch("cql_databricks.agent.server.app.mcp_http_app"):
-        from cql_databricks.agent.server.app import create_mcp_app
-        assert bound(create_mcp_app())
     from cql_databricks_visualizer.app import create_app
     assert bound(create_app())
 

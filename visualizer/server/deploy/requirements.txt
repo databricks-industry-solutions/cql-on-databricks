@@ -20,9 +20,6 @@ requests>=2.25
 # Apps image preinstalls, so pip skips the upgrade and every Lakebase read fails with
 # `'WorkspaceClient' object has no attribute 'postgres'`.
 databricks-sdk>=0.122
-# SVC-MCP-TOOLS — the MCP SDK, for the agent's packages staged into this payload. Brings the official `mcp` SDK
-# transitively.
-fastmcp>=2.0
 # SVC-PACKAGING — the OSS cql() client (cql-databricks): the compiler client and the compile shims every
 # feature here uses. It is NOT on PyPI, so the App installs the WHEEL from the runtime UC Volume, the one
 # documented way a Databricks App gets a private package (relative paths in requirements.txt are not
@@ -36,6 +33,3 @@ fastmcp>=2.0
 # The VERSION is a placeholder too (SVC-WHEEL-VERSION): it is part of the wheel filename, and the deploy
 # stamps it with a hash of the wheel's contents, so a changed client always installs over the App's venv.
 __CQL_DATABRICKS_ARTIFACT_VOLUME__/wheels/cql_databricks-__CQL_SPARK_CLIENT_VERSION__-py3-none-any.whl
-# The agent (cql_databricks.agent: its service, server and skills) is staged into the payload by stage-app.sh,
-# not installed here from wheels: its server declares cql-databricks-common, which is not on PyPI, so pip here
-# could not resolve it.

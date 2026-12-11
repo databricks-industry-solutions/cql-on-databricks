@@ -2,12 +2,12 @@
 # Stage the two Python App payloads (SVC-APP-TOPOLOGY, APP-PER-FEATURE, SVC-PACKAGING) for `databricks bundle deploy`.
 #
 # One payload per feature App, each with its app.yaml at the ROOT (where a Databricks App expects it):
-#   visualizer   visualizer/server/build/app  — cql_databricks_visualizer/ + the agent + common (COMMON-LIBRARY)
+#   visualizer   visualizer/server/build/app  — cql_databricks_visualizer/ + common (COMMON-LIBRARY)
 #              + the built SPA (dist/)
 #   agent      agent/server/build/app     — cql_databricks.agent + common
 # The client (`cql_databricks.compiler`, `.data_bindings`, `.resolvers`, `.result`) arrives in the client wheel each App
 # pip-installs (BINDINGS-INTO-CLIENT, RESULT-INTO-CLIENT), so it is not staged as source.
-# The agent and common are staged INTO the payload, not installed by the App from wheels: the agent's server
+# The agent and common are staged INTO the payloads that run them, not installed by the App from wheels: the agent's server
 # declares cql-databricks-common, which is not on PyPI, so pip in the App cannot resolve it (found on the first
 # deploy, 2026-10-03, for the distribution common came from then). Common is copied as source; the agent's
 # three packages are pip-installed into the payload here (stage_agent), because the skills package is mapped
@@ -82,7 +82,6 @@ stage_agent() {
 
 echo "==> assemble the Visualizer App at $out_visualizer (+ dist/)"
 stage "$out_visualizer" "$here/visualizer/server/deploy" "$visualizer_src" "$common_src"
-stage_agent "$out_visualizer"
 cp -R "$here/visualizer/dist" "$out_visualizer/dist"
 echo "==> assemble the agent App at $out_agent"
 stage "$out_agent" "$here/agent/server/deploy" "$common_src"

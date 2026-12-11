@@ -852,7 +852,7 @@ function DefineSection({ entry, view, live, metrics, reads, selected, onSelect, 
         onClick={(e) => e.stopPropagation()}>
         <button title="Copy CQL" onClick={copy}><Copy size={15} /></button>
         <button title="Focus" onClick={() => onSelect({ kind: "define", name: entry.name })}><Focus size={15} /></button>
-        <button title="Ask Genie — assistant coming soon" disabled><Sparkle size={15} /></button>
+        <button title="Ask Genie" disabled><Sparkle size={15} /></button>
       </div>
       */}
       <div className="mw-define-head">
@@ -2001,8 +2001,8 @@ function useRefLens() {
  *
  *  THE CORNER HOLDS A PAIR OF VERBS. Two icons are a pair a reader takes in at a glance; three are
  *  a toolbar. A lens whose chrome has to be read is the "popover that feels like a page" this design
- *  rejects. The assistant reaches this reference through the pane (Pin to inspect, then ask), not
- *  through the lens. One entry point per surface; the lens's is the pane. */
+ *  rejects. Genie reaches this reference through the inspector: pinning it makes it the Genie panel's define
+ *  (`APP-GENIE-PANEL`), so the reader pins, then asks. One entry point per surface; the lens's is the pane. */
 function LensActions({ sel, selected, onNavigate, onSelect, onDone }: {
   sel: Selection; selected: boolean;
   onNavigate: (sel: Selection) => void; onSelect: (sel: Selection) => void;
@@ -2019,7 +2019,7 @@ function LensActions({ sel, selected, onNavigate, onSelect, onDone }: {
         onClick={(e) => { e.stopPropagation(); onDone(); onSelect(sel); }}>
         <Pin size={13} aria-hidden="true" />
       </button>
-      {/* NO ASSISTANT VERB. See the header note: the corner is a PAIR. */}
+      {/* NO GENIE VERB. See the header note: the corner is a PAIR. */}
     </span>
   );
 }
@@ -2382,8 +2382,9 @@ function SpecSection({ id, title, className, collapsed, onToggle, cards, childre
 // APP-SPEC-CELLS — a criterion section behaves like a NOTEBOOK CELL. Hovering marks it in the left
 // margin with a faint hairline bar (the candidate) and reveals a floating action bar. Selecting (click, or the nav) turns that same bar accent — one mark, two colours,
 // and nothing paints behind the prose (APP-LOGIC-VIEW). The chrome is absolutely positioned so it never
-// reflows the reading column (APP-STABLE-LAYOUT). Copy / Run / Focus are wired; Genie awaits the Genie panel
-// (`APP-GENIE-PANEL`) and is present-but-disabled.
+// reflows the reading column (APP-STABLE-LAYOUT). Copy / Run / Focus are wired; the Genie verb is
+// present-but-disabled while the bar is hidden. The Genie panel takes the selected define as its context
+// (`APP-GENIE-PANEL`).
 function SpecCell({ entry, kind, extra, selected, onSelect, onRunCell, defineResults, children }: {
   entry: SpecEntry; kind: "pop" | "def"; extra?: string;
   selected: boolean; onSelect: (sel: Selection) => void; onRunCell: (name: string) => void;
@@ -2411,7 +2412,7 @@ function SpecCell({ entry, kind, extra, selected, onSelect, onRunCell, defineRes
           <button title="Run this criterion" onClick={stop(() => onRunCell(name))}><Play size={15} /></button>
           <button title="Copy CQL" onClick={stop(copy)}><Copy size={15} /></button>
           <button title="Focus" onClick={stop(() => onSelect({ kind: "define", name }))}><Focus size={15} /></button>
-          <button title="Ask Genie — assistant coming soon" disabled><Sparkle size={15} /></button>
+          <button title="Ask Genie" disabled><Sparkle size={15} /></button>
         </div>
         */}
         {children}

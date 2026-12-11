@@ -163,8 +163,9 @@ too: in that case the Apps are granted schema by schema, so they don't see a new
 Genie One calls only MCP servers connected through Unity Gateway. The deploy connects the agent App per user, so
 each tool call runs as the person asking (`SEC-OBO`):
 
-1. A Unity Catalog HTTP connection, `mcp_cql_databricks_<workspace id>`, to the App's `/mcp`. Each user signs
-   in to it once, as themselves.
+1. A Unity Catalog HTTP connection to the App's `/mcp`. Each user signs in to it once, as themselves. The first
+   deploy names it `mcp_cql_databricks_<workspace id>`. A redeploy keeps the connection the MCP Service is bound
+   to, whatever its name, because that is the one users have signed in to.
 2. An MCP Service, `<agent_skills_schema>.cql_databricks`, over that connection. `agent_users_group` gets
    `EXECUTE` on it, never `USE CONNECTION`.
 3. The UC skills `population_question`, `experiment`, `explain_cql`, `cql_authoring` and `import_quality_measures`, in

@@ -28,8 +28,6 @@ dependencies = [
     "cql-databricks",
     # COMMON-LIBRARY — config, the workspace client (SEC-OBO), the compiler's HTTP client.
     "cql-databricks-common",
-    # The agent's server, staged into this App's payload beside it.
-    "cql-databricks-agent-server",
     # SEC-OBO — the workspace client, as the signed-in user.
     "databricks-sdk>=0.122",
 ]

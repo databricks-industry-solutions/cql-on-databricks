@@ -98,15 +98,26 @@ def test_every_base_dependency_is_deployed(app):
         "in the deployed App that local dev cannot see.")
 
 
-@pytest.mark.parametrize("app", ["visualizer", "agent"])
-def test_the_apps_that_serve_the_agents_tools_stage_it_not_its_wheel(app):
+def test_the_agent_app_stages_the_agent_not_its_wheel():
     """The agent server's `cql-databricks-common` dependency is not on PyPI, so pip in the App fails on it."""
-    names = _requirements_names(APPS[app][0])
+    names = _requirements_names(APPS["agent"][0])
     assert not {n for n in names if n.startswith("cql-databricks-agent")}, names
     stage = (_ROOT / "scripts" / "deploy" / "stage-app.sh").read_text()
-    assert f'stage_agent "$out_{app}"' in stage
+    assert 'stage_agent "$out_agent"' in stage
     for component in _AGENT:
         assert f'"$here/agent/{component}"' in stage, component
+
+
+def test_the_visualizer_runs_without_the_agent():
+    """APP-GENIE-PANEL — the Visualizer reaches Genie One, which reaches the agent's App; it runs none of the agent."""
+    stage = (_ROOT / "scripts" / "deploy" / "stage-app.sh").read_text()
+    assert 'stage_agent "$out_visualizer"' not in stage
+    names = _requirements_names(APPS["visualizer"][0])
+    assert not {n for n in names if n.startswith("cql-databricks-agent") or n in ("fastmcp", "openai")}, names
+    source = _VISUALIZER_ROOT / "src" / "cql_databricks_visualizer"
+    importers = [p for p in source.rglob("*.py")
+                 if "tests" not in p.relative_to(source).parts and "cql_databricks.agent" in p.read_text()]
+    assert importers == [], importers
 
 
 def test_volume_wheel_placeholder_is_substituted_at_stage_time():

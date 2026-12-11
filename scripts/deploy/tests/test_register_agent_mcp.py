@@ -27,7 +27,8 @@ class Workspace:
     def __init__(self):
         self.calls: list[tuple] = []
         self.connection = None
-        self.service = False
+        #: The connection the MCP Service is bound to, or None when there is no service.
+        self.service: str | None = None
         self.config = SimpleNamespace(host=HOST)
         self.apps = SimpleNamespace(get=lambda name: SimpleNamespace(url=APP_URL))
         self.connections = SimpleNamespace(get=self._get_connection, create=self._create_connection,
@@ -39,6 +40,7 @@ class Workspace:
         return 1234
 
     def _get_connection(self, name):
+        self.calls.append(("connection-get", name))
         if self.connection is None:
             raise NotFound("no connection")
         return SimpleNamespace(options={k: v for k, v in self.connection.items() if k != "client_secret"})
@@ -52,15 +54,17 @@ class Workspace:
         self.connection = dict(options)
 
     def _get_service(self, name):
-        if not self.service:
+        if self.service is None:
             raise NotFound("no service")
+        return SimpleNamespace(config=SimpleNamespace(
+            source_connection=SimpleNamespace(name=f"connections/{self.service}")))
 
     def _create_service(self, service, *, parent, mcp_service_id):
         self.calls.append(("service", parent, mcp_service_id, service.config.source_connection.name))
-        self.service = True
+        self.service = service.config.source_connection.name.removeprefix("connections/")
 
     def writes(self):
-        return [c for c in self.calls if c[0] != "grant"]
+        return [c for c in self.calls if c[0] not in ("grant", "connection-get")]
 
 
 class Account:
@@ -114,6 +118,19 @@ def test_a_first_deploy_creates_the_client_and_a_per_user_connection_and_a_servi
     assert ("service", f"schemas/{SCHEMA}", "cql_databricks", f"connections/{CONNECTION}") in w.calls
 
 
+def test_a_redeploy_keeps_the_connection_the_service_is_bound_to_whatever_its_name():
+    """DEPLOY-AGENT-REGISTRATION — the users signed in to the service's connection; a second name would orphan it."""
+    w, a = Workspace(), Account()
+    register(w, a)
+    w.service = "mcp_cql_databricks_9999"
+    a.clients = {k: SimpleNamespace(**{**vars(c), "name": "mcp_cql_databricks_9999_u2m"}) for k, c in a.clients.items()}
+    before_ws, before_acct = len(w.writes()), len(a.calls)
+    assert register(w, a) == "mcp_cql_databricks_9999"
+    assert ("connection-get", "mcp_cql_databricks_9999") in w.calls
+    assert ("connection-get", CONNECTION) not in w.calls[w.calls.index(("connection-get", "mcp_cql_databricks_9999")):]
+    assert w.writes()[before_ws:] == [] and a.calls[before_acct:] == []
+
+
 def test_the_users_group_gets_execute_and_never_use_connection():
     w = Workspace()
     register(w, Account())
@@ -144,7 +161,7 @@ def test_a_redeploy_without_an_account_profile_keeps_the_connection_and_calls_no
 def test_no_account_profile_and_no_connection_leaves_genie_one_unconnected_and_writes_nothing():
     w = Workspace()
     assert register(w, None) is None
-    assert w.calls == []
+    assert w.writes() == [] and not any(c[0] == "grant" for c in w.calls)
 
 
 def test_no_account_profile_and_a_moved_app_leaves_the_connection_alone():

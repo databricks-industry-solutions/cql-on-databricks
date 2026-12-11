@@ -15,7 +15,7 @@ import uvicorn
 _NOISY = ("pyspark", "databricks.sdk", "py4j")
 
 _OURS = ("cql_databricks_visualizer", "cql_databricks.data_bindings",
-         "cql_databricks_common", "cql_databricks.agent", "cql_databricks.result")
+         "cql_databricks_common", "cql_databricks.result")
 
 
 def log_config() -> dict:
