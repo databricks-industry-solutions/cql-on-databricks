@@ -2,7 +2,7 @@
 # Run a command in the local environment (SVC-LOCAL-CONFIG-BUNDLE): workspace settings from
 # databricks.local.yml, local-run settings and secrets from the optional root .env.
 # Usage: scripts/with-local-env.sh [-t <target>] <command> [args...]
-#   e.g. scripts/with-local-env.sh .venv/bin/python -m cql_databricks_synth fixtures
+#   e.g. scripts/with-local-env.sh .venv/bin/python scripts/deploy/provision-examples.py
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 . "$here/scripts/lib/local-env.sh"

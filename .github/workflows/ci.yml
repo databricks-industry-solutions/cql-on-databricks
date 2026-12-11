@@ -110,7 +110,7 @@ jobs:
           # that reason: `xmlschema` lives in the Visualizer server's `dev` extra and CI installed the bare package.
           .venv/bin/pip install -q -e ./compiler/client -e './common[test]' -e './visualizer/server[dev]' \
             -e './agent/service[test]' -e ./agent/skills -e './agent/server[test]' \
-            -e './loader/synthesizer[dev]' -e './scripts/deploy/shipped_sources[dev,spark]' pytest
+            -e './scripts/deploy/shipped_sources[dev,spark]' pytest
           # testpaths in the root pytest.ini names every directory holding Python tests, so this covers
           # the whole Python surface and a new component's tests are picked up by adding it there.
           .venv/bin/python -m pytest -q

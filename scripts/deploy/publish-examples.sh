@@ -86,8 +86,8 @@ done
 # the same files the deploy writes to the default environment's knowledge volume, under `libraries/`
 # (DEPLOY-DEFAULT-ENVIRONMENT). The notebooks read them as a workspace folder of libraries. They have to land BESIDE
 # the notebooks, because a notebook derives the path from its own notebook location rather than from a configured
-# root — the same reason the masthead above cannot live anywhere central. The `.measure.json` and `.synth.json`
-# files beside them are for the deploy's tables and the synthesizer, which read them from the repository.
+# root — the same reason the masthead above cannot live anywhere central. The `.measure.json` files beside
+# them are for the deploy's tables, which read them from the repository.
 #
 # A `.cql` file has no notebook header, so `--format AUTO` imports it as a workspace FILE, byte-identical — which is
 # what makes it readable with a plain open() from a notebook via /Workspace.

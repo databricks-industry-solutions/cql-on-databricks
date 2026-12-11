@@ -20,8 +20,7 @@ written for this repository.
 ## Data sources
 
 `population.py` lands a FHIR bulk-data population as a data source: the small population from `examples/data`,
-and the large one, which `loader/scripts/synthetic-population/load.py` lands by hand
-([synthetic data](../../../loader/docs/synthetic-data.md)). `sources.py` names both. Its store tables hold
+and the large one, generated outside this repository and landed by hand (`DATA-SYNTH-LARGE`). `sources.py` names both. Its store tables hold
 the data contract, `patient_id` and `resource`, a typed `STRUCT` from `resource-schemas.json`
 (`CONTENT-IMPORTER-FHIR-SCHEMAS`, `BIND-CONTRACT`).
 `change_data_log.py` is the exemplar change log the shipped sources carry (`DATA-CHANGE-LOG`).

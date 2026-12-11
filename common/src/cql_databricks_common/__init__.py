@@ -9,7 +9,7 @@ import it; a module one feature uses lives in that feature (the Visualizer's `se
 | module | who uses it |
 |---|---|
 | `config.py` | the Visualizer and the agent: catalogs, endpoints, the warehouse |
-| `workspace.py` | the Visualizer, the agent and the loader scripts: one process-wide Databricks client and the forwarded-identity context (`SEC-OBO`) |
+| `workspace.py` | the Visualizer, the agent and the deploy scripts: one process-wide Databricks client and the forwarded-identity context (`SEC-OBO`) |
 | `compiler.py` | the Visualizer and the agent: the compiler App's HTTP client |
 | `app_auth.py` | `compiler.py`: which credential a compile endpoint takes (`SEC-APP-TO-APP`) |
 | `databricks_profile.py` | every local tool: the profile from `databricks.local.yml` (stdlib only, run as a script) |

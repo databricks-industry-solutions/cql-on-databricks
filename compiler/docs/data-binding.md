@@ -125,7 +125,7 @@ reshape does, or lists them in `delta.dataSkippingStatsColumns`, and clusters on
 
 One implementation turns FHIR data into the contract, `(patient_id, resource)`: `cql_databricks.compiler.reshape`.
 It generates SQL over a named relation, so the same text is the view behind a volume or DataFrame relation, a
-published view's body, and the query the loader and the deploy write the store with. The store holds the contract
+published view's body, and the query the deploy writes the store with. The store holds the contract
 itself, so a published view over it selects its two columns and rebuilds nothing.
 
 | Source | How it is read |

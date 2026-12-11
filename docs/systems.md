@@ -16,7 +16,6 @@ flowchart TD
     CLIENT["Client: compiler, data_bindings, result"]
     COMPILER["Compiler service"]
   end
-  LOADER["Loader"]
   LAKE[("Unity Catalog and Delta")]
 
   VISUALIZER --> AGENT
@@ -24,23 +23,9 @@ flowchart TD
   AGENT --> CLIENT
   CLIENT --> COMPILER
   CLIENT --> LAKE
-  LOADER --> CLIENT
-  LOADER --> LAKE
 ```
 
 An arrow means "depends on".
-
-## loader
-
-`loader/synthesizer`, `loader/scripts`. Ships separately, as tools.
-
-- **Owns:** the synthesizer, which writes synthetic patients to a schema you name, and the script that lands a
-  synthesized cohort as the Synthetic Population Large data source (`loader/scripts/`).
-- **Doesn't own:** importing measures (the client's `data_bindings.measure_import`, `CONTENT-IMPORT-MEASURES`), the
-  example content and the population lander every shipped source lands through (the deploy's
-  `scripts/deploy/shipped_sources`, `DEPLOY-SHIPPED-SOURCES`), or finding and checking what was written (the
-  client's `data_bindings`).
-- **Interface:** the `cql-synth` command.
 
 ## compiler
 
@@ -73,7 +58,7 @@ An arrow means "depends on".
     `CLIENT-RESULT-RESOLVER`). Reading results: the membership
     predicate and the explain, flow, strata and metrics derivations (`cql_databricks.result.insights`). The
     expiry of private results that the maintenance Job runs (`RUN-CLIENT-MAINTENANCE`).
-- **Doesn't own:** writing FHIR data, content or value sets (loader), value-set expansion (done upstream),
+- **Doesn't own:** writing FHIR data, content or value sets (the deploy's shipped sources), value-set expansion (done upstream),
   rendering (visualizer), the Jobs and principals the deploy creates (`DEPLOY-OWNS-PRINCIPALS`), publishing
   shared results (the implementer's, `RUN-CLIENT-PUBLISHED`). It has no Lakebase state.
 - **Interface:** the `cql_databricks.compiler`, `cql_databricks.resolvers`, `cql_databricks.data_bindings` and
