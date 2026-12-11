@@ -91,7 +91,6 @@ populations of more than a million patients and completed in minutes.
 | [Compiler service](compiler/README.md) | Compiles CQL to run on Spark. Stateless; stores nothing |
 | [Visualizer](visualizer/README.md) | An App to read, run and review a measure |
 | [Agent](agent/README.md) | MCP tools and skills over the results |
-| [Loader](loader/README.md) | Imports FHIR content, and generates synthetic patients |
 
 ## Get started
 
@@ -143,7 +142,6 @@ Each feature has a `README.md` in its folder.
 | Conformance | `compiler/conformance`, `compiler/cqf` | Measure corpus, test patients, expected results, the reference engine |
 | [Visualizer](visualizer/README.md) | `visualizer/`, `visualizer/server/` | An App to read, edit and run measures |
 | [Agent](agent/README.md) | `agent/` | MCP tools and skills |
-| [Loader](loader/README.md) | `loader/{synthesizer,scripts}` | Synthetic patients, and landing them as a data source |
 | [Common](common/README.md) | `common/` | The shared server library |
 | [Deploy](docs/deploy.md) | `databricks.yml`, `scripts/deploy/`, `scripts/jobs/` | The Asset Bundle, its deploy scripts and Job entry points |
 

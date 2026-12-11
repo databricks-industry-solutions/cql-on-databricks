@@ -5,7 +5,7 @@ import com.databricks.cql.sema.generated.FhirR4Model.{Element, FhirType}
 
 import java.util.concurrent.ConcurrentHashMap
 
-/** The stock shape of a FHIR resource, the one the reshape, the loader and the store write: FHIR R4 JSON with
+/** The stock shape of a FHIR resource, the one the reshape, the deploy's population lander and the store write: FHIR R4 JSON with
   * some fields left out, never moved or renamed (`DATA-MODEL-SCHEMA`, `DATA-MODEL-CUTS`,
   * `compiler/docs/data-model.md`). Any FHIR JSON reads into it; a left-out field is dropped. It is one subset of
   * the superset a bound shape is checked against ([[ResourceShape]], `DATA-MODEL-SUBSET`); the compile checks

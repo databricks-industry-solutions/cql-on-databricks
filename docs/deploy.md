@@ -130,9 +130,8 @@ as one-time serverless runs. `deploy.sh` never runs it.
 
 Optional. The deploy loads the synthetic population small, about 1,000 patients per example measure, as the
 default environment (`synthetic-population-small`). A large synthesized population with expected results per patient
-is an environment of its own, in its own catalog, never `uc_catalog` (`DATA-SYNTH-LARGE`): generate and land a cohort
-per measure after the deploy with `scripts/generate-large-data.sh --catalog <catalog> --users-group <group>
---visualizer-app <app>` ([synthetic data](../loader/docs/synthetic-data.md)).
+is an environment of its own, in its own catalog, never `uc_catalog` (`DATA-SYNTH-LARGE`). It is generated outside
+this repository and landed through the shipped sources' population lander.
 
 ## Proxies and mirrors
 

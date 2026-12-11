@@ -42,7 +42,6 @@ Lowest first. A feature may depend only on features above it.
 
 | Feature | Group | Components | Ships as |
 |---|---|---|---|
-| loader | tools | `synthesizer`, `scripts` | Jobs run by a user |
 | compiler | Foundation | `core`, `service`, `server`, `runtime/{udf,uc}`, `client`, `conformance`, `cqf` | App, library |
 | agent | app | `service`, `server`, `skills` | App (MCP) |
 | visualizer | app | `web`, `server` | App |
@@ -76,7 +75,7 @@ deploy publishes to Genie One and Genie Code.
 
 `scripts/` holds dev tooling (`setup.sh`, `test.sh`, `run-app.sh`, `with-local-env.sh`, `lib/`), the deploy
 (`scripts/deploy/`) and Job entry points the bundle deploys (`scripts/jobs/`). Other scripts live with their
-feature: the data loaders in `loader/scripts/` (`SCRIPTS-BY-OWNER`).
+feature (`SCRIPTS-BY-OWNER`).
 
 ## `common/`
 

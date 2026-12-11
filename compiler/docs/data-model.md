@@ -84,7 +84,7 @@ checked against the superset alone and every slot is read.
 
 ## 4a. The stock shape — `DATA-MODEL-SCHEMA`
 
-The stock shape is the subset the reshape, the loader and the store write, and the one `/resource-schema`
+The stock shape is the subset the reshape, the deploy's population lander and the store write, and the one `/resource-schema`
 serves. It is FHIR R4 JSON with some fields left out. Nothing is moved or renamed, so any FHIR JSON reads into
 it, and a field it leaves out is dropped on read. There is no depth cap: every element of every modeled type is
 present at any depth, except where a rule below leaves it out.

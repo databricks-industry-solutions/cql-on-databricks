@@ -91,7 +91,7 @@ endpoint, a new `cql_*` function name, a new bundle variable with a default.
 | MCP tools: names, parameters, return keys, the `resultSet` locator | `agent/server/.../mcp.py`, `result/selection_reading.py` | `COMPAT-CONFIG` | Skills and Genie call them by name. Add tools, never rename one |
 | Skill names, UC skill IDs, the MCP connection and service names | `publish_skills.py`, `register_agent_mcp.py` | `COMPAT-CONFIG` | A rename leaves stale objects in UC and breaks Genie |
 | App names, Job name, maintenance principal name | `databricks.yml`, `provider.py` | `COMPAT-CONFIG` | Never rename. The client finds the compiler App by name |
-| Bundle variables, `databricks.local.yml` keys, script and `cql-synth` flags, `<Measure>.synth.json` and recipe formats | `databricks.yml`, `scripts/`, `loader/synthesizer/` | `COMPAT-CONFIG` | Keep an old name as an alias. Add a format version before the first break |
+| Bundle variables, `databricks.local.yml` keys and script flags | `databricks.yml`, `scripts/` | `COMPAT-CONFIG` | Keep an old name as an alias. Add a format version before the first break |
 
 Not contracts: the Visualizer's `/api/*` routes (only its own web UI calls them), the emitted SQL text, the
 Specification XSD (rebuilt on every read), and imports between this repository's features, which deploy together.

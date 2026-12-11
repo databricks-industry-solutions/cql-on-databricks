@@ -20,8 +20,7 @@ workspace folder of libraries (`SVC-EXAMPLE-KNOWLEDGE`).
 
 Four example quality measures in the shape of published FHIR quality measures (`CONTENT-EXAMPLE-STANDARDS`): QI-Core
 6.0.0, proportion scoring, a measurement period passed in at run time, exclusions and
-exceptions. Each has a `.cql`, a `.measure.json`, and a `.synth.json` the synthesizer reads for its realism
-(`SYNTH-PDS-MEASURE-CONFIG`):
+exceptions. Each has a `.cql` and a `.measure.json`:
 
 | Library | What it computes | Better |
 |---|---|---|
@@ -78,8 +77,7 @@ against the compiler's FHIR model, and the deploy lands it as the data source `s
 - `Procedure.ndjson`: 295 procedures
 - `Immunization.ndjson`: 332 immunizations, given or not given
 
-The synthesizer built it from `loader/synthesizer/recipes/synthetic-small.json`: about 1,000 patients for each
-example measure, at realistic rates set by the measure's `.synth.json`, with patient ids `pds-<seed>-<n>`. Every
-resource claims its QI-Core profile in `meta.profile` and carries the synthesizer's synthetic markers. It ships with
-no expected results: the answer keys are the conformance tests' (`compiler/conformance`). To regenerate it, run
-`scripts/generate-example-data.sh` by hand; see [synthetic-data.md](../loader/docs/synthetic-data.md).
+It is generated outside this repository from the example measures: about 1,000 patients for each example measure,
+at realistic rates, with patient ids `pds-<seed>-<n>`. Every resource claims its QI-Core profile in `meta.profile` and
+carries synthetic markers. It ships with no expected results: the answer keys are the conformance tests'
+(`compiler/conformance`). A change to an example measure replaces it in the same pull request (`DATA-SYNTH-SMALL`).

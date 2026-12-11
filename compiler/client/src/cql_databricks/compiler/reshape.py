@@ -1,7 +1,7 @@
 """BIND-RESHAPE — one reshape from FHIR data to the data contract, ``(patient_id, resource)``.
 
 Every path that turns FHIR data into the contract (`BIND-CONTRACT`) uses this module: the view behind a volume or
-DataFrame relation, the data-source publish step, and the loader and deploy, which write the store in the same form.
+DataFrame relation, the data-source publish step, and the deploy's population lander, which writes the store in the same form.
 It generates SQL over a named relation, so the same text is the body of a published per-type view (`BIND-PUBLISH`),
 the query behind a session view and the store's rows.
 
@@ -206,14 +206,14 @@ class FhirJson:
 
 
 def json_frame(spark, frame, schema, *, column: str, type_filter: Optional[str] = None):
-    """:func:`json_sql` over a DataFrame, as a DataFrame. The loader reshapes its files through this."""
+    """:func:`json_sql` over a DataFrame, as a DataFrame. The deploy's population lander reshapes its files through this."""
     sql = json_sql("{source}", _braces(schema), column=column, type_filter=type_filter)
     return spark.sql(sql, source=frame)
 
 
 def schema_from_ddl(fhir_type: str, ddl: str, *, patient_context: bool):
     """A :class:`~.providers.ResourceSchema` from the model's DDL, for a caller that holds the DDL already
-    (the loader's vendored copy). Needs an active Spark session to parse it."""
+    (the shipped sources' committed copy). Needs an active Spark session to parse it."""
     from pyspark.sql.types import StructType  # lazy
 
     from .providers import ResourceSchema

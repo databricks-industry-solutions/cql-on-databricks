@@ -25,7 +25,7 @@ spark = ["pyspark>=4.0"]
 databricks = ["databricks-connect"]
 
 # Installed editable in the repository venv (scripts/setup.sh) and never built into a wheel for the Volume: only
-# the deploy and the synthetic-population loader run it, from a checkout.
+# the deploy and the lander of the large population run it, from a checkout.
 #
 # src layout (PyPA's recommendation), matching every other component in this repository. With a flat layout,
 # `import shipped_sources` from the repository root resolves the WORKING TREE rather than the installed

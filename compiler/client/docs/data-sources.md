@@ -36,5 +36,4 @@ files in a folder, imported with `CONTENT-IMPORT-MEASURES` and read with the fol
   `examples/data`, about 1,000 synthesized per measure, and the example measures. `scripts/deploy/deploy.sh` builds
   it in `uc_catalog` (`DEPLOY-DEFAULT-ENVIRONMENT`, `DATA-SYNTH-SMALL`).
 - Synthetic Population Large (`synthetic-population-large`): synthesized cohorts with expected results per patient,
-  an environment in its own catalog, built by hand with `scripts/generate-large-data.sh`. See
-  [Synthetic data](../../../loader/docs/synthetic-data.md).
+  an environment in its own catalog, generated outside this repository (`DATA-SYNTH-LARGE`).

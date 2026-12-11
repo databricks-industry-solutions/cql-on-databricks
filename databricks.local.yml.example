@@ -3,8 +3,8 @@
 #
 # The DAB `include: ["*.local.yml"]` in databricks.yml merges this over the committed base.
 # Auth resolves from ~/.databrickscfg (run `databricks auth login` once). `workspace.profile` below is
-# THE place the profile is named: deploy scripts, scripts/auth-preflight.sh, run-app.sh and the synthesizer
-# and population loaders all resolve it from here (cql_databricks_common/databricks_profile.py); -p <profile>
+# THE place the profile is named: deploy scripts, scripts/auth-preflight.sh, run-app.sh and the
+# population lander all resolve it from here (cql_databricks_common/databricks_profile.py); -p <profile>
 # overrides per run. Local runs (run-app.sh, setup.sh, scripts/with-local-env.sh, the backend) export
 # the host, profile, catalogs and warehouse from here; the optional .env holds only local-run
 # settings and secrets, and is refused if it repeats one of these.

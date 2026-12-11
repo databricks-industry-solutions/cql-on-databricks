@@ -2,7 +2,7 @@
 # Cross-component test runner (SVC-APP-TOPOLOGY). ONE entry point for every test suite in the repo, so
 # "run the tests" is the same command whichever component you touched.
 #
-#   scripts/test.sh [unit]        # OFFLINE suites: client, servers, libraries, loader, deploy, frontend
+#   scripts/test.sh [unit]        # OFFLINE suites: client, servers, libraries, deploy, frontend
 #   scripts/test.sh integration   # LIVE suites against the deployed workspace (examples/tests)
 #   scripts/test.sh all           # unit, then integration
 #
@@ -53,11 +53,10 @@ if [ "$mode" = "unit" ] || [ "$mode" = "all" ]; then
     skip "agent pytest" "venv absent — run: scripts/setup.sh"
   fi
 
-  # ---------------------------------------------------------------------------- 2a. client pytest, loader, deploy
+  # ---------------------------------------------------------------------------- 2a. client pytest, deploy
   # data-bindings and the results, in the client (BINDINGS-INTO-CLIENT, RESULT-INTO-CLIENT; their tests are pytest,
   # the rest of the client's are unittest; data-bindings includes the measure import, CONTENT-IMPORT-MEASURES) and
-  # the deploy's own Python: its shipped sources (DEPLOY-SHIPPED-SOURCES) and scripts/deploy/tests. The loader's
-  # synthesizer follows.
+  # the deploy's own Python: its shipped sources (DEPLOY-SHIPPED-SOURCES) and scripts/deploy/tests.
   if [ -x "$venv_py" ]; then
     run "data-bindings pytest" "$here/compiler/client" "$venv_py" -m pytest -q tests/data_bindings
     run "result pytest" "$here/compiler/client" "$venv_py" -m pytest -q tests/result
@@ -68,13 +67,6 @@ if [ "$mode" = "unit" ] || [ "$mode" = "all" ]; then
     skip "result pytest" "venv absent — run: scripts/setup.sh"
     skip "shipped sources pytest" "venv absent — run: scripts/setup.sh"
     skip "deploy pytest" "venv absent — run: scripts/setup.sh"
-  fi
-
-  # ---------------------------------------------------------------------------- 2b. synthesizer (pytest)
-  if [ -x "$venv_py" ]; then
-    run "loader synthesizer pytest" "$here/loader/synthesizer" "$venv_py" -m pytest -q
-  else
-    skip "loader synthesizer pytest" "venv absent — run: scripts/setup.sh"
   fi
 
   # ---------------------------------------------------------------------------- 3. app frontend (tsc + vitest)

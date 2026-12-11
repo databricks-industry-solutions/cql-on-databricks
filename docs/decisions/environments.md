@@ -46,7 +46,7 @@ see are found. Two visible defaults fail, naming both; no visible default fails,
 
 | Schema | Holds | Who writes |
 |---|---|---|
-| `data` | One table or view per FHIR type, named for the type in lower case (`condition`), returning the resource as a `resource` struct and optionally `patient_id`, `min_date` and `max_date` (`BIND-CONTRACT`, `DATA-SUBJECT-KEY`, `BIND-PREFILTER`), and `change_log` | The customer; the deploy and the synthetic loader, as tables, for the environments this repository ships |
+| `data` | One table or view per FHIR type, named for the type in lower case (`condition`), returning the resource as a `resource` struct and optionally `patient_id`, `min_date` and `max_date` (`BIND-CONTRACT`, `DATA-SUBJECT-KEY`, `BIND-PREFILTER`), and `change_log` | The customer; the deploy and the shipped sources' population lander, as tables, for the environments this repository ships |
 | `knowledge` | `library`, `measure` and `valueset(valueset_id, system, code, version)` | The deploy, as tables, for the environment this repository ships; otherwise whoever the implementer grants. Nothing a user runs in the product writes it (`DEC-NO-CONTENT-PUBLISHING`) |
 | `results` | Official results, reused by every identity: runs that bind only the environment's own resolvers | Whoever the implementer grants: publishing Jobs |
 | `draft_results` | Each user's own results, in one shared schema | The Visualizer, as the user; the agent's tools read it |
@@ -56,7 +56,7 @@ the same readers and writers as libraries and measures, and no patient data. Pat
 which derive from it and are written per user, stay apart. Where value sets have writers of their own, grant
 `MODIFY` on the `valueset` table rather than on the schema.
 
-There are no store schemas. Each relation a run reads is the one that is written: the deploy and the loader write
+There are no store schemas. Each relation a run reads is the one that is written: the deploy and the shipped sources' lander write
 tables in `data` and `knowledge`. A view in front of a table, selecting it unchanged, added a second name for every
 relation and a read-back check on every write, and bought nothing. A customer whose data or
 knowledge comes from elsewhere, or from several places, makes an environment of their own and defines views there,
