@@ -799,10 +799,15 @@ object SqlQueryLowering {
     (q.where ++ q.returnExpr).exists(hit) || q.relationships.exists(r => hit(r.suchThat))
   }
 
-  private def referencesContext(q: Query, ctxName: String): Boolean = {
-    def hits(e: Expr): Boolean = e.exists { case ExpressionRef(`ctxName`, _) => true; case _ => false }
-    (q.where ++ q.returnExpr).exists(hits) || q.relationships.exists(r => hits(r.suchThat))
-  }
+  /** True iff a clause of `q` reads the context resource (`Patient`): its `where`, `return`, sort keys
+    * (LANG-QUERY-SORT: a sort key may be any expression of the element, the context included) or a
+    * relationship's `such that`. */
+  private def referencesContext(q: Query, ctxName: String): Boolean =
+    (q.where ++ q.returnExpr ++ q.sort.flatMap(_.expr)).exists(readsContext(_, ctxName)) ||
+      q.relationships.exists(r => readsContext(r.suchThat, ctxName))
+
+  private def readsContext(e: Expr, ctxName: String): Boolean =
+    e.exists { case ExpressionRef(`ctxName`, _) => true; case _ => false }
 
   /** The per-subject context resource as a relation exposing `__subject_id` + a struct column named for
     * the context (`Patient`) — the SQL twin of `FrameLowering.contextFrame`, over the context retrieve
@@ -1358,9 +1363,13 @@ object SqlQueryLowering {
       else Struct(aliases.map(a => a -> Col(ordName(a))))
     val item = c.query.sort.head
     val key = sortKeyExpr(Col(ValueCol), item, aliases, c.binds, c.typeOf, c.resolveRef, true)
-    // Bind `__val`/`__nat` in an inner projection so the window can order by them.
+    // Bind `__val`/`__nat` in an inner projection so the window can order by them. A sort key that reads the
+    // context resource (LANG-QUERY-SORT) reads its column, which [[combined]] joined, so it is carried too.
+    val ctxName = env.context.name
+    val ctxCol = if (item.expr.exists(readsContext(_, ctxName)) && contextRel(env, lib).isDefined)
+      Seq(SqlRel.Proj(Col(ctxName))) else Nil
     val rows = SqlRel.Select(
-      projections = Seq(SqlRel.Proj(Col(SubjectId)), SqlRel.Proj(natOrd, "__nat"), SqlRel.Proj(elem, ValueCol)),
+      projections = Seq(SqlRel.Proj(Col(SubjectId)), SqlRel.Proj(natOrd, "__nat"), SqlRel.Proj(elem, ValueCol)) ++ ctxCol,
       from = asFrom(fromH, "__c"))
     val ordinal = Infix("-",
       Over(Call("row_number", Nil), Seq(Col(SubjectId)),
