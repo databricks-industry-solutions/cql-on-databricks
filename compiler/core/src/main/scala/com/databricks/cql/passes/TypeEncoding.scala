@@ -169,6 +169,11 @@ object TypeEncoding {
       case ToList(o)              => ListType(go(o)) // singleton → list (null → empty list)
       case Indexer(list, _)       => elementOf(go(list))
       case Distinct(o)            => go(o)   // dedupe preserves the list type (LANG-EQUIV)
+      // collapse keeps the list's type (LANG-INTERVAL); the ELM's point type when the operand's is unknown.
+      case Collapse(o, _, pt)     => go(o) match {
+        case l @ ListType(IntervalType(p)) if p != AnyType => l
+        case other => pt.map(n => ListType(IntervalType(CqlType.parse(n)))).getOrElse(other)
+      }
       // List<List<T>> -> List<T> (LANG-LIST); the ELM's element type when the operand's is unknown.
       case Flatten(o, et)         => elementOf(go(o)) match {
         case l @ ListType(t) if t != AnyType => l

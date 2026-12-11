@@ -344,6 +344,13 @@ object ElmCodec {
       case "List"     => ListExpr(arrField(v, "element").map(loadExpr))
       case "Coalesce" => Coalesce(arrField(v, "operand").map(loadExpr))
       case "Concatenate" => Concatenate(arrField(v, "operand").map(loadExpr))
+      // `collapse X [per Q]` (LANG-INTERVAL): the list, the `per` operand, and the point type the ELM result type names.
+      case "Collapse" =>
+        val ops = arrField(v, "operand")
+        if (ops.size != 2) throw ElmLoadError(s"'Collapse' expects 2 operands, got ${ops.size}")
+        Collapse(loadExpr(ops.head), loadExpr(ops(1)),
+          field(v, "resultTypeSpecifier").flatMap(t => field(t, "elementType")).flatMap(t => field(t, "pointType"))
+            .flatMap(t => str(t, "name")))
       // `flatten X` (LANG-LIST): the operand, and the element type its ELM result type names.
       case "Flatten" =>
         Flatten(field(v, "operand").map(loadExpr).getOrElse(throw ElmLoadError("Flatten missing 'operand'")),
@@ -710,6 +717,15 @@ object ElmCodec {
     case Split(stringToSplit, separator) =>
       ujson.Obj("type" -> ujson.Str("Split"),
         "stringToSplit" -> emitExpr(stringToSplit), "separator" -> emitExpr(separator))
+
+    // Collapse carries its point type as an ELM result type; emit before the generic binary case.
+    case Collapse(list, per, pointType) =>
+      val o = scala.collection.mutable.LinkedHashMap[String, ujson.Value](
+        "type" -> ujson.Str("Collapse"), "operand" -> ujson.Arr(emitExpr(list), emitExpr(per)))
+      pointType.foreach(n => o("resultTypeSpecifier") = ujson.Obj("type" -> ujson.Str("ListTypeSpecifier"),
+        "elementType" -> ujson.Obj("type" -> ujson.Str("IntervalTypeSpecifier"),
+          "pointType" -> ujson.Obj("type" -> ujson.Str("NamedTypeSpecifier"), "name" -> ujson.Str(n)))))
+      ujson.Obj.from(o)
 
     // Flatten carries its element type as an ELM result type; emit before the generic unary case.
     case Flatten(operand, elementType) =>

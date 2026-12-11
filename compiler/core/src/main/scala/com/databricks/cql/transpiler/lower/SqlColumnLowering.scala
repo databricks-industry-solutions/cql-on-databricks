@@ -1164,6 +1164,48 @@ object SqlColumnLowering {
 
       // --- Intervals (LANG-INTERVAL). ---
       case iv: IntervalExpr => intervalStruct(iv, go, typeOf, hoist, hoistT, temporalUdf)
+      // CQL Reference, Interval Operators, Collapse: the intervals that overlap or meet, merged, in order of their
+      // starts; null elements dropped; null for a null list. Intervals lower closed (`{low, high}`), a null bound
+      // unbounded. Drop the nulls, sort by start (a null start first), then fold: an interval that starts on or
+      // before the successor of the last merged end joins it, else it starts a new one. Without `per`, "meets" is
+      // the successor at the point's own unit (Integer + 1; a date or date-time one unit at its own precision).
+      // Native only, so it also lowers inside a higher-order function's lambda.
+      case c @ Collapse(src, per, _) =>
+        if (per != NullExpr()) throw UnsupportedNode("Collapse", "a `per` quantity is not modeled")
+        val pt = elementOfList(c) match { case IntervalType(p) => p; case _ => AnyType }
+        def succ(h: SqlExpr): SqlExpr = pt match {
+          case IntegerType                    => h + int(1)
+          case _: DateType | _: DateTimeType  => strStep(h, rankOfLen(Call("length", Seq(h))), minus = false)
+          case other => throw UnsupportedNode("Collapse", s"intervals of ${other.show} points are not modeled")
+        }
+        // A closed null bound is the point type's minimum or maximum value (CQL Reference, Interval Selector), and the
+        // Java CQF reference returns the merged intervals with those values in place of null.
+        val ptName = pt match { case IntegerType => "Integer"; case _: DateType => "Date"; case _ => "DateTime" }
+        val ivType = sparkType(IntervalType(pt))
+        val (l, r, acc, x) = (Col("__cl"), Col("__cr"), Col("__ca"), Col("__cx"))
+        val byStart = Lambda(Seq("__cl", "__cr"), whenChain(Seq(
+          (l.getField("low").isNull && r.getField("low").isNull) -> int(0),
+          l.getField("low").isNull -> int(-1),
+          r.getField("low").isNull -> int(1),
+          (l.getField("low") < r.getField("low")) -> int(-1),
+          (l.getField("low") > r.getField("low")) -> int(1)), int(0)))
+        val last = Call("element_at", Seq(acc, int(-1)))
+        val joins = last.getField("high").isNull || x.getField("low").isNull ||
+          (x.getField("low") <= succ(last.getField("high")))
+        val high = ifc(last.getField("high").isNull || x.getField("high").isNull, Cast(Null, sparkType(pt)),
+          Call("greatest", Seq(last.getField("high"), x.getField("high"))))
+        val merged = Call("concat", Seq(
+          Call("slice", Seq(acc, int(1), Call("size", Seq(acc)) - int(1))),
+          Call("array", Seq(Struct(Seq("low" -> last.getField("low"), "high" -> high))))))
+        val step = Lambda(Seq("__ca", "__cx"), whenChain(Seq(
+          (Call("size", Seq(acc)) === int(0)) -> Call("array", Seq(x)),
+          joins -> merged), Call("concat", Seq(acc, Call("array", Seq(x))))))
+        val sorted = Call("array_sort", Seq(
+          Call("filter", Seq(Cast(go(src), s"array<$ivType>"), Lambda(Seq("__cx"), x.isNotNull))), byStart))
+        val folded = Call("aggregate", Seq(sorted, Cast(Call("array", Nil), s"array<$ivType>"), step))
+        Call("transform", Seq(folded, Lambda(Seq("__cx"), Struct(Seq(
+          "low"  -> Call("coalesce", Seq(x.getField("low"), boundValue(ptName, min = true))),
+          "high" -> Call("coalesce", Seq(x.getField("high"), boundValue(ptName, min = false))))))))
       case Start(o)  => lo(o)
       case End(o)    => hi(o)
       case Width(o)  => hi(o) - lo(o)

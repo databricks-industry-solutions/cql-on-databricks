@@ -535,6 +535,15 @@ final case class Flatten(operand: Expr, elementType: Option[String] = None) exte
   val elmType = "Flatten"; protected def rebuild(o: Expr) = Flatten(o, elementType)
 }
 
+/** ELM `Collapse(list, per)` (LANG-INTERVAL; CQL Reference, Interval Operators, Collapse): the intervals of the
+  * list that overlap or meet, merged, in order of their starts; null elements dropped; null for a null list. `per`
+  * is the quantity that decides "meets", a typed `Null` when the CQL gives none. `pointType` is the point type name
+  * the ELM result type records, which types an operand that carries none, such as an empty list literal. A
+  * non-`Expr` attribute, preserved across `rebuild`. */
+final case class Collapse(left: Expr, right: Expr, pointType: Option[String] = None) extends BinaryExpr {
+  val elmType = "Collapse"; protected def rebuild(l: Expr, r: Expr) = Collapse(l, r, pointType)
+}
+
 // List set operators (LANG-LIST): combine two lists, eliminating duplicates by equality.
 final case class Union(left: Expr, right: Expr) extends BinaryExpr {
   val elmType = "Union"; protected def rebuild(l: Expr, r: Expr) = Union(l, r)
