@@ -77,8 +77,10 @@ EXPECTED: dict[tuple[str, str], str] = {
     ("/api/results", "POST"): "get_results",
     ("/api/reopen", "POST"): "reopen",
     ("/api/warehouses", "GET"): "list_warehouses",
-    # --- the agent surface ------------------------------------------------------------------
-    ("/api/assistant/ask", "POST"): "assistant_ask",
+    # --- the Genie panel (`routes/genie.py`, APP-GENIE-PANEL) --------------------------------
+    ("/api/genie", "GET"): "genie_status",
+    ("/api/genie/ask", "POST"): "genie_ask",
+    ("/api/genie/call", "POST"): "genie_call",
     # No `/mcp`: the agent's MCP surface is the agent's own App (`APP-PER-FEATURE`).
 }
 

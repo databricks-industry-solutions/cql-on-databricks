@@ -5,10 +5,6 @@ RUN-CLIENT-SESSION-REUSE — every tool reads on the signed-in user's held wareh
 """
 from __future__ import annotations
 
-import contextvars
-from collections.abc import Iterator
-from contextlib import contextmanager
-
 from fastmcp import FastMCP
 
 from cql_databricks.compiler.compile_shim import CqlDatabricksCompileProvider
@@ -30,41 +26,17 @@ from cql_databricks.agent.service.definitions import folder_scoring
 from cql_databricks.agent.service.saved import SavedResultsEnv
 
 from .mcp import Research, create_mcp
-from .registry import ToolRegistry
 
 #: The most value-set hits ``value_sets_with_code`` reads; a code in more is a code to narrow by system.
 CODE_HIT_LIMIT = 500
 
-#: AGENT-DEFAULT-ENVIRONMENT — the environment the Visualizer's drawer passes for one request; unset everywhere else,
-#: so Genie and MCP clients run in the default. A ``ContextVar`` for the reason ``workspace._forwarded`` is one: the
-#: drawer dispatches tools in process, and no tool takes the environment as an argument.
-_environment: contextvars.ContextVar[str | None] = contextvars.ContextVar("cql_databricks_agent_environment",
-                                                                         default=None)
-
-
-@contextmanager
-def in_environment(name: str | None) -> Iterator[None]:
-    """AGENT-DEFAULT-ENVIRONMENT, DOC-ENVIRONMENT-PICKER — run the tools called inside in the environment ``name``,
-    the one the Visualizer has picked; None is the default."""
-    token = _environment.set(name)
-    try:
-        yield
-    finally:
-        _environment.reset(token)
-
-
-def current_environment() -> str | None:
-    """AGENT-DEFAULT-ENVIRONMENT — the environment the drawer bound for this tool call, or None for the default. For a
-    contributed tool (`AGENT-TOOL-REGISTRY`) that reads the environment's content its own way."""
-    return _environment.get()
-
 
 def tool_environment(run) -> tuple[EnvironmentResolver, Environment]:
-    """AGENT-DEFAULT-ENVIRONMENT — the environment the tools run in, the drawer's, else the default, found as the
-    caller through ``run`` in one query (`CLIENT-ENVIRONMENT-RESOLVER`), with the resolver that found it. The list is
-    the caller's in the process's cache, so a tool call finds none again (`CLIENT-ENVIRONMENT-CACHE`)."""
+    """AGENT-DEFAULT-ENVIRONMENT — the environment the tools run in: the default one, found as the caller through
+    ``run`` in one query (`CLIENT-ENVIRONMENT-RESOLVER`), with the resolver that found it. The list is the caller's
+    in the process's cache, so a tool call finds none again (`CLIENT-ENVIRONMENT-CACHE`)."""
     environments = user_environments(run)
-    return environments, environments.resolve(_environment.get())
+    return environments, environments.resolve()
 
 
 def _named(address: dict) -> str:
@@ -85,7 +57,7 @@ def user_files() -> WorkspaceLibraryFiles:
     return WorkspaceLibraryFiles(user_client)
 
 
-def assistant_server(*, contributed: ToolRegistry | None = None) -> FastMCP:
+def assistant_server() -> FastMCP:
     """RUN-CLIENT-RESULT-SETS — exact complete selections from Visualizer or publishing Jobs, read only."""
     def runner():
         warehouse = config.warehouse_id()
@@ -116,7 +88,7 @@ def assistant_server(*, contributed: ToolRegistry | None = None) -> FastMCP:
         return runner().rows(sql)
 
     return create_mcp(warehouse=warehouse, reference_for=reference, computed_for=computed,
-                      research=research(runner), contributed=contributed)
+                      research=research(runner))
 
 
 def research(runner) -> Research:

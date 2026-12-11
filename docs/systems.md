@@ -93,7 +93,7 @@ An arrow means "depends on".
 `visualizer/`, `visualizer/server/`.
 
 - **Owns:** the Specification document (narrative, provenance, lenses, outline), opening and running a
-  library without editing it (`APP-READ-ONLY`), the run log and its assistant.
+  library without editing it (`APP-READ-ONLY`), the run log and the Genie panel.
 - **Doesn't own:** running measures or deriving results. It calls the client, as the signed-in user, like
   any other caller (`SEC-OBO`).
 - **Interface:** an App.

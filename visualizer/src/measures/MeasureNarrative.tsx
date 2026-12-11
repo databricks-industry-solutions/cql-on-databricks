@@ -18,7 +18,7 @@
 //
 // ONLY THE AUTHOR'S WORDS (APP-NARRATIVE-PROVENANCE, DOC-EXPLAIN-REMOVE). Every sentence on the page is
 // one the measure's author published — a CQL `@` tag, or a field of the FHIR `Measure` resource, which
-// carries a byline. Nothing interpreted is shown; the assistant explains on request, in its own drawer.
+// carries a byline. Nothing interpreted is shown; Genie One explains on request, in the Genie panel.
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo,
   useRef, useState, type ReactNode, type MouseEvent } from "react";
@@ -188,11 +188,10 @@ export function MeasureNarrative({ definition, metrics, readCounts, funnel, live
   const rootLib = spec.libraries.find((l) => l.isRoot) ?? null;
   const includeLibs = spec.libraries.filter((l) => !l.isRoot);
 
-  // SPEC-REF-LENS, APP-ASSISTANT-REFS — everything an inline reference resolves against, built by
-  // the SHARED hook (`specLens.ts`) rather than here, because the assistant's answers carry the same
-  // references: a define named in a sentence, in the CQL, and in an answer is one
-  // object, so it gets one resolution — and a second copy of these resolvers is how two surfaces come
-  // to disagree about what a reference means, with both still rendering a plausible link.
+  // SPEC-REF-LENS — everything an inline reference resolves against, built by the SHARED hook
+  // (`specLens.ts`) rather than here, so a define named in a sentence and a define named in the CQL are
+  // one object with one resolution. A second copy of these resolvers is how two surfaces come to
+  // disagree about what a reference means, with both still rendering a plausible link.
   const lens = useSpecLens({
     definitionId: definition.id, spec, doc, metrics, live, funnel, profileScope, retrieves,
     namedTerminology, readCounts: readCounts ?? null, parameters, selected, onSelect, onNavigate,
@@ -1115,7 +1114,7 @@ function ScoringBlock({ scoring, populations }: { scoring: string | null; popula
 }
 
 /** SPEC-REF-LENS — the resolution bundle and the Appendix anchor live in `specLens.ts`, because a
- *  reference is not only the document's (`APP-ASSISTANT-REFS`). Re-exported here so the call
+ *  reference is not only the document's. Re-exported here so the call
  *  sites that import them from the document keep working. */
 export { terminologyAnchor } from "./specLens.ts";
 export type { ReadLens, TermLens } from "./specLens.ts";
@@ -1183,9 +1182,8 @@ function segmentParagraphs(segments: SpecSegment[]): SpecSegment[][] {
  *  a bullet that rendered its segments by a second code path is a bullet whose chips could look and
  *  behave differently from the same chip one line above it.
  *
- *  EXPORTED for the assistant (`APP-ASSISTANT-REFS`), which is the same argument one scope wider: an
- *  answer's references are the document's references, so they render through this and not through a
- *  second implementation that would drift in exactly the way this extraction already prevented once. */
+ *  EXPORTED so that any other prose with references renders them through this, not through a second
+ *  implementation that would drift in exactly the way this extraction already prevented once. */
 export function Segments({ segments, metrics, reads, cite }: {
   segments: SpecSegment[]; metrics: MetricSet | null; reads?: ReadLens;
   cite?: (span?: string) => ReactNode;
@@ -2384,8 +2382,8 @@ function SpecSection({ id, title, className, collapsed, onToggle, cards, childre
 // APP-SPEC-CELLS — a criterion section behaves like a NOTEBOOK CELL. Hovering marks it in the left
 // margin with a faint hairline bar (the candidate) and reveals a floating action bar. Selecting (click, or the nav) turns that same bar accent — one mark, two colours,
 // and nothing paints behind the prose (APP-LOGIC-VIEW). The chrome is absolutely positioned so it never
-// reflows the reading column (APP-STABLE-LAYOUT). Copy / Run / Focus are wired; Genie awaits the assistant
-// (`APP-ASSISTANT`) and is present-but-disabled.
+// reflows the reading column (APP-STABLE-LAYOUT). Copy / Run / Focus are wired; Genie awaits the Genie panel
+// (`APP-GENIE-PANEL`) and is present-but-disabled.
 function SpecCell({ entry, kind, extra, selected, onSelect, onRunCell, defineResults, children }: {
   entry: SpecEntry; kind: "pop" | "def"; extra?: string;
   selected: boolean; onSelect: (sel: Selection) => void; onRunCell: (name: string) => void;

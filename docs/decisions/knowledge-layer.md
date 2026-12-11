@@ -95,11 +95,9 @@ The Visualizer is the application's name throughout the repository and the deplo
 - **Skills explain the product to Genie.** They cover how to read the knowledge and the Pages, how to run and
   compare, how to publish, how to build a Visualizer link, and which tools do what. The deploy publishes them where
   Genie One and Genie Code load skills (`DEPLOY-AGENT-SKILLS`).
-- **Genie inside the Visualizer.** The aim is to replace the assistant drawer with Genie One's own view, which the
-  Genie One MCP server returns from `view_ask`. The Visualizer would host it with the open library, environment and
-  define as context. A test decides it first. As documented, a `view_ask` call gets its context only as question
-  text, and nothing says it can call custom MCP tools or load skills. The drawer stays until the test shows Genie
-  One can run the agent's tools from there.
+- **Genie inside the Visualizer.** The Genie panel hosts Genie One's own view, which the Genie One MCP server
+  returns from `view_ask`, with the open library, environment and define as context in the question. From there,
+  Genie One runs the agent's tools and loads its skills ([genie-panel.md](genie-panel.md), `APP-GENIE-PANEL`).
 
 ## Verification
 

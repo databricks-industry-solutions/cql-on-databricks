@@ -20,8 +20,9 @@ figures in the document come from the results.
   runs the measure through the Python client's durable calculations, as you, on the warehouse you picked.
   Results go to the environment's `draft_results`, as tables only you can read (`RUN-CLIENT-DRAFT-RESULTS`). Opening a measure reopens its last matching results when they exist
   (`RUN-CLIENT-REQUEST-REOPEN`).
-- Assistant. A drawer that answers questions about the measure and its results with the agent's tools
-  ([agent](../agent/README.md)).
+- Genie. A panel that hosts Genie One's own view as you, with the open measure, define and environment as context.
+  Genie One uses the agent's tools when the agent is connected to it ([agent](../agent/README.md)). Off unless the
+  deploy sets it up (`genie_panel`, `APP-GENIE-PANEL`).
 - Run log. Every run is written in the background to Delta tables for operators
   ([run-log.md](docs/run-log.md)).
 - CQL highlighting in the browser, from a Monarch grammar (`APP-GRAMMAR`).

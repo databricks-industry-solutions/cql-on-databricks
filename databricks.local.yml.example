@@ -47,9 +47,9 @@ targets:
       # visualizer_catalog: "<catalog>"
       # APP-RUN-LOG — the account group that may read the run log. Required by scripts/deploy/deploy.sh.
       run_log_readers_group: "<operators-group>"
-      # APP-ASSISTANT — the Model Serving chat endpoint the assistant drawer calls. Required: there is no
-      # default. Check the endpoint exists in your workspace's Serving list.
-      assistant_endpoint: "<chat-endpoint>"
+      # APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — true sets up the Visualizer's Genie panel (Genie One's own View).
+      # The deploy checks that you can reach Genie One first. Leave it false on a workspace without Genie One.
+      genie_panel: false
       # DEPLOY-AGENT-SKILLS — the catalog.schema the agent's skills are published in as UC skills; created if
       # missing. app_users_group gets READ VOLUME on them. Required by scripts/deploy/deploy.sh.
       agent_skills_schema: "<catalog>.<schema>"

@@ -20,15 +20,15 @@ function chrome(over: Partial<TopBarChrome> = {}): TopBarChrome {
   };
 }
 
-describe("the module slot (APP-ASSISTANT)", () => {
+describe("the module slot (APP-GENIE-PANEL)", () => {
   it("renders a module's own controls OUTSIDE the app-toggle cluster", () => {
     // The cluster's whole claim is that it holds the controls about the APP and nothing else
-    // (design-system section 6). The assistant is about the measure, so putting it inside would make
+    // (design-system section 6). The Genie panel is about the measure, so putting its button inside would make
     // that claim false — and the claim is what earns those two their place at the bar's end.
-    renderBar({ moduleTools: <button aria-label="Assistant" /> });
-    const assistant = screen.getByLabelText("Assistant");
-    expect(assistant).toBeInTheDocument();
-    expect(assistant.closest(".mw-bar-tools")).toBeNull();
+    renderBar({ moduleTools: <button aria-label="Genie" /> });
+    const genie = screen.getByLabelText("Genie");
+    expect(genie).toBeInTheDocument();
+    expect(genie.closest(".mw-bar-tools")).toBeNull();
     expect(screen.getByLabelText("Product tour").closest(".mw-bar-tools")).not.toBeNull();
   });
 });

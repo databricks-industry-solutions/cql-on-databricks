@@ -98,23 +98,20 @@ def warehouse_id() -> str | None:
     return os.environ.get("WAREHOUSE_ID") or os.environ.get("CQL_WAREHOUSE_ID") or None
 
 
-def assistant_endpoint() -> str:
-    """APP-ASSISTANT — the Model Serving chat endpoint the assistant drawer's tool loop calls.
+def genie_panel() -> bool:
+    """APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — whether the deployment set up the Visualizer's Genie panel.
 
-    Reached as the signed-in user (`SEC-OBO`), so there is no key to store (`agent/README.md`). Set by
-    the bundle variable `assistant_endpoint`, which deploys and local runs both read. There is no
-    default: the workspace chooses the model, and an unset name fails here rather than calling a
-    model nobody picked. Any chat endpoint on Model Serving works.
-
-    It is a NAME, not a discovery call — resolving the "best available" model at startup would mean the
-    answer a clinician got changed when the workspace's endpoint list did, with nothing recording
-    which model produced it.
+    Set by the bundle variable `genie_panel`, which deploys and local runs both read. Unset is off: a deployment
+    without Genie One has no panel, and the Visualizer says so where the panel would be. Any value but `true` or
+    `false` fails here rather than guessing.
     """
-    endpoint = os.environ.get("CQL_ASSISTANT_ENDPOINT", "").strip()
-    if not endpoint:
-        raise RuntimeError("CQL_ASSISTANT_ENDPOINT is not set. Set the bundle variable assistant_endpoint "
-                           "in databricks.local.yml to a chat endpoint in your workspace (APP-ASSISTANT).")
-    return endpoint
+    value = os.environ.get("CQL_GENIE_PANEL", "").strip().lower()
+    if value in ("", "false"):
+        return False
+    if value == "true":
+        return True
+    raise RuntimeError(f"CQL_GENIE_PANEL is {value!r}. Set the bundle variable genie_panel to true or false "
+                       "(DEPLOY-WITHOUT-ADMIN).")
 
 
 def visualizer_catalog() -> str:

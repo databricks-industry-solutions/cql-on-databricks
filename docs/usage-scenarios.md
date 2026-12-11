@@ -56,11 +56,11 @@ and reuse.
 
 - In Genie One, the agent's tools find a definition, reuse a saved result, run an experiment that saves nothing,
   and show the CQL they ran, so a person can review it ([agent](../agent/README.md)).
-- In the Visualizer, the assistant drawer answers questions about the open measure with the same tools.
+- In the Visualizer, the Genie panel hosts Genie One's own view, with the open measure as context. Genie One uses the same tools there.
 
 | Today | Planned |
 |---|---|
-| MCP tools and skills for Genie One and other MCP clients, in the default environment; the Visualizer's assistant drawer, in the environment picked; the Visualizer opened by a link that names the environment, the library (with or without a version) and a define (`APP-VISUALIZER-URL`) | Naming an environment per tool call, such as comparing UAT with PROD (`AGENT-ENVIRONMENT-ARGUMENT`); care-gap agents (`AGENT-CARE-GAPS`); Pages per clinical topic that link to the definitions (`CONTENT-TOPIC-PAGES`); tools that save drafts and publish into an environment (`AGENT-SAVE-DRAFTS`, `CONTENT-PUBLISH`); Genie One inside the Visualizer (`APP-GENIE-PANEL`). See [knowledge-layer.md](decisions/knowledge-layer.md) |
+| MCP tools and skills for Genie One and other MCP clients, in the default environment; Genie One inside the Visualizer, in the Genie panel, told the environment picked (`APP-GENIE-PANEL`); the Visualizer opened by a link that names the environment, the library (with or without a version) and a define (`APP-VISUALIZER-URL`) | Naming an environment per tool call, such as comparing UAT with PROD (`AGENT-ENVIRONMENT-ARGUMENT`); care-gap agents (`AGENT-CARE-GAPS`); Pages per clinical topic that link to the definitions (`CONTENT-TOPIC-PAGES`); tools that save drafts and publish into an environment (`AGENT-SAVE-DRAFTS`, `CONTENT-PUBLISH`). See [knowledge-layer.md](decisions/knowledge-layer.md) |
 
 ## Mapping your data, and checking its quality
 

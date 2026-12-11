@@ -61,7 +61,7 @@ a document, run it, and trace a count down to one patient ([Visualizer](../visua
 Some organizations keep formal environments, each a catalog: for example `prod`, `uat` and `demo`. You see only the
 ones your grants let you see.
 
-- **Visualizer:** pick the environment in the picker. Runs, results and the assistant drawer all use it
+- **Visualizer:** pick the environment in the picker. Runs and results use it, and the Genie panel tells Genie One about it
   (`DOC-ENVIRONMENT-PICKER`).
 - **Notebook or Job:** name it, or set `CQL_DATABRICKS_ENVIRONMENT`.
 

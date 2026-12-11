@@ -134,7 +134,7 @@ whether it came from the rule or the map.
 | Caller | Environment |
 |---|---|
 | Visualizer | The one the user picks; the data-source picker goes |
-| Agent tools in the Visualizer's assistant drawer | The one picked in the Visualizer, passed by the Visualizer; never asked |
+| Genie One in the Visualizer's Genie panel | The one picked in the Visualizer, told to Genie One as context; never asked |
 | Agent tools from Genie or MCP | The default, always. No tool takes an environment argument |
 | Notebooks and Jobs | The default, or one named in `connect()`, or resolvers passed in |
 

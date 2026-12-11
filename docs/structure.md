@@ -45,7 +45,7 @@ Lowest first. A feature may depend only on features above it.
 | loader | tools | `synthesizer`, `scripts` | Jobs run by a user |
 | compiler | Foundation | `core`, `service`, `server`, `runtime/{udf,uc}`, `client`, `conformance`, `cqf` | App, library |
 | agent | app | `service`, `server`, `skills` | App (MCP) |
-| visualizer | app | `web`, `server`, `assistant` | App |
+| visualizer | app | `web`, `server` | App |
 
 The apps use Foundation only through its public interface: its clients and HTTP API.
 

@@ -2,8 +2,7 @@
 
 The agent is an MCP server over the definitions, results and data this product works with. It reads saved
 results and runs CQL inline, and it saves nothing (`SVC-MCP-TOOLS`). It runs as its own App,
-`mcp-cql-databricks`, at `/mcp`. Any MCP client can use it, including Genie One. The server also holds the
-tool loop behind the Visualizer's assistant drawer.
+`mcp-cql-databricks`, at `/mcp`. Any MCP client can use it, including Genie One.
 
 ## Components
 
@@ -26,16 +25,14 @@ Three components, like the compiler's `service` and `server` (`docs/structure.md
 | `server/src/cql_databricks/agent/server/instructions.py` | The standing instructions every client gets at `initialize` |
 | `server/src/cql_databricks/agent/server/app.py` | The App: serves only `/mcp` |
 | `server/src/cql_databricks/agent/server/wiring.py` | Binds the tools to the signed-in user's session and the client (`cql_databricks.result`) |
-| `server/src/cql_databricks/agent/server/registry.py` | Tools another feature contributes, such as the Visualizer's |
-| `server/src/cql_databricks/agent/server/ask.py` | The assistant drawer's tool loop |
 | `server/deploy/` | The App's `app.yaml` and `requirements.txt` |
 | `skills/<name>/SKILL.md` | One skill |
 | `skills/__init__.py` | Reads the skills: `list_skills` and `get_skill` |
 
 ## Tools
 
-Every tool runs in one environment (`AGENT-DEFAULT-ENVIRONMENT`): the default one, or, from the Visualizer's assistant
-drawer, the one the Visualizer has picked. No tool takes an environment argument, and the agent never asks for one.
+Every tool runs in the default environment (`AGENT-DEFAULT-ENVIRONMENT`). No tool takes an environment argument, and
+the agent never asks for one.
 
 | Tool | What it answers |
 |---|---|
@@ -64,9 +61,8 @@ are labelled `experiment`, never the measure's result. Any CQL the agent writes 
 offered, before it runs (`AGENT-CQL-REVIEW`).
 
 Result tools take an explicit result-set locator from the Visualizer or a publishing Job. No tool reads a
-selection or conversation state, so an external client gets the same answers as the Visualizer. Inside the
-Visualizer, the Visualizer also registers its own tools, such as `get_specification`
-(`AGENT-TOOL-REGISTRY`). The agent never imports the Visualizer.
+selection or conversation state, so an external client gets the same answers as the Visualizer. The agent never
+imports the Visualizer.
 
 No tool saves anything: no table, tag, schedule, binding or measure change. Tools for care-gap probes are
 planned (`AGENT-CARE-GAPS`).
@@ -95,15 +91,6 @@ connection, and publishes every skill but `clinical-explain` as UC skills and to
 `DEPLOY-AGENT-REGISTRATION`, `DEPLOY-AGENT-SKILLS`). The App allows any origin for CORS, because MCP clients register it from a browser. The App
 uses no cookies or ambient credentials. Every call carries the user's own token, which another page can't
 mint.
-
-## Assistant drawer
-
-`ask.py` runs the drawer's tool loop. It generates the tool definitions from the same MCP server and calls
-the tools in process. It calls a chat endpoint on Model Serving as the signed-in user. Set the bundle
-variable `assistant_endpoint` to choose it; there is no default. Any chat endpoint works.
-
-The drawer saves nothing, like the tools. It overlays the Visualizer's reading column, so opening it doesn't
-resize the document (`APP-STABLE-LAYOUT`).
 
 The agent's requirements are in [docs/requirements.md](docs/requirements.md).
 

@@ -43,11 +43,12 @@ export function TopBar({ onToggleTour, tourOpen, theme, onThemeChange, crumb, co
   crumb?: ReactNode;
   /** The centre zone: execution context (Data Source · the compute pill). */
   context?: ReactNode;
-  /** APP-ASSISTANT — the module's own bar controls, BEFORE the app-toggle cluster.
+  /** The module's own bar controls, BEFORE the app-toggle cluster: the CQL toggle (APP-LOGIC-VIEW) and
+   *  the Genie panel's button (APP-GENIE-PANEL).
    *
    *  A separate slot rather than more children of `.mw-bar-tools`, because that cluster's whole claim
-   *  is that it holds the controls about the APP and nothing else (design-system section 6). The
-   *  assistant is about the measure, so it sits outside the cluster and leaves the claim true; the
+   *  is that it holds the controls about the APP and nothing else (design-system section 6). These
+   *  controls are about the measure, so they sit outside the cluster and leave the claim true; the
    *  tighter gap inside `.mw-bar-tools` is what still reads the three as one group. */
   moduleTools?: ReactNode;
 }) {

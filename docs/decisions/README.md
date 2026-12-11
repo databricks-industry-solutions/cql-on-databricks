@@ -7,7 +7,6 @@ decisions are in the [roadmap](../roadmap.md).
 
 | ID | What it decided |
 |---|---|
-| `AGENT-TOOL-REGISTRY` | The agent owns a tool registry. The Visualizer registers its Specification tools into it, and the agent never imports the Visualizer. |
 | `API-CONTENT-ADDRESSED` | Expensive read routes are content-addressed GETs, so they can be cached. |
 | `BINDINGS-INTO-CLIENT` | Data Bindings moved into `compiler/client/` and ships in the `cql-databricks` distribution. |
 | `CALC-API` | Retired with the evaluator App's HTTP API. See `DEC-STATELESS-SERVICES`. |
@@ -16,7 +15,7 @@ decisions are in the [roadmap](../roadmap.md).
 | `CARVE-CONTENT` | Content became the importer, the synthesizer and the resolver. Its separate store and registry were removed. |
 | `CLIENT-RESOLVE` | One resolution path in the client: find a library closure by tag, read bindings and terminology, then compile. Every caller uses it. |
 | `COMMON-LIBRARY` | `common/` (`cql_databricks_common`) is its own small library that the servers and apps share. |
-| `DEC-AGENT-VISUALIZER-CYCLE` | The Visualizer depends on the agent, never the reverse. The Visualizer registers its own tools into the agent. |
+| `DEC-AGENT-VISUALIZER-CYCLE` | The Visualizer may depend on the agent, never the reverse: the agent never imports the Visualizer. |
 | `DEC-BINDINGS-IN-CLIENT` | Data Bindings is a subpackage of the `cql-databricks` client (`cql_databricks.data_bindings`), not its own distribution. |
 | `DEC-CLIENT-PER-FEATURE` | One Foundation client distribution with per-feature subpackages under the `cql_databricks` namespace. |
 | `DEC-COMMON-HOME` | `cql_databricks_common` is a small shared server library. It is not public interface, and the client doesn't use it. |
@@ -26,6 +25,7 @@ decisions are in the [roadmap](../roadmap.md).
 | `DEC-CONTENT-LOADERS-AND-RESOLVER` | Tagged UC tables are the store of record for content. No separate store, database or App. |
 | `DEC-DATA-BINDINGS-HOME` | Retired: Data Bindings is part of the client, not a feature of its own. The importer and synthesizer are still the loader, run by users. See `BINDINGS-INTO-CLIENT`. |
 | `DEC-DATA-SOURCE-UC-TAG` | Superseded by `DEC-ENVIRONMENT`: an environment is a tagged catalog, and its data is a schema of standard name; no schema is tagged `cql_databricks_data_source`. |
+| `DEC-GENIE-VIEW-ORIGIN` | Genie One's view runs in a sandboxed frame on the Visualizer App's own origin, not on a second origin: it is Databricks' own code, and the backend forwards only the view's own tools and resource ([genie-panel.md](genie-panel.md)). |
 | `DEC-VISUALIZER-ONE-MODULE` | The Visualizer has one module. Sharing, Mapping, Scheduling and Data Readiness are not part of it. |
 | `DEC-ENGINE-PLUGIN` | The client finds engines through the `cql_databricks.engines` entry-point group. None ships today. |
 | `DEC-ENGINE-SESSION-OPTIONS` | Engine options are session settings, set once up front with the same precedence as `BUILD-RESOLVE`, so each call is just `cql(...)`. |

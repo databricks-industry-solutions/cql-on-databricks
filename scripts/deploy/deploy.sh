@@ -128,6 +128,17 @@ if [ -n "$_agent_account_profile" ]; then
 else
   echo "==> no agent_account_profile: the deploy connects Genie One only if its connection is already in place"
 fi
+# APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — the Visualizer's Genie panel, OPTIONAL and off by default. True: checked
+# here, before anything is built, that the deployer can open an MCP Apps session with Genie One. False: the panel
+# is off and the Visualizer says so where it would be.
+_genie_panel="$(jqpy "v=d.get('variables') or {};print(str((v.get('genie_panel') or {}).get('value', False)).lower())")"
+case "$_genie_panel" in
+  true)
+    ( if [ -n "$profile_name" ]; then export DATABRICKS_CONFIG_PROFILE="$profile_name"; fi
+      "$venv_py" "$here/scripts/deploy/check_genie_one.py" ) || exit 1;;
+  false) echo "==> genie_panel is false: the Visualizer's Genie panel is off (DEPLOY-WITHOUT-ADMIN)";;
+  *) echo "!!! genie_panel is '$_genie_panel'. Set it to true or false in databricks.local.yml."; exit 1;;
+esac
 # RUN-CLIENT-MAINTENANCE — the maintenance principal is the cql-databricks-visualizer-maintenance Job's run-as, so it
 # must exist before [3/7] deploys the Job. Its MANAGE on the default environment's draft_results is granted at [8],
 # after [3/7] makes the schema (DEPLOY-DEFAULT-ENVIRONMENT).
@@ -139,16 +150,10 @@ export BUNDLE_VAR_maintenance_principal="$_maintenance_principal"
 # Values come from the resolved bundle variables (authoritative).
 _visualizer_catalog="$(jqpy "v=d.get('variables') or {};print((v.get('visualizer_catalog') or {}).get('value') or '')")"
 _warehouse_id="$(jqpy "v=d.get('variables') or {};print((v.get('warehouse_id') or {}).get('value') or '')")"
-# APP-ASSISTANT — the FM endpoint NAME. The App resolves it from the signed-in user (`SEC-OBO`), which
-# provides the endpoint without needing an App `serving_endpoint` resource.
-_assistant_endpoint="$(jqpy "v=d.get('variables') or {};print((v.get('assistant_endpoint') or {}).get('value') or '')")"
-[ -n "$_assistant_endpoint" ] || {
-  echo "!!! assistant_endpoint is empty. Set it in databricks.local.yml to the Model Serving chat endpoint"
-  echo "!!! the assistant drawer calls (APP-ASSISTANT). There is no default."; exit 1; }
 export BUNDLE_VAR_uc_catalog="${_uc_catalog}"
 export BUNDLE_VAR_visualizer_catalog="${_visualizer_catalog}"
 export BUNDLE_VAR_warehouse_id="${_warehouse_id}"
-export BUNDLE_VAR_assistant_endpoint="${_assistant_endpoint}"
+export BUNDLE_VAR_genie_panel="${_genie_panel}"
 
 echo "==> [1.5] workspace settings (DEPLOY-WORKSPACE-SETTINGS)"
 # Each is workspace-wide, so it is the implementer's to choose: a setting is turned on only when its variable is

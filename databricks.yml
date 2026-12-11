@@ -109,14 +109,14 @@ variables:
       (SVC-RUNTIME-UDF-UC) in one SQL session. Also the warehouse the run log, the
       example provisioning and the Apps use. Required: scripts/deploy/deploy.sh stops while it is empty.
     default: ""
-  assistant_endpoint:
+  genie_panel:
     description: >-
-      APP-ASSISTANT — the Model Serving chat endpoint the assistant drawer's tool loop calls
-      (agent/README.md). Any chat endpoint works. A NAME rather than a discovery call: resolving
-      "the best available model" at startup would change the answer a clinician got whenever the
-      workspace's endpoint list changed, with nothing recording which model produced it. Set it in
-      databricks.local.yml; scripts/deploy/deploy.sh refuses to deploy while it is empty.
-    default: ""
+      APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — true sets up the Visualizer's Genie panel, which hosts Genie One's own
+      View and reaches the Genie One MCP server as the signed-in user. Before it builds anything, the deploy checks
+      that the deployer can open an MCP Apps session with Genie One, and stops if not. False leaves the panel off,
+      and the Visualizer says so where the panel would be. Genie One reaches the agent's tools only when the agent
+      is connected (DEPLOY-AGENT-REGISTRATION).
+    default: false
   visualizer_catalog:
     description: >-
       APP-RUN-LOG, DEC-RUN-LOG-LOCATION — the catalog of the shared, bundle-created `visualizer` schema, which
@@ -305,17 +305,17 @@ resources:
       #
       # This App's scopes:
       #   sql — every warehouse statement as the user: durable calculations, result reads, the data-source
-      #         lookups and the knowledge-view Bind, and the assistant drawer's result reads.
-      #   serving.serving-endpoints — the assistant drawer's Foundation Model call (`APP-ASSISTANT`). The
-      #         prompt carries whatever the tool loop just read, so it is a data-touching call and runs
-      #         as the reader.
+      #         lookups and the knowledge-view Bind.
+      #   ai-gateway — the Genie panel's calls to the Genie One MCP server, as the reader (`APP-GENIE-PANEL`).
+      #         Requested whether or not `genie_panel` is set, because a bundle can't make a scope conditional;
+      #         unused while the panel is off.
       #   workspace.workspace — Save writes a library's CQL to a /Workspace folder as the user, through the
       #         Workspace API (`DOC-OPEN-SAVE`). The Files API refuses /Workspace paths.
       #   files — Save writes a library's CQL to a /Volumes folder as the user, through the Files API.
       #         Both checked on the workspace (`DOC-WRITE-SCOPE-CHECK`).
       user_api_scopes:
         - sql
-        - serving.serving-endpoints
+        - ai-gateway
         - workspace.workspace
         - files
       # APP-PER-FEATURE — the users who reach this App, directly or through another App, need CAN_USE on it:
@@ -345,17 +345,6 @@ resources:
             securable_type: VOLUME
             securable_full_name: ${resources.volumes.cql_databricks_runtime_volume.id}
             permission: READ_VOLUME
-        # APP-ASSISTANT — NO `serving_endpoint` RESOURCE HERE, and its absence is the decision.
-        # The drawer's tool loop queries the FM API endpoint as the SIGNED-IN USER
-        # (`SEC-OBO`, `assistant/ask.py`), because the prompt carries whatever the loop just read —
-        # measure results, define profiles, the rows behind a rate — which makes it a data-touching
-        # call. A CAN_QUERY grant to the App would leave it holding an authority nothing uses, which
-        # is the ambient authority `SEC-OBO` gives up on purpose. The `serving.serving-endpoints`
-        # scope above is what carries the call.
-        #
-        # THE GRANT MOVES TO THE USER, and a deploy does not do it: the reader needs `CAN QUERY` on
-        # ${var.assistant_endpoint}, the same shape as the UC grants under `SEC-OBO`. Grant the
-        # `app_users_group` once rather than a person at a time (`docs/deploy.md`).
 
     # --- The agent's MCP server (SVC-MCP-TOOLS, APP-PER-FEATURE, agent/README.md). The
     # AGENT-FACING surface: the agent's tools and nothing else — no SPA, no /api, no compiler proxy.

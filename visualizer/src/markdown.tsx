@@ -1,4 +1,4 @@
-// SPEC-MEASURE-METADATA, APP-ASSISTANT-MARKDOWN — the app's ONE markdown renderer.
+// SPEC-MEASURE-METADATA — the app's ONE markdown renderer.
 //
 // WHY THIS EXISTS. `Measure.description`, `.rationale`, `.clinicalRecommendationStatement`, `.usage`,
 // `.copyright` and `.disclaimer` are FHIR `markdown`, and CQL on Databricks QUOTES them rather than narrating
@@ -6,24 +6,19 @@
 // a steward's copyright notice runs to several paragraphs and a rationale cites guidelines by URL. Flattening all of it
 // into one run of text is a silent edit of someone else's words.
 //
-// IT NOW ALSO RENDERS THE ASSISTANT'S ANSWERS (`APP-ASSISTANT-MARKDOWN`), which is why the block
-// set grew from paragraphs to lists and tables. One renderer, not two: a product that parsed one
-// markdown dialect in the document and a second one in the drawer under it would answer "is this
-// bold?" differently in two places on the same screen, and the answer that ships is whichever the
-// reader happened to look at second.
+// ONE RENDERER. Every markdown surface in the app goes through this module, so the same text reads the
+// same way wherever it appears on a screen.
 //
 // STILL DELIBERATELY PARTIAL, and that is the design. Paragraphs, bold, inline code, fenced code,
-// links, bulleted and numbered lists, and pipe tables — because those are what the two corpora use.
-// Anything else (headings, block quotes, images, nested lists) renders as the literal characters the
-// author typed, which is what a reader would see in any other plain renderer, and never as a broken
-// tag or a swallowed line. The assistant is TOLD this set, so its half of the contract is stated
-// rather than hoped for (`assistant/ask.py`, `RENDERING_INSTRUCTIONS`).
+// links, bulleted and numbered lists, and pipe tables — because those are the constructs the published
+// measure text uses. Anything else (headings, block quotes, images, nested lists) renders as the literal
+// characters the author typed, which is what a reader would see in any other plain renderer, and never as
+// a broken tag or a swallowed line.
 //
 // NO LIBRARY. A full markdown engine on a page that shows clinical prose is a large HTML-injection
-// surface, and the drawer's text is MODEL OUTPUT — the one input in the app an attacker could reach
-// through the data it reads. This returns React elements only, so nothing here can inject markup.
+// surface. This returns React elements only, so nothing here can inject markup.
 
-import { Fragment, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 /** One top-level thing a block of markdown says. Paragraphs are text; a list is its items; a table is
  *  its header row and its body rows. Nothing here carries markup — every string still goes through
@@ -35,44 +30,21 @@ export type Block =
   | { kind: "table"; head: string[]; rows: string[][] }
   | { kind: "code"; text: string; lang: string };
 
-/** APP-ASSISTANT-REFS — the two places a CALLER may mean more by a construct than markdown does.
- *
- *  The assistant's answers carry the document's own inline references and its artifacts, and neither
- *  is a markdown idea: `cql-databricks:define/…` is a link only in syntax, and a ```cql-databricks-chart fence is not
- *  code. Both arrive here as SLOTS rather than as knowledge, so this module keeps knowing only
- *  markdown — the alternative was a renderer that imports the spec model, which makes the document's
- *  quoting path depend on the assistant's vocabulary.
- *
- *  Each slot may DECLINE by returning null, and then the default rendering happens: an unresolvable
- *  reference falls through to the literal characters, exactly as an unknown link scheme already does.
- *  That is the same degradation the document's own bindings follow — never wrong, only less. */
-export interface MarkdownSlots {
-  /** A link whose target is not http(s). Return null to leave the author's characters. */
-  link?: (text: string, href: string) => ReactNode | null;
-  /** A fenced block, by its info string (`cql-databricks-chart`). Return null for an ordinary code block. */
-  fence?: (lang: string, body: string) => ReactNode | null;
-}
-
 /** Markdown as blocks. `className` lands on every top-level block, so callers keep their own prose
- *  styling and a caller that only ever passes paragraphs is unaffected by the wider block set. */
-export function Markdown(
-  { text, className, slots }: { text: string; className?: string; slots?: MarkdownSlots },
-) {
+ *  styling. */
+export function Markdown({ text, className }: { text: string; className?: string }) {
   return (
     <>
       {blocks(text).map((block, i) => {
         if (block.kind === "p") {
           return (
-            <p key={i} className={className}><MarkdownInline text={block.text} slots={slots} /></p>
+            <p key={i} className={className}><MarkdownInline text={block.text} /></p>
           );
         }
         if (block.kind === "table") {
-          return <MarkdownTable key={i} className={className} head={block.head} rows={block.rows}
-            slots={slots} />;
+          return <MarkdownTable key={i} className={className} head={block.head} rows={block.rows} />;
         }
         if (block.kind === "code") {
-          const rendered = slots?.fence?.(block.lang, block.text);
-          if (rendered) return <Fragment key={i}>{rendered}</Fragment>;
           // A fenced block is VERBATIM — no inline pass over it, no entity decoding. Its whole claim
           // is that these are the exact characters, and a renderer that turned `**` inside a snippet
           // into bold would be editing code while displaying it as code.
@@ -82,7 +54,7 @@ export function Markdown(
         return (
           <List key={i} className={className}>
             {block.items.map((item, j) => (
-              <li key={j}><MarkdownInline text={item} slots={slots} /></li>
+              <li key={j}><MarkdownInline text={item} /></li>
             ))}
           </List>
         );
@@ -93,8 +65,8 @@ export function Markdown(
 
 /** One paragraph's inline markup, with no paragraph of its own — for callers that own the block
  *  element because they hang something else off it (an attribution, a provenance chip). */
-export function MarkdownInline({ text, slots }: { text: string; slots?: MarkdownSlots }) {
-  return <>{inline(text, slots)}</>;
+export function MarkdownInline({ text }: { text: string }) {
+  return <>{inline(text)}</>;
 }
 
 /** Split on blank lines, collapsing the newlines WITHIN a paragraph to spaces. Blank line = paragraph
@@ -108,19 +80,18 @@ export function paragraphs(text: string): string[] {
 }
 
 // A list item is ONE LINE. A wrapped continuation line ends the list and starts a paragraph, which is
-// the visible failure rather than the silent one — and the assistant is told to write it that way.
-// Leading whitespace is allowed and then IGNORED: a model that indents a sub-bullet gets a flat list
+// the visible failure rather than the silent one.
+// Leading whitespace is allowed and then IGNORED: an author who indents a sub-bullet gets a flat list
 // rather than a line of literal hyphens, because losing one level of nesting is a smaller lie than
 // printing markup at a clinician.
 const BULLET = /^\s*[-*]\s+(.+?)\s*$/;
 const NUMBERED = /^\s*\d+[.)]\s+(.+?)\s*$/;
 
-/** A fenced code block's rail, capturing the info string after it (```sql, ```cql-databricks-chart).
+/** A fenced code block's rail, capturing the info string after it (```sql).
  *
- *  The info string is CARRIED, not applied: this renderer does no syntax highlighting — the app's one
- *  highlighter is Monaco's CQL grammar, and inventing a second here for whatever language a model
- *  names would be two colourings of one kind of text. What reads it is the `fence` slot, for which the
- *  info string is not a language at all but the name of an artifact (`APP-ASSISTANT-REFS`). */
+ *  The info string is CARRIED on the block and not applied: this renderer does no syntax highlighting.
+ *  The app's one highlighter is Monaco's CQL grammar, and a second one here for whatever language an
+ *  author names would be two colourings of one kind of text. */
 const FENCE = /^\s*```(.*)$/;
 
 /** A pipe table's second line: the `---|---` rule that separates the header from the body. It is what
@@ -202,24 +173,21 @@ export function blocks(text: string): Block[] {
   return out;
 }
 
-/** A table, rendered as a table — the shape the drawer was placed at the foot of the reading column
- *  to be able to show (`APP-ASSISTANT`). A row's cells are rendered as the row has them: a short
- *  row leaves trailing cells empty and a long one keeps its extras, because padding or truncating to
- *  the header is an edit of a figure nobody asked for. */
-function MarkdownTable(
-  { head, rows, className, slots }: {
-    head: string[]; rows: string[][]; className?: string; slots?: MarkdownSlots;
-  },
-) {
+/** A table, rendered as a table. A row's cells are rendered as the row has them: a short row leaves
+ *  trailing cells empty and a long one keeps its extras, because padding or truncating to the header is
+ *  an edit of a figure nobody asked for. */
+function MarkdownTable({ head, rows, className }: {
+  head: string[]; rows: string[][]; className?: string;
+}) {
   return (
     <table className={className}>
       <thead>
-        <tr>{head.map((cell, i) => <th key={i}><MarkdownInline text={cell} slots={slots} /></th>)}</tr>
+        <tr>{head.map((cell, i) => <th key={i}><MarkdownInline text={cell} /></th>)}</tr>
       </thead>
       <tbody>
         {rows.map((row, i) => (
           <tr key={i}>
-            {row.map((cell, j) => <td key={j}><MarkdownInline text={cell} slots={slots} /></td>)}
+            {row.map((cell, j) => <td key={j}><MarkdownInline text={cell} /></td>)}
           </tr>
         ))}
       </tbody>
@@ -239,10 +207,10 @@ const INLINE = /\[([^\]]+)\]\(([^)\s]+)\)|\*\*([^*]+)\*\*|`([^`]+)`/g;
  *  Decoded to TEXT, never to markup: the result is still rendered as a React string, so a decoded
  *  `&lt;script&gt;` is displayed, not executed. */
 const ENTITIES: Record<string, string> = {
-  lt: "<", gt: ">", amp: "&", quot: '"', apos: "'", nbsp: "\u00a0",
-  ndash: "\u2013", mdash: "\u2014", rsquo: "\u2019", lsquo: "\u2018",
-  ldquo: "\u201c", rdquo: "\u201d", hellip: "\u2026", deg: "\u00b0",
-  ge: "\u2265", le: "\u2264",
+  lt: "<", gt: ">", amp: "&", quot: '"', apos: "'", nbsp: " ",
+  ndash: "–", mdash: "—", rsquo: "’", lsquo: "‘",
+  ldquo: "“", rdquo: "”", hellip: "…", deg: "°",
+  ge: "≥", le: "≤",
 };
 
 /** Decode HTML entities to the characters the author meant. Ampersand LAST is not needed here — each
@@ -263,7 +231,7 @@ export function decodeEntities(text: string): string {
 
 /** One paragraph's inline markup. Links open in a new tab: the document is a reading surface and a
  *  citation must not navigate the reader out of the measure they are reviewing. */
-function inline(raw: string, slots?: MarkdownSlots): ReactNode[] {
+function inline(raw: string): ReactNode[] {
   const text = decodeEntities(raw);
   const out: ReactNode[] = [];
   let last = 0;
@@ -273,14 +241,11 @@ function inline(raw: string, slots?: MarkdownSlots): ReactNode[] {
     if (m[1] !== undefined && m[2] !== undefined) {
       // Only http(s) is linked. A `javascript:` or `data:` url in an href is the one way markup-free
       // rendering could still execute something, and no legitimate citation needs another scheme.
+      // Any other target leaves the author's characters exactly as written.
       const href = /^https?:\/\//i.test(m[2]) ? m[2] : null;
-      // A non-http target is offered to the caller's slot BEFORE it degrades: that is where
-      // `cql-databricks:define/…` becomes a reference (`APP-ASSISTANT-REFS`). A slot that declines, or a
-      // caller that has none, leaves the author's characters exactly as before.
-      const slotted = href ? null : slots?.link?.(m[1], m[2]);
       out.push(href
         ? <a key={at} href={href} target="_blank" rel="noreferrer noopener">{m[1]}</a>
-        : slotted ? <Fragment key={at}>{slotted}</Fragment> : m[0]);
+        : m[0]);
     } else if (m[3] !== undefined) {
       out.push(<b key={at}>{m[3]}</b>);
     } else if (m[4] !== undefined) {

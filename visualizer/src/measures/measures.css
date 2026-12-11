@@ -23,8 +23,7 @@
   --tgood-f: var(--green);
   --tfail: var(--crit); --tfail-w: var(--crit-soft); --texcl: var(--ink-2); --texcl-w: #EEF0F1;
   --tinfo: var(--info); --tinfo-w: var(--info-soft); --tmag: var(--maroon);
-  /* The hueless ON wash: the fill a two-state bar control takes when on (`.mw-icon-btn`), and the
-     assistant drawer's own mark. Deliberately a translucent tint of ink rather than a flat colour — it
+  /* The hueless ON wash: the fill a two-state bar control takes when on (`.mw-icon-btn`). Deliberately a translucent tint of ink rather than a flat colour — it
      sits over the paper, the `--panel-2` hover wash AND the accent selection wash, and reads as one
      material over all three from a single declaration, with no second value for dark because `--tink`
      flips underneath it. Not a semantic hue. */
@@ -1364,7 +1363,7 @@
    be undone, since a scope row is not a scroll container. */
 .mw-wb-scope .mw-pane-ctls { position: static; padding-left: 0; background: none; }
 
-/* The Data · Assistant tabs are the shared PANE TAB STRIP (`APP-PANE-TABS`) — declared once, beside
+/* The inspector's tabs are the shared PANE TAB STRIP (`APP-PANE-TABS`) — declared once, beside
    the Define nav's own strip, because one control gets one rule set. Nothing pane-specific is left here;
    the strip's gap to the body below comes from `.mw-workbench`'s column gap. */
 
@@ -1548,12 +1547,6 @@
 .mw-wb-chip.st { cursor: default; } .mw-wb-chip.st:hover { color: var(--tink-2); border-color: var(--tline); }
 .mw-wb-chip svg { color: var(--tink-3); }
 
-/* Assistant — a shell, and it says so rather than performing a conversation it cannot have. */
-.mw-wb-ask { display: flex; align-items: center; gap: 7px; border: 1px solid var(--tline); border-radius: 9px; padding: 7px 9px; background: var(--panel-2); }
-.mw-wb-ask input { flex: 1; min-width: 0; border: 0; background: transparent; outline: none; font-size: 12px; color: var(--tink); }
-.mw-wb-ask input::placeholder { color: var(--tink-3); }
-.mw-wb-ask button { display: grid; place-items: center; color: var(--tink-3); }
-.mw-wb-ask input:disabled, .mw-wb-ask button:disabled { opacity: .55; cursor: default; }
 .mw-wb-gate { font-size: 11px; line-height: 1.5; color: var(--tink-3); margin: 0; }
 .mw-wb-gate code { font-family: var(--f-mono); font-size: 10px; }
 
@@ -2533,249 +2526,82 @@
   color: var(--tink-3); margin-left: 8px; }
 
 
-/* ── THE ASSISTANT DRAWER (`APP-ASSISTANT`, agent/README.md) ────────────────────
-   The bottom of the READING COLUMN, at about a third of its height, OUT OF FLOW ENTIRELY. It is
+/* ── THE GENIE PANEL (`APP-GENIE-PANEL`) ──────────────────────────────────────────
+   Genie One's own View, hosted at the bottom of the READING COLUMN and OUT OF FLOW ENTIRELY. It is
    absolutely positioned against `.mw-body` and inset by the pane tracks' own custom properties, so it
    spans exactly the reading column and follows every pane state and breakpoint for free — `--nav-w`
-   and `--wb-w` are the same values the grid is built from, and the collapsed/expanded overrides above
-   rewrite them, so there is no second declaration of where the column starts.
+   and `--wb-w` are the same values the grid is built from.
 
-   IT IS NOT A GRID ITEM, and that is the load-bearing part rather than a style choice. Written as `grid-column: 2; grid-row: 1` it passes a cascade test and still BREAKS THE WHOLE WORKSPACE:
-   grid auto-placement flows around an explicitly-placed item, so the three panes — none of which
-   declares a column — shifted one track each, putting the document where the inspector goes and
-   wrapping the inspector to a second row. Only a screenshot of the real stylesheet catches it: jsdom does no layout, so every computed-style assertion still passes. Out of flow, the drawer cannot participate in placement at all.
+   IT IS NOT A GRID ITEM. Placed with `grid-column`/`grid-row`, grid auto-placement flows the three panes
+   around it and shifts each one track; out of flow, it cannot take part in placement at all. Opening it
+   moves nothing in the document (`APP-STABLE-LAYOUT`).
 
-   The two rejected alternatives. A FOURTH TRACK resizes the document every time the
-   drawer opens, which is the reflow `APP-STABLE-LAYOUT` forbids and the property the placement was
-   chosen for. A CHILD OF `.mw-doc` scrolls away with the prose — a conversation that leaves the screen
-   when the reader scrolls is not a drawer, it is a paragraph.
-
-   Deliberately NOT full-bleed across the workspace: the nav and the inspector keep their edges,
-   because the drawer is about the document, and a panel spanning all three columns reads as an
-   app-level surface. */
+   Half the column's height: the View draws progress, prose, tables and charts at the width it is given,
+   and a third of the column left a chart no taller than its legend. */
 .mw-body { position: relative; }
-.mw-ask {
-  position: absolute; left: var(--nav-w); right: var(--wb-w); bottom: 0; height: 34%; z-index: 55;
+.mw-genie {
+  position: absolute; left: var(--nav-w); right: var(--wb-w); bottom: 0; height: 50%; z-index: 55;
   display: flex; flex-direction: column; min-height: 0;
   background: var(--panel); border-top: 1px solid var(--tline);
   box-shadow: var(--pshadow); }
 
-/* Head — the drawer's name, the scope chip, and the way out. */
-.mw-ask-head { flex: none; display: flex; align-items: center; gap: 9px;
+/* Head — the panel's name, the context chip, a new conversation, and the way out. */
+.mw-genie-head { flex: none; display: flex; align-items: center; gap: 9px;
   padding: 8px 14px; border-bottom: 1px solid var(--tline-2); }
-.mw-ask-head .t { font-family: var(--f-mono); font-size: 9.5px; font-weight: 500;
+.mw-genie-head .t { font-family: var(--f-mono); font-size: 9.5px; font-weight: 500;
   text-transform: uppercase; letter-spacing: .1em; color: var(--tink-3); }
-/* The close control sits at the trailing edge; the chip takes the space between. */
-.mw-ask-head .mw-icon-btn { margin-left: auto; }
+.mw-genie-head .end { margin-left: auto; display: flex; align-items: center; gap: 6px; }
 
-/* APP-ASSISTANT-CONTEXT — the scope chip. A `.mw-chip`-register token with a dismiss glyph: it is
-   removable, and removing it WIDENS what may be asked rather than narrowing it. It is not accent —
-   the scope is a default, not a selection, and accent is spent on the pane's current scope and the
-   primary CTA (design-system section 2). */
-.mw .mw-ask-scope { display: inline-flex; align-items: center; gap: 6px; min-width: 0;
+/* The context chip. Removable: removing it sends the question without the Visualizer's context, which
+   widens what may be asked. Not accent — the context is a default, not a selection. */
+.mw .mw-genie-scope { display: inline-flex; align-items: center; gap: 6px; min-width: 0;
   max-width: 46ch; padding: 3px 8px; border-radius: 999px;
   background: var(--panel-2); border: 1px solid var(--tline); color: var(--tink-2);
   font-family: var(--f-ui); font-size: 11px; font-weight: 500; }
-.mw .mw-ask-scope:hover { background: var(--tline-2); color: var(--tink); }
-.mw-ask-scope .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mw .mw-genie-scope:hover { background: var(--tline-2); color: var(--tink); }
+.mw-genie-scope .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mw .mw-genie-new { padding: 3px 8px; border-radius: 6px; font-family: var(--f-ui); font-size: 11px;
+  color: var(--tink-2); }
+.mw .mw-genie-new:hover:not(:disabled) { background: var(--panel-2); color: var(--tink); }
+.mw .mw-genie-new:disabled { opacity: .45; cursor: default; }
 
-/* Body — the transcript. THIS is what scrolls; the head and the form never do, so the input is where
-   the reader left it after every answer (`APP-STABLE-LAYOUT`). */
-.mw-ask-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px; }
+/* Body — the turns. THIS is what scrolls; the head and the form never do. */
+.mw-genie-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px; }
 
-.mw-ask-empty { display: flex; flex-direction: column; gap: 7px; align-items: flex-start;
+.mw-genie-empty { display: flex; flex-direction: column; gap: 7px; align-items: flex-start;
   color: var(--tink-2); font-size: 13px; line-height: 1.55; max-width: 68ch; }
-.mw-ask-empty svg { color: var(--tink-3); }
-.mw-ask-empty p { margin: 0; }
-/* The empty state STATES THE BOUNDARY (`KNOWLEDGE-FAIL-LOUD`): read-only is a property of the product
-   right now, and a reader who learns it by being refused has been let down once for nothing. */
-.mw-ask-empty .sub { font-size: 12px; color: var(--tink-3); }
+.mw-genie-empty svg { color: var(--tink-3); }
+.mw-genie-empty p { margin: 0; }
+.mw-genie-empty .sub { font-size: 12px; color: var(--tink-3); }
 
-.mw-ask-turn { padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--tline-2); }
-.mw-ask-turn:last-of-type { border-bottom: 0; margin-bottom: 0; }
-
-/* The question is the reader's own words — quieter than the answer, and marked as theirs by the same
-   left rule the document uses for a quoted block rather than by a bubble. Chat bubbles are a
-   messaging idiom; this is a clinical document's own surface. */
-.mw-ask-q { margin: 0 0 10px; padding-left: 11px; border-left: 2px solid var(--tline);
+.mw-genie-turn { padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--tline-2); }
+.mw-genie-turn:last-of-type { border-bottom: 0; margin-bottom: 0; }
+/* The question is the reader's own words, marked by the left rule the document uses for a quoted block. */
+.mw-genie-q { margin: 0 0 10px; padding-left: 11px; border-left: 2px solid var(--tline);
   font-size: 13px; font-weight: 500; color: var(--tink-2); }
-
-/* APP-ASSISTANT-MARKDOWN — the answer's prose, rendered from markdown (`markdown.tsx`) rather than
-   printed as preformatted text. Not `white-space: pre-wrap`: it made
-   every newline the model happened to type a line break, so a bulleted answer arrived as a column of
-   literal hyphens and a table as a wall of pipes. The blocks below are the set the renderer parses and
-   the set `assistant/ask.py` advertises to the model — one contract, stated in both places.
-
-   No new tokens: the list and table registers are the ones the document already uses, because the
-   drawer sits under the document and an answer that styled a table differently would read as a second
-   application's output on one screen (`APP-STYLE-GUIDE`). */
-.mw-ask-prose { font-size: 13.5px; line-height: 1.62; color: var(--tink); }
-.mw-ask-prose > :first-child { margin-top: 0; }
-.mw-ask-prose > :last-child { margin-bottom: 0; }
-.mw-ask-prose p { margin: 0 0 9px; }
-/* The marker is OUTSIDE the text column, so a wrapped item's second line aligns with its first rather
-   than with the bullet — an enumerated criterion is read as a block, not as a hanging fragment. */
-.mw-ask-prose ul, .mw-ask-prose ol { margin: 0 0 9px; padding-left: 20px; }
-.mw-ask-prose li { margin-bottom: 3px; }
-.mw-ask-prose li::marker { color: var(--tink-3); }
-/* Inline code is DM Mono at the size the rest of the app quotes an identifier at — a define name is
-   data, and design-system section 1's rule is that mono means code (`APP-STYLE-GUIDE`). */
-.mw-ask-prose code { font-family: var(--f-mono); font-size: 11.5px; letter-spacing: .01em;
-  color: var(--tink); }
-.mw-ask-prose a { color: var(--accent); text-decoration: none; }
-.mw-ask-prose a:hover { text-decoration: underline; }
-/* A fenced block is a QUOTATION OF CODE — same material as the document's CQL block (`.mw-cqlblock`),
-   at the drawer's smaller scale. It scrolls sideways inside its own box rather than widening the
-   drawer: a long SQL line must not make the reader's own question horizontally scrollable. */
-.mw-ask-prose pre { margin: 0 0 10px; padding: 9px 11px; border-radius: 8px; overflow-x: auto;
-  background: var(--panel-2); border: 1px solid var(--tline-2); }
-.mw-ask-prose pre code { font-size: 11px; line-height: 1.55; color: var(--tink-2);
-  white-space: pre; }
-/* The table takes `.mw-narr-table`'s register verbatim — mono uppercase heads, hairline rows — because
-   it is the same claim the document makes with the same material, and the drawer earned its place at
-   the foot of the reading column precisely so this shape gets width (`APP-ASSISTANT`). */
-.mw-ask-prose table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin: 0 0 12px; }
-.mw-ask-prose th { text-align: left; font-family: var(--f-mono); font-size: 9.5px; font-weight: 600;
-  text-transform: uppercase; letter-spacing: .06em; color: var(--tink-3);
-  padding: 6px 10px; border-bottom: 1px solid var(--tline); }
-.mw-ask-prose td { padding: 5px 10px; border-bottom: 1px solid var(--tline-2); color: var(--tink-2);
-  line-height: 1.5; }
-.mw-ask-prose tr:last-child td { border-bottom: 0; }
-/* APP-ASSISTANT-REFS — the artifacts an answer may carry.
-   The funnel is the DOCUMENT's own component, so it needs no styling of its own here — only room, and
-   a cap: the drawer is a third of a column, and a funnel at the document's full scale would be the
-   whole panel. */
-.mw-ask-prose .mw-funnel { margin: 4px 0 12px; }
-
-/* The chart. ONE SERIES on the app's own chart ramp, because a magnitude chart here already looks like
-   the funnel — a label, a proportional fill, a figure — and a second chart palette beside it is what the
-   style guide exists to prevent. There is no value axis: every bar carries its own figure as text,
-   which is also what makes the numbers reachable to a screen reader.
-
-   `--fun-2`, NOT `--fun-1`, and that is the ramp's own validated floor rather than a preference: step 1
-   measures 1.58:1 against the panel and fails the 2:1 light-end floor an ordinal ramp is held to. A
-   single-series chart has no adjacent pair to separate, so the CVD checks are moot here — the surface
-   check is not. */
-.mw-ask-chart { margin: 4px 0 14px; padding: 0; }
-.mw-ask-chart .ttl { font-family: var(--f-ui); font-size: 11.5px; font-weight: 600; color: var(--tink-2);
-  margin-bottom: 7px; }
-.mw-ask-chart .rows { display: flex; flex-direction: column; gap: 4px; }
-.mw-ask-chart .row { display: grid; grid-template-columns: minmax(0, 12ch) 1fr auto;
-  align-items: center; gap: 9px; }
-.mw-ask-chart .lb { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: 11.5px; color: var(--tink-2); }
-/* The track is the full width every bar is measured against — ONE axis and one base for every number
-   on the chart, which is the funnel's rule too. */
-.mw-ask-chart .tr { display: block; height: 9px; border-radius: 5px; background: var(--tline-2); }
-.mw-ask-chart .bar { display: block; height: 100%; min-width: 3px; border-radius: 5px;
-  background: var(--fun-2); }
-/* The figure is mono because it is data (design-system section 1), and tabular so a column of them
-   lines up on the digit rather than on the glyph. */
-.mw-ask-chart .vl { font-family: var(--f-mono); font-size: 11px; font-variant-numeric: tabular-nums;
-  color: var(--tink); }
-.mw-ask-chart .ax { margin: 6px 0 0; font-size: 10.5px; color: var(--tink-3); }
-.mw-ask-chart .plot svg { display: block; width: 100%; height: 92px; }
-.mw-ask-chart .ln { fill: none; stroke: var(--fun-2); stroke-width: 2; stroke-linejoin: round;
-  stroke-linecap: round; vector-effect: non-scaling-stroke; }
-.mw-ask-chart .pt { fill: var(--fun-2); }
-/* Recessive: a hairline in the document's own rule ink, not a drawn axis competing with the line. */
-.mw-ask-chart .plot .ax { stroke: var(--tline); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.mw-ask-chart .ends { display: flex; justify-content: space-between; gap: 12px; margin: 5px 0 0;
-  font-family: var(--f-mono); font-size: 10px; color: var(--tink-3); }
-/* SVC-ANSWER-PROVENANCE — a chart's numbers are TRANSCRIBED by the model, never resolved by the
-   client, so the statement is unconditional. Hueless for the standing reason: whose number a figure is
-   is not a state of the measure. */
-.mw-ask-chart .pv { margin-top: 7px; font-size: 10.5px; line-height: 1.45; color: var(--tink-3); }
-
-/* THE TURN IN FLIGHT IS ONE LINE, OVERWRITTEN (`APP-STABLE-LAYOUT`).
-   A growing list is the problem: a real answer is a sequence of calls, so by the time the answer lands the reader's own question has been pushed off the top of a drawer that is a
-   third of the column — and four consecutive derivations would print the same phrase four times, which
-   reads as a stuck loop rather than as work. What is being done is what the reader wants WHILE waiting;
-   what was done is an audit, and it belongs to the finished answer (`.mw-ask-thought`), one press away.
-   The line is `aria-live` so a screen reader hears the step change without being read the whole log. */
-.mw-ask-thinking { display: flex; align-items: center; gap: 8px; margin: 0;
-  font-size: 12px; color: var(--tink-2); }
-.mw-ask-thinking .ph[data-failed] { color: var(--tfail); }
-
-/* The same steps, kept: the log the live line overwrites, collapsed beside the sources. */
-.mw-ask-trace { list-style: none; margin: 8px 0 0; padding: 0;
-  display: flex; flex-direction: column; gap: 4px; }
-.mw-ask-trace li { display: flex; align-items: center; gap: 8px;
-  font-size: 12px; color: var(--tink-2); }
-/* Numbered by the ORDER THEY RAN — the log is an account of a sequence, and a bare list of phrases
-   loses the one thing it is being read for. */
-.mw-ask-trace { counter-reset: step; }
-.mw-ask-trace li::before { counter-increment: step; content: counter(step);
-  flex: none; width: 14px; font-family: var(--f-mono); font-size: 9.5px; color: var(--tink-3); }
-/* A tool that FAILED still shows: the loop hands the error back to the model and carries on (a bad
-   query is something to fix, not a dead conversation), and hiding the stumble would make the trace a
-   nicer story than the run. `crit` is right here where it is wrong on the provenance notice — this IS
-   a failure state, not a statement about whose number it is. */
-.mw-ask-trace li[data-failed] { color: var(--tfail); }
-.mw-ask-trace li[data-failed]::after { content: "— retrying"; color: var(--tink-3); }
-.mw-ask-err { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--tfail); }
-
-/* SVC-ANSWER-PROVENANCE — the derived-figure notice.
-   HUELESS BY DESIGN. It takes the EXPLAIN wash (`--texpl-w`), the one wash in the system with no hue,
-   for the reason `APP-NARRATIVE-PROVENANCE` gives for narration: whose number a figure is, is not a
-   STATE of the measure, so it must not borrow good/info/warn/crit. Painting it `warn` would say the
-   measure is in a cautionary state, which is a different and false claim — the figure is legitimate,
-   it is simply not the measure's own. */
-.mw-ask-derived { margin: 11px 0 0; padding: 8px 11px; border-radius: 8px;
-  background: var(--texpl-w); border: 1px solid var(--tline-2);
-  font-size: 11.5px; line-height: 1.5; color: var(--tink-2); }
-
-/* The trail — how it was reached, and what from. Two disclosures on one row, because they answer the
-   two halves of one audit and stacking them would spend two lines of a short drawer on chrome. */
-.mw-ask-trail { display: flex; align-items: flex-start; gap: 18px; flex-wrap: wrap; }
-.mw-ask-trail > * { min-width: 0; }
-/* Open, a disclosure takes the row to itself — a list of steps beside a list of handles is two
-   columns of small type in a panel that has room for neither. */
-.mw-ask-trail > details[open] { flex-basis: 100%; }
-
-.mw-ask-thought { margin-top: 10px; }
-.mw .mw-ask-thought summary { cursor: pointer; font-size: 11px; color: var(--tink-3);
-  font-family: var(--f-ui); }
-
-/* The sources trail, collapsed by default: the ADDRESS is what makes an answer reproducible
-   and a reader who wants it wants all of it, while a reader reading the prose
-   wants none of it in the way. */
-.mw-ask-sources { margin-top: 10px; }
-.mw .mw-ask-sources summary { cursor: pointer; font-size: 11px; color: var(--tink-3);
-  font-family: var(--f-ui); }
-.mw-ask-sources ul { list-style: none; margin: 8px 0 0; padding: 0;
-  display: flex; flex-direction: column; gap: 5px; }
-.mw-ask-src { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 11px; }
-/* The provenance word, in the micro eyebrow register — a typographic mark, which section 1 sanctions
-   as the one chrome use of mono. The two values differ in INK ONLY, for the reason above. */
-.mw-ask-src .pv { flex: none; width: 62px; font-family: var(--f-mono); font-size: 9px;
-  font-weight: 500; text-transform: uppercase; letter-spacing: .1em; color: var(--tink-3); }
-.mw-ask-src[data-provenance="derived"] .pv { color: var(--tink-2); }
-/* The handle is a machine address — data, so mono (section 1's rule, on the right side of it). */
-.mw-ask-src .wh { min-width: 0; font-family: var(--f-mono); font-size: 10.5px; color: var(--tink-2);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mw-genie-err { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--tfail); }
+.mw-genie-wait { margin: 0; font-size: 12px; color: var(--tink-3); }
+/* The View sizes itself (`ui/notifications/size-changed`); the frame takes the height it reports. */
+.mw-genie-view { display: block; width: 100%; border: 0; background: transparent; }
+.mw-genie-link { margin: 6px 0 0; font-size: 11px; }
+.mw-genie-link a { color: var(--tink-3); text-decoration: none; }
+.mw-genie-link a:hover { color: var(--tink-2); text-decoration: underline; }
 
 /* Form — the input never scrolls away. */
-.mw-ask-form { flex: none; display: flex; align-items: flex-end; gap: 9px;
+.mw-genie-form { flex: none; display: flex; align-items: flex-end; gap: 9px;
   padding: 10px 14px; border-top: 1px solid var(--tline-2); }
-.mw-ask-input { flex: 1; min-width: 0; resize: none; max-height: 92px;
+.mw-genie-input { flex: 1; min-width: 0; resize: none; max-height: 92px;
   padding: 8px 11px; border-radius: 9px;
   background: var(--panel-2); border: 1px solid var(--tline); color: var(--tink);
   font-family: var(--f-ui); font-size: 13px; line-height: 1.5; }
-.mw-ask-input::placeholder { color: var(--tink-3); }
-
-/* Send is the SECONDARY button, not the primary one, and that is section 2 rather than taste: accent
-   is spent once per view, and the workspace's Run button is already spending it in the bar above —
-   two lava fills on one screen makes neither the one thing that matters. It costs the drawer nothing,
-   because Enter is the real send path and this is its visible restatement. Surface fill + hairline is
-   the sanctioned "ordinary action" look (section 6, Buttons).
-   `.mw`-qualified because the `.mw button` reset carries `background: none; border: 0` at (0,1,1) and
-   would silently strip both from a bare class — the standing caveat, which applies here as it does on the other surfaces. */
-.mw .mw-ask-send { flex: none; padding: 8px 15px; border-radius: 8px;
+.mw-genie-input::placeholder { color: var(--tink-3); }
+/* Send is the SECONDARY button: accent is spent once per view, on the bar's Run. `.mw`-qualified because the
+   `.mw button` reset would strip a bare class's background and border. */
+.mw .mw-genie-send { flex: none; padding: 8px 15px; border-radius: 8px;
   background: var(--panel); border: 1px solid var(--tline); color: var(--tink);
   font-family: var(--f-ui); font-size: 13px; font-weight: 600; }
-.mw .mw-ask-send:hover:not(:disabled) { background: var(--panel-2); }
-.mw .mw-ask-send:disabled { opacity: .45; cursor: default; }
+.mw .mw-genie-send:hover:not(:disabled) { background: var(--panel-2); }
+.mw .mw-genie-send:disabled { opacity: .45; cursor: default; }
 
 /* The CQL view's compile problems, under the library's CQL. */
 .mw-cql-diags { margin: 0; padding: 8px 12px 8px 28px; max-height: 140px; overflow-y: auto; border-top: 1px solid var(--tline-2);

@@ -1,4 +1,4 @@
-"""SVC-MCP-TRANSPORT, AGENT-TOOL-REGISTRY — the standalone MCP App, against the real `create_mcp_app`.
+"""SVC-MCP-TRANSPORT — the standalone MCP App, against the real `create_mcp_app`.
 
 The standalone App is the agent's own (APP-PER-FEATURE): it serves the agent's tools and not the
 Visualizer's `get_specification`.

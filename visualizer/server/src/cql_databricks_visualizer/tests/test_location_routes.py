@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from cql_databricks.compiler.libraries import LibraryFiles, glob_match
 from cql_databricks.data_bindings import KNOWLEDGE_TAG, Corpus, Library, TaggedSchema
-from cql_databricks_visualizer import assistant_tools
+from cql_databricks_visualizer.specification import document as specification_document
 from cql_databricks_visualizer.routes import visualizer, knowledge
 
 MEASURE = "library Measure version '1.0.0'\ndefine X: 1\n"
@@ -74,7 +74,7 @@ class _Content:
 def _client(monkeypatch):
     monkeypatch.setattr(knowledge, "user_workspace_files", lambda: FILES)
     monkeypatch.setattr(knowledge, "files_for", lambda location: FILES)
-    monkeypatch.setattr(assistant_tools, "files_for", lambda location: FILES)
+    monkeypatch.setattr(specification_document, "files_for", lambda location: FILES)
     monkeypatch.setattr(knowledge, "forwarded_identity", lambda: ("token", "a@example.org"))
     app = FastAPI()
     content = _Content()

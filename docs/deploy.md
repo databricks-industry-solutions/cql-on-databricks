@@ -50,7 +50,7 @@ cp databricks.local.yml.example databricks.local.yml
 | `workspace_users_group` | The workspace group that may read the workspace skills folder Genie Code loads, such as the workspace's `users`. A workspace folder takes workspace groups; Unity Catalog takes account groups only, so the other groups can't serve. Required |
 | `run_log_readers_group` | The group allowed to read the Visualizer run log. Required |
 | `visualizer_catalog` | Optional. The catalog of the Visualizer's shared `visualizer` schema. Defaults to `uc_catalog` |
-| `assistant_endpoint` | The Model Serving chat endpoint the assistant drawer calls. Check it exists in your workspace. Required |
+| `genie_panel` | Optional, `false` by default: `true` sets up the Visualizer's Genie panel, which hosts Genie One's own View as the signed-in user (`APP-GENIE-PANEL`). The deploy first checks that you can open an MCP Apps session with Genie One, and stops if you can't. `false` leaves the panel off, and the Visualizer says so in the panel (`DEPLOY-WITHOUT-ADMIN`) |
 | `agent_skills_schema` | The `catalog.schema` the agent's skills and its MCP Service are in. Created if missing. Required |
 | `agent_users_group` | The account group that may use the agent from Genie One. Unity Catalog grants take account groups only, so `app_users_group` may not do. Required |
 | `agent_account_profile` | An account admin's account-level CLI profile. The deploy creates the agent's OAuth client with it ([below](#the-agent-in-genie-one)). Optional: needed only to create or repoint the agent's Genie One connection |
@@ -236,7 +236,7 @@ The Apps act as the signed-in user, so users need their own grants. The deploy g
 | `<uc_catalog>.runtime` | `USE SCHEMA`, `EXECUTE` | The `cql_*` functions |
 | Volume `<uc_catalog>.runtime.artifacts` | `READ VOLUME` | Notebooks install the client wheel from it, through the base environment or a `%pip` cell |
 | Each other environment's catalog | The same grants the deploy makes in the default one | Its data, value sets, libraries and results |
-| `assistant_endpoint` | `CAN QUERY` | The assistant drawer |
+| `system.ai.genie_one_mcp` | `EXECUTE`, with `USE CATALOG` on `system` and `USE SCHEMA` on `system.ai` | The Genie panel, when `genie_panel` is `true` |
 
 ## Official results
 
@@ -275,7 +275,8 @@ The deploy makes the environment tags governed where the account allows it (`DEP
 only the principals it names can make a catalog an environment.
 
 Each user consents once to an App's user API scopes. Adding a scope later doesn't prompt again. Until the
-user consents again, calls that need the new scope fail. Restarting the App doesn't help.
+user consents again, calls that need the new scope fail. Restarting the App doesn't help. The Visualizer asks for
+`ai-gateway` for the Genie panel, so a user who consented before it was added consents again before the panel works.
 
 ## App service principals
 

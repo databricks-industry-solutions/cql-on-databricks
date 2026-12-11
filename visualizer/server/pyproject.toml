@@ -28,11 +28,10 @@ dependencies = [
     "cql-databricks",
     # COMMON-LIBRARY — config, the workspace client (SEC-OBO), the compiler's HTTP client.
     "cql-databricks-common",
-    # The agent's server: the drawer's tool loop, the tool registry and the MCP surface it dispatches through.
+    # The agent's server, staged into this App's payload beside it.
     "cql-databricks-agent-server",
-    # APP-ASSISTANT — the in-product drawer runs on the Foundation Model API (`get_open_ai_client`).
+    # SEC-OBO — the workspace client, as the signed-in user.
     "databricks-sdk>=0.122",
-    "openai>=1.40",
 ]
 
 [project.urls]

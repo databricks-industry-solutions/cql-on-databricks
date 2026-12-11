@@ -88,7 +88,7 @@ Unicode glyphs or ad-hoc SVG. Add a new icon there.
 
 - Sizes: 14px inline with text, 15–16px standalone, 18–22px feature glyph.
 - Dismiss: `X`. Disclosure: `ChevronDown`, rotated when open. Confirmation: `Check`.
-- `Sparkle` marks what you can talk to (the Assistant).
+- `Sparkle` marks what you can talk to (the Genie panel).
 
 Icon-only buttons get a `--tline` hairline and a 9px radius at rest, and `--tline-2` on hover. The only
 fill is the icon itself, in the accent when active.

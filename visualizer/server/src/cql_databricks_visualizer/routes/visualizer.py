@@ -26,7 +26,7 @@ import logging
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from ..assistant_tools import specification_document
+from ..specification.document import specification_document
 
 from .. import sample_deck
 from cql_databricks_visualizer.data_bindings import EnvironmentContents
@@ -53,11 +53,7 @@ def router(*, contents: EnvironmentContents) -> APIRouter:
         # attributed to its steward. A failed read is logged, and its absence is visible on the page as
         # prose that is not there.
         #
-        # THE COMPOSITION ITSELF LIVES IN `assistant_tools` (`SVC-MCP-TOOLS`, `AGENT-TOOL-REGISTRY`), and this
-        # route delegates to it. It is not a helper extracted for tidiness: the MCP tool
-        # `get_specification` must return exactly what this route returns, or one define reads one
-        # way to a person and another way to an agent — which is the drift the whole tool surface
-        # exists to prevent. The independent-failure behaviour above moved with it, unchanged.
+        # The composition lives in `specification/document.py`, with the independent-failure behaviour above.
         document = specification_document(name, version, content=contents.get(environment), location=location)
         if document is None:
             return JSONResponse(status_code=404,

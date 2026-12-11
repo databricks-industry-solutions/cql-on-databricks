@@ -18,7 +18,6 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from cql_databricks.agent.server.wiring import assistant_server
 from cql_databricks_common import config
 from cql_databricks_visualizer.cache_stamp import CacheStamp, install as install_cache_revision
 from cql_databricks_common.compiler import CompilerClient, compile_provider
@@ -29,14 +28,13 @@ from cql_databricks_common.workspace import install_forwarded_identity
 
 from .calculation_env import calculation_env
 
-from .assistant_tools import visualizer_tools
 from .routes import (
     knowledge as knowledge_routes,
-    assistant as assistant_routes,
     compile as compile_routes,
     visualizer as visualizer_routes,
     deployment as deployment_routes,
     environments as environments_routes,
+    genie as genie_routes,
     runs as runs_routes,
 )
 
@@ -72,17 +70,10 @@ def create_app() -> FastAPI:
 
     compiler = CompilerClient(config.compiler_endpoint(), config.compiler_token())
     # DOC-ENVIRONMENT-PICKER, CLIENT-ENVIRONMENT-CACHE — the environments, read as each signed-in user and kept per
-    # user for the process; the picker, the runs and the assistant's tools share the one cache.
+    # user for the process; the picker and the runs share the one cache.
     environments = process_environments()
     # KNOWLEDGE-LAKE-DIRECT — each environment's content, held per process; nothing is read until first asked.
     contents = app_contents()
-
-    # APP-ASSISTANT — the drawer's `/api/assistant/ask` loop dispatches through the agent's server
-    # object, in process: the tool definitions it sends the model are generated from
-    # `mcp_server.list_tools()`, so there is no second set of schemas to keep in step. The Visualizer adds
-    # its own `get_specification` (AGENT-TOOL-REGISTRY). The agent's MCP surface is the agent's App;
-    # this one mounts no `/mcp` (`APP-PER-FEATURE`).
-    mcp_server = assistant_server(contributed=visualizer_tools(contents=contents))
 
     # PERF-CACHE-REVISION — browser caching for the whole reading surface, with ONE thing that
     # busts it. The stamp is a digest of the corpus generation and the data-source cache's generation plus
@@ -117,7 +108,8 @@ def create_app() -> FastAPI:
     # RUN-CLIENT-MIGRATION — caller-owned durable calculations and complete-selection reads.
     app.include_router(runs_routes.router(
         compiler=compile_provider(config.compiler_endpoint(), config.compiler_token()), env=calculation_env()))
-    app.include_router(assistant_routes.router(mcp_server=mcp_server))
+    # APP-GENIE-PANEL — Genie One's View, hosted by the SPA; these routes reach Genie One as the signed-in user.
+    app.include_router(genie_routes.router())
 
     # Serve the built SPA (Vite dist/) at the root, AFTER the /api routes. Absent until `npm run
     # ui:build`; tolerate that so the API is still usable in a fresh checkout.

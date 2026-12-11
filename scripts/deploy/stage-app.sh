@@ -141,9 +141,8 @@ mapping = {
     "__CQL_VISUALIZER_CATALOG__": os.environ.get("BUNDLE_VAR_visualizer_catalog", ""),
     "__CQL_APP_VERSION__": os.environ.get("CQL_APP_VERSION", ""),
     "__WAREHOUSE_ID__": os.environ.get("BUNDLE_VAR_warehouse_id", ""),
-    # APP-ASSISTANT — a NAME, not a resource binding: the FM call runs as the signed-in user
-    # (SEC-OBO), so there is no App-side grant for a `valueFrom` to keep in step with.
-    "__CQL_ASSISTANT_ENDPOINT__": os.environ.get("BUNDLE_VAR_assistant_endpoint", ""),
+    # APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — whether the Visualizer's Genie panel is set up: `true` or `false`.
+    "__CQL_GENIE_PANEL__": os.environ.get("BUNDLE_VAR_genie_panel", ""),
 }
 for placeholder, val in mapping.items():
     if val and val != placeholder:

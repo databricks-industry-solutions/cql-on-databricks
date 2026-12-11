@@ -1,13 +1,10 @@
-// SPEC-REF-LENS, APP-ASSISTANT-REFS — what an inline reference resolves AGAINST, built once and
+// SPEC-REF-LENS — what an inline reference resolves AGAINST, built once and
 // used by every surface that renders one.
 //
-// WHY IT LEFT `MeasureNarrative`. These resolvers were local to the document, which was right while the
-// document was the only thing that rendered a reference. The assistant's answers now carry the same
-// references (`APP-ASSISTANT-REFS`) and must resolve them the SAME way — a define named in a
-// sentence, a define named in the CQL, and a define named in an answer are one object, so they get one
-// lens, one gesture and one set of verbs. A second resolver in the drawer is how the two come to
-// disagree about what a reference means, and the disagreement would be invisible: both would render a
-// plausible link.
+// WHY IT IS SHARED. A define named in a sentence and a define named in the CQL are one object, so they
+// get one lens, one gesture and one set of verbs. Each surface that rendered its own resolvers would be
+// a place where the surfaces come to disagree about what a reference means, and the disagreement would
+// be invisible: both would render a plausible link.
 //
 // IT IS A HOOK, CALLED BY EACH SURFACE, rather than a bundle threaded down as a prop. The document and
 // the workspace both hold every input already, so a prop would only add a required argument to a

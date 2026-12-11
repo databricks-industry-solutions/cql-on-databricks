@@ -95,7 +95,7 @@ Every prose element has a `provenance` attribute.
 
 The page shows only `authored` prose (`DOC-EXPLAIN-REMOVE`). The schema still has a `narrated` value, but
 nothing the Visualizer serves carries it, and the page refuses to render it (`NarratedRun` in
-`MeasureNarrative.tsx`). The assistant explains a measure on request, in its own drawer, and nothing it
+`MeasureNarrative.tsx`). Genie One explains a measure on request, in the Genie panel or in Genie One itself, and nothing it
 writes reaches the page. Adjacent fields with the same provenance are grouped into one run (`proseRuns` in
 `specDocument.ts`).
 
@@ -123,8 +123,8 @@ The server reads the measure's published `Measure` resource from tagged knowledg
 The resource covers the Overview only. It has no field for a single define, so Concepts and Rules come from
 CQL tags or have no prose.
 
-A library with no tags and no Measure resource shows no prose. The page shows no generated narration: the
-assistant explains a measure in its own drawer (`DOC-EXPLAIN-REMOVE`).
+A library with no tags and no Measure resource shows no prose. The page shows no generated narration: Genie One
+explains a measure ad hoc, in the Genie panel or in Genie One itself (`DOC-EXPLAIN-REMOVE`).
 
 ### Precedence
 

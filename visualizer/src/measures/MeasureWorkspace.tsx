@@ -31,9 +31,8 @@ import { Workbench, type ProfileScope } from "./Workbench.tsx";
 import { ComputeMenu } from "./ComputeMenu.tsx";
 import { ExecParamBar } from "./ExecParamBar.tsx";
 import { NavPane } from "./NavPane.tsx";
-import { AssistantDrawer, useAssistantShortcut } from "./AssistantDrawer.tsx";
-import { useSpecLens } from "./specLens.ts";
-import type { AssistantSelection } from "../assistant-client.ts";
+import { GeniePanel, useGenieShortcut } from "./GeniePanel.tsx";
+import type { GenieContext } from "./genieContext.ts";
 import { buildFlow, buildFlowRequest } from "./specFlow.ts";
 import { useSelectionDerivations } from "./selection-derivations.ts";
 import { Sparkle, ShowCql } from "../icons.tsx";
@@ -723,40 +722,28 @@ export function MeasureWorkspace({ chrome, deepLink }: {
     for (const inc of compiledIncludes.ok) out.set(inc.info.name, inc.elm);
     return out;
   }, [elmInfo, trans, compiledIncludes]);
-  // APP-ASSISTANT — the drawer's open state. NOT in the URL and NOT persisted: a conversation is a
-  // session, not a place. `APP-PANE-STATE` persists the panes because a pane is a layout preference the
-  // reader wants back tomorrow; an open drawer restored on load would be a transcript with no
-  // conversation in it.
-  const [askOpen, setAskOpen] = useState(false);
+  // APP-GENIE-PANEL — the panel's open state. Not in the URL and not persisted: a conversation is a session,
+  // not a place.
+  const [genieOpen, setGenieOpen] = useState(false);
 
-  /* APP-ASSISTANT — Control+` opens and closes the drawer. The binding and its reasoning live with
-   *  the drawer (`useAssistantShortcut`); what belongs here is the STATE it flips.
-   *
-   *  THE SAME ACT AS THE BAR BUTTON — one toggle, so the button's `aria-pressed` reports the keyboard's
-   *  result and the two cannot disagree about whether the drawer is open. The drawer follows the
-   *  selection (`askSelection`). */
-  const toggleAssistant = useCallback(() => setAskOpen((open) => !open), []);
-  useAssistantShortcut(Boolean(definition), toggleAssistant);
+  /* APP-GENIE-PANEL — Control+` opens and closes the panel, the same toggle as the bar button, so the button's
+   *  `aria-pressed` reports the keyboard's result too. */
+  const toggleGenie = useCallback(() => setGenieOpen((open) => !open), []);
+  useGenieShortcut(Boolean(definition), toggleGenie);
 
-  // APP-ASSISTANT-CONTEXT — the scope, resolved ONCE here and handed down, exactly as the workbench's
-  // is (`profileScope`). It PREFILLS tool arguments and is never read as ambient state: the drawer sends
-  // it explicitly, the endpoint puts it in the prompt as values, and every tool still takes its own
-  // arguments — which is what keeps the same tools usable by an agent that has no UI (`SVC-MCP-TOOLS`).
-  const askSelection = useMemo<AssistantSelection>(() => ({
-    resultSet: run?.resultSet,
+  // APP-GENIE-PANEL — what is open, as the context Genie One is told (`genieContext.ts`). Only a DEFINE is a
+  // node the agent's tools can address, so a selected retrieve sends no define. The link is this page's own
+  // address, which opens what is on screen (APP-VISUALIZER-URL).
+  const genieContext = useMemo<GenieContext>(() => ({
+    environment: environment ?? undefined,
     library: definition?.name,
     version: definition?.version,
+    title: definition?.title ?? undefined,
     location: libLocation ?? undefined,
-    // Only a DEFINE is a node the tools can address — a retrieve scopes the inspector but is not a
-    // `NodeAddress`, so sending one would prefill an argument no tool could use.
     define: selected?.kind === "define" ? selected.name : undefined,
     periodStart, periodEnd,
-    // The LABELS — what the screen calls those identifiers. Not tool arguments; the assistant writes
-    // with them so it does not say `HypertensionBPControl` at a clinician who calls it something else. Resolved here because this is where both are already
-    // known — the alternative is the assistant spending a tool round-trip on what is on the screen.
-    measureTitle: definition?.title ?? undefined,
-    environmentName: environment ?? undefined,
-  }), [definition, selected, environment, periodStart, periodEnd, run?.resultSet]);
+    link: `${window.location.origin}${location.pathname}${location.search}`,
+  }), [definition, selected, environment, libLocation, periodStart, periodEnd, location.pathname, location.search]);
 
   const specDoc = useMemo(
     () => (specModel ? buildSpecDocument(specModel, elmByLibrary, overlay) : null),
@@ -848,22 +835,6 @@ export function MeasureWorkspace({ chrome, deepLink }: {
     return visibleSpec ? referencedTerminology(visibleSpec, referenceSets)
       : { valueSets: new Set<string>(), codes: new Set<string>() };
   }, [showEliminated, specDoc, visibleSpec, referenceSets]);
-
-  // APP-ASSISTANT-REFS — the reference lens, built HERE because two surfaces render references now:
-  // the document, and the assistant's answers in the drawer under it. It is the same hook the document
-  // calls with the same inputs (`specLens.ts`), so a define named in an answer resolves to the entry a
-  // define named in a sentence resolves to — one lens, one gesture, one set of verbs.
-  //
-  // Called UNCONDITIONALLY, before there is a model to resolve against, because that is what a hook
-  // requires. Nothing is lost by it: an absent model resolves nothing, and a reference that resolves to
-  // nothing renders as the words the assistant wrote, which is the degradation every binding in the
-  // document already follows.
-  const assistantLens = useSpecLens({
-    definitionId: definition?.id ?? "", spec: visibleSpec, doc: specDoc, metrics: dispMetrics,
-    live: computed, funnel: dispFunnel, profileScope, retrieves, namedTerminology,
-    readCounts: computed ? readCounts : null, parameters: citableParams(execParams),
-    selected, onSelect: selectInSpec, onNavigate: selectFromNav,
-  });
 
   // The nav's section INVENTORIES, derived here rather than inside the pane so the pane takes two
   // computed objects instead of the whole overlay. Both are contracts with the page: a nav row must
@@ -990,11 +961,9 @@ export function MeasureWorkspace({ chrome, deepLink }: {
             between one place and itself is chrome a reader pays a glance for and gets nothing back from.
             Execution sits in the middle of the bar; the compute pill is on the right beside controls
             touched once a session. */}
-        {/* APP-ASSISTANT — `moduleTools` is the drawer's door. A toggle, so it shows its state
-            (`aria-pressed`): the same argument that keeps tour/Settings/appearance out of the
-            account menu. `Sparkle` because that is the assistant mark, and a reader should meet one mark
-            for one thing. Rendered only with a measure open:
-            the assistant's scope is the measure, and a door onto an empty room is not a door. */}
+        {/* APP-GENIE-PANEL — `moduleTools` holds the panel's door. A toggle, so it shows its state
+            (`aria-pressed`). `Sparkle` is the mark for what you can talk to. Rendered only with a measure
+            open: the panel's context is the measure. */}
         <TopBar {...chrome}
           moduleTools={definition && (<>
             {/* APP-LOGIC-VIEW — the library's whole CQL, read-only. */}
@@ -1003,9 +972,9 @@ export function MeasureWorkspace({ chrome, deepLink }: {
               onClick={() => { setDep(null); setView(view === "cql" ? "define" : "cql"); }}>
               <ShowCql size={16} aria-hidden="true" />
             </button>
-            <button className="mw-icon-btn" aria-pressed={askOpen}
-              aria-label="Assistant" title="Ask about this measure"
-              onClick={toggleAssistant}>
+            <button className="mw-icon-btn" aria-pressed={genieOpen}
+              aria-label="Genie" title="Ask Genie One about this measure"
+              onClick={toggleGenie}>
               <Sparkle size={16} aria-hidden="true" />
             </button>
           </>)}
@@ -1164,15 +1133,11 @@ export function MeasureWorkspace({ chrome, deepLink }: {
               size={panes.workbench} onSize={(s) => setPaneSize("workbench", s)}
               referenceSets={referenceSets} />
 
-            {/* APP-ASSISTANT — the conversation. A SIBLING of the three panes, sharing the reading
-                column's grid cell so it overlays the document rather than resizing it
-                (`APP-STABLE-LAYOUT`); the CSS carries why that beats a fourth track. */}
-            <AssistantDrawer open={askOpen} onClose={() => setAskOpen(false)}
-              selection={askSelection}
-              /* APP-ASSISTANT-REFS — what an answer's inline references resolve against, and the
-                 funnel a `cql-databricks:funnel` artifact renders. The SAME bundle the document resolves
-                 through, so the two surfaces cannot disagree about what a reference means. */
-              lens={assistantLens} funnel={dispFunnel} />
+            {/* APP-GENIE-PANEL — Genie One's View. A SIBLING of the three panes, sharing the reading column's
+                grid cell so it overlays the document rather than resizing it (`APP-STABLE-LAYOUT`). */}
+            <GeniePanel open={genieOpen} onClose={() => setGenieOpen(false)} context={genieContext}
+              theme={themeAttr(chrome.theme)
+                ?? (window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light")} />
 
           </div>
         </> : null}

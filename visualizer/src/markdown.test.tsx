@@ -46,10 +46,9 @@ describe("Markdown (SPEC-MEASURE-METADATA)", () => {
   });
 });
 
-describe("blocks — lists and tables (APP-ASSISTANT-MARKDOWN)", () => {
-  // What these pin is the half of the contract the renderer owns: the assistant is TOLD this set
-  // (`assistant/ask.py`, RENDERING_INSTRUCTIONS), so a construct advertised there and not parsed here
-  // reaches a clinician as punctuation in the middle of a clinical answer.
+describe("blocks — lists and tables (SPEC-MEASURE-METADATA)", () => {
+  // What these pin is the set of constructs the renderer parses. A construct the published text uses
+  // and this does not parse reaches a reader as punctuation in the middle of a clinical sentence.
 
   it("renders a bulleted list as a list, not as a line of hyphens", () => {
     render(<Markdown text={"It counts:\n\n- patients 20 to 90\n- with an example condition diagnosis"} />);
@@ -75,7 +74,7 @@ describe("blocks — lists and tables (APP-ASSISTANT-MARKDOWN)", () => {
       .toEqual([{ kind: "ul", items: ["patients", "aged 20 to 90"] }]);
   });
 
-  it("renders a pipe table as a table — the shape the drawer was placed to be able to show", () => {
+  it("renders a pipe table as a table", () => {
     render(<Markdown text={[
       "| Population | Patients |",
       "| ---------- | -------- |",
@@ -111,13 +110,6 @@ describe("blocks — lists and tables (APP-ASSISTANT-MARKDOWN)", () => {
 
   it("closes an unterminated fence at the end rather than falling back to prose", () => {
     expect(blocks("```\nSELECT 1")).toEqual([{ kind: "code", text: "SELECT 1", lang: "" }]);
-  });
-
-  it("carries the fence's info string, which is what names an artifact", () => {
-    // APP-ASSISTANT-REFS — to this renderer it is only a label; to the `fence` slot it is the
-    // difference between a code sample and a chart.
-    expect(blocks("```cql-databricks-chart\n{}\n```"))
-      .toEqual([{ kind: "code", text: "{}", lang: "cql-databricks-chart" }]);
   });
 
   it("keeps prose around a list as its own paragraphs", () => {

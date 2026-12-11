@@ -20,15 +20,9 @@ requests>=2.25
 # Apps image preinstalls, so pip skips the upgrade and every Lakebase read fails with
 # `'WorkspaceClient' object has no attribute 'postgres'`.
 databricks-sdk>=0.122
-# SVC-MCP-TOOLS — the MCP SDK. The assistant drawer dispatches through the agent's FastMCP server object
-# in process (`create_app` builds it on its startup path), so a missing package is an App that never binds
-# its port, not a degraded feature. Brings the official `mcp` SDK transitively.
+# SVC-MCP-TOOLS — the MCP SDK, for the agent's packages staged into this payload. Brings the official `mcp` SDK
+# transitively.
 fastmcp>=2.0
-# APP-ASSISTANT — the assistant drawer's tool loop against the Databricks Foundation Model API
-# (agent/README.md). Model serving is an OpenAI-SHAPED surface, so this is the client
-# for a Databricks endpoint reached with the App's own service principal — not a second model
-# provider, and no API key. MUST stay in lockstep with pyproject.toml, per the note at the top.
-openai>=1.40
 # SVC-PACKAGING — the OSS cql() client (cql-databricks): the compiler client and the compile shims every
 # feature here uses. It is NOT on PyPI, so the App installs the WHEEL from the runtime UC Volume, the one
 # documented way a Databricks App gets a private package (relative paths in requirements.txt are not

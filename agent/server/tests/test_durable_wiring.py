@@ -7,7 +7,6 @@ from types import SimpleNamespace
 import pytest
 
 from cql_databricks.agent.server import wiring
-from cql_databricks.resolvers.interfaces import ResultStore
 from agent.service.tests.durable_fixture import RESULT_SET, reference
 
 
@@ -93,40 +92,11 @@ def test_a_selection_that_names_no_environment_is_refused(monkeypatch):
         asyncio.run(wiring.assistant_server().call_tool("list_tables", {"result_set": RESULT_SET}))
 
 
-def test_the_tools_run_in_the_default_environment_or_the_one_the_drawer_passes(monkeypatch):
-    """AGENT-DEFAULT-ENVIRONMENT — no argument picks the environment: Genie and MCP get the default, and the
-    Visualizer's drawer binds its own around the call (`DOC-ENVIRONMENT-PICKER`)."""
+def test_the_tools_run_in_the_default_environment(monkeypatch):
+    """AGENT-DEFAULT-ENVIRONMENT — no argument and no caller picks the environment: every client gets the default."""
     monkeypatch.setattr(wiring.config, "runtime_catalog", lambda: "synthetic")
     research = wiring.research(lambda: Runner())
     assert research.saved().resolvers.environment == "synthetic"
-    with wiring.in_environment("other"):
-        saved = research.saved()
-        assert saved.resolvers.data.identity() == "other_cat.data"
-        # RUN-CLIENT-RESULT-OWNERSHIP — the user's own draft results, then the official ones; never written.
-        results = saved.resolvers.results
-        assert (results.dev.schema, results.dev.reuse, results.base.schema, results.base.reuse) == (
-            ("other_cat", "draft_results"), "own", ("other_cat", "results"), "official")
-        assert not isinstance(results, ResultStore)
-    assert research.saved().resolvers.environment == "synthetic"
-
-
-def test_the_drawer_environment_reaches_a_tool_dispatched_in_process(monkeypatch):
-    """AGENT-DEFAULT-ENVIRONMENT — the drawer's loop binds the environment around each in-process tool call."""
-    from cql_databricks.agent.server.ask import _call_tool
-    from fastmcp import FastMCP
-
-    seen = []
-    server = FastMCP("t")
-
-    @server.tool
-    def which() -> str:
-        """The environment the call runs in."""
-        seen.append(wiring._environment.get())
-        return "ok"
-
-    _call_tool(server, "which", {}, "other")
-    _call_tool(server, "which", {})
-    assert seen == ["other", None]
 
 
 def test_missing_reader_fails_without_opening_any_selection(monkeypatch):

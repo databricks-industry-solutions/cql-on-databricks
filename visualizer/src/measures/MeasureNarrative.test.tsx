@@ -668,7 +668,7 @@ describe("MeasureNarrative — the reference lens is the inspector (SPEC-REF-LEN
   });
 
   it("offers no Ask verb at all — the corner is a pair", () => {
-    // No `Sparkle` verb opens the assistant scoped to this reference. Asserted as an absence because the reasoning is about the CORNER rather than about the assistant:
+    // No `Sparkle` verb opens the Genie panel scoped to this reference. Asserted as an absence because the reasoning is about the CORNER rather than about the panel:
     // three icons in a 22px header row are a toolbar, and a lens whose chrome has to be read is the
     // "popover that feels like a page" `SPEC-REF-LENS` rejects.
     const { lens } = openDefineLens();
