@@ -98,6 +98,11 @@ needs the unit at compile time, which is a known gap.
   colocated.
 - `EXEC-CQF-LEVERAGE`: the CQF project supplies the ELM front end and the ground-truth oracle.
 - `EXEC-SELFDIFF`: UDF and native lowering must give identical results. A difference is a bug.
+- `EMIT-SQL-CORRELATED-ARRAY`: a query used as one value inside another query's clause
+  (`First("Admissions" S where S.start after Visit.end sort by start of period)`) runs over one array per
+  subject of each define or retrieve it reads, joined onto the outer rows, as higher-order functions whose
+  lambdas read the outer alias. A query nested in it is a nested lambda. A single-source `exists` in a
+  `where` stays a semi-join.
 
 ## Known trade-offs
 

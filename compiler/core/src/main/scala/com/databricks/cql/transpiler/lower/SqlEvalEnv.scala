@@ -92,6 +92,10 @@ final case class SqlEvalEnv(
       * combined frame and resolves the reference to its value column ([[SqlQueryLowering.combined]]). Empty
       * outside a define / on the Array path — a ref there still fails loudly (CORE-NO-SILENT-MISLOWER). */
     scalarDefs: scala.collection.Set[String] = Set.empty,
+    /** EMIT-SQL-CORRELATED-ARRAY: the relation define names already lowered whose list is DISTINCT (a `return
+      * distinct` query or a set `union`), so a per-subject array of one dedups as its consumers' counts do. Grown
+      * by [[SqlFrameLowering]] in dependency order, like `scalarDefs`. */
+    distinctDefs: scala.collection.Set[String] = Set.empty,
     /** PIPE-EMIT-SQL — the naming context for published dataset names (`{library}_{version}[_{param_hash}]__
       * {define}`). Threaded from the compile request's library identity and parameter overrides. `None`
       * (the default, off the pipeline path) → `datasetName` is never called (the interactive `compileSql`

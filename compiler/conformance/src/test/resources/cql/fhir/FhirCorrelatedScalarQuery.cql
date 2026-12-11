@@ -1,10 +1,9 @@
 library FhirCorrelatedScalarQuery version '1.0.0'
 
-// Gap (LANG-QUERY): a query correlated with an outer alias and used as a single value, in a `return` or through
-// `First` or `Count`, fails at lowering. Over a sibling define it reports an unresolved reference to the define;
-// over a retrieve, "SqlColumnLowering does not yet handle this node" (`Retrieve`). The same correlated query
-// under `exists` in a `where` lowers. HL7 CQL 1.5.3 Author's Guide, Queries: a query may reference any alias in
-// scope. The larger example measures find the admission that follows a visit, and count diagnoses per stay.
+// A query correlated with an outer alias and used as one value, in a `return` or through `First` or `Count`, over a
+// sibling define or a retrieve (LANG-QUERY). HL7 CQL 1.5.3 Author's Guide, Queries: a query may reference any alias
+// in scope. `recordedBefore` counts conditions recorded before the visit starts, some recorded at year or month
+// precision only, so a comparison can be uncertain and the condition not counted.
 
 using FHIR version '4.0.1'
 include FHIRHelpers version '4.0.1' called FHIRHelpers
@@ -25,5 +24,6 @@ define "Conditions Per Encounter":
   [Encounter] Visit
     return Tuple {
       id: Visit.id,
-      conditions: Count([Condition] C where EndsWith(C.encounter.reference, Visit.id))
+      conditions: Count([Condition] C where EndsWith(C.encounter.reference, Visit.id)),
+      recordedBefore: Count([Condition] C where C.recordedDate before start of Visit.period)
     }

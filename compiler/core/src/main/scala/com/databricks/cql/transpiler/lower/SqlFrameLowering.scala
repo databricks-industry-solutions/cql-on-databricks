@@ -168,7 +168,10 @@ object SqlFrameLowering {
         // LANG-QUERY-WHERE over a define DAG: the scalar defines lowered so far (grown in dependency order,
         // like `matDefs`), so a relation query in THIS define can resolve a scalar-sibling reference by
         // LEFT-joining its per-subject view ([[SqlQueryLowering.combined]]).
-        scalarDefs = scalarDefs)
+        scalarDefs = scalarDefs,
+        // EMIT-SQL-CORRELATED-ARRAY: the distinct relation defines lowered so far, so a per-subject array of one
+        // dedups as its consumers' counts do.
+        distinctDefs = listMeta.collect { case (n, true) => n }.toSet)
       // Attribute a rejected node to the OWNING define (a bare UnsupportedNode names only the node family,
       // which is ambiguous in a 40-define measure); this is the single diagnostic that turns "some
       // InValueSet somewhere" into "define X's InValueSet" while porting the Phase-3 cut-points.

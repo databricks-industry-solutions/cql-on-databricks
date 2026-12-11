@@ -197,7 +197,13 @@ object SqlQueryLowering {
             val aliases = q.sources.map(_.alias)
             val product = combine(q.sources.toList, Map.empty, aliases)
             val distinct = if (q.returnDistinct) hof("array_distinct", product) else product
-            sorted(distinct, q.sort)
+            // A sort key reads the (returned) element: one source alias names it, several name its tuple fields
+            // (as `sortKeyExpr` reads it on the relation path).
+            sorted(distinct, q.sort, (item, elem) => item.path match {
+              case Some(p) => Field(elem, p)
+              case None    => item.expr.map(k => lowerWith(bindScopes(k),
+                aliases.map(a => a -> (if (aliases.size == 1) elem else Field(elem, a))).toMap)).getOrElse(elem)
+            })
         }
     }
   }
@@ -219,11 +225,25 @@ object SqlQueryLowering {
     case _                                                  => isSingletonSource(typeOf(e))
   }
 
-  private def sorted(arr: SqlExpr, sort: Seq[SortItem]): SqlExpr = sort match {
+  /** LANG-QUERY-SORT: `sort` over an Array list. A single sort by the element itself is `sort_array`. Any other sort,
+    * by an expression of the element, a field of it or several keys, is one `array_sort` comparator over `keyOf`'s
+    * keys in order, each ascending or descending, a null key lower than any value (first ascending, last descending,
+    * as the relation path's window orders). `array_sort` is stable, so equal keys keep the list's order. */
+  private def sorted(arr: SqlExpr, sort: Seq[SortItem], keyOf: (SortItem, SqlExpr) => SqlExpr): SqlExpr = sort match {
     case Nil => arr
     case Seq(SortItem(direction, None, None)) => Call("sort_array", Seq(arr, bool(direction != "desc")))
-    case _ => throw UnsupportedNode("Query.sort",
-      "only single ByDirection sort over Array lists is supported yet (by-expression / multi-key arrive later)")
+    case items =>
+      val (l, r) = (Col("__sl"), Col("__sr"))
+      val arms = items.flatMap { item =>
+        val sign = if (item.direction == "desc") -1 else 1
+        val (a, b) = (keyOf(item, l), keyOf(item, r))
+        Seq(
+          Infix("AND", Postfix(a, "IS NULL"), Postfix(b, "IS NOT NULL")) -> int(-sign),
+          Infix("AND", Postfix(a, "IS NOT NULL"), Postfix(b, "IS NULL")) -> int(sign),
+          Infix("<", a, b) -> int(-sign),
+          Infix(">", a, b) -> int(sign))
+      }
+      Call("array_sort", Seq(arr, Lambda(Seq("__sl", "__sr"), SqlExpr.Case(arms, Some(int(0))))))
   }
 
   // --- pure IR->IR rewrites copied verbatim from QueryLowering (no Column/Spark). ---
@@ -883,7 +903,7 @@ object SqlQueryLowering {
         from = env.scalarRef(n))
       SqlRel.Join(acc, SqlRel.AliasRel(view, s"__scdef_${SqlNames.sanitize(n)}"), SqlRel.JoinKind.LeftOuter, using = Seq(SubjectId))
     }
-    val resolveRef: SqlColumnLowering.RefResolver = name =>
+    val resolveRef0: SqlColumnLowering.RefResolver = name =>
       if (name == ctxName && hasCtx) Col(ctxName)
       else if (scalarRefs.contains(name)) Col(SqlNames.obj(name))
       else SqlColumnLowering.rejectRefs(name)
@@ -899,7 +919,7 @@ object SqlQueryLowering {
     val aliasElemTypes: Map[String, CqlType] =
       (qr.sources.map(s => s.alias -> s.expr) ++ qr.relationships.map(r => r.alias -> r.expr))
         .map { case (a, e) => a -> elemType(typeOf(e)) }.toMap
-    val augTypeOf: Expr => CqlType = {
+    val augTypeOf0: Expr => CqlType = {
       case AliasRef(a) if aliasElemTypes.get(a).exists(_ != CqlType.AnyType) => aliasElemTypes(a)
       case other => typeOf(other)
     }
@@ -911,7 +931,15 @@ object SqlQueryLowering {
     // LEFT JOIN that PROJECTS the followed resource per outer row (the value cousin of the with-join above),
     // then rewrite the sub-query node to a reference to the projected struct column so the enclosing
     // navigation (`.class.code`) reads a plain field.
-    val (joinedRF, bindsRF, qrRF) = realizeRefFollows(joined, binds0, qr, env, lib, augTypeOf, resolveRef, relDefs)
+    val (joinedRF0, bindsRF, qrRF0) = realizeRefFollows(joined, binds0, qr, env, lib, augTypeOf0, resolveRef0, relDefs)
+    // EMIT-SQL-CORRELATED-ARRAY: a relation define or retrieve read in a value position becomes a per-subject array
+    // column of the frame, typed as its list and read by name, so the query over it lowers on the Array path.
+    val (joinedRF, qrRF, arrayTypes, arrayReaders) = realizeValueArrays(joinedRF0, qrRF0, env, lib, augTypeOf0, relDefs)
+    val augTypeOf: Expr => CqlType = {
+      case ExpressionRef(n, None) if arrayTypes.contains(n) => arrayTypes(n)
+      case other => augTypeOf0(other)
+    }
+    val resolveRef: SqlColumnLowering.RefResolver = name => arrayReaders.getOrElse(name, resolveRef0(name))
     val whereFiltered = applyWhere(joinedRF, qrRF, env, lib, bindsRF, augTypeOf, relDefs, resolveRef)
     val withRels = qrRF.relationships.foldLeft(whereFiltered) { (acc, rel) =>
       // LANG-REFERENCE-FOLLOW: a CONTEXT-LESS related source (a resource with no patient subject — e.g.
@@ -1015,6 +1043,68 @@ object SqlQueryLowering {
         if (rel.negated) SqlRel.JoinKind.LeftAnti else SqlRel.JoinKind.LeftSemi, on = Some(cond))
     }
     Combined(withRels, bindsRF, qrRF, resolveRef, augTypeOf)
+  }
+
+  /** A single-source relation `exists` in a `where`, which [[liftMembershipFlags]] lifts to a joined per-row flag:
+    * a plain relation source with no return, sort, aggregate or relationship. */
+  private def liftableExists(inner: Query, relDefs: Set[String]): Boolean =
+    inner.sources.sizeIs == 1 && inner.aggregate.isEmpty && inner.relationships.isEmpty &&
+      inner.returnExpr.isEmpty && inner.sort.isEmpty && isRelationSource(inner.sources.head.expr, relDefs)
+
+  /** One ORDERED array per subject of a grain-first relation's `__val` (`collect_list` of `(ordinal, val)`, sorted by
+    * ordinal, so the list keeps the order its relation defines), named `col`; `distinct` dedups it. */
+  private[lower] def perSubjectArray(source: SqlRel, distinct: Boolean, col: String, srcAlias: String): SqlRel = {
+    val ordStruct = Struct(Seq("o" -> Col("__ordinal"), "v" -> Col(ValueCol)))
+    val cmp = Lambda(Seq("__l", "__r"), SqlExpr.Case(Seq(
+      Infix("<", Field(Col("__l"), "o"), Field(Col("__r"), "o")) -> int(-1),
+      Infix(">", Field(Col("__l"), "o"), Field(Col("__r"), "o")) -> int(1)), Some(int(0))))
+    val arr0 = Call("transform", Seq(
+      Call("array_sort", Seq(Call("collect_list", Seq(ordStruct)), cmp)),
+      Lambda(Seq("__e"), Field(Col("__e"), "v"))))
+    val arr = if (distinct) Call("array_distinct", Seq(arr0)) else arr0
+    SqlRel.Select(Seq(SqlRel.Proj(Col(SubjectId)), SqlRel.Proj(arr, col)),
+      from = asFrom(source, srcAlias), groupBy = Seq(Col(SubjectId)))
+  }
+
+  /** EMIT-SQL-CORRELATED-ARRAY: a query used as ONE VALUE in a clause of a relation query (`First("Admissions" S
+    * where S.start after Visit.end sort by …)`, `Count([Condition] C where … Visit.id)`), correlated with the outer
+    * alias or not, lowers on the Array path, whose sources are arrays. So each relation define and each retrieve a
+    * clause reads in a value position becomes ONE ARRAY PER SUBJECT ([[perSubjectArray]], in its relation's order,
+    * empty when the subject has none), LEFT-joined onto the combined rows by subject; the clause reads it by name and
+    * the query over it is a higher-order function whose lambdas read the outer alias as a column. Nesting is nested
+    * lambdas. A single-source `exists` in the `where` that [[liftMembershipFlags]] lifts to a semi-join is left as
+    * it is, so a plan that lowered before is unchanged. Returns the frame with the arrays joined, the query with
+    * the reads rewritten to `ExpressionRef`s of the array columns, each array column's list type, and its reader. */
+  private def realizeValueArrays(joined: SqlRel, qr: Query, env: SqlEvalEnv, lib: Library, typeOf: Expr => CqlType,
+                                 relDefs: Set[String]): (SqlRel, Query, Map[String, CqlType], Map[String, SqlExpr]) = {
+    val cols  = scala.collection.mutable.LinkedHashMap.empty[String, (String, SqlRel, Boolean, CqlType)] // key -> col
+    def arrayRef(key: String, source: => SqlRel, distinct: Boolean, t: CqlType): Expr = {
+      val (col, _, _, _) = cols.getOrElseUpdate(key,
+        (s"__arr_${env.hoistCounter.getAndIncrement()}", source, distinct, t))
+      ExpressionRef(col, None)
+    }
+    def rw(e: Expr, inWhere: Boolean): Expr = e match {
+      case ex @ Exists(inner: Query) if inWhere && liftableExists(inner, relDefs) => ex
+      case ref @ ExpressionRef(n, None) if relDefs.contains(n) =>
+        arrayRef(s"def:$n", env.relRef(n), env.distinctDefs.contains(n), typeOf(ref))
+      case r: Retrieve =>
+        arrayRef(s"ret:${r.toString}", retrieveRelationFrame(r, env, lib, typeOf), distinct = false, typeOf(r))
+      case other =>
+        other.withNewChildren(other.children.map { case c: Expr => rw(c, inWhere); case c => c }).asInstanceOf[Expr]
+    }
+    val q2 = qr.copy(
+      where      = qr.where.map(rw(_, inWhere = true)),
+      returnExpr = qr.returnExpr.map(rw(_, inWhere = false)),
+      sort       = qr.sort.map(si => si.copy(expr = si.expr.map(rw(_, inWhere = false)))),
+      relationships = qr.relationships.map(r => r.copy(suchThat = rw(r.suchThat, inWhere = false))))
+    if (cols.isEmpty) return (joined, qr, Map.empty, Map.empty)
+    val frame = cols.values.foldLeft(joined) { case (acc, (col, source, distinct, _)) =>
+      SqlRel.Join(acc, SqlRel.AliasRel(perSubjectArray(source, distinct, col, s"${col}_src"), s"${col}_j"),
+        SqlRel.JoinKind.LeftOuter, using = Seq(SubjectId))
+    }
+    val types   = cols.values.map { case (col, _, _, t) => col -> t }.toMap
+    val readers = cols.values.map { case (col, _, _, _) => col -> (Call("coalesce", Seq(Col(col), Call("array", Nil))): SqlExpr) }.toMap
+    (frame, q2, types, readers)
   }
 
   /** LANG-REFERENCE-FOLLOW-VALUE: realize each `singleton from (<retrieve> X where …)` that is
@@ -1279,10 +1369,7 @@ object SqlQueryLowering {
       // A (possibly CORRELATED) single-source relation `exists` buried in an `or`/`not` — restricted to a
       // plain relation source with no return/sort/aggregate/nested relationship; anything else falls
       // through and fails loudly at lowering (CORE-NO-SILENT-MISLOWER), matching the compiler twin.
-      case Exists(inner: Query)
-          if inner.sources.sizeIs == 1 && inner.aggregate.isEmpty && inner.relationships.isEmpty
-            && inner.returnExpr.isEmpty && inner.sort.isEmpty
-            && isRelationSource(inner.sources.head.expr, relDefs) =>
+      case Exists(inner: Query) if liftableExists(inner, relDefs) =>
         val col = memo.getOrElseUpdate(s"exists:${inner.hashCode}", {
           val c = s"__exists_${memo.size}"
           joinFlag(c, existsMatched(inner, c)); c
