@@ -2527,22 +2527,21 @@
 
 
 /* ── THE GENIE PANEL (`APP-GENIE-PANEL`) ──────────────────────────────────────────
-   Genie One's own View, hosted at the bottom of the READING COLUMN and OUT OF FLOW ENTIRELY. It is
-   absolutely positioned against `.mw-body` and inset by the pane tracks' own custom properties, so it
-   spans exactly the reading column and follows every pane state and breakpoint for free — `--nav-w`
-   and `--wb-w` are the same values the grid is built from.
+   Genie One's own View, in a full-height panel at the RIGHT EDGE of the workspace, over the inspector, and
+   OUT OF FLOW ENTIRELY. It is absolutely positioned against `.mw-body`, so the document and the nav keep
+   their place, and the selected define stays readable beside the conversation about it.
 
    IT IS NOT A GRID ITEM. Placed with `grid-column`/`grid-row`, grid auto-placement flows the three panes
    around it and shifts each one track; out of flow, it cannot take part in placement at all. Opening it
    moves nothing in the document (`APP-STABLE-LAYOUT`).
 
-   Half the column's height: the View draws progress, prose, tables and charts at the width it is given,
-   and a third of the column left a chart no taller than its legend. */
+   Wide enough for the View's tables and charts, and never more than half the workspace, so the reading
+   column stays in view. */
 .mw-body { position: relative; }
 .mw-genie {
-  position: absolute; left: var(--nav-w); right: var(--wb-w); bottom: 0; height: 50%; z-index: 55;
-  display: flex; flex-direction: column; min-height: 0;
-  background: var(--panel); border-top: 1px solid var(--tline);
+  position: absolute; top: 0; right: 0; bottom: 0; width: clamp(380px, 38vw, 620px); max-width: 50%;
+  z-index: 55; display: flex; flex-direction: column; min-height: 0;
+  background: var(--panel); border-left: 1px solid var(--tline);
   box-shadow: var(--pshadow); }
 
 /* Head — the panel's name, the context chip, a new conversation, and the way out. */

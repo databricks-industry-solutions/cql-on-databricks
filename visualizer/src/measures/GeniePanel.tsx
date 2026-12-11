@@ -1,12 +1,12 @@
-// APP-GENIE-PANEL — Genie One inside the Visualizer, as a bottom panel over the reading column.
+// APP-GENIE-PANEL — Genie One inside the Visualizer, as a panel at the right edge of the workspace.
 //
 // Each question is one `view_ask` turn, rendered by Genie One's own View (`GenieView`). Follow-ups continue the
 // same Genie conversation. What is open in the Visualizer goes at the top of the question as text
 // (`genieContext.ts`), behind a removable chip: removing it asks without the context. Genie One runs as the
 // reader, and reaches the agent's tools when the agent is connected (`DEPLOY-AGENT-REGISTRATION`).
 //
-// THE PANEL OVERLAYS, IT DOES NOT REFLOW (`APP-STABLE-LAYOUT`): it shares the reading column's cell and is out of
-// flow, so opening it moves nothing in the document. Escape dismisses, like every other overlay.
+// THE PANEL OVERLAYS, IT DOES NOT REFLOW (`APP-STABLE-LAYOUT`): it sits over the inspector and is out of flow,
+// so opening it moves nothing in the document. Escape dismisses, like every other overlay.
 //
 // OFF, IT SAYS SO (`DEPLOY-WITHOUT-ADMIN`): a deployment that did not set Genie up shows that sentence where the
 // conversation would be, rather than hiding the door.

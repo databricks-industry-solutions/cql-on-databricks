@@ -1133,8 +1133,8 @@ export function MeasureWorkspace({ chrome, deepLink }: {
               size={panes.workbench} onSize={(s) => setPaneSize("workbench", s)}
               referenceSets={referenceSets} />
 
-            {/* APP-GENIE-PANEL — Genie One's View. A SIBLING of the three panes, sharing the reading column's
-                grid cell so it overlays the document rather than resizing it (`APP-STABLE-LAYOUT`). */}
+            {/* APP-GENIE-PANEL — Genie One's View. A SIBLING of the three panes, out of flow at the right edge,
+                so it overlays the inspector rather than resizing anything (`APP-STABLE-LAYOUT`). */}
             <GeniePanel open={genieOpen} onClose={() => setGenieOpen(false)} context={genieContext}
               theme={themeAttr(chrome.theme)
                 ?? (window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light")} />

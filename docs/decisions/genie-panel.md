@@ -1,6 +1,6 @@
 # The Genie panel
 
-The Visualizer hosts Genie One's own view in a panel over the reading column (`APP-GENIE-PANEL`). This record
+The Visualizer hosts Genie One's own view in a panel at the right edge of the workspace (`APP-GENIE-PANEL`). This record
 says why it is built the way it is.
 
 ## Genie One's view, not a chat of our own
