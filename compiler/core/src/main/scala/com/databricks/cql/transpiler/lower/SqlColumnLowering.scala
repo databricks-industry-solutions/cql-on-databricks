@@ -1043,7 +1043,7 @@ object SqlColumnLowering {
       // marker library. Lower to a raw `Call(<udf name>, <alias struct>, '<field>')` — Catalyst sees one
       // black-box node, never the per-arm cast/coalesce tree. The struct operand stays a native column
       // (EXEC-NATIVE-DISCRIMINATOR). ---
-      case FunctionRef(fn, Some(SqlNames.UdfMarkerLib), Seq(structOperand, Literal(_, Some(field)))) =>
+      case FunctionRef(fn, Some(SqlNames.UdfMarkerLib), Seq(structOperand, Literal(_, Some(field))), _) =>
         Call(fn, Seq(go(structOperand), str(field)))
 
       // --- FHIR property navigation + FHIRHelpers converters (DATA-RETRIEVER). ---
@@ -1052,15 +1052,15 @@ object SqlColumnLowering {
       // ToCode yields a System.Code whose `code`/`system`/`version`/`display` ARE the FHIR Coding's fields
       // (the `{coding:[…]}` ToCode lowering is the Concept shape for `conceptEquiv`'s `.coding`, which has no
       // top-level `code`), so read the field straight off the Coding.
-      case Property(Some(FunctionRef("ToCode", Some("FHIRHelpers"), Seq(arg))), _, field)
+      case Property(Some(FunctionRef("ToCode", Some("FHIRHelpers"), Seq(arg), _)), _, field)
           if Set("code", "system", "version", "display")(field) => go(arg).getField(field)
       // `.value` on a System.Quantity reads the numeric FIELD (a Quantity is a struct with `value`), not
       // the FHIR-primitive `.value` unwrap that `navigate` applies (which returns the whole struct).
       case Property(Some(src), _, "value") if isQuantityLikeType(typeOf(src)) => go(src).getField("value")
       case Property(Some(src), _, path)  => navigate(go(src), path.split("\\.").toList)
-      case FunctionRef("ToDateTime", Some("FHIRHelpers"), Seq(arg)) => fhirTemporal(go(arg), DateTimePrecision.Millisecond.rank)
-      case FunctionRef("ToDate", Some("FHIRHelpers"), Seq(arg))     => fhirTemporal(go(arg), DateTimePrecision.Day.rank)
-      case FunctionRef("ToInterval", Some("FHIRHelpers"), Seq(arg)) =>
+      case FunctionRef("ToDateTime", Some("FHIRHelpers"), Seq(arg), _) => fhirTemporal(go(arg), DateTimePrecision.Millisecond.rank)
+      case FunctionRef("ToDate", Some("FHIRHelpers"), Seq(arg), _)     => fhirTemporal(go(arg), DateTimePrecision.Day.rank)
+      case FunctionRef("ToInterval", Some("FHIRHelpers"), Seq(arg), _) =>
         val period = go(arg)
         // EMIT-SQL-TEMPORAL-UDF-OPAQUE (opaque): return the {low,high} struct from one call, so Catalyst never
         // recurses into the per-endpoint normalization (and the named_struct leaves the plan).
@@ -1070,19 +1070,19 @@ object SqlColumnLowering {
           "high" -> fhirTemporal(period.getField("end"), DateTimePrecision.Millisecond.rank)))
       // FHIRHelpers.ToQuantity: a null FHIR Quantity is a null System.Quantity, not a quantity whose value is
       // null — so `(O.value as Quantity) is not null` is false when the slot is absent (LANG-QUANTITY).
-      case FunctionRef("ToQuantity", Some("FHIRHelpers"), Seq(arg)) =>
+      case FunctionRef("ToQuantity", Some("FHIRHelpers"), Seq(arg), _) =>
         val q = go(arg)
         ifc(q.isNull, Null,
           Struct(Seq("value" -> q.getField("value").cast("decimal(28,8)"), "unit" -> fhirQuantityUnit(q))))
-      case FunctionRef("ToConcept", Some("FHIRHelpers"), Seq(arg)) => go(arg)
-      case FunctionRef("ToCode", Some("FHIRHelpers"), Seq(arg))    => Struct(Seq("coding" -> Call("array", Seq(go(arg)))))
+      case FunctionRef("ToConcept", Some("FHIRHelpers"), Seq(arg), _) => go(arg)
+      case FunctionRef("ToCode", Some("FHIRHelpers"), Seq(arg), _)    => Struct(Seq("coding" -> Call("array", Seq(go(arg)))))
       // ToValue on a NON-choice FHIR primitive is an identity unwrap in the bare-primitive model (as the
       // other FHIRHelpers primitive conversions are). The value[x] CHOICE forms are resolved upstream:
       // alias-rooted by `SqlQueryLowering.rewriteChoiceValueXStatic` (relation and Array query paths), and
       // any other statically typed base (a `let` chain, or a define reference in a scalar define body) by
       // `SqlQueryLowering.rewriteTypedChoiceValueX`. So any ToValue reaching here is monomorphic.
-      case FunctionRef("ToValue", Some("FHIRHelpers"), Seq(arg))   => go(arg)
-      case FunctionRef(fn, Some("FHIRHelpers"), Seq(arg)) if FhirPrimitiveConversions.contains(fn) => go(arg)
+      case FunctionRef("ToValue", Some("FHIRHelpers"), Seq(arg), _)   => go(arg)
+      case FunctionRef(fn, Some("FHIRHelpers"), Seq(arg), _) if FhirPrimitiveConversions.contains(fn) => go(arg)
 
       // --- Conditionals (ARCH-CONDITIONAL). ---
       case If(cond, t, e0) => ifc(go(cond), go(t), go(e0))
@@ -1228,7 +1228,7 @@ object SqlColumnLowering {
       case Ends(a, b)      => ivGuard(a, b){ val dm = ivIsDate(a); val (al, ah) = ivOperand(a); val (bl, bh) = ivOperand(b); cmpB(ah, bh, dm)(Eq) && cmpB(al, bl, dm)(Ge) }
 
       case other =>
-        val detail = other match { case FunctionRef(n, lib, _) => s" ('${lib.map(_ + ".").getOrElse("")}$n')"; case _ => "" }
+        val detail = other match { case FunctionRef(n, lib, _, _) => s" ('${lib.map(_ + ".").getOrElse("")}$n')"; case _ => "" }
         throw UnsupportedNode(other.elmType, s"SqlColumnLowering does not yet handle this node$detail")
     }
     go(expr)

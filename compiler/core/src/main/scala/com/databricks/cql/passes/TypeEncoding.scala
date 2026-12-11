@@ -274,15 +274,15 @@ object TypeEncoding {
       // -- FHIRHelpers temporal converters carry a CQL temporal type so the interval/precision
       //    machinery engages over FHIR retrieve dates (LANG-INTERVAL); the nominal precision is
       //    DateTime=finest, Date=day (per-row precision from partial FHIR dates is deferred). --
-      case FunctionRef("ToDateTime", Some("FHIRHelpers"), _) => DateTimeType()
-      case FunctionRef("ToDate", Some("FHIRHelpers"), _)     => DateType(Some(DateTimePrecision.Day))
+      case FunctionRef("ToDateTime", Some("FHIRHelpers"), _, _) => DateTimeType()
+      case FunctionRef("ToDate", Some("FHIRHelpers"), _, _)     => DateType(Some(DateTimePrecision.Day))
       // A FHIR Period converts to an Interval<DateTime> (its start/end are dateTimes), so the
       // Allen-relation algebra engages over a Period-typed `where` (LANG-INTERVAL).
-      case FunctionRef("ToInterval", Some("FHIRHelpers"), _) => IntervalType(DateTimeType())
+      case FunctionRef("ToInterval", Some("FHIRHelpers"), _, _) => IntervalType(DateTimeType())
       // A FHIR Quantity/Age/SimpleQuantity converts to a System Quantity (a Range's low/high bounds,
       // for the value[x] `Interval<Quantity>` branch of `toInterval`); typed so the enclosing interval
       // is `Interval<Quantity>` (LANG-QUANTITY).
-      case FunctionRef("ToQuantity", Some("FHIRHelpers"), _) => QuantityType(None)
+      case FunctionRef("ToQuantity", Some("FHIRHelpers"), _, _) => QuantityType(None)
       // -- Other user functions are inlined in Normalize; cross-library (FHIRHelpers) calls reaching
       //    here are conservatively `AnyType` until structural converters are typed. --
       case _: FunctionRef         => AnyType

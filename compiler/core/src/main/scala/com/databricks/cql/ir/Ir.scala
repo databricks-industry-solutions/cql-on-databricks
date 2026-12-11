@@ -651,10 +651,25 @@ final case class Query(
 // Functions (LANG-FUNCTION) — inlined in Normalize (Phase 1); modeled here.
 // ---------------------------------------------------------------------------
 
+/** An ELM type specifier (LANG-FUNCTION): the declared type of a function operand, and each entry of a call's
+  * `signature`. Two specifiers name the same type exactly when they are equal, which is how a call selects one of
+  * several overloads with the same name and arity. */
+sealed trait TypeSpecifier
+object TypeSpecifier {
+  final case class Named(name: String) extends TypeSpecifier
+  final case class ListOf(element: TypeSpecifier) extends TypeSpecifier
+  final case class IntervalOf(point: TypeSpecifier) extends TypeSpecifier
+  final case class ChoiceOf(members: Seq[TypeSpecifier]) extends TypeSpecifier
+  final case class TupleOf(elements: Seq[(String, TypeSpecifier)]) extends TypeSpecifier
+}
+
+/** ELM `FunctionRef`. `signature` is the operand types of the overload the translator resolved the call to, which
+  * the ELM carries when the function is overloaded (LANG-FUNCTION; CQL Author's Guide, Libraries, Functions: a
+  * call resolves to the overload whose operand types match its arguments). Empty when the ELM carries none. */
 final case class FunctionRef(name: String, libraryName: Option[String],
-                             operands: Seq[Expr]) extends NaryExpr {
+                             operands: Seq[Expr], signature: Seq[TypeSpecifier] = Nil) extends NaryExpr {
   val elmType = "FunctionRef"
-  protected def rebuild(os: Seq[Expr]) = FunctionRef(name, libraryName, os)
+  protected def rebuild(os: Seq[Expr]) = FunctionRef(name, libraryName, os, signature)
 }
 
 // ---------------------------------------------------------------------------
@@ -861,7 +876,8 @@ final case class ExpressionDef(name: String, context: Option[String], expression
     ExpressionDef(name, context, Expr.coerce(n(0)))
 }
 
-final case class OperandDef(name: String, operandTypeName: Option[String])
+/** A function operand and its declared type (LANG-FUNCTION). */
+final case class OperandDef(name: String, operandType: Option[TypeSpecifier])
 
 /** A user-defined function. CQL forbids recursion (LANG-FUNCTION); these are inlined
   * in Normalize, never a runtime call mechanism. */

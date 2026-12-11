@@ -37,7 +37,7 @@ object RetrieveFilter {
     * standalone at the retrieve scan; a data-dependent range stays in the `where`). Both single-point
     * converters fold exactly; coarser Period-property pushdown is deferred. `None` otherwise. */
   def dateRange(e: Expr): Option[(String, String, Expr, String)] = e match {
-    case In(FunctionRef(conv @ ("ToDateTime" | "ToDate"), Some("FHIRHelpers"), Seq(prop)), interval)
+    case In(FunctionRef(conv @ ("ToDateTime" | "ToDate"), Some("FHIRHelpers"), Seq(prop), _), interval)
         if scanSafe(interval) =>
       propAliasPath(prop).map { case (a, p) => (a, p, interval, conv) }
     case _ => None
@@ -59,7 +59,7 @@ object RetrieveFilter {
     // The relation's named precision (LANG-INTERVAL-PRECISION) is irrelevant here: this is a COARSE
     // year-prefix scan bound, deliberately wider than the precise predicate, which is re-applied in full
     // afterwards. Any precision only narrows that predicate, never the year window — so match either way.
-    case IncludedIn(FunctionRef("ToInterval", Some("FHIRHelpers"), Seq(prop)), interval, _) if scanSafe(interval) =>
+    case IncludedIn(FunctionRef("ToInterval", Some("FHIRHelpers"), Seq(prop), _), interval, _) if scanSafe(interval) =>
       for {
         (alias, path)  <- propAliasPath(prop)
         (lowYr, hiExcl) <- yearWindow(interval)
@@ -103,7 +103,7 @@ object RetrieveFilter {
   /** Unwrap the FHIRHelpers converter(s) the translator wraps a navigated code in, down to the
     * `<alias>.<path>` it navigates. */
   private def codeAliasPath(code: Expr): Option[(String, String)] = code match {
-    case FunctionRef(_, Some("FHIRHelpers"), Seq(inner)) => codeAliasPath(inner)
+    case FunctionRef(_, Some("FHIRHelpers"), Seq(inner), _) => codeAliasPath(inner)
     case other                                           => propAliasPath(other)
   }
 

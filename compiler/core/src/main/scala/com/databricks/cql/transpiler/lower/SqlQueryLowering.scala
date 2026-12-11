@@ -242,7 +242,7 @@ object SqlQueryLowering {
     val slots: Map[String, String] = q.where.toSeq.flatMap { w =>
       def urlAlias(x: Expr): Option[String] = x match {
         case p @ Property(_, _, "url")                                => aliasOf(p)
-        case FunctionRef("ToString", Some("FHIRHelpers"), Seq(inner)) => urlAlias(inner)
+        case FunctionRef("ToString", Some("FHIRHelpers"), Seq(inner), _) => urlAlias(inner)
         case _                                                        => None
       }
       def urlConst(x: Expr): Option[String] = x match {
@@ -450,7 +450,7 @@ object SqlQueryLowering {
   private def literalString(e: Expr): Option[String] = e match {
     case Literal(_, v)                                  => v
     case As(inner, _, _, _)                             => literalString(inner)
-    case FunctionRef(fn, _, Seq(inner)) if fn.startsWith("To") => literalString(inner)
+    case FunctionRef(fn, _, Seq(inner), _) if fn.startsWith("To") => literalString(inner)
     case DateExpr(parts)                                => isoTemporal(parts, time = false)
     case DateTimeExpr(parts)                            => isoTemporal(parts, time = true)
     case _                                              => None
@@ -792,8 +792,8 @@ object SqlQueryLowering {
     * (mirrors `QueryLowering.hasToValueExtractor`). */
   private def hasToValueExtractor(q: Query): Boolean = {
     def hit(e: Expr): Boolean = e.exists {
-      case FunctionRef("ToValue", Some("FHIRHelpers"), _)    => true
-      case FunctionRef("ToQuantity", Some("FHIRHelpers"), _) => true
+      case FunctionRef("ToValue", Some("FHIRHelpers"), _, _)    => true
+      case FunctionRef("ToQuantity", Some("FHIRHelpers"), _, _) => true
       case _                                                 => false
     }
     (q.where ++ q.returnExpr).exists(hit) || q.relationships.exists(r => hit(r.suchThat))
@@ -1624,8 +1624,8 @@ object SqlQueryLowering {
     }
     object ToValueChoice {
       def unapply(e: Expr): Option[(String, String)] = e match {
-        case FunctionRef("ToValue", Some("FHIRHelpers"), Seq(Property(None, Some(a), p)))   => Some((a, p))
-        case FunctionRef("ToValue", Some("FHIRHelpers"), Seq(Property(Some(src), None, p))) => rootAlias(src).map(_ -> p)
+        case FunctionRef("ToValue", Some("FHIRHelpers"), Seq(Property(None, Some(a), p)), _)   => Some((a, p))
+        case FunctionRef("ToValue", Some("FHIRHelpers"), Seq(Property(Some(src), None, p)), _) => rootAlias(src).map(_ -> p)
         case _                                                                              => None
       }
     }
@@ -1667,7 +1667,7 @@ object SqlQueryLowering {
       case IsNull(ToValueChoice(a, p))
           if aliasTypes.contains(a) && FhirModel.isChoiceElement(p) =>
         choiceSlots(a, p).map(s => IsNull(prop(a, s)): Expr).reduceOption(And(_, _)).getOrElse(boolLit(true))
-      case FunctionRef("ToQuantity", lib @ Some("FHIRHelpers"), Seq(QuantityChoice(a, p)))
+      case FunctionRef("ToQuantity", lib @ Some("FHIRHelpers"), Seq(QuantityChoice(a, p)), _)
           if aliasTypes.contains(a) && FhirModel.isChoiceElement(p) =>
         slot(a, p, "Quantity") match {
           case Some(s) => FunctionRef("ToQuantity", lib, Seq(prop(a, s)))
@@ -1729,7 +1729,7 @@ object SqlQueryLowering {
       case Property(Some(b), _, p)                            => nav(resolve(b, scope), p)
       case Property(None, Some(sc), p)                        => nav(scope.getOrElse(sc, CqlType.AnyType), p)
       case SingletonFrom(o)                                   => elemT(resolve(o, scope))
-      case FunctionRef("ToValue", Some("FHIRHelpers"), Seq(a)) => resolve(a, scope)
+      case FunctionRef("ToValue", Some("FHIRHelpers"), Seq(a), _) => resolve(a, scope)
       case As(_, t, _, _)                                     => CqlType.parse(t)
       case _                                                  => typeOf(e)
     }
@@ -1771,7 +1771,7 @@ object SqlQueryLowering {
     def at(base: Expr, s: String): Expr = Property(Some(base), None, s)
     object TypedChoice {
       def unapply(e: Expr): Option[(Expr, String)] = e match {
-        case FunctionRef("ToValue", Some("FHIRHelpers"), Seq(Property(Some(base), None, p)))
+        case FunctionRef("ToValue", Some("FHIRHelpers"), Seq(Property(Some(base), None, p)), _)
             if FhirModel.isChoiceElement(p) => Some((base, p))
         case QueryLetRef(n) => letMap.get(n).flatMap(unapply)
         case _ => None
@@ -1857,7 +1857,7 @@ object SqlQueryLowering {
     }
     object HetToValue {
       def unapply(e: Expr): Option[(String, String)] = e match {
-        case FunctionRef("ToValue", Some("FHIRHelpers"), Seq(p)) => hetProp(p)
+        case FunctionRef("ToValue", Some("FHIRHelpers"), Seq(p), _) => hetProp(p)
         case _                                                   => None
       }
     }
@@ -1879,11 +1879,11 @@ object SqlQueryLowering {
       case IsNull(HetToValue(a, p)) =>
         val navs = hetMembers(a).flatMap(m => vxSlots(m, p).map(s => IsNull(memberNav(a, m, s)): Expr))
         dedup(navs).reduceOption(And(_, _)).getOrElse(Literal(FhirChoiceBool, Some("true")))
-      case FunctionRef("ToQuantity", lib @ Some("FHIRHelpers"), Seq(p)) if hetProp(p).isDefined =>
+      case FunctionRef("ToQuantity", lib @ Some("FHIRHelpers"), Seq(p), _) if hetProp(p).isDefined =>
         val (a, path) = hetProp(p).get
         val navs = hetMembers(a).flatMap(m => vxSlot(m, path, "Quantity").map(s => FunctionRef("ToQuantity", lib, Seq(memberNav(a, m, s)))))
         coalesceOpt(dedup(navs)).getOrElse(NullExpr())
-      case FunctionRef("ToValue", tv @ Some("FHIRHelpers"), Seq(p)) if hetProp(p).exists { case (a, path) => hetMembers(a).exists(hasField(_, path)) } =>
+      case FunctionRef("ToValue", tv @ Some("FHIRHelpers"), Seq(p), _) if hetProp(p).exists { case (a, path) => hetMembers(a).exists(hasField(_, path)) } =>
         val (a, path) = hetProp(p).get
         val navs = hetMembers(a).collect { case m if hasField(m, path) => FunctionRef("ToValue", tv, Seq(memberNav(a, m, path))): Expr }
         coalesceOpt(dedup(navs)).getOrElse(NullExpr())

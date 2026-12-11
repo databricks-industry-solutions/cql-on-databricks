@@ -47,6 +47,36 @@ object ElmCodec {
     case _ => str(sp, "name").getOrElse("") // NamedTypeSpecifier (or a ChoiceTypeSpecifier → "")
   }
 
+  /** An ELM type specifier as the IR's [[TypeSpecifier]] (LANG-FUNCTION). Fails loudly on a kind it does not
+    * know, so an overload is never chosen on a type it cannot read. */
+  private def loadTypeSpecifier(sp: ujson.Value): TypeSpecifier = {
+    def sub(k: String): TypeSpecifier =
+      field(sp, k).map(loadTypeSpecifier).getOrElse(throw ElmLoadError(s"type specifier missing '$k': ${ujson.write(sp)}"))
+    str(sp, "type") match {
+      case Some("NamedTypeSpecifier") =>
+        TypeSpecifier.Named(str(sp, "name").getOrElse(throw ElmLoadError(s"NamedTypeSpecifier missing 'name'")))
+      case Some("ListTypeSpecifier")     => TypeSpecifier.ListOf(sub("elementType"))
+      case Some("IntervalTypeSpecifier") => TypeSpecifier.IntervalOf(sub("pointType"))
+      case Some("ChoiceTypeSpecifier")   => TypeSpecifier.ChoiceOf(arrField(sp, "choice").map(loadTypeSpecifier))
+      case Some("TupleTypeSpecifier") =>
+        TypeSpecifier.TupleOf(arrField(sp, "element").map(e =>
+          str(e, "name").getOrElse("") -> field(e, "elementType").map(loadTypeSpecifier).getOrElse(
+            throw ElmLoadError(s"tuple element missing 'elementType': ${ujson.write(e)}"))))
+      case other => throw ElmLoadError(s"type specifier '${other.getOrElse("?")}' is not modeled")
+    }
+  }
+
+  private def emitTypeSpecifier(t: TypeSpecifier): ujson.Value = t match {
+    case TypeSpecifier.Named(n)      => ujson.Obj("type" -> ujson.Str("NamedTypeSpecifier"), "name" -> ujson.Str(n))
+    case TypeSpecifier.ListOf(e)     => ujson.Obj("type" -> ujson.Str("ListTypeSpecifier"), "elementType" -> emitTypeSpecifier(e))
+    case TypeSpecifier.IntervalOf(p) => ujson.Obj("type" -> ujson.Str("IntervalTypeSpecifier"), "pointType" -> emitTypeSpecifier(p))
+    case TypeSpecifier.ChoiceOf(ms)  =>
+      ujson.Obj("type" -> ujson.Str("ChoiceTypeSpecifier"), "choice" -> ujson.Arr(ms.map(emitTypeSpecifier): _*))
+    case TypeSpecifier.TupleOf(es)   =>
+      ujson.Obj("type" -> ujson.Str("TupleTypeSpecifier"), "element" -> ujson.Arr(es.map { case (n, et) =>
+        ujson.Obj("name" -> ujson.Str(n), "elementType" -> emitTypeSpecifier(et)) }: _*))
+  }
+
   // ============================ LOAD =========================================
 
   /** Lift a full ELM JSON document (`{ "library": { ... } }`) into a `Library` IR. */
@@ -109,7 +139,7 @@ object ElmCodec {
           context = str(d, "context"),
           operands = arrField(d, "operand").map(o =>
             OperandDef(str(o, "name").getOrElse(""),
-              field(o, "operandTypeSpecifier").flatMap(s => str(s, "name")))),
+              field(o, "operandTypeSpecifier").map(loadTypeSpecifier))),
           body = field(d, "expression").map(loadExpr).getOrElse(NullExpr()),
           fluent = boolField(d, "fluent", default = false),
           external = boolField(d, "external", default = false))
@@ -385,7 +415,7 @@ object ElmCodec {
 
       case "FunctionRef" =>
         FunctionRef(str(v, "name").getOrElse(""), str(v, "libraryName"),
-          arrField(v, "operand").map(loadExpr))
+          arrField(v, "operand").map(loadExpr), arrField(v, "signature").map(loadTypeSpecifier))
 
       case "As" =>
         val spec = field(v, "asTypeSpecifier")
@@ -601,8 +631,7 @@ object ElmCodec {
 
   private def emitOperand(op: OperandDef): ujson.Value = {
     val o = scala.collection.mutable.LinkedHashMap[String, ujson.Value]("name" -> ujson.Str(op.name))
-    op.operandTypeName.foreach(t =>
-      o("operandTypeSpecifier") = ujson.Obj("type" -> ujson.Str("NamedTypeSpecifier"), "name" -> ujson.Str(t)))
+    op.operandType.foreach(t => o("operandTypeSpecifier") = emitTypeSpecifier(t))
     ujson.Obj.from(o)
   }
 
@@ -708,11 +737,12 @@ object ElmCodec {
       ujson.Obj.from(o)
     case MinValue(valueType) => ujson.Obj("type" -> ujson.Str("MinValue"), "valueType" -> ujson.Str(valueType))
     case MaxValue(valueType) => ujson.Obj("type" -> ujson.Str("MaxValue"), "valueType" -> ujson.Str(valueType))
-    case FunctionRef(name, libraryName, operands) =>
+    case FunctionRef(name, libraryName, operands, signature) =>
       val o = scala.collection.mutable.LinkedHashMap[String, ujson.Value](
         "type" -> ujson.Str("FunctionRef"), "name" -> ujson.Str(name))
       libraryName.foreach(l => o("libraryName") = ujson.Str(l))
       o("operand") = ujson.Arr(operands.map(emitExpr): _*)
+      if (signature.nonEmpty) o("signature") = ujson.Arr(signature.map(emitTypeSpecifier): _*)
       ujson.Obj.from(o)
 
     case NullExpr()              => ujson.Obj("type" -> ujson.Str("Null"))
