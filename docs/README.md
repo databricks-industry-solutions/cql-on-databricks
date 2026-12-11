@@ -34,7 +34,6 @@ Each feature's docs sit next to its code. Start with the feature you need.
 | [pr-checks.md](pr-checks.md) | The checks every pull request must pass, including customer compatibility |
 | [requirements.md](requirements.md) | Requirements that span features, and where each feature's registry is |
 | [decisions/](decisions/README.md) | An index of decision IDs cited in code |
-| [roadmap.md](roadmap.md) | The plan, open decisions and known compiler gaps |
 
 ## Conventions
 
@@ -43,5 +42,5 @@ Each feature's docs sit next to its code. Start with the feature you need.
   in an "after" column, never in the name.
 - A requirement that stops being true is deleted from its registry, in the same change that removes every
   citation of it (`PROC-CURRENT-DEFINITION`).
-- `DEC-<SLUG>` is a decision. Open ones are in the [roadmap](roadmap.md). Settled ones amend a requirement
-  and are listed in [decisions/](decisions/README.md).
+- `DEC-<SLUG>` is a decision. A settled one amends a requirement and is listed in
+  [decisions/](decisions/README.md).

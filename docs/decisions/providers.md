@@ -1,9 +1,8 @@
-# Providers (proposed)
+# Providers
 
 Status: agreed, and partly replaced by [environments.md](environments.md), which says what. Each `CLIENT-*` and `BIND-*` ID below is a requirement in
 [compiler/docs/requirements.md](../../compiler/docs/requirements.md), and `DEC-PROVIDER-RELATION` is listed in
-[decisions/README.md](README.md). Which steps are built is in the [roadmap](../roadmap.md), with the decisions
-still open.
+[decisions/README.md](README.md).
 
 ## Problem
 
@@ -222,31 +221,4 @@ Counting one define per query, the warehouse was faster on all 14 defines, by 1.
   Safespark sandbox as the UC functions, a preview limit allows 5 UDF calls per query, and a struct return failed.
   They are not a path for the runtime functions.
 
-## Open decisions
-
-| ID | Question |
-|---|---|
-| `DEC-PUBLISHED-STORE-LOCATION` | Where do published stores live? (A) schemas the customer chooses, examples in `example_measures`; (B) `runtime`. `runtime` is owned and replaced by the deploy and readable by all users |
-| `DEC-NOTEBOOK-DEFAULT-RESOLVER` | Does a notebook's `connect()` with no providers use `TaggedResolver` and pick a source when only one is in scope, or must a notebook name its providers? The workspace now has two tagged sources (`synthetic-population-small`, `synthetic-population-large`), so the examples' no-name path already fails there |
-
 `DEC-PROVIDER-RELATION` is settled by "How a retrieve gets its rows" and `BIND-RELATION`.
-
-## Plan
-
-| Step | What | After |
-|---|---|---|
-| `CLIENT-PROVIDERS` | Requirements for every ID above in `compiler/docs/requirements.md`; SUPERSEDED marks; `DEC-PROVIDER-RELATION` in `docs/decisions/README.md` | — |
-| `CLIENT-DATA-PROVIDER` | The interfaces, `RetrieveRequest`, `Relation`, `Overlay`, in the platform-free client core (`checkNeutrality`) | `CLIENT-PROVIDERS` |
-| `BIND-PROVIDER-REQUEST` | The one-field-per-role request; `describe` returns each retrieve with an id and its request; relations bound per retrieve and embedded; conformance tests | `CLIENT-PROVIDERS` |
-| `CLIENT-PROVIDER-IDENTITY` | The fingerprint covers provider identities; `reusable` | `CLIENT-DATA-PROVIDER` |
-| `CLIENT-DEFAULT-RESOLVER` | `TaggedResolver` and the shipped data providers, using the shared reshape | `BIND-PROVIDER-REQUEST` |
-| `CLIENT-TERMINOLOGY-PROVIDER` | Delta and JSON terminology providers, `find_code`, `publish` | `BIND-PROVIDER-REQUEST` |
-| `CLIENT-KNOWLEDGE-PROVIDER` | Cells, folder and Delta store; `publish` wraps `publish_folder_library` | `CLIENT-DATA-PROVIDER` |
-| `CLIENT-RESULT-STORE` | Today's durable code behind `ResultStore` | `CLIENT-PROVIDER-IDENTITY` |
-| `CLIENT-PROVIDER-CALLERS` | `connect()`, `cql()`, `%%cql`, `prepare_calculation`, `run_inline`, the Visualizer and the agent's MCP tools move to providers | all of the above |
-| `CLIENT-PROVIDER-REMOVALS` | Everything in "What is removed" | `CLIENT-PROVIDER-CALLERS` |
-| `CLIENT-PROVIDER-DOCS` | Examples 01–05, READMEs, the import skill, `docs/deploy.md`, the deploy's shipped sources | `CLIENT-PROVIDER-REMOVALS` |
-
-Tests: unit tests per provider; conformance tests for the compiler request change, each with the smallest CQL
-that shows it (under `compiler/conformance/src/test/resources/cql/`); the live tests (`scripts/test.sh
-integration`) for the Visualizer, the agent's `run_cql` and a notebook run on each shipped provider.

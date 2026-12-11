@@ -312,7 +312,6 @@ resources:
       #   workspace.workspace — Save writes a library's CQL to a /Workspace folder as the user, through the
       #         Workspace API (`DOC-OPEN-SAVE`). The Files API refuses /Workspace paths.
       #   files — Save writes a library's CQL to a /Volumes folder as the user, through the Files API.
-      #         Both checked on the workspace (`DOC-WRITE-SCOPE-CHECK`).
       user_api_scopes:
         - sql
         - ai-gateway

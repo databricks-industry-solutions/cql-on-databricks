@@ -72,8 +72,9 @@ Instructions for any AI coding agent working in this repository.
   - Reuse an existing type prefix (see the registries below) before inventing a new one.
 - New work with no requirement adds one, in the same change, to its topic doc and its system's
   registry.
-- `DEC-<SLUG>` is an open decision, never a requirement. Open ones live in `docs/roadmap.md`. Once
-  settled, it amends or creates a requirement, and the ID is listed in `docs/decisions/README.md`.
+- `DEC-<SLUG>` is a decision, never a requirement. A settled one amends or creates a requirement, and its ID
+  is listed in `docs/decisions/README.md`. Code and docs cite requirements and settled decisions only, never a
+  plan step or an open question.
 - A requirement says what is true now, in full (`PROC-CURRENT-DEFINITION`). When it changes, rewrite it
   as one current definition. No "Added", "Amended" or "Built" notes, no dates, and nothing about what it
   used to say. History lives in git.
@@ -96,5 +97,5 @@ Instructions for any AI coding agent working in this repository.
 | Requirements that span features, and where each registry is | `docs/requirements.md` |
 | A feature's requirements | `<feature>/docs/requirements.md` |
 | Decision records | `docs/decisions/` |
-| Plan, open decisions, known compiler gaps | `docs/roadmap.md` |
+| Known compiler gaps | `compiler/docs/known-limitations.md` |
 | Deploying | `docs/deploy.md` |

@@ -26,7 +26,7 @@ whole population, so the rate becomes a line you watch all year.
 
 | Today | Planned |
 |---|---|
-| Run a measure over everyone in a notebook or a Job you schedule; per-patient results as Delta tables; follow-up defines in the same library ([07_quality_measurement](../examples/07_quality_measurement.ipynb)); read the measure and trace a count to one patient in the [Visualizer](../visualizer/README.md) | Care-gap agents that explain each patient's failure in bulk (`AGENT-CARE-GAPS`) |
+| Run a measure over everyone in a notebook or a Job you schedule; per-patient results as Delta tables; follow-up defines in the same library ([07_quality_measurement](../examples/07_quality_measurement.ipynb)); read the measure and trace a count to one patient in the [Visualizer](../visualizer/README.md) | Care-gap agents that explain each patient's failure in bulk |
 
 ## Shared clinical definitions for models
 
@@ -60,7 +60,7 @@ and reuse.
 
 | Today | Planned |
 |---|---|
-| MCP tools and skills for Genie One and other MCP clients, in the default environment; Genie One inside the Visualizer, in the Genie panel, told the environment picked (`APP-GENIE-PANEL`); the Visualizer opened by a link that names the environment, the library (with or without a version) and a define (`APP-VISUALIZER-URL`) | Naming an environment per tool call, such as comparing UAT with PROD (`AGENT-ENVIRONMENT-ARGUMENT`); care-gap agents (`AGENT-CARE-GAPS`); Pages per clinical topic that link to the definitions (`CONTENT-TOPIC-PAGES`); tools that save drafts and publish into an environment (`AGENT-SAVE-DRAFTS`, `CONTENT-PUBLISH`). See [knowledge-layer.md](decisions/knowledge-layer.md) |
+| MCP tools and skills for Genie One and other MCP clients, in the default environment; Genie One inside the Visualizer, in the Genie panel, told the environment picked (`APP-GENIE-PANEL`); the Visualizer opened by a link that names the environment, the library (with or without a version) and a define (`APP-VISUALIZER-URL`) | Naming an environment per tool call, such as comparing UAT with PROD; care-gap agents; Pages per clinical topic that link to the definitions; tools that save drafts and publish into an environment. See [knowledge-layer.md](decisions/knowledge-layer.md) |
 
 ## Mapping your data, and checking its quality
 

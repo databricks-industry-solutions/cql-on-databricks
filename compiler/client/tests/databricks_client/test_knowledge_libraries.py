@@ -122,7 +122,7 @@ class PrecedenceTest(unittest.TestCase):
         self.assertIsNone(self.session.resolve(LibraryRef("Common", "1.0.0")).origin)
 
     def test_inline_cql_includes_a_published_measure_and_gets_its_published_closure(self):
-        """The roadmap scenario: include a measure from tagged knowledge and add a define. The folder's copy of
+        """CLIENT-KNOWLEDGE-INCLUDES — include a measure from tagged knowledge and add a define. The folder's copy of
         Common does not reach into the published measure's closure."""
         draft = LibrarySource("Draft", "1", cql=_cql("Draft", "1", ("Measure", "1.0.0")))
         self.assertEqual(_where(self.session.closure(draft)), [
