@@ -65,6 +65,7 @@ Read in this order.
 | [technical-implementation.md](docs/technical-implementation.md) | Toolchain versions |
 | [engineering-principles.md](docs/engineering-principles.md) | Code-quality rules |
 | [glossary.md](docs/glossary.md) | Terms |
+| [known-limitations.md](docs/known-limitations.md) | CQL the compiler does not handle yet, and how the examples avoid it |
 
 Requirements are in [docs/requirements.md](docs/requirements.md).
 

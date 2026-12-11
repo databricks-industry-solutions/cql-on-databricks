@@ -3,7 +3,7 @@
 Status: agreed in review. It overlays
 [providers.md](providers.md): what that record says about role interfaces, relations, the compile request,
 identity and overlay stands, except where this record replaces it. The requirements it settles are written
-in their registries; which steps are built is in the [roadmap](../roadmap.md).
+in their registries.
 
 ## Problem
 
@@ -174,17 +174,3 @@ With the renamed role IDs `CLIENT-DATA-RESOLVER`, `CLIENT-TERMINOLOGY-RESOLVER`,
 | `DEPLOY-DEFAULT-ENVIRONMENT` | The deploy builds and loads the default environment and tags it default only if none is |
 | `DOC-ENVIRONMENT-PICKER` | The Visualizer picks an environment, not a data source |
 | `AGENT-DEFAULT-ENVIRONMENT` | The agent's tools run in the default environment and never ask for one |
-
-## Plan
-
-| Step | Does | After |
-|---|---|---|
-| `CLIENT-ENVIRONMENT` | Write the requirements above; mark what they replace SUPERSEDED; list the settled decisions | — |
-| `CLIENT-RESOLVERS` | Rename the roles and shipped implementations | `CLIENT-ENVIRONMENT` |
-| `BIND-CALL-SITE` | Call sites in `describe`; rules and maps in the request; fix the empty retrieve `parameters`; remove function relations and named arguments; conformance fixtures | `CLIENT-ENVIRONMENT` |
-| `CLIENT-ENVIRONMENT-RESOLVER` | Discovery, layout version check, binding by view name (`DATA-ENVIRONMENT-LAYOUT`, `BIND-PUBLISHED-VIEW`) | `CLIENT-RESOLVERS`, `BIND-CALL-SITE` |
-| `RUN-CLIENT-DRAFT-RESULTS` | The shared draft schema, ownership and reuse by identity (`RUN-CLIENT-RESULT-OWNERSHIP`), table names, grants, maintenance, the value-set code digest: measure its query on the warehouse before building on it, and report | `CLIENT-ENVIRONMENT-RESOLVER` |
-| `DEPLOY-DEFAULT-ENVIRONMENT` | Deploy the default environment; move the workspace's large population to its own catalog | `CLIENT-ENVIRONMENT-RESOLVER` |
-| `DOC-ENVIRONMENT-PICKER` | The Visualizer's picker and draft runs; the agent's default (`AGENT-DEFAULT-ENVIRONMENT`) | `RUN-CLIENT-DRAFT-RESULTS`, `DEPLOY-DEFAULT-ENVIRONMENT` |
-| `CLIENT-ENVIRONMENT-REMOVALS` | Remove everything in "What this replaces", and what `CLIENT-PROVIDER-REMOVALS` listed | `DOC-ENVIRONMENT-PICKER` |
-| `CLIENT-ENVIRONMENT-DOCS` | Client README, notebooks, deploy docs | `CLIENT-ENVIRONMENT-REMOVALS` |

@@ -6,7 +6,7 @@ import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatestplus.junit.JUnitRunner
 
-/** EMIT-ROOT-INDEPENDENT, CLIENT-INCLUDED-REUSE — every corpus measure ([[Corpus.measureDefs]]) compiled alone and
+/** EMIT-ROOT-INDEPENDENT — every corpus measure ([[Corpus.measureDefs]]) compiled alone and
   * inside a synthetic library that includes it gives each of its defines the same recipe: name, SQL, reads, origin
   * and fingerprint. So the including library reuses the measure's stored results (DEC-LIBRARY-OWNS-RESULTS). Pure
   * compile, no Spark. */
@@ -20,8 +20,7 @@ final class IncludedReuseSpec extends AnyFunSuite {
     val model = measure.linesIterator.map(_.trim).find(_.startsWith("using "))
       .getOrElse(fail(s"${md.library} declares no data model"))
 
-    /** A synthetic library that includes the measure, re-exports each population and adds one define of its own
-      * (CLIENT-RELEASE-TESTS). */
+    /** A synthetic library that includes the measure, re-exports each population and adds one define of its own. */
     val reexports = md.populations.zipWithIndex.map { case ((define, _), i) => s"Population $i" -> define }
     val wrapper =
       (Seq(s"library $Wrapper version '0.1.0'", model,

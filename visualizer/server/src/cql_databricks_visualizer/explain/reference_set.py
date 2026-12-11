@@ -11,7 +11,7 @@ WHAT IT IS FOR:
 
 1. **The browser's reads** (`specRetrieves.ts`): served on `/api/translate` as `referenceSets`, one per
    library in the closure.
-2. **A section's AI draft and its accounting check** (`DOC-SECTION-EXPLAIN`, `SPEC-EXPLAIN-ACCOUNTING`).
+2. **A section's AI draft and its accounting check** (`SPEC-EXPLAIN-ACCOUNTING`).
    Coverage needs a denominator, and this is it: every reference site, every read, every terminology
    binding, every metric key, per define. Not built yet; there is no library-wide generator or checker
    (`DOC-EXPLAIN-REMOVE`).

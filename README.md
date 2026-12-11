@@ -53,7 +53,7 @@ flowchart LR
 | Dashboards, alerts and pipelines on the results | Available. Results are ordinary Delta tables |
 | Ask questions about results from Genie or any MCP client | Available. Read-only MCP tools ([agent](agent/README.md)) |
 | Read a measure as a document, run it, and trace a count down to one patient | Available ([Visualizer](visualizer/README.md)) |
-| Find each patient's open care gap, with the evidence, from the measure's own definitions | Planned (`AGENT-CARE-GAPS`) |
+| Find each patient's open care gap, with the evidence, from the measure's own definitions | Planned |
 | Care-management cohorts, model features, payment-integrity rules | Build on the result tables. Not separate features |
 
 This project does not replace your existing quality measure vendor. Its goal is getting CQL running on Databricks. What gets built on top of it is up to you and the community.
@@ -125,8 +125,8 @@ Spark server, and the build checks it (`./gradlew checkNeutrality`).
 | When | What |
 |---|---|
 | Now | Release v0.3 |
-| Next | A synthetic demo population as a free Marketplace listing (`DATA-SYNTH-MARKETPLACE`). Care-gap agents: CQL probes derived from a measure's own logic explain each failure, computed in bulk, as the caller (`AGENT-CARE-GAPS`) |
-| Next | Genie One integration: ask a population question from Genie One, and the agent's research tools answer it as the signed-in user (`AGENT-RESEARCH-TOOLS`, `DEPLOY-AGENT-REGISTRATION`). More agentic features: CQL and measurement packaged as composable agents for Genie, custom apps and third-party systems (`SVC-AGENTS`) |
+| Next | A synthetic demo population as a free Marketplace listing. Care-gap agents: CQL probes derived from a measure's own logic explain each failure, computed in bulk, as the caller |
+| Next | Genie One integration: ask a population question from Genie One, and the agent's research tools answer it as the signed-in user (`DEPLOY-AGENT-REGISTRATION`). More agentic features: CQL and measurement packaged as composable agents for Genie, custom apps and third-party systems (`SVC-AGENTS`) |
 | Through 2026 | The remaining upstream operator tests, and a published CQL support table |
 | Later | Scale acceptance for durable calculations (`RUN-CLIENT-DURABLE`) |
 

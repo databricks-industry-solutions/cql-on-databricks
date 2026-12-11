@@ -1,8 +1,4 @@
-# Knowledge layer and the Visualizer (proposed)
-
-Status: agreed. `RENAME-VISUALIZER`, `APP-READ-ONLY`, `KNOWLEDGE-LINK-IDENTIFIER` and `APP-VISUALIZER-URL` are built; the rest is not. The steps are in the [roadmap](../roadmap.md#knowledge-layer-and-the-visualizer),
-with the open decision `DEC-VERIFICATION-SURFACE`. When a step is built, its requirements move into their
-registries and the docs that describe the product change with it.
+# Knowledge layer and the Visualizer
 
 An organization's clinical knowledge is the CQL it writes and the measures it imports from the organizations that
 publish them. This design makes that knowledge something Genie can find, explain and run, and that a clinician
@@ -102,6 +98,4 @@ The Visualizer is the application's name throughout the repository and the deplo
 ## Verification
 
 Clinicians still verify the logic before anyone relies on it. The Visualizer shows the CQL and its results, and
-Pages carry a curator's certification. Two things are open (`DEC-VERIFICATION-SURFACE`): whether verification is a
-view in the Visualizer or an App of its own, and what a sign-off records about the exact library version.
-Publishing doesn't wait for a sign-off.
+Pages carry a curator's certification. Publishing doesn't wait for a sign-off.

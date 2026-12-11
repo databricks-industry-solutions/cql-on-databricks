@@ -49,7 +49,7 @@ An automated reviewer reports. It never gives an `APPROVAL` itself.
 | `CHECK-REQ-RETIRED` | A requirement that stops being true is deleted from its registry, and nothing still cites it: a search of the whole repository for the ID finds no code, test or doc. Every cited ID resolves to exactly one registry | `BLOCK` |
 | `CHECK-IDS` | New IDs are `<TYPE>-<SLUG>` mnemonics, with an existing prefix where one fits. No numbers. Order goes in an "after" column (`PROC-DESCRIPTIVE-ID`) | `BLOCK` |
 | `CHECK-DOCS-TRUE` | Docs the change affects say what is now true. Stale text is removed and links resolve. A durable rationale goes in `docs/decisions/` | `BLOCK` |
-| `CHECK-DECISIONS` | An open `DEC-*` is in `docs/roadmap.md`. A settled one amends a requirement and is listed in `docs/decisions/README.md` | `COMMENT` |
+| `CHECK-DECISIONS` | A cited `DEC-*` is settled: it amends a requirement and is listed in `docs/decisions/README.md`. No code or doc cites a plan step or an open question | `COMMENT` |
 | `CHECK-NO-HISTORY` | Docs, comments and decision records say what is true now, and why in a sentence or two: the constraint or guardrail and what it protects. No "previously", "we tried", "replaced by" or dated notes, and no retelling of the discussion behind a decision. That history is in git | `BLOCK` |
 
 ## Customer compatibility: `CHECK-COMPAT`
@@ -145,7 +145,7 @@ Release note: <the text customers will read>
 |---|---|---|
 | `CHECK-STANDARDS` | The code follows [coding-standards.md](coding-standards.md) for its language | `COMMENT` |
 | `CHECK-NO-DEAD-CODE` | No commented-out code, unused code or speculative abstraction. Code the change replaces is removed | `COMMENT` |
-| `CHECK-NO-TODO` | No new `TODO` or `HACK` without a roadmap item. Nothing new builds on one | `COMMENT` |
+| `CHECK-NO-TODO` | No new `TODO` or `HACK`. Nothing new builds on one | `COMMENT` |
 | `CHECK-READABLE` | Names say what things are. Comments say why, at the surrounding code's density | `COMMENT` |
 
 ## Deploy

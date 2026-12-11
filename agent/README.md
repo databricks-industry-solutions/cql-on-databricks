@@ -65,7 +65,7 @@ selection or conversation state, so an external client gets the same answers as 
 imports the Visualizer.
 
 No tool saves anything: no table, tag, schedule, binding or measure change. Tools for care-gap probes are
-planned (`AGENT-CARE-GAPS`).
+planned.
 
 ## Skills
 

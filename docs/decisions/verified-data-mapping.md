@@ -1,8 +1,7 @@
-# Verified data mapping (proposed)
+# Verified data mapping
 
-Status: `DATA-MODEL-SUBSET` is built, with `DEC-MODEL-SUPERSET-BOUND` settled; `DATA-MAPPING-VERIFY` is proposed,
-with the open decision `DEC-MAPPING-HOME`. Both are in the [roadmap](../roadmap.md). The same design, with its figures, is
-[verified-data-mapping.html](verified-data-mapping.html): open it in a browser.
+The same design, with its figures, is [verified-data-mapping.html](verified-data-mapping.html): open it in a
+browser.
 
 The compiler knows all of the FHIR it supports. Each customer publishes the part their data fills, through
 SQL that AI writes and a person approves. Paired checks prove the mapping: a CQL answer and a direct SQL
@@ -81,7 +80,8 @@ task.
 - **One demand analysis (not built).** `passes.RetrieveDemand` lists the top-level fields a library navigates.
   Demand would go to full paths (`passes.RetrieveDemand`, `passes.ChoiceDemand`), so one analysis gives
   pruning, the shape check and data requirements (`APP-DATA-REQS`). The shape check uses the path walk
-  (`passes.SchemaPaths`), so the roadmap's "Field demand off a nested element" gap does not affect it.
+  (`passes.SchemaPaths`), so the "Field demand off a nested element" gap
+  ([known limitations](../../compiler/docs/known-limitations.md)) does not affect it.
 - **Identity.** The shape of each type a compile retrieves is part of a kept result's identity, so a changed
   view never reuses an old score (`CLIENT-RESOLVER-IDENTITY`).
 
@@ -225,9 +225,3 @@ On a SQL warehouse, 10M synthetic rows, 2026-11-02:
 On the same warehouse, `variant_get(r, '$', '<record struct>')` over a shredded `VARIANT` table, filtered on
 a field of the result, crashed an executor on every run (`TASK_FAILED_EXECUTOR_LOSS`, exit code 134).
 Nothing else in this record is measured.
-
-## Open before building
-
-- `DEC-MAPPING-HOME`: a lens in the Visualizer or its own App, and where mappings, checks and their run history
-  are stored.
-- Nested demand: the field-demand gap on nested elements is fixed before demand goes from fields to full paths.

@@ -72,7 +72,7 @@ ones your grants let you see.
   ```
 
 - **Genie One:** always the default environment today (`AGENT-DEFAULT-ENVIRONMENT`). Naming an environment per
-  call is planned (`AGENT-ENVIRONMENT-ARGUMENT` in the [roadmap](roadmap.md)).
+  call is planned.
 
 ## Bring your own data
 
