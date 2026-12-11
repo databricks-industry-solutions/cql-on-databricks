@@ -235,14 +235,15 @@ object ElmCodec {
       case "In" =>
         val ops = arrField(v, "operand")
         if (ops.size != 2) throw ElmLoadError(s"binary 'In' expects 2 operands, got ${ops.size}")
-        val (l, r) = (loadExpr(ops.head), loadExpr(ops(1)))
-        str(v, "precision") match {
-          case None => In(l, r)
-          case Some(p) if field(ops(1), "resultTypeSpecifier").flatMap(t => str(t, "type")).contains("IntervalTypeSpecifier") =>
-            If(IsNull(l), NullExpr(), IncludedIn(IntervalExpr(Some(l), Some(l), lowClosed = true, highClosed = true), r, Some(p)))
-          case Some(p) =>
-            throw ElmLoadError(s"'In' with precision '$p' over a non-interval operand is not modeled")
-        }
+        loadIn(ops.head, ops(1), str(v, "precision"))
+      // LANG-INTERVAL: `Contains` is `In` with its operands reversed. HL7 CQL 1.5.3 Reference, Interval Operators,
+      // Contains: true if the point equals the interval's start or end, or lies between them, which is `In` for a
+      // point and an interval; List Operators, Contains is likewise `In` for an element and a list. `includes` with
+      // a point operand translates to `Contains`. An optional precision means what it means on `In`.
+      case "Contains" =>
+        val ops = arrField(v, "operand")
+        if (ops.size != 2) throw ElmLoadError(s"binary 'Contains' expects 2 operands, got ${ops.size}")
+        loadIn(ops(1), ops.head, str(v, "precision"))
 
       // CalculateAgeAt: two `operand`s (birthDate, asOf) plus a calendar `precision` NAME. LANG-INTERVAL.
       case "CalculateAgeAt" =>
@@ -481,6 +482,20 @@ object ElmCodec {
 
       // Not yet modeled — preserved verbatim, rejected loudly at Lower-time.
       case other => UnknownExpr(other, ujson.write(v))
+    }
+  }
+
+  /** `element in container`, from ELM `In(element, container)` or `Contains(container, element)`. With a
+    * precision over an interval, the point's unit interval included in it at that precision, a null point kept
+    * null (CQL spec, Interval Operators: In). A precision over a list is not modeled and fails loudly. */
+  private def loadIn(element: ujson.Value, container: ujson.Value, precision: Option[String]): Expr = {
+    val (l, r) = (loadExpr(element), loadExpr(container))
+    precision match {
+      case None => In(l, r)
+      case Some(p) if field(container, "resultTypeSpecifier").flatMap(t => str(t, "type")).contains("IntervalTypeSpecifier") =>
+        If(IsNull(l), NullExpr(), IncludedIn(IntervalExpr(Some(l), Some(l), lowClosed = true, highClosed = true), r, Some(p)))
+      case Some(p) =>
+        throw ElmLoadError(s"'In' with precision '$p' over a non-interval operand is not modeled")
     }
   }
 
