@@ -230,7 +230,8 @@ object Corpus {
     scalar("ChoiceTypes", "ChoiceTypes: heterogeneous if/case + as/is over a discriminated struct diff clean (LANG-CHOICE)"),
     scalar("QueryClauses", "QueryClauses: list set-ops + sort/distinct/aggregate diff clean (LANG-QUERY/LANG-LIST)"),
     scalar("MultiSource", "MultiSource: multi-source Cartesian queries + tuple encoding diff clean (LANG-QUERY-MULTISOURCE)"),
-    // Forms the compiler does not handle (compiler/docs/known-limitations.md), used by the larger example measures.
+    // Operators the larger example measures use.
+    scalar("StringConcatenate", "StringConcatenate: `+` and `&` on strings, null operands included, diff clean (LANG-STRING)"),
     scalar("DurationBetween", "DurationBetween: whole-unit duration between dates and date-times, and of an interval, diff clean (LANG-INTERVAL)"),
     scalar("Collapse", "Collapse: overlapping and meeting intervals merge, nulls dropped, diff clean (LANG-INTERVAL)"),
     scalar("Flatten", "Flatten: a list of lists becomes one list in order diff clean (LANG-LIST)"),

@@ -1,9 +1,8 @@
 library IntervalContainsPoint version '1.0.0'
 
-// Gap (LANG-INTERVAL): an interval that contains or includes a point fails at Normalize (`UnknownExpr(Contains)`).
-// HL7 CQL 1.5.3 Reference, Interval Operators, Contains: true when the point is in the interval, honoring open
-// ends; null when the point is null. `includes` with a point operand is the same operator. The larger example
-// measures use it to ask whether a medication supply covered a given day.
+// An interval that contains or includes a point (LANG-INTERVAL). HL7 CQL 1.5.3 Reference, Interval Operators,
+// Contains: true when the point is in the interval, honoring open ends; null when the point is null. `includes`
+// with a point operand is the same operator.
 
 define "ContainsPoint": Interval[1, 10] contains 5                                                  // true
 define "ContainsClosedEnd": Interval[1, 10] contains 10                                             // true

@@ -306,6 +306,7 @@ object ElmCodec {
 
       case "List"     => ListExpr(arrField(v, "element").map(loadExpr))
       case "Coalesce" => Coalesce(arrField(v, "operand").map(loadExpr))
+      case "Concatenate" => Concatenate(arrField(v, "operand").map(loadExpr))
       case "Interval" =>
         val iv = IntervalExpr(
           low = field(v, "low").map(loadExpr),
@@ -675,6 +676,8 @@ object ElmCodec {
       ujson.Obj("type" -> ujson.Str("List"), "element" -> ujson.Arr(elements.map(emitExpr): _*))
     case Coalesce(operands) =>
       ujson.Obj("type" -> ujson.Str("Coalesce"), "operand" -> ujson.Arr(operands.map(emitExpr): _*))
+    case Concatenate(operands) =>
+      ujson.Obj("type" -> ujson.Str("Concatenate"), "operand" -> ujson.Arr(operands.map(emitExpr): _*))
     case Round(operand, precision) =>
       val o = scala.collection.mutable.LinkedHashMap[String, ujson.Value](
         "type" -> ujson.Str("Round"), "operand" -> emitExpr(operand))

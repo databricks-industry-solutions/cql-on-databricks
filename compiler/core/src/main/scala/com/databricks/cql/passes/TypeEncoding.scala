@@ -173,7 +173,7 @@ object TypeEncoding {
       case AggregateFunction(op, src) => aggregateType(op, elementOf(go(src)))
       case _: Split              => ListType(StringType) // split a string -> List<String>
       // Upper and Lower return a String, and Length an Integer (LANG-STRING).
-      case _: Upper | _: Lower    => StringType
+      case _: Upper | _: Lower | _: Concatenate => StringType
       case _: Length              => IntegerType
       // List set operators yield a list whose element type unifies the two operands' elements.
       case Union(a, b)            => ListType(CqlType.join(elementOf(go(a)), elementOf(go(b))))

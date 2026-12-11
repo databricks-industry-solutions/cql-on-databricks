@@ -1119,6 +1119,8 @@ object SqlColumnLowering {
         Cast(Infix("div", Call("octet_length", Seq(Call("encode", Seq(go(o), str("UTF-16BE"))))), int(2)), "INT")
       case StartsWith(s, p) => Call("startswith", Seq(go(s), go(p))) // CQL Reference, String Operators, StartsWith
       case EndsWith(s, x)   => Call("endswith", Seq(go(s), go(x)))   // CQL Reference, String Operators, EndsWith
+      // CQL Reference, String Operators, Concatenate: null if any operand is null, as Spark `concat` is.
+      case Concatenate(os)  => Call("concat", os.map(go))
       case Indexer(list, ix) => Call("get", Seq(go(list), go(ix)))
       case In(point, iv) if isInterval(iv) =>
         val dm = ivIsDate(iv)

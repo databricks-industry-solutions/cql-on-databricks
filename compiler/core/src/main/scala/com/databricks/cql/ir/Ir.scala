@@ -501,6 +501,12 @@ final case class StartsWith(left: Expr, right: Expr) extends BinaryExpr {
 final case class EndsWith(left: Expr, right: Expr) extends BinaryExpr {
   val elmType = "EndsWith"; protected def rebuild(l: Expr, r: Expr) = EndsWith(l, r)
 }
+/** ELM `Concatenate` (LANG-STRING; CQL Reference, String Operators, Concatenate): the strings joined in order, null
+  * when any operand is null. `+` on strings translates to it directly; `&` translates to it over operands the
+  * translator wraps in `Coalesce(x, '')`, so a null operand reads as the empty string there. */
+final case class Concatenate(operands: Seq[Expr]) extends NaryExpr {
+  val elmType = "Concatenate"; protected def rebuild(os: Seq[Expr]) = Concatenate(os)
+}
 /** ELM `In` — list membership `element in list` (3VL: null element -> null). */
 final case class In(element: Expr, list: Expr) extends BinaryExpr {
   val elmType = "In"; def left = element; def right = list
