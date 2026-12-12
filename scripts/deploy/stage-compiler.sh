@@ -13,15 +13,15 @@ here="$(cd "$(dirname "$0")/../.." && pwd)"
 svc="$here/compiler/server"
 app="$svc/build/app"
 # The oversized PUBLIC jars bootstrap.py fetches from Maven — keep in sync with bootstrap.py MAVEN_JARS.
-OVERSIZED=(icu4j-77.1.jar spark-connect-client-jvm_2.13-4.1.2.jar scala-compiler-2.13.17.jar)
+# DEPLOY-RELEASE-ARTIFACTS — the compiler App comes from the release, which already leaves out the three oversized
+# public jars (the deploy fetches them, pinned: scripts/deploy/maven_jars.py). Nothing is built here.
+release="$here/build/release"
+python3 "$here/scripts/release/manifest.py" verify "$release" >/dev/null \
+  || { echo "!!! build/release/ is not a checked release; scripts/release/prepare.sh makes it"; exit 1; }
 
-echo "==> installDist (through mavenRepoUrl when set, else Maven Central)"
-( cd "$here" && ./gradlew :compiler:server:installDist )
-
-echo "==> assemble app source at $app (lib/ minus the 3 Maven-hosted jars)"
+echo "==> assemble app source at $app from the release (lib/ without the 3 Maven-hosted jars)"
 rm -rf "$app"; mkdir -p "$app/lib"
-cp "$svc"/build/install/compiler-app/lib/*.jar "$app/lib/"
-for j in "${OVERSIZED[@]}"; do rm -f "$app/lib/$j"; done
+cp "$release"/compiler-app/lib/*.jar "$app/lib/"
 cp "$svc/deploy/bootstrap.py"     "$app/bootstrap.py"
 cp "$svc/deploy/requirements.txt" "$app/requirements.txt"   # databricks-sdk for the volume read (SVC-PACKAGING)
 cp "$svc/deploy/app.yaml"         "$app/app.yaml"
@@ -45,13 +45,9 @@ fi
 # Stable for the life of a deployment: an App restart must not invalidate result tables, a new deploy must.
 # ONE repository now, so the compiler and this host always ship from the same commit -- there is no
 # longer a second SHA that can silently disagree with it.
-engine_sha=$(git -C "$here" rev-parse --short HEAD 2>/dev/null || echo "unknown")
-svc_sha=$(git -C "$here" rev-parse --short HEAD 2>/dev/null || echo "unknown")
-dirty=""
-if ! git -C "$here" diff --quiet HEAD -- compiler/server 2>/dev/null; then
-  dirty="-dirty$(date +%s)"
-fi
-compiler_version="engine-${engine_sha}+svc-${svc_sha}${dirty}"
+# The version the App reports is the release's (DEPLOY-RELEASE-ARTIFACTS): a tag's version, or the commit a source
+# build came from.
+compiler_version="$(python3 "$here/scripts/release/manifest.py" get "$release" compiler_version)"
 CQL_COMPILER_VERSION="$compiler_version" python3 -c 'import os,sys;p=sys.argv[1];s=open(p).read();open(p,"w").write(s.replace("__CQL_COMPILER_VERSION__",os.environ["CQL_COMPILER_VERSION"]))' "$app/app.yaml"
 echo "==> app.yaml CQL_COMPILER_VERSION=$compiler_version"
 
@@ -59,5 +55,5 @@ echo "==> app.yaml CQL_COMPILER_VERSION=$compiler_version"
 big=$(find "$app" -type f -size +10485760c) || true
 if [ -n "$big" ]; then echo "!!! oversized app-source file(s):"; echo "$big"; exit 1; fi
 
-echo "==> staged OK ($(ls "$app/lib" | wc -l | tr -d ' ') jars in app source; JRE + 3 jars fetched from the volume at startup)"
+echo "==> staged OK ($(ls "$app/lib" | wc -l | tr -d ' ') jars in app source; 3 jars read from the volume and Java from jdk4py at startup)"
 du -sh "$app"

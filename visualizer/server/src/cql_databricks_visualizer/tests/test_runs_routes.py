@@ -12,6 +12,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from cql_databricks.resolvers.environment_rows import environment_rows
 from cql_databricks.compiler.providers import DatasetRecipe, DurableIdentity, PipelinePlan
 from cql_databricks.data_bindings import ExecutedStatement
 from cql_databricks.result import durable
@@ -28,12 +29,8 @@ SCOPE = {"environment": "synthetic", "library": "Synthetic", "version": "1",
 
 
 #: CLIENT-ENVIRONMENT — the environments the caller can see: the default one, and another.
-ENVIRONMENT_TAGS = [
-    {"catalog": "synthetic_env", "tag": "cql_databricks_environment", "value": "synthetic", "comment": None},
-    {"catalog": "synthetic_env", "tag": "cql_databricks_environment_version", "value": "3", "comment": None},
-    {"catalog": "synthetic_env", "tag": "cql_databricks_environment_default", "value": "true", "comment": None},
-    {"catalog": "other_env", "tag": "cql_databricks_environment", "value": "other", "comment": None},
-    {"catalog": "other_env", "tag": "cql_databricks_environment_version", "value": "3", "comment": None}]
+ENVIRONMENT_TAGS = (environment_rows("synthetic", "synthetic_env", default=True)
+                    + environment_rows("other", "other_env"))
 
 
 @pytest.fixture

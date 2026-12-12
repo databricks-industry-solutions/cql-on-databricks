@@ -109,8 +109,20 @@ and [concepts.md](concepts.md#resolvers).
 
 ## Deploy
 
-One command deploys everything, and builds the default environment with the example measures and synthetic
-patients:
+**On your own, to try it.** One command, with no admin rights and no groups (`DEPLOY-INSTALLER`, `DEPLOY-SANDBOX`):
+
+```bash
+databricks auth login --host <workspace-url> --profile <name>   # once
+scripts/install.sh
+```
+
+It asks for your CLI profile, a catalog you own, a name for your sandbox and a serverless SQL warehouse, checks the
+workspace, and deploys a sandbox, a copy only you can use. It ends by running an example measure and printing the link to the Visualizer's welcome page.
+An agent runs `scripts/install.sh --yes --json` and asks you for any answer it lists as missing. If the workspace
+needs an admin first, the check says what to ask for.
+
+**For your organization.** A workspace admin fills `databricks.local.yml` from the template, groups included, and
+deploys for everyone:
 
 ```bash
 scripts/setup.sh
@@ -118,7 +130,7 @@ cp databricks.local.yml.example databricks.local.yml   # your workspace, catalog
 scripts/deploy/deploy.sh -t default
 ```
 
-The [deploy guide](deploy.md) lists what the first deploy needs and every setting.
+The [deploy guide](deploy.md) lists what each deploy needs, every setting, and how to uninstall.
 
 ## Develop locally
 

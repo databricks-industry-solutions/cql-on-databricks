@@ -139,6 +139,20 @@ def publish_workspace_skill(workspace, root: str, name: str, document: str) -> s
     return action
 
 
+def user_root(workspace) -> str:
+    """DEPLOY-SANDBOX — the deployer's own skills folder, which Genie Code loads for them alone."""
+    return f"/Users/{workspace.current_user.me().user_name}/.assistant/skills"
+
+
+def publish_own(workspace) -> None:
+    """DEPLOY-SANDBOX — every skill to the deployer's own skills folder, and nowhere else: no Unity Catalog skill and
+    no grant, since a sandbox has no Genie One connection and no other users."""
+    root = user_root(workspace)
+    workspace.workspace.mkdirs(root)
+    for name in PUBLISHED_SKILLS:
+        print(f"--> skill {name}: {root}/{name} {publish_workspace_skill(workspace, root, name, skill_document(name))}")
+
+
 def publish(workspace, *, schema: str, users_group: str, workspace_users_group: str) -> None:
     """Every skill, to both places, with its grants. Raises on any failure, which fails the deploy."""
     if schema.count(".") != 1 or not all(schema.split(".")):
@@ -161,14 +175,19 @@ def publish(workspace, *, schema: str, users_group: str, workspace_users_group: 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--schema", required=True, help="catalog.schema the UC skills are published in")
-    parser.add_argument("--users-group", required=True, help="the account group that reads the UC skills")
-    parser.add_argument("--workspace-users-group", required=True,
+    parser.add_argument("--audience", choices=("sandbox", "shared"), default="shared", help="DEPLOY-SANDBOX")
+    parser.add_argument("--schema", default="", help="catalog.schema the UC skills are published in")
+    parser.add_argument("--users-group", default="", help="the account group that reads the UC skills")
+    parser.add_argument("--workspace-users-group", default="",
                         help="the group that reads the workspace skills folder")
     args = parser.parse_args()
 
     from databricks.sdk import WorkspaceClient
 
+    if args.audience == "sandbox":
+        publish_own(WorkspaceClient())
+        print("==> published to your own skills folder; Genie Code loads them for you (DEPLOY-SANDBOX).")
+        return 0
     try:
         publish(WorkspaceClient(), schema=args.schema, users_group=args.users_group,
                 workspace_users_group=args.workspace_users_group)

@@ -7,21 +7,18 @@ import unittest
 import warnings
 
 from cql_databricks.resolvers import environment
-from cql_databricks.resolvers.environment import (DEFAULT_TAG, NAME_TAG, VERSION_TAG, EnvironmentCache,
-                                                   EnvironmentLookupError, EnvironmentResolver,
-                                                   UngovernedEnvironmentWarning, discover_environments)
+from cql_databricks.resolvers.environment import (TAGS, EnvironmentCache, EnvironmentLookupError,
+                                                   EnvironmentResolver, UngovernedEnvironmentWarning,
+                                                   discover_environments)
+from cql_databricks.resolvers.environment_rows import environment_rows
 
-GOVERNED = [{"tag_key": tag} for tag in (NAME_TAG, VERSION_TAG, DEFAULT_TAG)]
+GOVERNED = [{"tag_key": tag} for tag in TAGS]
 
 
 def _tags(*environments: tuple[str, str, bool]) -> list[dict]:
-    rows = []
-    for name, catalog, default in environments:
-        rows += [{"catalog": catalog, "tag": NAME_TAG, "value": name, "comment": None},
-                 {"catalog": catalog, "tag": VERSION_TAG, "value": "3", "comment": None}]
-        if default:
-            rows.append({"catalog": catalog, "tag": DEFAULT_TAG, "value": "true", "comment": None})
-    return rows
+    """The discovery rows of each environment, tagged on its catalog's schemas as the deploy tags them."""
+    return [row for name, catalog, default in environments
+            for row in environment_rows(name, catalog, default=default)]
 
 
 class _Catalogs:
@@ -62,28 +59,28 @@ class EnvironmentCacheTest(_Checked):
         """CLIENT-ENVIRONMENT-CACHE — each call builds a new resolver, as an App's tool calls do; one query in all."""
         cache, run = EnvironmentCache(), _Catalogs(("example", "example_cat", True))
         for _ in range(3):
-            self.assertEqual(cache.resolver("a@example.com", run).default().catalog, "example_cat")
+            self.assertEqual(cache.resolver("a@example.com", run).default().catalogs(), ("example_cat",))
         self.assertEqual(run.reads, 1)
 
     def test_callers_never_share_a_list(self):
-        """CLIENT-ENVIRONMENT-CACHE — Unity Catalog shows each caller their own catalogs."""
+        """CLIENT-ENVIRONMENT-CACHE — Unity Catalog shows each caller their own objects."""
         cache = EnvironmentCache()
         a, b = _Catalogs(("team", "a_cat", True)), _Catalogs(("team", "b_cat", True))
-        self.assertEqual(cache.resolver("a", a).get("team").catalog, "a_cat")
-        self.assertEqual(cache.resolver("b", b).get("team").catalog, "b_cat")
-        self.assertEqual(cache.resolver("a", a).get("team").catalog, "a_cat")
+        self.assertEqual(cache.resolver("a", a).get("team").catalogs(), ("a_cat",))
+        self.assertEqual(cache.resolver("b", b).get("team").catalogs(), ("b_cat",))
+        self.assertEqual(cache.resolver("a", a).get("team").catalogs(), ("a_cat",))
         self.assertEqual((a.reads, b.reads), (1, 1))
 
     def test_a_list_older_than_its_max_age_is_found_again(self):
-        """CLIENT-ENVIRONMENT-CACHE — a catalog retagged while the old one still exists is seen after max_age."""
+        """CLIENT-ENVIRONMENT-CACHE — an object retagged while the old one still exists is seen after max_age."""
         clock = _Clock()
         cache, run = EnvironmentCache(max_age=300, clock=clock), _Catalogs(("example", "old_cat", True))
-        self.assertEqual(cache.resolver("a", run).default().catalog, "old_cat")
+        self.assertEqual(cache.resolver("a", run).default().catalogs(), ("old_cat",))
         run.rows = _tags(("example", "new_cat", True))
         clock.now = 299
-        self.assertEqual(cache.resolver("a", run).default().catalog, "old_cat")
+        self.assertEqual(cache.resolver("a", run).default().catalogs(), ("old_cat",))
         clock.now = 300
-        self.assertEqual(cache.resolver("a", run).default().catalog, "new_cat")
+        self.assertEqual(cache.resolver("a", run).default().catalogs(), ("new_cat",))
         self.assertEqual(run.reads, 2)
 
     def test_a_name_not_held_is_looked_up_again_once_before_it_fails(self):
@@ -92,7 +89,7 @@ class EnvironmentCacheTest(_Checked):
         cache, run = EnvironmentCache(), _Catalogs(("example", "example_cat", True))
         cache.resolver("a", run).environments()
         run.rows = _tags(("example", "example_cat", True), ("fresh", "fresh_cat", False))
-        self.assertEqual(cache.resolver("a", run).get("fresh").catalog, "fresh_cat")
+        self.assertEqual(cache.resolver("a", run).get("fresh").catalogs(), ("fresh_cat",))
         self.assertEqual(run.reads, 2)
         with self.assertRaisesRegex(EnvironmentLookupError, "no environment named 'gone'.*example, fresh"):
             cache.resolver("a", run).get("gone")
@@ -103,11 +100,11 @@ class EnvironmentCacheTest(_Checked):
         cache, run = EnvironmentCache(), _Catalogs(("one", "one_cat", False), ("two", "two_cat", False))
         cache.resolver("a", run).environments()
         run.rows = _tags(("one", "one_cat", False), ("two", "two_cat", True))
-        self.assertEqual(cache.resolver("a", run).default().catalog, "two_cat")
+        self.assertEqual(cache.resolver("a", run).default().catalogs(), ("two_cat",))
         self.assertEqual(run.reads, 2)
         run.rows = _tags(("one", "one_cat", True), ("two", "two_cat", True))
         cache.drop("a")
-        with self.assertRaisesRegex(EnvironmentLookupError, "2 catalogs are tagged"):
+        with self.assertRaisesRegex(EnvironmentLookupError, "2 environments are tagged"):
             cache.resolver("a", run).default()
 
     def test_a_resolver_with_no_cache_never_looks_again(self):

@@ -1,6 +1,6 @@
-"""APP-TOUR — the workspace URL the SPA links workspace objects against.
+"""APP-WELCOME — the workspace URL the SPA links workspace objects against.
 
-Its consumer is the Product Tour's link to the published example notebooks
+Its consumer is the welcome page's links to the published example notebooks
 (`SVC-EXAMPLE-NOTEBOOKS`). The App is served from a different origin than the workspace, so a wrong
 answer here is a link into someone else's workspace — which is why "no host" raises rather than
 returning something plausible.

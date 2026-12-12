@@ -15,8 +15,8 @@ can check. The Visualizer, formerly the Designer, opens and runs what a link nam
 
 ## An environment brings the parts together
 
-This is unchanged (`DEC-ENVIRONMENT`). An environment is a tagged catalog with standard schemas: `data`,
-`knowledge` (libraries, measures and value sets), `results` and `draft_results`. A run that names no environment
+This is unchanged (`DEC-ENVIRONMENT`). An environment is the objects tagged with its name, each with a role: data,
+knowledge (libraries, measures and value sets), official results and draft results. A run that names no environment
 uses the default one. A run that doesn't use an environment gets each of these through a resolver it is given
 ([concepts](../concepts.md#resolvers)).
 
@@ -26,7 +26,7 @@ The `knowledge` tables stay the only copy of the CQL that runs. Pages can't repl
 
 | A run needs | The `knowledge` tables | Pages |
 |---|---|---|
-| A copy per environment, so PROD and UAT can hold different versions | One `knowledge` schema per catalog | Account-wide, organized by domain |
+| A copy per environment, so PROD and UAT can hold different versions | One set of knowledge tables per environment | Account-wide, organized by domain |
 | An exact name and version, for the library and each include | Rows | No version history |
 | A grant boundary on who changes PROD's knowledge | The schema's grants | Access comes from the domain. By default every account user may publish |
 | Official results that match the libraries they came from | The library is a row in the same catalog | A Page can change at any time |

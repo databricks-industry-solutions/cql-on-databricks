@@ -58,7 +58,7 @@ class KnowledgeLibraryProvider(LibraryProvider):
         return self._resolver.corpus()
 
     def _where(self) -> str:
-        return f"{self._resolver.catalog}.knowledge" if self._resolver else "unknown"
+        return self._resolver.identity() if self._resolver else "unknown"
 
     def resolve(self, ref: LibraryRef) -> LibrarySource:
         corpus = self._corpus()

@@ -24,7 +24,7 @@ reaches either of them.
 | `conformance` | The conformance suite: upstream operator tests, differentials against the reference engine, the measure corpus |
 | `cqf` | A wrapper over the CQF reference engine, used by the conformance suite |
 
-The client ships Data Bindings, which find data sources, value sets and libraries by Unity Catalog tag, and
+The client ships Data Bindings, which read an environment's libraries and measures where its tags put them, and
 durable calculations (`cql_databricks.result`).
 See the [Data Bindings README](client/src/cql_databricks/data_bindings/README.md).
 

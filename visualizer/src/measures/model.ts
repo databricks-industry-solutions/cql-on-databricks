@@ -59,7 +59,7 @@ export const MEASURE_UTILITY: { id: MeasureView; label: string }[] = [];
 
 /** APP-DEFAULT-EXAMPLE — the bundled example artifact every feature demonstrates on: the Example
  *  Condition measure when present (the reviewed landing example), else the first measure, else the first
- *  definition. Shared by the workspace landing, the Scheduling screen, and the Product Tour so they all
+ *  definition. Shared by the workspace landing and the welcome page so they all
  *  point at the same concrete, offline-capable example. */
 export function defaultExampleId(defs: Definition[]): string {
   const example = defs.find((d) => /example/i.test(d.name));
@@ -463,36 +463,17 @@ export function savePanes(p: PaneState) {
   try { localStorage.setItem(PANES_KEY, JSON.stringify(p)); } catch { /* quota / private mode */ }
 }
 
-// ── Product Tour (APP-TOUR) ────────────────────────────────────────────────────────────────────
+// ── Welcome (APP-WELCOME) ───────────────────────────────────────────────────────────────────────
 // A deep-link into the workspace opened on the default example (APP-DEFAULT-EXAMPLE) at a given
-// lens/mode. The Tour's "Show me" links carry one of these (or a `module` for aspirational surfaces).
+// lens/mode. A welcome step's "Explore now" carries one of these, or a published notebook.
 export interface ExampleTarget { lens: MeasureView; mode: ExecMode; }
 export interface DeepLink { openId?: string; lens?: MeasureView; mode?: ExecMode; }
 
-export interface TourFeature {
-  id: string;
-  eyebrow: string;
-  title: string;
-  dek: string;
-  chips?: string[];
-  /** What the pillar is FOR, as a short list under the dek — a title and one or two sentences each.
-   *  For a pillar whose substance is its uses rather than a screen (the clinical decision layer). */
-  applications?: { title: string; body: string }[];
-  /** "Show me" opens the default example at this lens/mode… */
-  example?: ExampleTarget;
-  /** …or switches to another module (aspirational surfaces)… */
-  module?: TopModuleId;
-  /** …or opens an object in the Databricks WORKSPACE this deployment belongs to — the published
-   *  example notebooks (`SVC-EXAMPLE-NOTEBOOKS`), which are a product artifact rather than a screen.
-   *  The workspace is a different host from the App, so the URL is composed from the host the BFF
-   *  reports (`workspaceObjectUrl`); the path alone is stated whether or not that host resolved. */
-  workspacePath?: string;
-}
-
-/** SVC-EXAMPLE-NOTEBOOKS / SVC-EXAMPLE-INDEX — where every deploy publishes the runnable notebooks, and
- *  the index page that is the folder's front door. Mirrored by `scripts/deploy/publish-examples.sh` (which
- *  writes them); this is the second statement of the same address, and it is the one the product links to. */
-export const EXAMPLES_PATH = "/Shared/cql_databricks/examples/00_start_here";
+/** SVC-EXAMPLE-NOTEBOOKS / SVC-EXAMPLE-INDEX — where every deploy publishes the runnable notebooks. Mirrored by
+ *  `scripts/deploy/publish-examples.sh`, which writes them; this is the address the product links to. */
+export const NOTEBOOKS_PATH = "/Shared/cql_databricks/examples";
+/** The index page that is the notebooks folder's front door. */
+export const EXAMPLES_PATH = `${NOTEBOOKS_PATH}/00_start_here`;
 
 /** The browser URL of a workspace object — `https://<host>/#workspace<path>`. The host comes from the
  *  BFF (`GET /api/workspace-host`) because a Databricks App is served from `*.databricksapps.com`,
@@ -501,52 +482,72 @@ export function workspaceObjectUrl(host: string, path: string): string {
   return `${host.replace(/\/+$/, "")}/#workspace${path}`;
 }
 
-// The tour is GENERATED from this registry (APP-TOUR: kept updated) — add a feature here and it
-// appears in the tour, deep-linking into the real product rather than a hand-maintained snapshot.
-//
-// ONE SECTION PER PILLAR. The page sells CQL_DATABRICKS, not the Visualizer: each section is a
-// theme of the product rather than a feature of a screen (`SEC-GOVERNANCE` + `SEC-OBO`, `APP-ANALYTICS`,
-// the clinical decision layer). Mapping (Data Readiness) and Sharing are not part of it (VISUALIZER-ONE-MODULE). Each topic from the
-// per-pane cards — narrative, figures, inspector, nav — is a sentence or a chip inside the pillar
-// it belongs to: eleven cards about one module could not say what the product IS, but a cohesive theme can.
-export const TOUR_FEATURES: TourFeature[] = [
+/** One way out of a welcome step into the product: the example measure at a lens and mode, or a published
+ *  notebook in the workspace (a different origin, so it opens in a new tab once the host is known). */
+export type WelcomeExplore =
+  | { label: string; example: ExampleTarget }
+  | { label: string; notebook: string };
+
+export interface WelcomeStep {
+  id: string;
+  /** The step's tab label: two or three words. */
+  tab: string;
+  eyebrow: string;
+  title: string;
+  dek: string;
+  /** The figure file name under `src/welcome/figures/`, its alt text and its caption. */
+  figure: { file: string; alt: string; caption: string };
+  /** The first action is the primary "Explore now". */
+  explore: WelcomeExplore[];
+}
+
+// APP-WELCOME — the welcome page walks through the launch story one step at a time, in its words: what CQL is,
+// the three scenarios, and how it runs. Every step ends in a real place in the product. Nothing here describes a
+// capability the product does not have today.
+export const WELCOME_STEPS: WelcomeStep[] = [
   {
-    id: "analytics", eyebrow: "Into the analytical world", title: "Your analytics stack is now your measurement stack.",
-    dek: "Every CQL engine ends at the report; analytics is where the CQL world stops. Results from CQL on Databricks are ordinary governed tables, so everything downstream is native — dashboards, alerts, pipelines, a plain-English question answered from CQL logic by someone who will never open CQL on Databricks. The measure stops being a quarterly report and becomes a metric anyone can ask.",
-    chips: ["AI/BI dashboards", "cql() in a notebook", "Genie One", "Alerts & pipelines", "OpenSharing"],
-    workspacePath: EXAMPLES_PATH,
+    id: "cql", tab: "What CQL is", eyebrow: "Clinical Quality Language",
+    title: "Clinical rules people can read and computers can run.",
+    dek: "CQL is the HL7 standard language that CMS, NCQA, the CDC and WHO use to publish clinical logic. A clinician can read a CQL rule and tell you whether it is right. CQL on Databricks compiles it to Spark and evaluates every patient at once, in your own workspace.",
+    figure: { file: "cql-example.svg", alt: "A CQL library with one define that checks for an HbA1c result over 9%",
+              caption: "A CQL rule that finds patients with an HbA1c result over 9% in the measurement period." },
+    explore: [{ label: "Read the example measure", example: { lens: "define", mode: "static" } },
+              { label: "Learn the language", notebook: `${NOTEBOOKS_PATH}/02_cql_language_tour` }],
   },
   {
-    id: "living-doc", eyebrow: "Computable knowledge, as intended", title: "Translation drift ends here.",
-    dek: "A specification hand-ported to another language on another platform starts diverging the day the port is made, while the clinician who wrote the intent can't read the port to verify it. CQL on Databricks executes natively; it renders, computes and explains it, the way HL7 meant it to be used.",
-    chips: ["No hand-ported logic", "Prose bound to the logic", "Attrition per criterion", "Ask a define what it returned"],
-    example: { lens: "define", mode: "static" },
+    id: "quality", tab: "Quality management", eyebrow: "Quality management",
+    title: "Watch the rate all year, not once a year.",
+    dek: "The measure you report can run every night over the whole population. The run already knows which part of the measure each member fails, so the rate and the outreach list come from one run, and care teams work from the same definition the plan reports.",
+    figure: { file: "rate-all-year.svg", alt: "A measure rate tracked month by month against its target",
+              caption: "A continuously refreshed dQM rate." },
+    explore: [{ label: "Trace a count to one patient", example: { lens: "define", mode: "deck" } },
+              { label: "Run a measure in a notebook", notebook: `${NOTEBOOKS_PATH}/07_quality_measurement` }],
   },
   {
-    id: "trust", eyebrow: "Faithful representation and execution", title: "Numbers you recognize, verify, and trust.",
-    dek: "Click a population count and descend to one member — which criterion placed them, said in plain language. Run against golden results and get a receipt rather than a green tick: per-population tallies, the mismatches, the match rate. Every result carries what produced it, at an address you can reproduce quarters later. This is where number disputes end.",
-    chips: ["Trace individual patients", "Conformance validation", "Population distributions"],
-    example: { lens: "define", mode: "deck" },
+    id: "models", tab: "Open medical models", eyebrow: "Open medical models",
+    title: "Share a model with the definitions of its inputs.",
+    dek: "When one organization shares a model with another, the consumer rebuilds each input in its own system, and each rebuild drifts a little. The model still returns a score, but its accuracy is compromised. Define each feature in CQL and share it with the weights.",
+    figure: { file: "open-medical-models-population.svg",
+              alt: "Two counts of the patients who get outreach, one per definition of ED visits",
+              caption: "The same 10,000 patients, scored twice by the same model. Only the definition of ED visits changed." },
+    explore: [{ label: "Build a cohort and a model", notebook: `${NOTEBOOKS_PATH}/08_clinical_research` }],
   },
   {
-    id: "governance", eyebrow: "Governance you already run", title: "Discoverable, traceable, and governed to the row.",
-    dek: "Clinical measurement runs on the most sensitive data an organization holds, and everything CQL on Databricks produces is an ordinary Unity Catalog asset — so it inherits the governance you already operate rather than asking for one of its own. Measures, results and the data behind them are discoverable and tagged, which is the difference between people finding what exists and asking around for it. Lineage runs end to end: a reported figure traces back through every result table to the source relations that fed it, so an audit is a question you answer rather than a reconstruction. And access stays where it belongs — roles and attributes, governed tags, row filters and column masks over your most sensitive assets, enforced by the catalog itself. The compute runs in your own workspace as the signed-in user: no extract, no copy, nothing leaving your perimeter.",
-    chips: ["Discovery & tagging", "End-to-end lineage", "RBAC & ABAC policies", "Unity Catalog"],
+    id: "agents", tab: "Agents", eyebrow: "The agentic learning health system",
+    title: "A language agents can compute and people can check.",
+    dek: "In healthcare a person reviews what an agent writes before anyone acts on it. Plain language is ambiguous, and SQL was built to query tables, not to verify clinical intent. CQL is precise and readable, and each rule is a named definition that agents and people can find and reuse.",
+    figure: { file: "sql-vs-cql.svg", alt: "One rule written as AI-generated SQL beside the same rule in CQL",
+              caption: "The same rule written as AI-generated SQL and as CQL." },
+    explore: [{ label: "Write CQL in a notebook", notebook: `${NOTEBOOKS_PATH}/03_authoring_libraries` }],
   },
   {
-    id: "ontology", eyebrow: "Clinical Ontology", title: "One ontology behind every use of it.",
-    dek: "FHIR standardized how clinical data is shared. CQL on Databricks standardizes how clinical knowledge is shared, on a platform most organizations already operate. It adopts HL7's own architecture — narrative guideline, structured knowledge, executable logic — so a clinical definition belongs to the ontology rather than to whatever happens to consume it. The define that decides a measure's numerator is the same factor a predictive model uses and the same criterion a care team works from: measurement, prediction and care management speaking one vocabulary. Define a controlled reading once and everything downstream means the same thing by it.",
-    chips: ["Common data model", "Composable knowledge", "Clinical knowledge sharing"],
-  },
-  {
-    id: "decision-layer", eyebrow: "A clinical decision layer", title: "Deterministic clinical logic under every agent and analysis.",
-    dek: "Agents and models are probabilistic; the clinical definitions they act on shouldn't be. CQL on Databricks gives them a deterministic decision layer: the same trusted definition, evaluated the same way every time, so an agent's answer, a model's feature and a quality report all rest on logic a clinician can read and check. It runs continuously across your clinical workflows, not once a quarter at the end of them.",
-    applications: [
-      { title: "Predictive analytics on agreed definitions.", body: "Build models on the clinical definitions your organization has already agreed on. Each CQL define becomes a predictor with a known, citable meaning, so a model's inputs can be audited as easily as its outputs." },
-      { title: "Care gaps, found while they can still be closed.", body: "Find each patient's open gap from the same definition the measure reports on, with the evidence behind it, and act on it one patient at a time. Quality is reported continuously, so a gap shows up while there's still time to close it, not when it's counted at year end." },
-      { title: "High-risk members, defined precisely.", body: "Build care-management cohorts from exact clinical criteria: multiple chronic conditions, a recent inpatient stay, a gap in medication. Models rank the cohort by risk; CQL states why each member is in it." },
-      { title: "Payment integrity on transparent rules.", body: "Check services against clinical rules anyone can read: missing prerequisites, duplicates, care that doesn't match the record. Models flag the anomaly; CQL states which rule it broke." },
-    ],
+    id: "how", tab: "How it works", eyebrow: "How it works",
+    title: "It runs where your data already is.",
+    dek: "CQL on Databricks runs as the signed-in user. Results land as Delta tables in Unity Catalog under your grants, so lineage, tags, row filters and column masks apply. Use it from %%cql cells in notebooks, Lakeflow Jobs, and Genie or any MCP client. Then point a measure at your own data.",
+    figure: { file: "architecture.svg", alt: "Your tables flow through the compiler on Spark into governed result tables",
+              caption: "CQL on Databricks, from your tables to governed results." },
+    explore: [{ label: "Map your own data", notebook: `${NOTEBOOKS_PATH}/06_mapping_your_data` },
+              { label: "All the notebooks", notebook: EXAMPLES_PATH }],
   },
 ];
 

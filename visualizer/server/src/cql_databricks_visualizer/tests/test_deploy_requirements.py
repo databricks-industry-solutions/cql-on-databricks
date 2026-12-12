@@ -87,6 +87,10 @@ def _requirements_names(requirements: Path) -> set[str]:
     return names
 
 
+def _bundle_text() -> str:
+    return (_ROOT / "databricks.yml").read_text()
+
+
 @pytest.mark.parametrize("app", sorted(APPS))
 def test_every_base_dependency_is_deployed(app):
     requirements, pyprojects = APPS[app]
@@ -164,23 +168,30 @@ def test_no_wheel_version_is_hard_coded_in_this_repo():
 
 
 def test_the_bundle_makes_the_default_environments_schemas_and_their_grants():
-    """DEPLOY-DEFAULT-ENVIRONMENT, DEPLOY-APP-GRANTS, DATA-ENVIRONMENT-LAYOUT, RUN-CLIENT-DRAFT-RESULTS — every schema of
-    the layout is a bundle resource in uc_catalog with its comment; the users read data, knowledge and results and
-    create tables in draft_results; the Visualizer's principal reads knowledge; there is no store schema."""
+    """DEPLOY-DEFAULT-ENVIRONMENT, DEPLOY-APP-GRANTS, DATA-ENVIRONMENT-LAYOUT, RUN-CLIENT-DRAFT-RESULTS, DEPLOY-SANDBOX —
+    every schema of the layout is a bundle resource in uc_catalog, after schema_prefix, with its comment; the users
+    read data, knowledge and results and create tables in draft_results; no App principal is granted, since the Apps
+    read as the user; there is no store schema."""
     import yaml
     from shipped_sources.environment import SCHEMAS
 
     schemas = yaml.safe_load((_ROOT / "databricks.yml").read_text())["resources"]["schemas"]
     env = {r["name"]: r for key, r in schemas.items() if key.startswith("environment_")}
     assert {n: (r["catalog_name"], r["comment"]) for n, r in env.items()} == {
-        n: ("${var.uc_catalog}", c) for n, c in SCHEMAS.items()}
-    users, visualizer = "${var.app_users_group}", "${resources.apps.cql_databricks_visualizer.service_principal_client_id}"
+        "${var.schema_prefix}" + n: ("${var.uc_catalog}", c) for n, c in SCHEMAS.items()}
+    # DEPLOY-SANDBOX — the grants name environment_readers: app_users_group in a shared deploy, the deployer in a
+    # sandbox. The runtime schema takes the prefix too.
+    assert 'environment_readers:' in _bundle_text() and 'default: "${var.app_users_group}"' in _bundle_text()
+    assert 'default: "${var.schema_prefix}runtime"' in _bundle_text()
+    users = "${var.environment_readers}"
     grants = {n: {g["principal"]: g["privileges"] for g in r.get("grants", [])} for n, r in env.items()}
+    p = "${var.schema_prefix}"
     assert grants == {
-        "data": {users: ["USE_SCHEMA", "SELECT"]},
-        "knowledge": {users: ["USE_SCHEMA", "SELECT"], visualizer: ["USE_SCHEMA", "SELECT"]},
-        "results": {users: ["USE_SCHEMA", "SELECT"]},
-        "draft_results": {users: ["USE_SCHEMA", "CREATE_TABLE"]}}
+        p + "data": {users: ["USE_SCHEMA", "SELECT"]},
+        p + "knowledge": {users: ["USE_SCHEMA", "SELECT"]},
+        p + "results": {users: ["USE_SCHEMA", "SELECT"]},
+        p + "draft_results": {users: ["USE_SCHEMA", "CREATE_TABLE"]}}
+    assert "service_principal_client_id" not in str(env)
     # DATA-ENVIRONMENT-LAYOUT — the content as files: one `files` volume in data and in knowledge, read by the users.
     volumes = yaml.safe_load((_ROOT / "databricks.yml").read_text())["resources"]["volumes"]
     files = {r["schema_name"]: r for key, r in volumes.items() if key.startswith("environment_")}
@@ -215,15 +226,24 @@ def test_the_default_environment_and_its_maintenance_grant_ship_together():
     # cannot: the users' USE CATALOG and the maintenance principal's MANAGE on draft_results.
     assert ('"$here/scripts/deploy/provision-examples.py" --catalog "$_uc_catalog" --users-group "$users_group"'
             in deploy)
-    assert '--maintenance-principal "$_maintenance_principal"\n)' in deploy
+    assert '--maintenance-principal "$_maintenance_principal"\n  else' in deploy
+    # DEPLOY-SANDBOX — a sandbox fills its own prefixed environment and makes neither grant.
+    assert ('"$here/scripts/deploy/provision-examples.py" --catalog "$_uc_catalog" --audience sandbox \\\n'
+            '      --sandbox-name "$_sandbox_name"') in deploy
     provision = (_ROOT / "scripts" / "deploy" / "provision-examples.py").read_text()
     assert "import catalog_grant, fill, maintenance_grant" in provision and "default=True" in provision
     assert "build(" not in provision
-    # RUN-CLIENT-DRAFT-RESULTS — App identities never hold a catalog-wide data privilege, which draft_results would
-    # inherit: catalog-level USE_CATALOG only, and an earlier deploy's catalog-wide grants revoked.
+    # DEPLOY-APP-GRANTS, RUN-CLIENT-DRAFT-RESULTS — App identities never hold a catalog-wide data privilege, which the
+    # draft schema would inherit. Each Python App's principal gets USE CATALOG on uc_catalog in both kinds of deploy,
+    # since the Apps platform installs the client wheel from the runtime volume as it; the Visualizer's gets it on
+    # visualizer_catalog too in a shared deploy, for the run log. An earlier deploy's catalog-wide grants are revoked.
     app_grants = (_ROOT / "scripts" / "deploy" / "grant-app-access.sh").read_text()
-    assert "catalog_privs='[\"USE_CATALOG\"]'" in app_grants
-    assert "revoked_privs='[\"USE_SCHEMA\",\"SELECT\"]'" in app_grants and '\\"remove\\":$revoked_privs' in app_grants
+    loop = app_grants.split('for app in "$visualizer_app" "$agent_app"; do', 1)[1]
+    assert app_grants.count(" add '") == 2 and " remove '[\"USE_CATALOG\"]'" not in app_grants
+    assert loop.index('change CATALOG "$catalog" "$sp" add \'["USE_CATALOG"]\'') < loop.index('if [ "$audience"')
+    assert 'change CATALOG "$visualizer_catalog" "$sp" add \'["USE_CATALOG"]\'' in loop
+    assert '[ "$audience" = "shared" ] && [ "$app" = "$visualizer_app" ] && [ "$visualizer_catalog" != "$catalog" ]' in loop
+    assert 'change CATALOG "$catalog" "$sp" remove \'["USE_SCHEMA","SELECT"]\'' in loop
     # RUN-CLIENT-MIGRATION — Visualizer runs refuse to start without the runtime catalog (calculation_env.py).
     assert 'name: "CQL_RUNTIME_CATALOG"\n    value: "__CQL_RUNTIME_CATALOG__"' in descriptor
     assert "\n  catalogs:" not in bundle.split("\nresources:", 1)[1]
@@ -238,8 +258,10 @@ def _provision_run_log():
 
 
 def test_run_log_ddl_and_grants_ship_together():
-    """APP-RUN-LOG, DEC-RUN-LOG-LOCATION — one deploy step creates the tables, as the deployer; the bundle grants
-    their schema, and the step grants the catalog the bundle does not hold."""
+    """APP-RUN-LOG, DEC-RUN-LOG-LOCATION, DEPLOY-SANDBOX — the run log's schema is a bundle resource in both kinds of
+    deploy, after schema_prefix, with its whole grant list; one deploy step, in a shared deploy only, creates its
+    tables as the deployer and grants the readers USE CATALOG. A sandbox's schema stays empty."""
+    import yaml
     from cql_databricks_visualizer import run_log
     calls = []
 
@@ -250,28 +272,37 @@ def test_run_log_ddl_and_grants_ship_together():
                     for table, columns in ((run_log.RUNS, run_log.RUN_COLUMNS), (run_log.STEPS, run_log.STEP_COLUMNS))
                     for name, kind in columns]
         return []
-    _provision_run_log().provision(run, "synthetic_cat", "synthetic-sp", "synthetic-readers")
+    _provision_run_log().provision(run, "synthetic_cat", "synthetic-readers")
     assert calls[:2] == list(run_log.create_statements("synthetic_cat"))
-    grants = [sql for sql in calls if sql.startswith("GRANT")]
-    assert grants == ["GRANT USE CATALOG ON CATALOG `synthetic_cat` TO `synthetic-sp`",
-                      "GRANT USE CATALOG ON CATALOG `synthetic_cat` TO `synthetic-readers`"]
+    assert [sql for sql in calls if sql.startswith(("GRANT", "REVOKE", "CREATE SCHEMA"))] == [
+        "GRANT USE CATALOG ON CATALOG `synthetic_cat` TO `synthetic-readers`"]
 
+    schema = yaml.safe_load((_ROOT / "databricks.yml").read_text())["resources"]["schemas"][
+        "cql_databricks_visualizer_shared"]
+    assert (schema["catalog_name"], schema["name"]) == ("${var.visualizer_catalog}", "${var.schema_prefix}visualizer")
+    assert {g["principal"]: g["privileges"] for g in schema["grants"]} == {
+        "${resources.apps.cql_databricks_visualizer.service_principal_client_id}": ["USE_SCHEMA", "MODIFY"],
+        "${var.run_log_readers}": ["USE_SCHEMA", "SELECT"]}
     bundle = (_ROOT / "databricks.yml").read_text()
     deploy = (_ROOT / "scripts" / "deploy" / "deploy.sh").read_text()
-    assert "catalog_name: ${var.visualizer_catalog}\n      name: visualizer" in bundle
-    # Bundle keys are unique across resource types; `cql_databricks_visualizer` is the App (found by validate).
-    assert "    cql_databricks_visualizer_shared:\n      catalog_name: ${var.visualizer_catalog}" in bundle
-    shared = bundle.split("    cql_databricks_visualizer_shared:", 1)[1].split("\n\n", 1)[0]
-    assert ("- principal: ${resources.apps.cql_databricks_visualizer.service_principal_client_id}\n"
-            "          privileges: [USE_SCHEMA, MODIFY]") in shared
-    assert "- principal: ${var.run_log_readers_group}\n          privileges: [USE_SCHEMA, SELECT]" in shared
-    assert "run_log_readers_group:" in bundle and 'default: "${var.uc_catalog}"' in bundle
+    assert 'default: "${var.run_log_readers_group}"' in bundle and 'default: "${var.uc_catalog}"' in bundle
     assert "provision-run-log.py" in deploy and "run_log_readers_group is empty" in deploy
+    assert "for _v in environment_readers run_log_readers; do" in deploy
     assert deploy.index("bundle deploy -t") < deploy.index('"$here/scripts/deploy/provision-run-log.py"')
+    step = deploy.split('echo "==> [5.8]', 1)[1].split('echo "==> [6.7', 1)[0]
+    assert 'if [ "$_audience" = "shared" ]; then' in step and "sandbox: no run log" in step
     descriptor = (_VISUALIZER_ROOT / "deploy" / "app.yaml").read_text()
     stage = (_ROOT / "scripts" / "deploy" / "stage-app.sh").read_text()
     for placeholder in ("__CQL_VISUALIZER_CATALOG__", "__CQL_APP_VERSION__"):
         assert placeholder in descriptor and placeholder in stage
+    # DEPLOY-SANDBOX, SVC-CATALOG-LAYOUT — both Python Apps learn the deploy kind and the runtime schema.
+    agent = (_ROOT / "agent" / "server" / "deploy" / "app.yaml").read_text()
+    for name, placeholder, source in (("CQL_DATABRICKS_DEPLOYMENT", "__CQL_DATABRICKS_DEPLOYMENT__", "BUNDLE_VAR_audience"),
+                                      ("CQL_RUNTIME_SCHEMA", "__CQL_RUNTIME_SCHEMA__", "BUNDLE_VAR_uc_schema")):
+        for app in (descriptor, agent):
+            assert f'name: "{name}"\n    value: "{placeholder}"' in app
+        assert f'"{placeholder}": os.environ.get("{source}", "")' in stage
+        assert f"export {source}=" in deploy
     # The App never creates its own tables (DEC-RUN-LOG-LOCATION): no DDL runs outside the deploy step.
     assert "create_statements" not in (_VISUALIZER_ROOT / "src" / "cql_databricks_visualizer" / "routes" / "runs.py").read_text()
     assert "create_statements" not in (_VISUALIZER_ROOT / "src" / "cql_databricks_visualizer" / "calculation_env.py").read_text()
@@ -284,7 +315,7 @@ def test_a_run_log_table_that_drifted_from_its_definition_fails_the_deploy():
             return [{"table_name": "runs", "column_name": "run_id", "full_data_type": "string"}]
         return []
     with pytest.raises(RuntimeError, match="do not match their definition"):
-        _provision_run_log().provision(run, "synthetic_cat", "synthetic-sp", "synthetic-readers")
+        _provision_run_log().provision(run, "synthetic_cat", "synthetic-readers")
 
 
 def _run_log_tables(runs_columns):
@@ -334,10 +365,12 @@ def test_no_app_we_deploy_discovers_by_catalog_scope():
 
 
 def test_the_client_wheel_is_checked_under_python_311():
-    """SVC-PY311-SYNTAX — the Apps import the client wheel at startup, so staging parses its source under 3.11 too."""
-    stage = (_ROOT / "scripts" / "deploy" / "stage-app.sh").read_text()
-    assert 'PYTHONPYCACHEPREFIX="$(mktemp -d)" python3.11 -m compileall -q "$here/compiler/client/src/cql_databricks"' in stage
-    assert stage.index("compiler/client/src/cql_databricks") < stage.index("staged OK")
+    """SVC-PY311-SYNTAX, DEPLOY-RELEASE-ARTIFACTS — the Apps import the client wheel at startup, so the release build
+    parses its source under 3.11 too, with the Apps' own sources, before it writes the manifest."""
+    build = (_ROOT / "scripts" / "release" / "build.sh").read_text()
+    assert 'PYTHONPYCACHEPREFIX="$(mktemp -d)" python3.11 -m compileall -q "$here/compiler/client/src/cql_databricks"' in build
+    assert '"$here/visualizer/server/src" "$here/common/src"' in build
+    assert build.index("compiler/client/src/cql_databricks") < build.index("manifest.py\" write")
 
 
 def test_the_apps_that_use_the_compiler_are_created_one_after_the_other():

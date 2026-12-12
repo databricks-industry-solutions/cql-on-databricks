@@ -4,8 +4,8 @@
 (``scripts/deploy/provision-examples.py``). Nothing here reads the compiler's conformance corpus, which is a
 separate, independent copy.
 
-What it reads, and where each part lands in the environment in ``<catalog>``
-(``DATA-ENVIRONMENT-LAYOUT``, ``DEPLOY-DEFAULT-ENVIRONMENT``):
+What it reads, and where each part lands in the environment in ``<catalog>``, each schema named after the
+deploy's prefix (``DATA-ENVIRONMENT-LAYOUT``, ``DEPLOY-DEFAULT-ENVIRONMENT``, ``DEPLOY-SANDBOX``):
 
 - ``examples/measures/<Library>.cql`` — every CQL library, as a FHIR ``Library`` resource (the CQL as a
   ``text/cql`` attachment) in ``knowledge.library``.
@@ -110,7 +110,7 @@ def read_examples(examples: Path) -> ExampleContent:
     return ExampleContent(resources=libraries + measures, codes=codes, patients=patients)
 
 
-def import_example_measures(spark, *, catalog: str, examples: Path) -> dict[str, int]:
+def import_example_measures(spark, *, catalog: str, examples: Path, prefix: str = "") -> dict[str, int]:
     """CONTENT-EXAMPLE-PRELOAD, DEPLOY-DEFAULT-ENVIRONMENT — the example measures and their value sets into the
     knowledge tables of the environment in ``catalog``, checked as the import checks (``knowledge_tables``). Returns
     row counts."""
@@ -118,19 +118,21 @@ def import_example_measures(spark, *, catalog: str, examples: Path) -> dict[str,
 
     content = read_examples(examples)
     return dict(load_knowledge(spark, content.resources, codes=content.codes, catalog=catalog,
-                               source=SOURCE_PACKAGE, lineage=SOURCE_LINEAGE))
+                               source=SOURCE_PACKAGE, lineage=SOURCE_LINEAGE, prefix=prefix))
 
 
-def load_examples(spark, *, catalog: str, examples: Path, valid_from: str, valid_to: str) -> dict[str, int]:
+def load_examples(spark, *, catalog: str, examples: Path, valid_from: str, valid_to: str,
+                  prefix: str = "") -> dict[str, int]:
     """Write ``examples/`` into the environment in ``catalog`` (see the module docstring): its knowledge and its
     patients' data tables. Returns row counts."""
     from .population import land
 
     content = read_examples(examples)
-    counts = import_example_measures(spark, catalog=catalog, examples=examples)
+    counts = import_example_measures(spark, catalog=catalog, examples=examples, prefix=prefix)
     raw = {fhir_type: spark.createDataFrame([(line,) for line in lines], "value STRING")
            for fhir_type, lines in content.patients.items()}
-    counts.update(land(spark, catalog=catalog, raw_by_type=raw, valid_from=valid_from, valid_to=valid_to))
+    counts.update(land(spark, catalog=catalog, raw_by_type=raw, valid_from=valid_from, valid_to=valid_to,
+                       prefix=prefix))
     return counts
 
 
@@ -188,12 +190,12 @@ def _listed(files, folder: str) -> list[str]:
     return found
 
 
-def publish_example_files(files, *, catalog: str, examples: Path) -> dict[str, int]:
-    """DEPLOY-DEFAULT-ENVIRONMENT — write ``examples/`` into the ``files`` volume of ``catalog``'s ``data`` and
-    ``knowledge`` schemas. Returns file counts by schema."""
+def publish_example_files(files, *, catalog: str, examples: Path, prefix: str = "") -> dict[str, int]:
+    """DEPLOY-DEFAULT-ENVIRONMENT — write ``examples/`` into the ``files`` volume of ``catalog``'s data and knowledge
+    schemas, each named after ``prefix``. Returns file counts by schema."""
     counts = {}
     for schema, contents in volume_files(examples).items():
-        done = sync_volume(files, f"/Volumes/{catalog}/{schema}/{FILES_VOLUME}", contents)
+        done = sync_volume(files, f"/Volumes/{catalog}/{prefix}{schema}/{FILES_VOLUME}", contents)
         log.info("%s/%s: %d files written, %d removed", schema, FILES_VOLUME, done["written"], done["deleted"])
         counts[f"{schema}_files"] = done["written"]
     return counts

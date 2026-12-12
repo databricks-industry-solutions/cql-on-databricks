@@ -2,81 +2,73 @@
 // (VISUALIZER-ONE-MODULE). Settings is removed by VISUALIZER-ONE-MODULE.
 // APP-URL-ROUTING — every path renders the one module; the workspace owns its own query state.
 //
-// VISUALIZER-TOP-BAR — this frame owns the chrome every screen shares: the theme and the tour.
+// VISUALIZER-TOP-BAR — this frame owns the chrome every screen shares: the theme and the welcome page.
 // Each screen renders ONE `TopBar` from the `chrome` bundle it is handed, so the bar
 // exists once in the codebase. This avoids duplicating theme state across multiple screens that
 // would need resetting whenever the reader switched module.
 
-import { useCallback, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { MeasureWorkspace } from "./measures/MeasureWorkspace.tsx";
 import type { TopBarChrome } from "./measures/TopBar.tsx";
-import { ProductTour } from "./tour/ProductTour.tsx";
+import { Welcome } from "./welcome/Welcome.tsx";
 import {
   loadTheme, pathForModule, saveTheme,
-  type DeepLink, type ExampleTarget, type ThemeChoice, type TopModuleId,
+  type DeepLink, type ExampleTarget, type ThemeChoice,
 } from "./measures/model.ts";
 
-const TOUR_SEEN_KEY = "dha.tourSeen";
+/** APP-WELCOME — set once the reader has closed the welcome page, so first run shows it and later runs do not. */
+export const WELCOME_SEEN_KEY = "cql.welcomeSeen";
+/** APP-WELCOME, DEPLOY-FIRST-RUN — the path an install links to; it always opens the welcome page. */
+export const WELCOME_PATH = "/welcome";
+
+function welcomeSeen(): boolean {
+  try { return Boolean(localStorage.getItem(WELCOME_SEEN_KEY)); } catch { return true; }
+}
 
 export function Root() {
   const navigate = useNavigate();
+  const atWelcome = useLocation().pathname === WELCOME_PATH;
 
-  // APP-TOUR — a "Show me" deep-links into the workspace; a normal module switch clears it.
+  // APP-WELCOME — an "Explore now" deep-links into the workspace.
   const [deepLink, setDeepLink] = useState<DeepLink | null>(null);
-  // Tour overlay — shown on first run, re-openable from the bar's tour button (APP-TOUR).
-  const [tourOverlay, setTourOverlay] = useState(() => {
-    try { return !localStorage.getItem(TOUR_SEEN_KEY); } catch { return false; }
-  });
+  // Shown on first run and at /welcome, and re-openable from the bar's welcome button (APP-WELCOME).
+  const [welcomeOpen, setWelcomeOpen] = useState(() => atWelcome || !welcomeSeen());
+  useEffect(() => { if (atWelcome) setWelcomeOpen(true); }, [atWelcome]);
   // VISUALIZER-TOP-BAR — appearance has ONE owner and one store, and survives a module switch and a reload.
   const [theme, setTheme] = useState<ThemeChoice>(loadTheme);
   const changeTheme = useCallback((t: ThemeChoice) => { setTheme(t); saveTheme(t); }, []);
 
-  const dismissOverlay = useCallback(() => {
-    setTourOverlay(false);
-    try { localStorage.setItem(TOUR_SEEN_KEY, "1"); } catch { /* ignore */ }
-  }, []);
-
-  // APP-TOUR — A MODULE SWITCH TAKES THE OVERLAY DOWN WITH IT. The tour is `position: fixed; inset: 0`
-  // at `z-index: 200`, so a navigation that leaves it standing lands the reader on a screen they cannot
-  // see: any tour action that switches module underneath the overlay would read as a dead button.
-  // This rule keeps the overlay state in sync with the module.
-  //
-  // Dismissing here rather than in `ProductTour` keeps ONE rule with one owner: this frame owns the
-  // overlay, so every way out of it ends in the same call.
-  const switchModule = useCallback((id: TopModuleId) => {
-    setDeepLink(null);
-    dismissOverlay();
-    navigate(pathForModule(id));
-  }, [navigate, dismissOverlay]);
+  // APP-WELCOME — every way out of the page ends here: it is marked seen, and /welcome gives way to the workspace's
+  // own path, so a reload does not reopen it.
+  const closeWelcome = useCallback(() => {
+    setWelcomeOpen(false);
+    try { localStorage.setItem(WELCOME_SEEN_KEY, "1"); } catch { /* ignore */ }
+    if (atWelcome) navigate(pathForModule("measures"), { replace: true });
+  }, [atWelcome, navigate]);
 
   const openExample = useCallback((t: ExampleTarget) => {
     setDeepLink({ lens: t.lens, mode: t.mode });
-    navigate("/measures");
-    dismissOverlay();
-  }, [navigate, dismissOverlay]);
+    closeWelcome();
+    navigate(pathForModule("measures"));
+  }, [navigate, closeWelcome]);
 
-  const toggleTour = useCallback(() => {
-    setTourOverlay((v) => !v);
-  }, []);
+  const toggleWelcome = useCallback(() => {
+    if (welcomeOpen) closeWelcome(); else setWelcomeOpen(true);
+  }, [welcomeOpen, closeWelcome]);
 
   /** The chrome bundle for a screen — the bar's invariants. */
   const chrome: TopBarChrome = {
-    onToggleTour: toggleTour,
-    tourOpen: tourOverlay,
+    onToggleWelcome: toggleWelcome,
+    welcomeOpen,
     theme,
     onThemeChange: changeTheme,
   };
 
-  // VISUALIZER-ONE-MODULE — one module; every URL lands on it.
-  const baseScreen = <MeasureWorkspace chrome={chrome} deepLink={deepLink ?? undefined} />;
-
   return (
     <>
-      {baseScreen}
-      {tourOverlay && (
-        <ProductTour onSwitchModule={switchModule} onOpenExample={openExample} onClose={dismissOverlay} />
-      )}
+      <MeasureWorkspace chrome={chrome} deepLink={deepLink ?? undefined} />
+      {welcomeOpen && <Welcome onOpenExample={openExample} onClose={closeWelcome} />}
     </>
   );
 }

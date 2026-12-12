@@ -53,8 +53,10 @@ def test_each_environment_tag_is_governed_with_its_values():
     workspace = Workspace()
     policies.provision(workspace, [])
     assert {p.tag_key: [v.name for v in p.values] for p in workspace.created} == {
-        "cql_databricks_environment": [], "cql_databricks_environment_version": ["3"],
+        "cql_databricks_environment": [], "cql_databricks_role": ["data", "knowledge", "draft", "official"],
         "cql_databricks_environment_default": ["true"]}
+    # The policy an earlier release made for the layout version is left in place: another deploy may use it.
+    assert "cql_databricks_environment_version" not in policies.POLICIES
 
 
 def test_the_deployer_and_each_admin_may_assign_them():
@@ -111,18 +113,19 @@ def test_admins_is_a_list_and_empty_by_default():
         policies.admins_of({"admins": {"value": "a@synthetic.example"}})
 
 
-def test_the_deploy_governs_the_tags_before_it_tags_a_catalog():
+def test_the_deploy_governs_the_tags_before_it_tags_a_schema():
     deploy = (_ROOT / "scripts/deploy/deploy.sh").read_text()
     bundle = (_ROOT / "databricks.yml").read_text()
     assert "content: bash ./scripts/deploy/environment-tag-policies.sh" in bundle
     assert deploy.index('"$here/scripts/deploy/environment-tag-policies.sh"') < deploy.index("provision-examples.py\"")
 
 
-def test_governing_the_tags_can_be_turned_off_with_a_warning():
-    """An account at its tag-policy limit turns governance off; the deploy says the tags are not governed."""
+def test_a_shared_deploy_always_governs_the_tags_and_a_sandbox_never_does():
+    """DEPLOY-SANDBOX: governance cannot be turned off in a shared deploy, whose Apps refuse ungoverned tags."""
     import yaml
     deploy = (_ROOT / "scripts/deploy/deploy.sh").read_text()
     variables = yaml.safe_load((_ROOT / "databricks.yml").read_text())["variables"]
-    assert variables["govern_environment_tags"]["default"] is True
-    assert "the environment tags are NOT governed" in deploy
-    assert deploy.index("govern_environment_tags must be true or false") > deploy.index("environment-tag-policies.sh")
+    assert "govern_environment_tags" not in variables and "govern_environment_tags" not in deploy
+    step = deploy.split('echo "==> [7.9]', 1)[1].split('echo "==> [8]', 1)[0]
+    assert 'if [ "$_audience" = "shared" ]; then' in step
+    assert "a sandbox makes no tag policy" in step

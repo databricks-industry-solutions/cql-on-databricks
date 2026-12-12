@@ -299,9 +299,10 @@ def test_search_lists_completed_results_in_the_destination():
 def test_an_environment_builds_its_result_resolvers_as_overlays_of_one_schema_each():
     """CLIENT-ENVIRONMENT-RESOLVER, RUN-CLIENT-DRAFT-RESULTS, RUN-CLIENT-REQUEST-REOPEN: the caller's own results over
     the official ones, a store writing draft_results or results, and the reader each address reopens through."""
-    from cql_databricks.resolvers.environment import Environment, EnvironmentResolver
+    from cql_databricks.resolvers.environment import EnvironmentResolver
+    from cql_databricks.resolvers.environment_rows import standard_environment
 
-    env = Environment(name="synthetic-population", catalog="env", version="3")
+    env = standard_environment("synthetic-population", "env")
     environments = EnvironmentResolver(Catalog())
 
     def layers(resolver):

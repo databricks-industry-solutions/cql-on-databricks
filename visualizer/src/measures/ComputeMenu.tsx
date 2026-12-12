@@ -36,13 +36,14 @@ export interface ExecStatus {
 export const REFRESH_BLURB =
   "Recompute every define from the current data, as you: the figures come from the data you can read.";
 
-/** DOC-ENVIRONMENT-PICKER — every environment the pill can select is live: a tagged catalog the user can see. */
+/** DOC-ENVIRONMENT-PICKER — every environment the pill can select is live: tagged objects the user can see. */
 const ENVIRONMENT_STATUS: PillStatus = "live";
 
-/** DOC-ENVIRONMENT-PICKER — what this environment holds, in the words of its catalog's comment, and whether it is
- *  the default. No subtitle is synthesized from the record's other fields. */
+/** DOC-ENVIRONMENT-PICKER — whether this environment is the default, and the rules its tags break, which a run in
+ *  it would fail on (`CLIENT-ENVIRONMENT`). No subtitle is synthesized from the record's other fields. */
 function environmentBlurb(r: EnvironmentRecord): string | undefined {
-  return [r.default ? "Default" : "", r.description ?? ""].filter(Boolean).join(" · ") || undefined;
+  const problems = r.problems?.length ? `Cannot be used: ${r.problems.join("; ")}` : "";
+  return [r.default ? "Default" : "", problems].filter(Boolean).join(" · ") || undefined;
 }
 
 /** APP-COMPUTE-TARGET — a warehouse row's subtitle: its state, and whether it is the deployment's. */

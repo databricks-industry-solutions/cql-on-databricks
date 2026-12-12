@@ -11,21 +11,27 @@
 #      session (needs `warehouse_id`; skipped with a notice if unset).
 #   6.7 Publish the example notebooks to /Shared/cql_databricks/examples (SVC-EXAMPLE-NOTEBOOKS) — the shared,
 #      every-user copy.
-#   5.8 Create the Visualizer run log tables and grant them, as the deployer (APP-RUN-LOG).
+#   5.8 Create the Visualizer run log tables, as the deployer, in a shared deploy (APP-RUN-LOG).
 #   7. `databricks bundle run` EVERY App the bundle declares (an App is not started by `deploy` alone).
 #   7.5 Publish every skill, from one definition, as a Unity Catalog skill and to the workspace skills folder
 #      (DEPLOY-AGENT-SKILLS).
 #   7.6 Register the agent App under Unity Gateway, per user, so Genie One can call it (DEPLOY-AGENT-REGISTRATION).
+#   7.9 Govern the environment tags, in a shared deploy (DEPLOY-ENVIRONMENT-TAG-POLICIES).
 #   8. Fill the default environment in uc_catalog, as the deployer: the example measures and patients from examples/
-#      as tables in its knowledge and data schemas, its tags and the grants the bundle cannot make
-#      (DEPLOY-DEFAULT-ENVIRONMENT).
+#      as tables in its knowledge and data schemas, each schema's name and role tags, and the grants the bundle cannot
+#      make (DEPLOY-DEFAULT-ENVIRONMENT).
+#   9. Run one example measure as the deployer and print the Visualizer's welcome link (DEPLOY-FIRST-RUN).
+# A sandbox (audience: sandbox, DEPLOY-SANDBOX) is for the deployer alone: it takes no group, grants nobody else, makes
+# no run log, prefixes every schema it makes with its name, and skips every step that needs a workspace or account
+# admin (the project's admins, the maintenance principal, the UC skills, the Genie One connection and the tag
+# policies).
 # Before 2, the workspace settings set to true in databricks.local.yml are turned on (DEPLOY-WORKSPACE-SETTINGS), and
 # the maintenance principal is created and granted (RUN-CLIENT-MAINTENANCE): it is the run-as of the
 # cql-databricks-visualizer-maintenance Job the bundle deploys at 3.
 # Re-run any time to redeploy + restart.
 #
-# Prereqs (one-time): `databricks auth login` / a CLI profile (U2M OAuth) — all auth is OAuth. Nothing
-# else: the compiler, runtime, client and agent all build from THIS repository.
+# Prereqs (one-time): `databricks auth login` / a CLI profile (U2M OAuth) — all auth is OAuth. A release tag's
+# checkout fetches its published release; any other checkout builds one from THIS repository (DEPLOY-RELEASE-ARTIFACTS).
 # Usage: scripts/deploy/deploy.sh [-t <target>] [-p <profile>]   (default target: default)
 # Deploy config (workspace host, catalog, warehouse) lives in the gitignored databricks.local.yml
 # (merged over databricks.yml via `include`). Auth resolves from ~/.databrickscfg via -p <profile>.
@@ -79,6 +85,51 @@ volume="$(jqpy "v=d.get('variables') or {};f=lambda k:(v.get(k) or {}).get('valu
 echo "==> apps in bundle: $(echo $keys)"
 echo "==> runtime volume=$volume"
 
+# DEPLOY-SANDBOX — who the deploy is for. Shared needs the groups below; a sandbox refuses them, since it grants
+# nobody, so a half-shared deploy cannot happen by leaving one group set.
+_audience="$(jqpy "v=d.get('variables') or {};print((v.get('audience') or {}).get('value') or '')")"
+case "$_audience" in
+  sandbox|shared) echo "==> audience=$_audience (DEPLOY-SANDBOX)";;
+  *) echo "!!! audience must be sandbox or shared; got '$_audience'"; exit 1;;
+esac
+_var() { jqpy "import json;v=d.get('variables') or {};x=(v.get('$1') or {}).get('value');print(json.dumps(x) if isinstance(x,list) else (x or ''))"; }
+# DEPLOY-SANDBOX — a sandbox's name prefixes every schema the deploy makes. schema_prefix is derived from it, so a
+# prefix that does not match the name, or either one in a shared deploy, stops the deploy here.
+_sandbox_name="$(_var sandbox_name)"; _schema_prefix="$(_var schema_prefix)"
+if [ "$_audience" = "sandbox" ]; then
+  [[ "$_sandbox_name" =~ ^[a-z][a-z0-9_]*$ ]] || {
+    echo "!!! sandbox_name is '$_sandbox_name'. A sandbox needs one: lower-case letters, digits and underscores,"
+    echo "!!! starting with a letter. scripts/install.sh suggests your user name."; exit 1; }
+  [ "$_schema_prefix" = "${_sandbox_name}_" ] || {
+    echo "!!! schema_prefix is '$_schema_prefix'. In the sandbox $_sandbox_name it must be '${_sandbox_name}_'."; exit 1; }
+else
+  [ -z "$_sandbox_name" ] && [ -z "$_schema_prefix" ] || {
+    echo "!!! sandbox_name or schema_prefix is set, and a shared deploy keeps its schema names. Remove both, or set"
+    echo "!!! audience: sandbox."; exit 1; }
+fi
+echo "==> schemas in $_uc_catalog start with '${_schema_prefix}' (DEPLOY-SANDBOX)"
+if [ "$_audience" = "sandbox" ]; then
+  for _v in app_users_group workspace_users_group run_log_readers_group agent_users_group agent_account_profile; do
+    [ -z "$(_var $_v)" ] || { echo "!!! $_v is set, and a sandbox grants nobody. Remove it, or set audience: shared."; exit 1; }
+  done
+  [ "$(_var admins)" = "[]" ] || [ -z "$(_var admins)" ] || {
+    echo "!!! admins is set, and a sandbox adds no admins. Remove it, or set audience: shared."; exit 1; }
+  users_group=""; readers_group=""; _agent_skills_schema=""; _agent_users_group=""; _agent_account_profile=""
+  # The Unity Catalog grants need a principal, so in a sandbox they name the deployer (scripts/install.sh writes it).
+  # Anyone else here would be granted by a deploy that says it grants nobody.
+  _me="$(databricks current-user me ${profile_args[@]+"${profile_args[@]}"} -o json | python3 -c 'import sys,json;print(json.load(sys.stdin)["userName"])')"
+  for _v in environment_readers run_log_readers; do
+    [ "$(_var $_v)" = "$_me" ] || { echo "!!! $_v is '$(_var $_v)'. In a sandbox it must be you, $_me."; exit 1; }
+  done
+  _run_as="$(jqpy "import json;v=d.get('variables') or {};print(json.dumps((v.get('maintenance_run_as') or {}).get('value'),sort_keys=True))")"
+  [ "$_run_as" = "{\"user_name\": \"$_me\"}" ] || {
+    echo "!!! maintenance_run_as is $_run_as. In a sandbox it must be {user_name: $_me}."; exit 1; }
+  ( if [ -n "$profile_name" ]; then export DATABRICKS_CONFIG_PROFILE="$profile_name"; fi
+    _apps=(); for k in $keys; do _apps+=(--app "$(jqpy "print(d['resources']['apps']['$k']['name'])")"); done
+    "$venv_py" "$here/scripts/deploy/preflight.py" --audience sandbox --catalog "$_uc_catalog" \
+      --sandbox-name "$_sandbox_name" --warehouse "$(_var warehouse_id)" "${_apps[@]}" ) || exit 1
+fi
+if [ "$_audience" = "shared" ]; then
 # APP-PER-FEATURE — each feature App grants its users CAN_USE (databricks.yml `permissions`), because a user
 # reached through another App is reached as themselves (APP-TO-APP-OBO). With no group the bundle drops the
 # grant and only the deployer could use the Apps, so an empty group stops the deploy here.
@@ -128,6 +179,7 @@ if [ -n "$_agent_account_profile" ]; then
 else
   echo "==> no agent_account_profile: the deploy connects Genie One only if its connection is already in place"
 fi
+fi  # shared
 # APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — the Visualizer's Genie panel, OPTIONAL and off by default. True: checked
 # here, before anything is built, that the deployer can open an MCP Apps session with Genie One. False: the panel
 # is off and the Visualizer says so where it would be.
@@ -140,10 +192,14 @@ case "$_genie_panel" in
   *) echo "!!! genie_panel is '$_genie_panel'. Set it to true or false in databricks.local.yml."; exit 1;;
 esac
 # RUN-CLIENT-MAINTENANCE — the maintenance principal is the cql-databricks-visualizer-maintenance Job's run-as, so it
-# must exist before [3/7] deploys the Job. Its MANAGE on the default environment's draft_results is granted at [8],
+# must exist before [3/7] deploys the Job. Its MANAGE on the default environment's draft schema is granted at [8],
 # after [3/7] makes the schema (DEPLOY-DEFAULT-ENVIRONMENT).
-_maintenance_principal="$(bash "$here/scripts/deploy/grant-maintenance-access.sh" -t "$target" ${profile_args[@]+"${profile_args[@]}"} | tail -1)"
-[ -n "$_maintenance_principal" ] || { echo "!!! the maintenance principal setup printed no application ID"; exit 1; }
+# A sandbox has none: creating a service principal needs a workspace admin (DEPLOY-SANDBOX).
+_maintenance_principal=""
+if [ "$_audience" = "shared" ]; then
+  _maintenance_principal="$(bash "$here/scripts/deploy/grant-maintenance-access.sh" -t "$target" ${profile_args[@]+"${profile_args[@]}"} | tail -1)"
+  [ -n "$_maintenance_principal" ] || { echo "!!! the maintenance principal setup printed no application ID"; exit 1; }
+fi
 export BUNDLE_VAR_maintenance_principal="$_maintenance_principal"
 
 # Export catalog + warehouse vars so stage-app.sh bakes them into each App's app.yaml.
@@ -154,6 +210,9 @@ export BUNDLE_VAR_uc_catalog="${_uc_catalog}"
 export BUNDLE_VAR_visualizer_catalog="${_visualizer_catalog}"
 export BUNDLE_VAR_warehouse_id="${_warehouse_id}"
 export BUNDLE_VAR_genie_panel="${_genie_panel}"
+# DEPLOY-SANDBOX — the deploy kind and the runtime schema, which stage-app.sh bakes into each Python App's app.yaml.
+export BUNDLE_VAR_audience="${_audience}"
+export BUNDLE_VAR_uc_schema="$(_var uc_schema)"
 
 echo "==> [1.5] workspace settings (DEPLOY-WORKSPACE-SETTINGS)"
 # Each is workspace-wide, so it is the implementer's to choose: a setting is turned on only when its variable is
@@ -177,20 +236,23 @@ _workspace_setting enable_unity_gateway ai_gateway_ga_ws "Unity Gateway (DEPLOY-
 _workspace_setting enable_genie_uc_skills genie_uc_skills "Unity Gateway skills in Genie (DEPLOY-AGENT-SKILLS)"
 
 echo "==> [1.6] the project's admins are workspace admins (DEPLOY-PROJECT-ADMINS)"
-# Every deploy, as the deployer (a workspace admin): each of admins is added to the workspace and its admins group.
-(
+# Every shared deploy, as the deployer (a workspace admin): each of admins is added to the workspace and its admins
+# group. A sandbox has no admins (DEPLOY-SANDBOX).
+if [ "$_audience" = "shared" ]; then (
   if [ -n "$profile_name" ]; then export DATABRICKS_CONFIG_PROFILE="$profile_name"; fi
   "$venv_py" "$here/scripts/deploy/project_admins.py" \
     --admins "$(jqpy "import json;v=d.get('variables') or {};print(json.dumps((v.get('admins') or {}).get('value') or []))")"
-)
+) else echo "--> sandbox: no project admins"; fi
 
 echo "==> [2/7] stage each App's payload (volume baked into app.yaml)"
 # Export the resolved volume path so stage-compiler.sh substitutes it into the staged app.yaml.
 export CQL_DATABRICKS_ARTIFACT_VOLUME="$volume"
-# SVC-WHEEL-VERSION — computed ONCE, so the version stage-app.sh writes into requirements.txt is the version
-# step [4/7] builds, even if the tree changes in between.
-. "$here/scripts/lib/client-wheel-version.sh"
-CQL_CLIENT_WHEEL_VERSION="$(client_wheel_version)"; export CQL_CLIENT_WHEEL_VERSION
+# DEPLOY-RELEASE-ARTIFACTS — build/release/ holds the release this checkout deploys: a release tag's published
+# release, fetched and checked, or a build of this checkout. Every later step reads it and builds nothing.
+# SVC-WHEEL-VERSION — its version is the client wheel's, so the version stage-app.sh writes into requirements.txt is
+# the wheel step [4/7] uploads.
+CQL_CLIENT_WHEEL_VERSION="$("$here/scripts/release/prepare.sh" | tail -1)"; export CQL_CLIENT_WHEEL_VERSION
+[ -n "$CQL_CLIENT_WHEEL_VERSION" ] || { echo "!!! scripts/release/prepare.sh named no release version"; exit 1; }
 # The cql-databricks-visualizer-maintenance Job installs this same wheel from the runtime volume.
 export BUNDLE_VAR_client_wheel_version="$CQL_CLIENT_WHEEL_VERSION"
 echo "==> client wheel version=$CQL_CLIENT_WHEEL_VERSION"
@@ -204,7 +266,7 @@ done
 echo "==> [3/7] validate + deploy the bundle to target=$target (creates the schema + volume + apps)"
 ( cd "$here" && databricks bundle deploy -t "$target" ${profile_args[@]+"${profile_args[@]}"} ${force_lock} )
 
-echo "==> [4/7] populate the runtime volume (JRE + jars)"
+echo "==> [4/7] populate the runtime volume from the release (jars + wheels)"
 "$here/scripts/deploy/deploy-runtime-artifacts.sh" -t "$target" ${profile_args[@]+"${profile_args[@]}"}
 
 echo "==> [4.5] publish the base environment that carries the client wheel (DEPLOY-BASE-ENVIRONMENT)"
@@ -220,16 +282,17 @@ echo "==> [5.7/7] grant each App's service principal its access (DEPLOY-APP-GRAN
 # deploy produced Apps that start and immediately crash: no UC USE_CATALOG.
 "$here/scripts/deploy/grant-app-access.sh" -t "$target" ${profile_args[@]+"${profile_args[@]}"}
 
-echo "==> [5.8] create the Visualizer run log tables and grant them, as the deployer (APP-RUN-LOG)"
-# After [3/7], which creates the `visualizer` schema and the Visualizer App whose service principal gets MODIFY.
-# FATAL on failure: a run log the App cannot write fails every write at ERROR, run after run.
-[ -n "$_warehouse_id" ] || { echo "!!! warehouse_id is not set — the run log tables need it"; exit 1; }
+echo "==> [5.8] create the Visualizer run log tables, as the deployer (APP-RUN-LOG)"
+# After [3/7], which creates the `visualizer` schema and its grants, and the Visualizer App whose service principal gets
+# MODIFY. FATAL on failure: a run log the App cannot write fails every write at ERROR, run after run. A sandbox keeps
+# no run log, so its schema stays empty (DEPLOY-SANDBOX).
+[ -n "$_warehouse_id" ] || { echo "!!! warehouse_id is not set — the run log tables and the first run need it"; exit 1; }
 _visualizer_app="$(jqpy "a=(d.get('resources') or {}).get('apps') or {};print((a.get('cql_databricks_visualizer') or {}).get('name') or '')")"
-(
+if [ "$_audience" = "shared" ]; then (
   if [ -n "$profile_name" ]; then export DATABRICKS_CONFIG_PROFILE="$profile_name"; fi
   "$venv_py" "$here/scripts/deploy/provision-run-log.py" --catalog "$_visualizer_catalog" --warehouse "$_warehouse_id" \
-    --visualizer-app "$_visualizer_app" --readers-group "$readers_group"
-)
+    --readers-group "$readers_group"
+) else echo "--> sandbox: no run log; its visualizer schema stays empty (DEPLOY-SANDBOX)"; fi
 
 echo "==> [6.7/7] publish the example notebooks to /Shared (SVC-EXAMPLE-NOTEBOOKS)"
 # Runs after [4.5], which builds the base environment the notebooks name. Overwrites in place, so
@@ -243,7 +306,17 @@ echo "$keys" | while IFS= read -r app; do
   ( cd "$here" && databricks bundle run "$app" -t "$target" ${profile_args[@]+"${profile_args[@]}"} )
 done
 
-echo "==> [7.5] publish every skill to Unity Catalog and the workspace skills folder (DEPLOY-AGENT-SKILLS)"
+echo "==> [7.1] every App acts as the signed-in user (DEPLOY-APP-USER-AUTHORIZATION)"
+# After [7/7]: the Apps exist, so their effective user scopes say whether user authorization for Apps is on.
+(
+  if [ -n "$profile_name" ]; then export DATABRICKS_CONFIG_PROFILE="$profile_name"; fi
+  "$venv_py" "$here/scripts/deploy/check_app_user_authorization.py" \
+    --app "$(jqpy "print(d['resources']['apps']['cql_databricks_visualizer']['name'])")" \
+    --app "$(jqpy "print(d['resources']['apps']['cql_databricks_agent']['name'])")"
+)
+
+if [ "$_audience" = "sandbox" ]; then echo "==> [7.5] publish every skill to your own Genie Code skills folder (DEPLOY-AGENT-SKILLS, DEPLOY-SANDBOX)"
+else echo "==> [7.5] publish every skill to Unity Catalog and the workspace skills folder (DEPLOY-AGENT-SKILLS)"; fi
 # FATAL on failure: Genie One would call the agent's tools without the workflows that govern them, and Genie Code
 # would have no import skill, with nothing failing to say so. After [4/7], which uploads the wheels the import skill
 # installs. Genie One reaches the agent App itself, as the user (SEC-OBO); this step registers no connection and
@@ -253,31 +326,48 @@ echo "==> [7.5] publish every skill to Unity Catalog and the workspace skills fo
 echo "==> [7.6] register the agent under Unity Gateway, per user (DEPLOY-AGENT-REGISTRATION)"
 # After [7/7] and [7.5]: the connection points at the agent App's URL, and the MCP Service sits in the skills
 # schema. FATAL on failure: an unregistered agent is invisible to Genie One with nothing failing to say so.
+# A sandbox connects no Genie One: it needs an account admin and a group (DEPLOY-SANDBOX).
 _agent_app="$(jqpy "a=(d.get('resources') or {}).get('apps') or {};print((a.get('cql_databricks_agent') or {}).get('name') or '')")"
-(
+if [ "$_audience" = "shared" ]; then (
   if [ -n "$profile_name" ]; then export DATABRICKS_CONFIG_PROFILE="$profile_name"; fi
   "$venv_py" "$here/scripts/deploy/register_agent_mcp.py" --app "$_agent_app" --schema "$_agent_skills_schema" \
     --users-group "$_agent_users_group" --account-profile "$_agent_account_profile"
-)
+) else echo "--> sandbox: Genie One is not connected; use the agent from Genie Code or AI Playground"; fi
 
 echo "==> [7.9] govern the environment tags (DEPLOY-ENVIRONMENT-TAG-POLICIES)"
-# Before [8], which tags the default environment: once a key is governed, only its assigners can apply it.
-_govern="$(jqpy "v=d.get('variables') or {};print(str((v.get('govern_environment_tags') or {}).get('value', True)).lower())")"
-case "$_govern" in
-  true) bash "$here/scripts/deploy/environment-tag-policies.sh" -t "$target" ${profile_args[@]+"${profile_args[@]}"};;
-  false)
-    echo "!!! WARNING: govern_environment_tags is false, so the environment tags are NOT governed: anyone who can tag a"
-    echo "!!! catalog can make it an environment or the default environment (DEPLOY-ENVIRONMENT-TAG-POLICIES).";;
-  *) echo "!!! govern_environment_tags must be true or false, not $_govern"; exit 1;;
-esac
+# Before [8], which tags the default environment: once a key is governed, only its assigners can apply it. Always in
+# a shared deploy, whose Apps refuse environments while a tag is not governed (DEPLOY-SANDBOX). A sandbox makes no tag
+# policy: creating one needs a workspace admin, and its schemas are the deployer's own. Preflight checked the
+# deployer may assign any key that is already governed.
+if [ "$_audience" = "shared" ]; then
+  bash "$here/scripts/deploy/environment-tag-policies.sh" -t "$target" ${profile_args[@]+"${profile_args[@]}"}
+else
+  echo "--> a sandbox makes no tag policy: its environment tags are plain tags on your own schemas (DEPLOY-SANDBOX)"
+fi
 
 echo "==> [8] fill the default environment in $_uc_catalog, as the deployer (DEPLOY-DEFAULT-ENVIRONMENT)"
 # After [3/7], whose bundle deploy made the environment's schemas and their grants. FATAL on failure, like every step
 # that provisions what a run reads.
 (
   if [ -n "$profile_name" ]; then export DATABRICKS_CONFIG_PROFILE="$profile_name"; fi
-  "$venv_py" "$here/scripts/deploy/provision-examples.py" --catalog "$_uc_catalog" --users-group "$users_group" \
-    --maintenance-principal "$_maintenance_principal"
+  if [ "$_audience" = "shared" ]; then
+    "$venv_py" "$here/scripts/deploy/provision-examples.py" --catalog "$_uc_catalog" --users-group "$users_group" \
+      --maintenance-principal "$_maintenance_principal"
+  else
+    "$venv_py" "$here/scripts/deploy/provision-examples.py" --catalog "$_uc_catalog" --audience sandbox \
+      --sandbox-name "$_sandbox_name"
+  fi
 )
 
 echo "==> done. Apps deployed + started: $(echo $keys). Runtime volume populated at $volume."
+
+echo "==> [9] run one example measure, as you (DEPLOY-FIRST-RUN)"
+# Last: it reads the default environment [8] filled, through the compiler App and the runtime functions. FATAL on
+# failure, because a deploy whose first run fails is not working for the deployer.
+(
+  if [ -n "$profile_name" ]; then export DATABRICKS_CONFIG_PROFILE="$profile_name"; fi
+  "$venv_py" "$here/scripts/deploy/first_run.py" --catalog "$_uc_catalog" --runtime-schema "$(_var uc_schema)" \
+    --warehouse "$_warehouse_id" \
+    --compiler-app "$(jqpy "print(d['resources']['apps']['cql_databricks_compiler']['name'])")" \
+    --visualizer-app "$_visualizer_app"
+)

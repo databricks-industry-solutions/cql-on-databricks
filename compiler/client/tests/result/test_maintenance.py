@@ -64,7 +64,7 @@ class Catalog:
 
 
 def maintain(runner, **changes):
-    return maintain_draft_results(**dict(run=runner, catalog=CATALOG,
+    return maintain_draft_results(**dict(run=runner, catalog=CATALOG, schema="draft_results",
         now=NOW) | changes)
 
 

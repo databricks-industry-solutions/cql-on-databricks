@@ -55,14 +55,14 @@ def scratch(spark):
 
 def test_a_publish_plan_reshapes_each_table_to_the_contract(spark, scratch):
     """BIND-PUBLISH, BIND-RESHAPE: the plan for an environment's data views over two tables. It is reviewed, not
-    run: running it replaces the environment's own ``data`` views, so each view's body is queried instead."""
+    run: running it replaces the environment's own data views, so each view's body is queried instead."""
     from cql_databricks.compiler import CqlClient, publish_data_source
     from cql_databricks.compiler.reshape import ERROR
 
     catalog, schema = scratch
     client = CqlClient.builder().endpoint(ENDPOINT).auth_bearer(TOKEN).build()
     fhir = {"Patient": f"{catalog}.{schema}.patient", "Condition": f"{catalog}.{schema}.condition"}
-    plan = publish_data_source(spark, catalog, client=client, fhir=fhir)
+    plan = publish_data_source(spark, f"{catalog}.data", client=client, fhir=fhir)
     assert [i for i in plan.issues if i.severity == ERROR] == []
     assert plan.views == {"Condition": f"{catalog}.data.condition", "Patient": f"{catalog}.data.patient"}
     bodies = {}

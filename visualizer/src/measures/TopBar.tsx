@@ -5,8 +5,8 @@
 // holds the app's own toggles. Execution is the reader's second subject after the measure itself,
 // so it belongs in the middle of the bar, not in its margin.
 //
-// Tour and theme are two buttons (`.mw-bar-tools`) on the right. There is no Settings control (VISUALIZER-ONE-MODULE).
-// No account menu: this app has no identity endpoint. Tour and theme are TOGGLEs
+// Welcome and theme are two buttons (`.mw-bar-tools`) on the right. There is no Settings control (VISUALIZER-ONE-MODULE).
+// No account menu: this app has no identity endpoint. Welcome and theme are TOGGLEs
 // of the app's own state, and a toggle behind a popover cannot show its state. Buttons in the bar
 // say both of them at a glance and answer in one press.
 //
@@ -31,14 +31,14 @@ const THEME_FACE: Record<ThemeChoice, { Icon: typeof SunMoon; label: string; nex
 };
 
 export interface TopBarChrome {
-  onToggleTour: () => void;
-  /** Whether the tour overlay is up — the tour button is a toggle, so it shows its state. */
-  tourOpen: boolean;
+  onToggleWelcome: () => void;
+  /** Whether the welcome page is up — its button is a toggle, so it shows its state (APP-WELCOME). */
+  welcomeOpen: boolean;
   theme: ThemeChoice;
   onThemeChange: (t: ThemeChoice) => void;
 }
 
-export function TopBar({ onToggleTour, tourOpen, theme, onThemeChange, crumb, context, moduleTools }: TopBarChrome & {
+export function TopBar({ onToggleWelcome, welcomeOpen, theme, onThemeChange, crumb, context, moduleTools }: TopBarChrome & {
   /** The left zone — the artifact selector, when the module has something open. */
   crumb?: ReactNode;
   /** The centre zone: execution context (Data Source · the compute pill). */
@@ -65,8 +65,8 @@ export function TopBar({ onToggleTour, tourOpen, theme, onThemeChange, crumb, co
             measure, which is why they are alone at its end. Grouped at a tighter gap than the zone's own
             so they read as one cluster. */}
         <div className="mw-bar-tools">
-          <button className="mw-icon-btn" aria-pressed={tourOpen}
-            aria-label="Product tour" title="Product tour" onClick={onToggleTour}>
+          <button className="mw-icon-btn" aria-pressed={welcomeOpen}
+            aria-label="Welcome" title="Welcome" onClick={onToggleWelcome}>
             <CircleHelp size={16} aria-hidden="true" />
           </button>
           <button className="mw-icon-btn" aria-label={`Appearance: ${face.label}`}

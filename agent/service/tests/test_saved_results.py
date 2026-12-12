@@ -9,11 +9,11 @@ from types import SimpleNamespace
 import pytest
 
 from cql_databricks.agent.service import saved
-from cql_databricks.resolvers.environment import Environment
+from cql_databricks.resolvers.environment_rows import standard_environment
 from cql_databricks.resolvers.interfaces import Resolvers
 from cql_databricks.result import ResultsUnavailable
 
-ENVIRONMENT = Environment(name="synthetic-population", catalog="synthetic", version="3")
+ENVIRONMENT = standard_environment("synthetic-population", "synthetic")
 RESULTS = object()
 RESOLVERS = Resolvers(data=None, terminology=None, results=RESULTS, environment=ENVIRONMENT.name)
 

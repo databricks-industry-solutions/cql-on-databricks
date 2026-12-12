@@ -113,7 +113,10 @@ def test_the_bundle_deploys_one_daily_job_as_the_maintenance_principal():
     """RUN-CLIENT-MAINTENANCE — STANDARD daily maintenance, not tied to any interactive session or compiler call."""
     job = _job()
     assert job["name"] == "cql-databricks-visualizer-maintenance"
-    assert job["run_as"] == {"service_principal_name": "${var.maintenance_principal}"}
+    # DEPLOY-SANDBOX — one complex variable, the maintenance principal by default.
+    assert job["run_as"] == "${var.maintenance_run_as}"
+    variables = yaml.safe_load((_ROOT / "databricks.yml").read_text())["variables"]
+    assert variables["maintenance_run_as"]["default"] == {"service_principal_name": "${var.maintenance_principal}"}
     assert job["schedule"]["quartz_cron_expression"] == "0 0 3 * * ?" and job["schedule"]["timezone_id"] == "UTC"
     assert job["max_concurrent_runs"] == 1 and not job["queue"]["enabled"]
     assert job["performance_target"] == "STANDARD"
@@ -123,7 +126,8 @@ def test_the_bundle_deploys_one_daily_job_as_the_maintenance_principal():
     parameters = task["spark_python_task"]["parameters"]
     parsed = job_script.parser().parse_args(parameters)
     assert parsed.retention_days == 7 and parsed.apply and parsed.job_run_as
-    assert parsed.environment_catalog == "${var.uc_catalog}"
+    # DEPLOY-SANDBOX — the default environment's draft schema, after the sandbox's prefix.
+    assert parsed.draft_schema == "${var.uc_catalog}.${var.schema_prefix}draft_results"
     assert not any("secret" in part or "compiler" in part for part in parameters)
     wheel, = job["environments"][0]["spec"]["dependencies"]
     assert wheel.endswith("/wheels/cql_databricks-${var.client_wheel_version}-py3-none-any.whl")
@@ -152,14 +156,15 @@ def test_job_entry_point_uses_job_identity_and_reports_exact_deletions(monkeypat
     captured = {}
     def maintain(**kwargs):
         captured.update(kwargs)
-        return MaintenanceReport("synthetic_env", datetime(2026, 1, 1, tzinfo=timezone.utc), (),
+        return MaintenanceReport("synthetic_env", "draft_results", datetime(2026, 1, 1, tzinfo=timezone.utc), (),
                                  deleted=(("synthetic_env", "draft_results", "synthetic_table"),),
                                  dry_run=False)
     monkeypatch.setattr(job_script, "maintain_draft_results", maintain)
-    command = ["--environment-catalog", "synthetic_env", "--warehouse", "synthetic-warehouse", "--apply",
+    command = ["--draft-schema", "synthetic_env.draft_results", "--warehouse", "synthetic-warehouse", "--apply",
                "--job-run-as"]
     assert job_script.main(command) == 0
     assert captured["run"] is runner and captured["dry_run"] is False
+    assert (captured["catalog"], captured["schema"]) == ("synthetic_env", "draft_results")
     output = json.loads(capsys.readouterr().out)
     assert len(output["deleted"]) == 1 and output["cutoff"].endswith("+00:00")
     monkeypatch.setenv("DATABRICKS_CONFIG_PROFILE", "synthetic-local")

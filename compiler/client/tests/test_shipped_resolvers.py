@@ -10,8 +10,8 @@ import unittest
 
 from cql_databricks.resolvers.data import (DataFrameDataResolver, SchemaDataResolver, TableDataResolver,
                                                     VolumeDataResolver)
-from cql_databricks.resolvers.environment import (DEFAULT_TAG, NAME_TAG, VERSION_TAG, Environment,
-                                                 EnvironmentLookupError, EnvironmentResolver)
+from cql_databricks.resolvers.environment import EnvironmentResolver
+from cql_databricks.resolvers.environment_rows import standard_environment
 from cql_databricks.resolvers.interfaces import (CallSite, CodeMatch, DataFrameRelation, RetrieveRequest,
                                                TableRelation, VolumeRelation)
 from cql_databricks.resolvers.terminology import (FolderTerminologyResolver, TableTerminologyResolver,
@@ -36,73 +36,19 @@ class _Runner:
         return []
 
 
-def _tags(*catalogs):
-    """catalog_tags rows: each catalog as (name, version, default, comment)."""
-    rows = []
-    for catalog, name, version, default, comment in catalogs:
-        for tag, value in ((NAME_TAG, name), (VERSION_TAG, version), (DEFAULT_TAG, default)):
-            if value is not None:
-                rows.append({"catalog": catalog, "tag": tag, "value": value, "comment": comment})
-    return {"information_schema.catalog_tags": rows}
-
-
 class EnvironmentResolverTest(unittest.TestCase):
-    def test_environments_are_found_in_one_query_of_catalog_tags(self):
-        """CLIENT-ENVIRONMENT: the name, layout version and default tags; the description is the comment."""
-        run = _Runner(_tags(("cql_main", "synthetic-population-small", "3", "true", "Example measures"),
-                            ("cql_large", "synthetic-population-large", "3", None, None),
-                            ("other", None, "3", None, None)))
-        resolver = EnvironmentResolver(run)
-        self.assertEqual([e.name for e in resolver.environments()],
-                         ["synthetic-population-large", "synthetic-population-small"])
-        default = resolver.default()
-        self.assertEqual((default.catalog, default.version, default.description),
-                         ("cql_main", "3", "Example measures"))
-        self.assertEqual(resolver.get("synthetic-population-large").catalog, "cql_large")
-        resolver.default()
-        self.assertEqual(len(run.statements), 1, "the environments are read once")
-
-    def test_two_defaults_or_none_fail_naming_what_was_found(self):
-        """CLIENT-ENVIRONMENT-RESOLVER: never a guess."""
-        two = EnvironmentResolver(_Runner(_tags(("a", "one", "3", "true", None), ("b", "two", "3", "TRUE", None))))
-        with self.assertRaises(EnvironmentLookupError) as caught:
-            two.default()
-        self.assertIn("a, b", str(caught.exception))
-        none = EnvironmentResolver(_Runner(_tags(("a", "one", "3", None, None))))
-        with self.assertRaises(EnvironmentLookupError) as caught:
-            none.default()
-        self.assertIn(DEFAULT_TAG, str(caught.exception))
-        self.assertIn("one (a)", str(caught.exception))
-
-    def test_a_name_not_found_or_doubled_fails(self):
-        resolver = EnvironmentResolver(_Runner(_tags(("a", "one", "3", "true", None))))
-        with self.assertRaises(EnvironmentLookupError) as caught:
-            resolver.get("two")
-        self.assertIn("one", str(caught.exception))
-        doubled = EnvironmentResolver(_Runner(_tags(("a", "one", "3", None, None), ("b", "one", "3", None, None))))
-        with self.assertRaises(EnvironmentLookupError):
-            doubled.environments()
-
-    def test_an_unsupported_layout_version_fails_naming_both(self):
-        """CLIENT-ENVIRONMENT: the version tells the client whether it can read the environment."""
-        resolver = EnvironmentResolver(_Runner(_tags(("a", "one", "9", "true", None))))
-        with self.assertRaises(EnvironmentLookupError) as caught:
-            resolver.default()
-        self.assertIn("'9'", str(caught.exception))
-        self.assertIn("reads 3", str(caught.exception))
-
-    def test_an_environments_resolvers_bind_its_published_views(self):
-        """BIND-PUBLISHED-VIEW, DATA-ENVIRONMENT-LAYOUT: by rule, by standard name; a catalog that needs quoting
-        is quoted."""
+    def test_an_environments_resolvers_bind_its_published_relations(self):
+        """BIND-PUBLISHED-VIEW, DATA-ENVIRONMENT-LAYOUT: by rule, by table name; a part that needs quoting is
+        quoted. Discovery itself is test_environment_discovery's."""
         resolver = EnvironmentResolver(_Runner())
-        env = Environment(name="e", catalog="cql_main", version="3")
+        env = standard_environment("e", "cql_main")
         self.assertEqual(resolver.data(env).rule(), "cql_main.data")
         terminology = resolver.terminology(env)
         self.assertEqual(terminology.rule(), TableRelation(name="cql_main.knowledge.valueset"))
         # DATA-ENVIRONMENT-LAYOUT, DEC-NO-CONTENT-PUBLISHING: there is no store, and nothing here writes knowledge.
         self.assertFalse(hasattr(terminology, "store"))
         self.assertEqual(resolver.knowledge(env).identity(), "knowledge:cql_main")
-        self.assertEqual(Environment(name="e", catalog="my-cat", version="3").schema("data"), "`my-cat`.data")
+        self.assertEqual(resolver.data(standard_environment("e", "my-cat")).rule(), "`my-cat`.data")
 
 
 class DataResolverTest(unittest.TestCase):

@@ -1,86 +1,150 @@
-"""DEPLOY-DEFAULT-ENVIRONMENT, DATA-SYNTH-LARGE, DATA-ENVIRONMENT-LAYOUT, RUN-CLIENT-DRAFT-RESULTS — filling the default
-environment, whose schemas the bundle makes, and building one outside the bundle. No Spark: the statements are
-recorded, and the one environment query is answered from synthetic catalog tags."""
+"""DEPLOY-DEFAULT-ENVIRONMENT, DATA-SYNTH-LARGE, DATA-ENVIRONMENT-LAYOUT, RUN-CLIENT-DRAFT-RESULTS, DEPLOY-SANDBOX —
+filling the default environment, whose schemas the bundle makes, and building one outside the bundle. No Spark: the
+statements are recorded, and the tag queries are answered from synthetic rows."""
 from __future__ import annotations
 
 import pytest
 
+from cql_databricks.resolvers.environment_rows import SCHEMAS as CLIENT_SCHEMAS, environment_rows
 from shipped_sources import environment
 
-TAGS = [{"catalog": "other_cat", "tag": "cql_databricks_environment", "value": "other", "comment": None},
-        {"catalog": "other_cat", "tag": "cql_databricks_environment_version", "value": "3", "comment": None}]
+OLD_CATALOG = [{"tag_name": "cql_databricks_environment", "tag_value": "example"},
+               {"tag_name": "cql_databricks_environment_version", "tag_value": "3"},
+               {"tag_name": "cql_databricks_environment_default", "tag_value": "true"}]
 
 
-def _build(tags, *, default=True, maintenance="maint-sp"):
-    statements, order = [], []
-
+def runner(visible=(), catalog=()):
+    """``visible`` answers the discovery statement, ``catalog`` the catalog's own tags."""
     def run(sql, params=None):
-        assert "catalog_tags" in sql
-        return tags
+        if "WHERE catalog_name = :catalog" in sql:
+            return list(catalog)
+        if "governed_tags" in sql:
+            return []
+        assert "schema_tags" in sql
+        return list(visible)
+    return run
+
+
+def _build(visible=(), *, default=True, maintenance="maint-sp", catalog=()):
+    statements, order = [], []
 
     def load():
         order.append(len(statements))
         return {"Patient": 3}
 
-    counts = environment.build(statements.append, run, catalog="env_cat", name="example", description="It's synthetic",
-                               default=default, load=load, users="app users", maintenance=maintenance,
-                               content_readers=["visualizer-sp"])
+    counts = environment.build(statements.append, runner(visible, catalog), catalog="env_cat", name="example",
+                               default=default, load=load, users="app users", maintenance=maintenance)
     return statements, order[0], counts
 
 
+def test_the_schema_names_are_the_clients():
+    """DATA-ENVIRONMENT-LAYOUT: the deploy's names by role match the rows the client's tests describe."""
+    assert environment.SCHEMA_NAMES == CLIENT_SCHEMAS
+    assert list(environment.SCHEMAS) == list(CLIENT_SCHEMAS.values())
+
+
 def test_schemas_come_first_then_the_content_then_tags_and_grants():
-    statements, loaded_at, counts = _build(TAGS)
+    """DATA-SYNTH-LARGE: its own schemas, prefixed large_, in the catalog its caller names."""
+    statements, loaded_at, counts = _build()
     assert counts == {"Patient": 3}
     schemas = [s for s in statements if s.startswith("CREATE SCHEMA IF NOT EXISTS")]
-    # DATA-ENVIRONMENT-LAYOUT: no store schema, and no view: the content is the tables the load writes.
-    assert [s.split("`")[3] for s in schemas] == ["data", "knowledge", "results", "draft_results"]
+    assert [s.split("`")[3] for s in schemas] == ["large_data", "large_knowledge", "large_results",
+                                                   "large_draft_results"]
     assert loaded_at == len(schemas)
-    assert not any("VIEW" in s for s in statements)
-    assert statements[loaded_at] == (
-        "ALTER CATALOG `env_cat` SET TAGS ('cql_databricks_environment' = 'example', "
-        "'cql_databricks_environment_version' = '3', 'cql_databricks_environment_default' = 'true')")
-    assert statements[loaded_at + 1] == "COMMENT ON CATALOG `env_cat` IS 'It\\'s synthetic'"
+    assert not any("VIEW" in s or "COMMENT ON CATALOG" in s for s in statements)
+    assert statements[loaded_at:loaded_at + 4] == [
+        "ALTER SCHEMA `env_cat`.`large_data` SET TAGS ('cql_databricks_environment' = 'example', "
+        "'cql_databricks_role' = 'data', 'cql_databricks_environment_default' = 'true')",
+        "ALTER SCHEMA `env_cat`.`large_knowledge` SET TAGS ('cql_databricks_environment' = 'example', "
+        "'cql_databricks_role' = 'knowledge', 'cql_databricks_environment_default' = 'true')",
+        "ALTER SCHEMA `env_cat`.`large_results` SET TAGS ('cql_databricks_environment' = 'example', "
+        "'cql_databricks_role' = 'official', 'cql_databricks_environment_default' = 'true')",
+        "ALTER SCHEMA `env_cat`.`large_draft_results` SET TAGS ('cql_databricks_environment' = 'example', "
+        "'cql_databricks_role' = 'draft', 'cql_databricks_environment_default' = 'true')"]
 
 
-def test_the_catalog_is_the_default_only_if_no_other_visible_catalog_is():
-    tagged_default = TAGS + [{"catalog": "other_cat", "tag": "cql_databricks_environment_default", "value": "true",
-                              "comment": None}]
-    statements, _, _ = _build(tagged_default)
-    [tags] = [s for s in statements if s.startswith("ALTER CATALOG")]
-    assert "cql_databricks_environment_default" not in tags
-    statements, _, _ = _build(tagged_default, default=False)
+def test_the_schemas_are_tagged_before_the_old_catalog_tags_go():
+    """DEPLOY-DEFAULT-ENVIRONMENT: a catalog an earlier release tagged keeps the name until every schema carries it,
+    so the environment is found throughout."""
+    statements = []
+    environment.fill(statements.append, runner(catalog=OLD_CATALOG), catalog="env_cat", name="example",
+                     default=True, load=lambda: {})
+    assert [s.split(" ", 2)[:2] for s in statements] == [["ALTER", "SCHEMA"]] * 4 + [["ALTER", "CATALOG"]]
+    assert statements[-1] == ("ALTER CATALOG `env_cat` UNSET TAGS ('cql_databricks_environment', "
+                              "'cql_databricks_environment_version', 'cql_databricks_environment_default')")
+    statements = []
+    environment.fill(statements.append, runner(), catalog="env_cat", name="example", default=True, load=lambda: {})
+    assert not any("CATALOG" in s for s in statements)
+
+
+def test_the_default_tag_is_set_only_if_no_other_environment_is_the_default():
+    """CLIENT-ENVIRONMENT-RESOLVER: another default, by name, keeps this one from being tagged; this one's own tags
+    and the old catalog tags of this catalog do not."""
+    others = environment_rows("other", "other_cat", default=True)
+    statements, _, _ = _build(others)
+    assert all("cql_databricks_environment_default" not in s for s in statements)
+    statements, _, _ = _build(environment_rows("example", "env_cat", default=True, prefix="large_"))
+    assert all("cql_databricks_environment_default" in s for s in statements if s.startswith("ALTER SCHEMA"))
+    old = [{"level": "catalog", "catalog_name": "env_cat", "schema_name": None, "table_name": None,
+            "tag_name": r["tag_name"], "tag_value": r["tag_value"]} for r in OLD_CATALOG]
+    renamed = [dict(r, tag_value="synthetic-population-small") if r["tag_name"] == "cql_databricks_environment"
+               else r for r in OLD_CATALOG]
+    statements = []
+    environment.fill(statements.append, runner(old, renamed), catalog="env_cat", name="example", default=True,
+                     load=lambda: {})
+    assert all("cql_databricks_environment_default" in s for s in statements if s.startswith("ALTER SCHEMA"))
+    statements, _, _ = _build(others, default=False)
     assert all("cql_databricks_environment_default" not in s for s in statements)
 
 
+def test_a_catalog_named_for_another_environment_is_refused():
+    """CLIENT-ENVIRONMENT: an object belongs to at most one environment."""
+    with pytest.raises(RuntimeError, match="tagged cql_databricks_environment = 'other'"):
+        environment.fill(lambda s: None, runner(catalog=[{"tag_name": "cql_databricks_environment",
+                                                          "tag_value": "other"}]),
+                         catalog="env_cat", name="example", default=True, load=lambda: {})
+
+
 def test_users_read_published_schemas_and_create_only_their_own_draft_tables():
-    statements, _, _ = _build(TAGS)
+    statements, _, _ = _build()
     users = [s for s in statements if s.endswith("TO `app users`")]
     assert users == ["GRANT USE CATALOG ON CATALOG `env_cat` TO `app users`",
-                     "GRANT USE SCHEMA, SELECT ON SCHEMA `env_cat`.`data` TO `app users`",
-                     "GRANT USE SCHEMA, SELECT ON SCHEMA `env_cat`.`knowledge` TO `app users`",
-                     "GRANT USE SCHEMA, SELECT ON SCHEMA `env_cat`.`results` TO `app users`",
-                     "GRANT USE SCHEMA, CREATE TABLE ON SCHEMA `env_cat`.`draft_results` TO `app users`"]
-    assert not any("_store" in s or "SELECT ON SCHEMA `env_cat`.`draft_results`" in s or "MODIFY" in s
-                   for s in users)
+                     "GRANT USE SCHEMA, SELECT ON SCHEMA `env_cat`.`large_data` TO `app users`",
+                     "GRANT USE SCHEMA, SELECT ON SCHEMA `env_cat`.`large_knowledge` TO `app users`",
+                     "GRANT USE SCHEMA, SELECT ON SCHEMA `env_cat`.`large_results` TO `app users`",
+                     "GRANT USE SCHEMA, CREATE TABLE ON SCHEMA `env_cat`.`large_draft_results` TO `app users`"]
+    assert not any("SELECT ON SCHEMA `env_cat`.`large_draft_results`" in s or "MODIFY" in s for s in users)
 
 
-def test_maintenance_manages_draft_results_and_the_visualizer_reads_only_content():
-    statements, _, _ = _build(TAGS)
-    assert "GRANT USE SCHEMA, MANAGE ON SCHEMA `env_cat`.`draft_results` TO `maint-sp`" in statements
-    visualizer = [s for s in statements if s.endswith("TO `visualizer-sp`")]
-    assert visualizer == ["GRANT USE CATALOG ON CATALOG `env_cat` TO `visualizer-sp`",
-                        "GRANT USE SCHEMA, SELECT ON SCHEMA `env_cat`.`knowledge` TO `visualizer-sp`"]
-    statements, _, _ = _build(TAGS, maintenance=None)
+def test_maintenance_manages_the_draft_schema_and_no_app_is_granted():
+    """RUN-CLIENT-MAINTENANCE, KNOWLEDGE-LAKE-DIRECT: the Apps read knowledge as the user."""
+    statements, _, _ = _build()
+    assert "GRANT USE SCHEMA, MANAGE ON SCHEMA `env_cat`.`large_draft_results` TO `maint-sp`" in statements
+    assert {s.rsplit(" TO ", 1)[1] for s in statements if s.startswith("GRANT")} == {"`app users`", "`maint-sp`"}
+    statements, _, _ = _build(maintenance=None)
     assert not any("MANAGE" in s for s in statements)
 
 
 def test_filling_makes_no_schema_and_no_grant():
     """DEPLOY-DEFAULT-ENVIRONMENT: the default environment's schemas and schema grants are the bundle's."""
     statements = []
-    counts = environment.fill(statements.append, lambda *a: TAGS, catalog="env_cat", name="example",
-                              description="d", default=True, load=lambda: {"Patient": 3})
+    counts = environment.fill(statements.append, runner(), catalog="env_cat", name="example", default=True,
+                              load=lambda: {"Patient": 3})
     assert counts == {"Patient": 3}
-    assert [s.split(" ", 2)[:2] for s in statements] == [["ALTER", "CATALOG"], ["COMMENT", "ON"]]
+    assert all(s.startswith("ALTER SCHEMA") for s in statements)
+    assert [s.split("`")[3] for s in statements] == ["data", "knowledge", "results", "draft_results"]
+
+
+def test_a_sandbox_fills_its_prefixed_schemas():
+    """DEPLOY-SANDBOX: every schema after the sandbox's prefix."""
+    statements = []
+    environment.fill(statements.append, runner(), catalog="shared_cat", name="dan-synthetic-population-small",
+                     default=True, load=lambda: {}, prefix="dan_")
+    assert [s.split("`")[3] for s in statements] == ["dan_data", "dan_knowledge", "dan_results",
+                                                     "dan_draft_results"]
+    assert environment.maintenance_grant("c", "me", "dan_") == (
+        "GRANT USE SCHEMA, MANAGE ON SCHEMA `c`.`dan_draft_results` TO `me`")
+    assert environment.data_table("c", "Patient", "dan_") == "`c`.`dan_data`.`patient`"
 
 
 def test_the_grants_a_bundle_cannot_make():
@@ -96,8 +160,7 @@ def test_a_failing_statement_fails_the_build():
             raise RuntimeError("PERMISSION_DENIED")
 
     with pytest.raises(RuntimeError, match="PERMISSION_DENIED"):
-        environment.build(sql, lambda *a: [], catalog="c", name="n", description="d", default=True,
-                          load=lambda: {}, users="u")
+        environment.build(sql, runner(), catalog="c", name="n", default=True, load=lambda: {}, users="u")
 
 
 def test_the_change_log_is_a_table_in_data():

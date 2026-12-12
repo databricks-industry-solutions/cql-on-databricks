@@ -1,27 +1,23 @@
 """DOC-ENVIRONMENT-PICKER, CLIENT-ENVIRONMENT-RESOLVER, SEC-OBO — the environments the Visualizer's picker offers.
 
-The list is read as the signed-in user and cached per user; a reload drops only the caller's entry. Content is held
-per environment, as the App's principal (`KNOWLEDGE-LAKE-DIRECT`).
+The list is read as the signed-in user and cached per user; a reload drops only the caller's entry. Content is read
+as the signed-in user and held per user and environment (`KNOWLEDGE-LAKE-DIRECT`).
 """
 from __future__ import annotations
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from cql_databricks.resolvers.environment import EnvironmentCache
+from cql_databricks.resolvers.environment import TAGS as ENVIRONMENT_KEYS, EnvironmentCache
+from cql_databricks.resolvers.environment_rows import environment_rows, tag
 from cql_databricks_common.environments import process_environments, user_environments
 from cql_databricks_visualizer.data_bindings import EnvironmentContents
 from cql_databricks_visualizer.routes import environments as routes
 
 
 def _tags(user: str) -> list[dict]:
-    """The catalog tags ``user`` can see: the shared example environment and their own team's."""
-    about = "Synthetic patients"  # the catalog comment, on every row the join returns for the catalog
-    return [{"catalog": "example_cat", "tag": "cql_databricks_environment", "value": "example", "comment": about},
-            {"catalog": "example_cat", "tag": "cql_databricks_environment_version", "value": "3", "comment": about},
-            {"catalog": "example_cat", "tag": "cql_databricks_environment_default", "value": "true", "comment": about},
-            {"catalog": f"{user}_cat", "tag": "cql_databricks_environment", "value": f"team_{user}", "comment": None},
-            {"catalog": f"{user}_cat", "tag": "cql_databricks_environment_version", "value": "3", "comment": None}]
+    """The tags ``user`` can see: the shared example environment and their own team's."""
+    return environment_rows("example", "example_cat", default=True) + environment_rows(f"team_{user}", f"{user}_cat")
 
 
 class _Users:
@@ -41,8 +37,7 @@ class _Users:
             if "catalog_tags" in sql:
                 self.loads.append(user)
                 return _tags(user.split("@")[0])
-            return [{"tag_key": key} for key in ("cql_databricks_environment", "cql_databricks_environment_version",
-                                                 "cql_databricks_environment_default")]
+            return [{"tag_key": key} for key in ENVIRONMENT_KEYS]
         return run
 
 
@@ -59,9 +54,8 @@ def test_each_user_sees_their_own_environments_cached_until_their_reload():
     cache = EnvironmentCache()
     client = _client(cache, users)
     listed = client.get("/api/environments").json()
-    assert listed == [{"name": "example", "catalog": "example_cat", "version": "3", "default": True,
-                       "description": "Synthetic patients"},
-                      {"name": "team_a", "catalog": "a_cat", "version": "3", "default": False}]
+    assert listed == [{"name": "example", "default": True, "catalogs": ["example_cat"]},
+                      {"name": "team_a", "default": False, "catalogs": ["a_cat"]}]
     opened = users.opened
     client.get("/api/environments")
     assert users.opened == opened
@@ -81,33 +75,55 @@ def test_the_picker_and_a_run_share_one_list():
     cache = process_environments()
     # Nothing is forwarded in a test, so the run's key is the local one, "" (SEC-LOCAL-IDENTITY); so is the picker's.
     _client(cache, users, caller=lambda: "").get("/api/environments")
-    assert user_environments(users.runner()).get("team_a").catalog == "a_cat"
+    assert user_environments(users.runner()).get("team_a").catalogs() == ("a_cat",)
     assert users.loads == ["a@example.com"]
 
 
-#: CLIENT-ENVIRONMENT — the catalog tags the App's principal can see.
-TAGS = [{"catalog": "example_cat", "tag": "cql_databricks_environment", "value": "example", "comment": None},
-        {"catalog": "example_cat", "tag": "cql_databricks_environment_version", "value": "3", "comment": None},
-        {"catalog": "example_cat", "tag": "cql_databricks_environment_default", "value": "true", "comment": None},
-        {"catalog": "other_cat", "tag": "cql_databricks_environment", "value": "other", "comment": None},
-        {"catalog": "other_cat", "tag": "cql_databricks_environment_version", "value": "3", "comment": None}]
+def test_an_environment_that_breaks_a_rule_is_listed_with_its_problems():
+    """DOC-ENVIRONMENT-PICKER, CLIENT-ENVIRONMENT — the picker shows it, and says why a run in it would fail."""
+    users = _Users()
+    users.runner = lambda: (lambda sql, params=None: [{"tag_key": k} for k in ENVIRONMENT_KEYS]
+                            if "governed_tags" in sql else [tag("schema", "broken_cat", "s", None, ENVIRONMENT_KEYS[0], "broken")])
+    listed = _client(EnvironmentCache(), users).get("/api/environments").json()
+    assert listed[0]["name"] == "broken" and "no data table" in "; ".join(listed[0]["problems"])
 
 
-def test_content_is_held_per_environment_and_none_is_the_default():
-    """KNOWLEDGE-LAKE-DIRECT — one resolver per environment, by its standard schemas; a reload finds them again."""
-    queries = []
+class _Signed:
+    """Who is signed in, and every statement each user's runner sent."""
 
-    def run(sql, params=None):
-        queries.append(sql)
-        return TAGS
+    def __init__(self) -> None:
+        self.current = "a@example.com"
+        self.sent: list[tuple[str, str]] = []
 
-    contents = EnvironmentContents(lambda: run)
+    def runner(self):
+        user = self.current
+
+        def run(sql, params=None):
+            self.sent.append((user, sql))
+            if "governed_tags" in sql:
+                return [{"tag_key": k} for k in ENVIRONMENT_KEYS]
+            return (environment_rows("example", "example_cat", default=True)
+                    + environment_rows("other", "other_cat"))
+        return run
+
+
+def test_content_is_read_as_each_user_and_held_per_user_and_environment():
+    """KNOWLEDGE-LAKE-DIRECT, SEC-OBO — each user's own runner reads their content; None is the default; a reload
+    drops only the caller's."""
+    signed, cache = _Signed(), EnvironmentCache()
+    contents = EnvironmentContents(signed.runner, caller=lambda: signed.current,
+                                   environments=lambda run: cache.resolver(signed.current, run),
+                                   reload_environments=cache.drop)
     default = contents.get(None)
-    assert default.catalog == "example_cat"
+    assert (default.catalog, default.schema) == ("example_cat", "knowledge")
     assert contents.get("example") is default
     assert contents.get("other").catalog == "other_cat"
-    assert sum("catalog_tags" in q for q in queries) == 1
+    signed.current = "b@example.com"
+    theirs = contents.get(None)
+    assert theirs is not default
+    assert {user for user, _ in signed.sent} == {"a@example.com", "b@example.com"}
     before = contents.generation
     contents.reload()
     assert contents.generation != before
-    assert contents.get(None) is not default and sum("catalog_tags" in q for q in queries) == 2
+    signed.current = "a@example.com"
+    assert contents.get(None) is default, "b's reload keeps a's content"

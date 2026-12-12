@@ -34,10 +34,12 @@ def _signed_in_user() -> str:
 
 
 def _record(environment: Environment) -> dict[str, Any]:
-    out: dict[str, Any] = {"name": environment.name, "catalog": environment.catalog, "version": environment.version,
-                           "default": environment.default}
-    if environment.description:
-        out["description"] = environment.description
+    """DOC-ENVIRONMENT-PICKER — one environment as the picker shows it: its name, whether it is the default, the
+    catalogs its members sit in, and every rule it breaks, which a run in it would fail on (`CLIENT-ENVIRONMENT`)."""
+    out: dict[str, Any] = {"name": environment.name, "default": environment.default,
+                           "catalogs": list(environment.catalogs())}
+    if environment.problems:
+        out["problems"] = list(environment.problems)
     return out
 
 
@@ -49,8 +51,8 @@ def router(*, environments: EnvironmentCache, caller: Callable[[], str] = _signe
 
     @router.get("/api/environments")
     def list_environments() -> list[dict[str, Any]]:
-        """DOC-ENVIRONMENT-PICKER — every environment the user can see, by name; the default is marked. Two catalogs
-        with one name fail (500): the picker never chooses between them."""
+        """DOC-ENVIRONMENT-PICKER — every environment the user can see, by name; the default is marked, and one that
+        breaks a rule carries its problems. In a shared deploy whose tags are not governed, the list fails (500)."""
         return [_record(e) for e in environments.resolver(caller(), _Lazy(runner)).environments()]
 
     @router.post("/api/environments/reload")

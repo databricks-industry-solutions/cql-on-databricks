@@ -102,9 +102,9 @@ function pickDefault(defs: Definition[]): string {
 }
 
 export function MeasureWorkspace({ chrome, deepLink }: {
-  /** VISUALIZER-TOP-BAR — the shared bar's invariants (module · theme · tour · palette), owned by Root. */
+  /** VISUALIZER-TOP-BAR — the shared bar's invariants (module · theme · welcome · palette), owned by Root. */
   chrome: TopBarChrome;
-  /** APP-TOUR — a Product Tour "Show me" opens the workspace on an example at a given view/mode. */
+  /** APP-WELCOME — a welcome step's "Explore now" opens the workspace on an example at a given view/mode. */
   deepLink?: DeepLink;
 }) {
   const location = useLocation();
@@ -316,7 +316,7 @@ export function MeasureWorkspace({ chrome, deepLink }: {
   useEffect(() => { saveCompute({ mode, compute, periodYear, warehouseId }); },
     [mode, compute, periodYear, warehouseId]);
 
-  // APP-TOUR — apply a deep-link when it changes (a "Show me" while the workspace is already
+  // APP-WELCOME — apply a deep-link when it changes (an "Explore now" while the workspace is already
   // mounted). The artifact and the view land as ONE write — two would race (`setParams`).
   useEffect(() => {
     if (!deepLink) return;

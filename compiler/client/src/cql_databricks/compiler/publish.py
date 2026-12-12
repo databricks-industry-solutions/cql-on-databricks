@@ -1,9 +1,10 @@
 """BIND-PUBLISH — publish an environment's data over tables, for review or to run.
 
-An environment's data is its ``data`` schema: one published view per FHIR type, named for the type in lower case,
-returning the data contract, the resource as the ``resource`` struct and the subject key as ``patient_id``
-(`DATA-ENVIRONMENT-LAYOUT`, `BIND-CONTRACT`, `DATA-SUBJECT-KEY`). Publishing writes that mapping and never data: ``CREATE OR REPLACE VIEW <catalog>.data.<type>`` with
-the reshape of its table as the body (`BIND-RESHAPE`), replacing the view that selected the store. Runs bind the views by name
+An environment's data is one table or view per FHIR type, named for the type in lower case, returning the data
+contract, the resource as the ``resource`` struct and the subject key as ``patient_id`` (`DATA-ENVIRONMENT-LAYOUT`,
+`BIND-CONTRACT`, `DATA-SUBJECT-KEY`). Publishing writes that mapping and never data: ``CREATE OR REPLACE VIEW
+<catalog>.<schema>.<type>`` in a schema tagged ``cql_databricks_role = data``, with the reshape of its table as the
+body (`BIND-RESHAPE`). Each view inherits the schema's role and environment. Runs bind the views by name
 (`BIND-PUBLISHED-VIEW`).
 
 Sources are tables only. A published view can't name a session DataFrame or files read on the driver, and a view
@@ -12,7 +13,7 @@ over raw JSON would parse it on every query. So a :class:`~.reshape.FhirJson` so
 
 Every table is checked against the model before anything runs (`BIND-SCHEMA-CHECK`); the plan carries every
 finding, and :meth:`PublishPlan.run` refuses on any error. It runs as the caller, who needs ``CREATE TABLE`` on the
-environment's ``data`` schema and ``SELECT`` on the tables. Each view returns its whole table, a correct superset
+data schema and ``SELECT`` on the tables. Each view returns its whole table, a correct superset
 (`BIND-CAPABILITY`).
 """
 from __future__ import annotations
@@ -23,18 +24,17 @@ from typing import Dict, List, Mapping, Optional
 
 from cql_databricks.data_bindings.runner import SqlRunner, spark_runner
 
-from cql_databricks.resolvers.environment import DATA
 from .reshape import SchemaIssue, model_client, quote_name, require_ok, structured_sql, table_name
 
-_CATALOG_NAME = re.compile(r"^[^./`\s]+$")
+_SCHEMA_NAME = re.compile(r"^[^./`\s]+\.[^./`\s]+$")
 
 
 @dataclass(frozen=True, kw_only=True)
 class PublishPlan:
-    """The statements that publish the data views of the environment in ``catalog``, and every finding about their
+    """The statements that publish the data views in the data schema ``schema``, and every finding about their
     tables. Nothing has run until :meth:`run`."""
     spark: object = field(repr=False)
-    catalog: str
+    schema: str
     views: Mapping[str, str]
     statements: List[str]
     issues: List[SchemaIssue]
@@ -54,15 +54,16 @@ class PublishPlan:
         return self.views
 
 
-def publish_data_source(spark, catalog: str, *, fhir: Mapping[str, str], client=None) -> PublishPlan:
-    """Plan the data views of the environment in ``catalog`` over ``fhir``, a ``{type: table}`` dict whose tables are
+def publish_data_source(spark, schema: str, *, fhir: Mapping[str, str], client=None) -> PublishPlan:
+    """Plan the data views in ``schema``, an environment's data schema ``catalog.schema``, over ``fhir``, a
+    ``{type: table}`` dict whose tables are
     ``catalog.schema.table`` (`BIND-PUBLISH`). ``client`` supplies the model's schema (`CLIENT-RESOURCE-SCHEMA`), else
     the zero-config client.
 
     Reads each table's schema on ``spark``; writes nothing. Review ``plan.sql`` and ``plan.issues``, then
     ``plan.run()``."""
-    if not isinstance(catalog, str) or not _CATALOG_NAME.match(catalog):
-        raise ValueError(f"{catalog!r} is not a catalog name: publish into an environment's catalog")
+    if not isinstance(schema, str) or not _SCHEMA_NAME.match(schema):
+        raise ValueError(f"{schema!r} is not catalog.schema: publish into an environment's data schema")
     if not isinstance(fhir, dict):
         raise TypeError(f"fhir= takes a {{type: 'catalog.schema.table'}} dict, not {type(fhir).__name__}: "
                         f"publish reads tables only")
@@ -81,7 +82,7 @@ def publish_data_source(spark, catalog: str, *, fhir: Mapping[str, str], client=
         resource = model.resource_schema(fhir_type)
         body, found = structured_sql(quote_name(source), spark.table(source).schema, resource)
         issues.extend(found)
-        view = f"{catalog}.{DATA}.{fhir_type.lower()}"
+        view = f"{schema}.{fhir_type.lower()}"
         views[fhir_type] = view
         statements.append(f"CREATE OR REPLACE VIEW {quote_name(view)} AS {body}")
-    return PublishPlan(spark=spark, catalog=catalog, views=views, statements=statements, issues=issues)
+    return PublishPlan(spark=spark, schema=schema, views=views, statements=statements, issues=issues)

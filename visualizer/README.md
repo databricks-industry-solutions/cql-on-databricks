@@ -19,7 +19,7 @@ figures in the document come from the results.
   environment, the warehouse and Automatic (`APP-EXECUTION-PILL`). A measure opens in the default environment
   in Automatic, so it starts processing on open (`DOC-ENVIRONMENT-PICKER`, `APP-UPDATE-MODE`). Refresh
   runs the measure through the Python client's durable calculations, as you, on the warehouse you picked.
-  Results go to the environment's `draft_results`, as tables only you can read (`RUN-CLIENT-DRAFT-RESULTS`). Opening a measure reopens its last matching results when they exist
+  Results go to the environment's draft schema, as tables only you can read (`RUN-CLIENT-DRAFT-RESULTS`). Opening a measure reopens its last matching results when they exist
   (`RUN-CLIENT-REQUEST-REOPEN`).
 - Genie. A panel that hosts Genie One's own view as you, with the open measure, define and environment as context.
   Genie One uses the agent's tools when the agent is connected to it ([agent](../agent/README.md)). Off unless the
@@ -34,7 +34,7 @@ The Visualizer computes nothing itself. It calls the client like any other calle
 
 | Directory | What it is |
 |---|---|
-| `visualizer/src` | The React SPA (Vite). `measures/` is the workspace and Specification, `authoring/` the CQL helpers, `tour/` the product tour |
+| `visualizer/src` | The React SPA (Vite). `measures/` is the workspace and Specification, `authoring/` the CQL helpers, `welcome/` the welcome page |
 | `visualizer/packages/cql-grammar` | The Monaco Monarch grammar for CQL |
 | `visualizer/server` | The FastAPI backend, `cql_databricks_visualizer`. It serves the built SPA and `/api` |
 | `visualizer/server/src/cql_databricks_visualizer/schema` | `specification.xsd`, the Specification document schema, and example instances. Tests validate the instances against it |

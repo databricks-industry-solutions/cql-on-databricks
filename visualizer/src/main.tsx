@@ -7,7 +7,7 @@ import { Root } from "./Root.tsx";
 import { installRevisionRefresh } from "./data-cache.ts";
 import "./theme.css";
 import "./measures/measures.css";
-import "./tour/tour.css";
+import "./welcome/welcome.css";
 
 // PERF-CLIENT-REVISION — re-check the server's revision when the tab becomes visible again, which is
 // the one moment the revision header cannot cover (returning to a tab issues no request). Installed

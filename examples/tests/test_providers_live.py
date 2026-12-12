@@ -3,7 +3,7 @@ BIND-CALL-SITE, BIND-PUBLISHED-VIEW, BIND-RELATION), as the caller.
 
 On a SQL warehouse, the paths the Visualizer and the agent's MCP tools run in an environment (`CLIENT-ENVIRONMENT`): an
 inline run through ``run_inline`` (the agent's ``run_cql``), a code lookup through the environment's terminology (its
-``value_sets_with_code``), and a durable preparation and materialization into the environment's ``draft_results`` (the
+``value_sets_with_code``), and a durable preparation and materialization into the environment's draft schema (the
 Visualizer's run), then the same run reused. On serverless Spark, one run on each shipped data resolver: the
 environment's views, tables, a volume folder and DataFrames, and value sets from a volume folder.
 
@@ -81,7 +81,7 @@ def spark():
 @pytest.fixture(scope="module")
 def scratch(warehouse, environment):
     """A schema holding copies of the environment's Patient and Condition views, and a volume, dropped after."""
-    from cql_databricks.resolvers.environment import DATA
+    from cql_databricks.resolvers.environment import quoted
 
     _, env, _ = environment
     schema = f"cqlresolvers_{uuid.uuid4().hex[:10]}"
@@ -91,7 +91,7 @@ def scratch(warehouse, environment):
         for fhir_type in TYPES:
             # BIND-CONTRACT: a copy of the view is a table on the contract, patient_id and resource.
             warehouse(f"CREATE TABLE {target}.`{fhir_type.lower()}` AS SELECT * "
-                      f"FROM {env.schema(DATA)}.{fhir_type.lower()}")
+                      f"FROM {quoted(*dict(env.data)[fhir_type.lower()])}")
         warehouse(f"CREATE VOLUME {target}.`files`")
         yield {"schema": f"{CATALOG}.{schema}", "volume": f"/Volumes/{CATALOG}/{schema}/files"}
     finally:
@@ -196,7 +196,7 @@ def test_a_volume_folder_and_value_set_json_answer_as_the_environment(spark, env
     from databricks.sdk import WorkspaceClient
 
     from cql_databricks.resolvers import FolderTerminologyResolver, VolumeDataResolver
-    from cql_databricks.resolvers.environment import KNOWLEDGE
+    from cql_databricks.resolvers.environment import quoted
 
     _, env, _ = environment
     files = WorkspaceClient().files
@@ -204,7 +204,7 @@ def test_a_volume_folder_and_value_set_json_answer_as_the_environment(spark, env
         rows = spark.sql(f"SELECT to_json(resource) AS j FROM {scratch['schema']}.{fhir_type.lower()}").collect()
         body = "\n".join(json.dumps(_fhir(json.loads(r["j"]), fhir_type)) for r in rows)
         files.upload(f"{scratch['volume']}/fhir/{fhir_type}.ndjson", io.BytesIO(body.encode()), overwrite=True)
-    codes = spark.sql(f"SELECT system, code FROM {env.schema(KNOWLEDGE)}.valueset WHERE valueset_id = '{VALUE_SET}'"
+    codes = spark.sql(f"SELECT system, code FROM {quoted(*env.knowledge_table('valueset'))} WHERE valueset_id = '{VALUE_SET}'"
                       ).collect()
     value_set = {"resourceType": "ValueSet", "url": VALUE_SET,
                  "expansion": {"contains": [{"system": r["system"], "code": r["code"]} for r in codes]}}

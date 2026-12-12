@@ -114,6 +114,32 @@ def genie_panel() -> bool:
                        "(DEPLOY-WITHOUT-ADMIN).")
 
 
+#: DEPLOY-SANDBOX — the two kinds of deploy.
+DEPLOYMENTS = ("sandbox", "shared")
+
+
+def deployment() -> str:
+    """DEPLOY-SANDBOX — the kind of deploy this App belongs to: ``sandbox``, the deployer alone, or ``shared``.
+
+    Set by the bundle variable `audience`, which deploys and local runs both read. Unset is a run outside any deploy
+    (a test), which counts as a sandbox: it warns on ungoverned environment tags and keeps no run log. Any other value
+    fails here rather than guessing.
+    """
+    value = os.environ.get("CQL_DATABRICKS_DEPLOYMENT", "").strip().lower()
+    if value == "":
+        return "sandbox"
+    if value in DEPLOYMENTS:
+        return value
+    raise RuntimeError(f"CQL_DATABRICKS_DEPLOYMENT is {value!r}. Set the bundle variable audience to sandbox or "
+                       "shared (DEPLOY-SANDBOX).")
+
+
+def run_log_on() -> bool:
+    """APP-RUN-LOG, DEPLOY-SANDBOX — whether this deploy keeps the Visualizer run log: a shared one does, a sandbox
+    does not (its ``visualizer`` schema stays empty)."""
+    return deployment() == "shared"
+
+
 def visualizer_catalog() -> str:
     """APP-RUN-LOG, DEC-RUN-LOG-LOCATION — the catalog holding the shared ``visualizer`` schema (the run log).
 

@@ -159,8 +159,8 @@ def router(*, contents: EnvironmentContents) -> APIRouter:
 
     @router.post("/api/knowledge/reload")
     def reload_knowledge() -> dict[str, Any]:
-        """KNOWLEDGE-LAKE-DIRECT — forget every held environment and corpus: content newly written or tagged
-        appears after this (or a restart), never silently."""
+        """KNOWLEDGE-LAKE-DIRECT — forget the signed-in user's environments and corpora: content newly written or
+        tagged appears after this (or a restart), never silently."""
         contents.reload()
         return {"ok": True}
 

@@ -52,7 +52,7 @@ afterEach(() => vi.unstubAllGlobals());
 function renderWorkspace(path = "/measures/define?open=Example%401.0.0") {
   return render(
     <MemoryRouter initialEntries={[path]}>
-      <MeasureWorkspace chrome={{ onToggleTour: vi.fn(), tourOpen: false, theme: "light", onThemeChange: vi.fn() }} />
+      <MeasureWorkspace chrome={{ onToggleWelcome: vi.fn(), welcomeOpen: false, theme: "light", onThemeChange: vi.fn() }} />
     </MemoryRouter>);
 }
 

@@ -121,6 +121,20 @@ jobs:
           npm ci
           npm test
 
+      # DEPLOY-RELEASE-ARTIFACTS — the release build every deploy and every tag uses, run on each pull request so it
+      # cannot break between releases. Python 3.11 is the Apps' runtime the build checks sources against.
+      - name: Set up Python 3.11 for the release build
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: |
+            3.11
+            3.12
+
+      - name: Release build
+        run: |
+          scripts/release/build.sh
+          python3 scripts/release/manifest.py verify build/release
+
       - name: Connect server log
         if: failure()
         run: tail -200 /tmp/connect-server.log || true

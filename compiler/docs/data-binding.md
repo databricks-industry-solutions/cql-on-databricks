@@ -239,7 +239,7 @@ relations differ.
 
 ## Finding data — `CLIENT-ENVIRONMENT`
 
-On Databricks, data is an environment's `data` schema: a catalog tagged `cql_databricks_environment`, with one
-published view per FHIR type (`DATA-ENVIRONMENT-LAYOUT`). `EnvironmentResolver` finds environments by tag and
+On Databricks, data is an environment's tables or views whose role is `data`, one per FHIR type, named for the type
+(`DATA-ENVIRONMENT-LAYOUT`). `EnvironmentResolver` finds environments by their name and role tags and
 returns the default or one by name (`CLIENT-ENVIRONMENT-RESOLVER`). See the
 [client data sources doc](../client/docs/data-sources.md).
