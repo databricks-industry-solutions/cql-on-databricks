@@ -301,6 +301,12 @@ object ElmCodec {
         if (ops.size != 2) throw ElmLoadError(s"'DurationBetween' expects 2 operands, got ${ops.size}")
         DurationBetween(loadExpr(ops.head), loadExpr(ops(1)),
           str(v, "precision").getOrElse(throw ElmLoadError("'DurationBetween' missing 'precision'")))
+      // DifferenceBetween: two `operand`s plus the unit's `precision` NAME, which CQL requires. LANG-INTERVAL.
+      case "DifferenceBetween" =>
+        val ops = arrField(v, "operand")
+        if (ops.size != 2) throw ElmLoadError(s"'DifferenceBetween' expects 2 operands, got ${ops.size}")
+        DifferenceBetween(loadExpr(ops.head), loadExpr(ops(1)),
+          str(v, "precision").getOrElse(throw ElmLoadError("'DifferenceBetween' missing 'precision'")))
 
       // Message: returns its `source`; condition/code/severity/message are logging-only (dropped).
       case "Message" =>
@@ -747,6 +753,12 @@ object ElmCodec {
     case DurationBetween(left, right, precision) =>
       ujson.Obj("type" -> ujson.Str("DurationBetween"), "precision" -> ujson.Str(precision),
         "operand" -> ujson.Arr(emitExpr(left), emitExpr(right)))
+    case DifferenceBetween(left, right, precision) =>
+      ujson.Obj("type" -> ujson.Str("DifferenceBetween"), "precision" -> ujson.Str(precision),
+        "operand" -> ujson.Arr(emitExpr(left), emitExpr(right)))
+    // Synthesized at Normalize (UncertaintyResolver), emitted only for post-normalize IR dumps.
+    case UncertainEnd(operand, high) =>
+      ujson.Obj("type" -> ujson.Str("UncertainEnd"), "high" -> high.fold[ujson.Value](ujson.Null)(ujson.Bool(_)), "operand" -> emitExpr(operand))
 
     // Message carries its value in `source` (not `operand`); emit before the generic unary case.
     case Message(source) =>

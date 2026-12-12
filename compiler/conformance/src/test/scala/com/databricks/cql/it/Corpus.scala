@@ -233,7 +233,16 @@ object Corpus {
     scalar("Quantities", "Quantities: UCUM cross-unit comparison + arithmetic diff clean (LANG-QUANTITY)"),
     scalar("Temporal", "Temporal: precision-aware date comparison + Measurement-Period math diff clean (LANG-INTERVAL)"),
     scalar("TemporalPartialPrecision", "TemporalPartialPrecision: partial-precision DateTime comparison truth table vs a static bound — coarse prefix-equal -> NULL (alignment-moot), equal-precision decided (LANG-INTERVAL)"),
-    scalar("TemporalNamedPrecision", "TemporalNamedPrecision: before, after, on or before, on or after, starts, ends, includes and overlaps before or after at a named precision truncate both operands diff clean (LANG-INTERVAL-PRECISION)"),
+    scalar("UncertainDuration", "UncertainDuration: durations, differences and ages over values coarser than their unit compare as uncertainty intervals diff clean (LANG-INTERVAL-UNCERTAINTY)",
+      // CONF-REF-DEVIATION: an uncertain value a define returns is null (DEC-UNCERTAIN-INTEGER); the reference returns
+      // the uncertainty interval.
+      Seq(Differential.ValueFor("MonthsReturned", SystemColumns.UnfilteredSubject,
+        "an uncertain duration a define returns is null; the reference returns its uncertainty interval (DEC-UNCERTAIN-INTEGER)"),
+        // CONF-REF-DEVIATION: every value of 522 to 533 is at most 533, so `> 533` is false (CQL Reference, Comparison
+        // Operators, Greater, over an uncertainty); CQF 4.8.0 answers null when the interval's high equals the bound.
+        Differential.ValueFor("MonthsOver533", SystemColumns.UnfilteredSubject,
+          "CQF 4.8.0 answers null for `>` when an uncertainty interval's high equals the bound; every value is at most the bound, so it is false"))),
+    scalar("TemporalNamedPrecision","TemporalNamedPrecision: before, after, on or before, on or after, starts, ends, includes and overlaps before or after at a named precision truncate both operands diff clean (LANG-INTERVAL-PRECISION)"),
     scalar("ChoiceTypes","ChoiceTypes: heterogeneous if/case + as/is over a discriminated struct diff clean (LANG-CHOICE)"),
     scalar("QueryClauses", "QueryClauses: list set-ops + sort/distinct/aggregate diff clean (LANG-QUERY/LANG-LIST)"),
     scalar("MultiSource", "MultiSource: multi-source Cartesian queries + tuple encoding diff clean (LANG-QUERY-MULTISOURCE)"),
@@ -400,7 +409,8 @@ object Corpus {
           "a FHIR Quantity's UCUM calendar code is returned as is (`a`), not as the calendar unit (`year`) (LANG-QUANTITY)"))),
     qicore("FhirChoiceCaseDispatch", "FhirChoiceCaseDispatch: a case dispatch on a choice parameter reads low and high off the uncast choice, and a singleton query binds its interval, diff clean (LANG-CHOICE)",
       deviations = Seq(Differential.ValueFor("Onset Spans", "a5", noBirthDateSpan))),
-    qicore("FhirRaceEthnicity", "FhirRaceEthnicity: QI-Core race and ethnicity read their sub-extensions' typed values diff clean (DATA-MODEL-SCHEMA, BUILD-MODEL-EXTENSIONS)"),
+    qicore("FhirPartialBirthDate", "FhirPartialBirthDate: an age and a duration from a birth date known to the year or month diff clean (LANG-INTERVAL-UNCERTAINTY)"),
+    qicore("FhirRaceEthnicity","FhirRaceEthnicity: QI-Core race and ethnicity read their sub-extensions' typed values diff clean (DATA-MODEL-SCHEMA, BUILD-MODEL-EXTENSIONS)"),
     qicore("FhirValueSetInRelationship","FhirValueSetInRelationship: value-set membership on a with or without source, for a coded value and an extension-backed element, diff clean (LANG-TERMINOLOGY)"))
 
   /** Every differential fixture the executing suites iterate (SqlDifferentialSpec, the primary gate): the

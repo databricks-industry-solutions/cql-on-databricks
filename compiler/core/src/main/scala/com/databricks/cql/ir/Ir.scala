@@ -437,6 +437,21 @@ final case class CalculateAgeAt(left: Expr, right: Expr, precision: Option[Strin
 final case class DurationBetween(left: Expr, right: Expr, precision: String) extends BinaryExpr {
   val elmType = "DurationBetween"; protected def rebuild(l: Expr, r: Expr) = DurationBetween(l, r, precision)
 }
+/** ELM `DifferenceBetween(a, b)` at a calendar `precision` — `difference in months between a and b` (LANG-INTERVAL;
+  * CQL Reference, Date and Time Operators, Difference): the number of unit boundaries crossed from `a` to `b`,
+  * negative when `a` is later, null when either is null. */
+final case class DifferenceBetween(left: Expr, right: Expr, precision: String) extends BinaryExpr {
+  val elmType = "DifferenceBetween"; protected def rebuild(l: Expr, r: Expr) = DifferenceBetween(l, r, precision)
+}
+/** An end of the uncertainty interval of a [[DurationBetween]], [[DifferenceBetween]] or [[CalculateAgeAt]]
+  * (LANG-INTERVAL-UNCERTAINTY): `high` is `Some(true)` for the high end, `Some(false)` for the low one, and `None` for
+  * the one value, which is null when the interval is more than one value. When both operands are at least as precise
+  * as the unit, every end is the one value; otherwise each end is the value with the operands taken at the unit's
+  * precision, a coarser one at its first or last value there. Made by
+  * [[com.databricks.cql.passes.UncertaintyResolver]], never loaded from ELM. */
+final case class UncertainEnd(operand: Expr, high: Option[Boolean]) extends UnaryExpr {
+  val elmType = "UncertainEnd"; protected def rebuild(o: Expr) = UncertainEnd(o, high)
+}
 
 final case class Exists(operand: Expr) extends UnaryExpr {
   val elmType = "Exists"; protected def rebuild(o: Expr) = Exists(o)

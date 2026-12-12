@@ -107,7 +107,10 @@ final class Pipeline(config: Config) {
     val precisionIn = PrecisionInResolver.normalize(concepts0)
     // Read each model extension's value from its typed `value[x]` slot (DATA-MODEL-SCHEMA, BUILD-MODEL-EXTENSIONS),
     // after inlining so an extension read inside a fluent function sees its caller's aliases.
-    val concepts = ExtensionValueResolver.normalize(precisionIn)
+    val extensions = ExtensionValueResolver.normalize(precisionIn)
+    // Keep a duration, difference or age over imprecise values as a range until a comparison reads it
+    // (LANG-INTERVAL-UNCERTAINTY), after inlining so a fluent age helper's comparison sees the range.
+    val concepts = UncertaintyResolver.normalize(extensions)
     // Eliminate CORRELATED scalar-source let-queries (LANG-QUERY): `(e) a return body` over a singular
     // source that references an enclosing alias is `body[a := e]`. Runs after inlining so a fluent
     // function's let-query (an onset-interval helper's `(end of …abatementSpan()) abatementDate return …`)

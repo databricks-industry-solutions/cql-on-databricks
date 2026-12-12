@@ -19,3 +19,5 @@
 {"resourceType":"Patient","id":"ab2","gender":"male","birthDate":"1975-07-01","extension":[{"url":"http://hl7.org/fhir/us/core/StructureDefinition/us-core-race","extension":[{"url":"text","valueString":"Declined"}]}]}
 {"resourceType":"Patient","id":"ab3","gender":"female","birthDate":"1990-01-15","extension":[{"url":"http://hl7.org/fhir/us/core/StructureDefinition/us-core-ethnicity","extension":[{"url":"ombCategory","valueCoding":{"system":"http://example.org/fhir/CodeSystem/cql-test","code":"ethnicity-b","display":"Ethnicity B"}},{"url":"detailed","valueCoding":{"system":"http://example.org/fhir/CodeSystem/cql-test","code":"ethnicity-b-1","display":"Ethnicity B detail 1"}},{"url":"detailed","valueCoding":{"system":"http://example.org/fhir/CodeSystem/cql-test","code":"ethnicity-b-2","display":"Ethnicity B detail 2"}},{"url":"text","valueString":"Ethnicity B"}]}]}
 {"resourceType":"Patient","id":"ab4","gender":"male","birthDate":"1985-11-20"}
+{"resourceType":"Patient","id":"ub1","gender":"female","birthDate":"1980"}
+{"resourceType":"Patient","id":"ub2","gender":"male","birthDate":"1980-07"}

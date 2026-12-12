@@ -88,6 +88,28 @@ value returns null, and two values on the same day compare by their times.
 `A overlaps before B` is `A` starting before `B` and overlapping it. `A overlaps after B` is `A` ending after `B` and
 overlapping it. Both halves use the named precision (CQL Reference, Interval Operators).
 
+### 3.1.1 Uncertain durations, differences and ages — `LANG-INTERVAL-UNCERTAINTY`
+
+A date or time known only to some precision stands for every instant in that span (CQL Reference, Date and Time
+Operators, Duration and Difference; Clinical Operators, CalculateAgeAt).
+
+- Operands at least as precise as the unit give one value, a missing component read as its first value.
+  `years between @1980 and @2024-06-01` is 44, and `years between @1980-07-15 and @2024` is 43.
+- An operand less precise than the unit gives an uncertainty interval. Each operand is taken at the unit's
+  precision: a finer one is cut to it, and a coarser one takes its first or last value there.
+  `months between @1980 and @2024-06-01` is 522 to 533.
+- A comparison (`<`, `<=`, `>`, `>=`, `=`) or an `in` with the interval is true or false when every value agrees,
+  and null otherwise. `>= 520` is true, `>= 530` is null.
+- `+` and `-` move both ends. The reference refuses arithmetic on an uncertainty interval, so no conformance test
+  checks this.
+- Any other use, a define's returned value included, gives the one value when the operands are precise enough
+  for the unit, and null otherwise (`DEC-UNCERTAIN-INTEGER`). The reference returns the interval.
+- A count in years is always one value, since every date and time is at least year-precise. So an age in years
+  lowers as it always did.
+
+`UncertaintyResolver` (Normalize) makes each such node its two ends, and lowering computes them from the operands'
+precision at run time.
+
 ### 3.2 Date and time components — `LANG-DATETIME-COMPONENT`
 
 `year from X`, `month from X` and the other component extractors return one component of a date, time or

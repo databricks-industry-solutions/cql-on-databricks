@@ -206,6 +206,8 @@ object TypeEncoding {
       case Message(o)             => go(o)
       case _: CalculateAgeAt      => IntegerType
       case _: DurationBetween     => IntegerType // whole periods of the unit (LANG-INTERVAL)
+      case _: DifferenceBetween   => IntegerType // unit boundaries crossed (LANG-INTERVAL)
+      case _: UncertainEnd        => IntegerType // an end of an uncertainty interval (LANG-INTERVAL-UNCERTAINTY)
       // Code->Concept promotion and its resolved literal (LANG-TERMINOLOGY).
       case _: ToConcept | _: ConceptValue => NamedType("Concept")
 

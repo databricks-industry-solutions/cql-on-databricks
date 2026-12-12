@@ -24,76 +24,81 @@ through every stage, see [pipeline-walkthrough.md](pipeline-walkthrough.md).
 7. Model extension values (`BUILD-MODEL-EXTENSIONS`, `DATA-MODEL-SCHEMA`): a model element backed by an extension
    (`Patient.race`, its `ombCategory`) reads the `value[x]` slots the model's value type names, generated from the
    model info ([data-model.md](data-model.md) section 3.1, `ExtensionValueResolver`).
-8. Type and encoding attribution (`ARCH-TYPE-ATTR`): each node's type, nullability and list encoding,
+8. Uncertain durations, differences and ages (`LANG-INTERVAL-UNCERTAINTY`, `DEC-UNCERTAIN-INTEGER`): each becomes its
+   low and high end (`UncertainEnd`), one value when its operands are as precise as the unit. A comparison or `in`
+   decides the pair three-valued, `+` and `-` move both ends, and any other use reads its one value, null when an
+   operand is coarser than the unit. A count in years is always one value
+   (`UncertaintyResolver`, [language-semantics.md](language-semantics.md) section 3.1.1).
+9. Type and encoding attribution (`ARCH-TYPE-ATTR`): each node's type, nullability and list encoding,
    computed on demand (`TypeEncoding`).
 
 ## Optimize — retrieve pushdown
 
-9. Terminology pushdown (`ARCH-PUSHDOWN`): move value-set predicates from consumers onto the retrieve
+10. Terminology pushdown (`ARCH-PUSHDOWN`): move value-set predicates from consumers onto the retrieve
    (`TerminologyPushdown`).
-10. Date-range pushdown (`ARCH-PUSHDOWN`): fold date predicates into a literal range on the retrieve
+11. Date-range pushdown (`ARCH-PUSHDOWN`): fold date predicates into a literal range on the retrieve
    (`DateRangePushdown`).
-11. Period-range pushdown (`ARCH-PUSHDOWN`): a coarse Period pre-filter as string comparisons, a
+12. Period-range pushdown (`ARCH-PUSHDOWN`): a coarse Period pre-filter as string comparisons, a
    non-lossy superset (`PeriodRangePushdown`).
 
 ## Lower — IR to Spark SQL
 
-12. Schema from the model (`ARCH-NO-RUNTIME-SCHEMA`): every schema comes from types and the FHIR model,
+13. Schema from the model (`ARCH-NO-RUNTIME-SCHEMA`): every schema comes from types and the FHIR model,
     never from Spark.
-13. Relation or array (`DATA-LIST-ENCODING`, `ARCH-GRAIN`): keep lists as rows with `__ordinal`. Box to
+14. Relation or array (`DATA-LIST-ENCODING`, `ARCH-GRAIN`): keep lists as rows with `__ordinal`. Box to
     an array only at forced boundaries.
-14. Boxing boundaries (`ARCH-CONDITIONAL`): convert between relation and array where the type forces it.
-15. Empty, not null, by default (`LANG-LIST-NULL`): a list with no rows is empty. The `__is_null` sidecar
+15. Boxing boundaries (`ARCH-CONDITIONAL`): convert between relation and array where the type forces it.
+16. Empty, not null, by default (`LANG-LIST-NULL`): a list with no rows is empty. The `__is_null` sidecar
     marks a null list where it can be observed.
-16. Multi-source order (`LANG-QUERY-MULTISOURCE`): carry `__ordinal` through joins and unions.
-17. 3VL (`LANG-3VL`): boolean operations follow CQL's three-valued logic. `WHERE null` drops the row.
-18. Conditionals (`ARCH-CONDITIONAL`): `if` and `case` lower to `UNION ALL` of branches filtered by
+17. Multi-source order (`LANG-QUERY-MULTISOURCE`): carry `__ordinal` through joins and unions.
+18. 3VL (`LANG-3VL`): boolean operations follow CQL's three-valued logic. `WHERE null` drops the row.
+19. Conditionals (`ARCH-CONDITIONAL`): `if` and `case` lower to `UNION ALL` of branches filtered by
     `cqlTrue(condition)` and `not cqlTrue(condition)`.
-19. Singleton query source (`LANG-QUERY`): a query over a one-row source (the context resource)
+20. Singleton query source (`LANG-QUERY`): a query over a one-row source (the context resource)
     projects columns, with no scan or join. A query over one value that is null returns null.
-20. Choice type (`LANG-CHOICE`): typed slots, as in FHIR `value[x]`. A FHIR choice element used whole (passed
+21. Choice type (`LANG-CHOICE`): typed slots, as in FHIR `value[x]`. A FHIR choice element used whole (passed
     to a choice parameter, then returned) is the choice of its populated slot, each converted to its System type.
-21. `value[x]` projection (`LANG-CHOICE-MODEL`): only for genuine FHIR choice elements.
-22. Typed-slot dispatch (`LANG-CHOICE-RESOURCE`): a bare `value[x]` reads the slot for the declared type. A
+22. `value[x]` projection (`LANG-CHOICE-MODEL`): only for genuine FHIR choice elements.
+23. Typed-slot dispatch (`LANG-CHOICE-RESOURCE`): a bare `value[x]` reads the slot for the declared type. A
     heterogeneous choice can range over whole resources.
-23. Lineage (`DATA-EXPORT`): a resource's identity is its type and its own `id`; a mixed list's handle carries
+24. Lineage (`DATA-EXPORT`): a resource's identity is its type and its own `id`; a mixed list's handle carries
     `__resource_type` and `__resource_id`.
-24. Code cardinality: read from the model whether a code element is single or a
+25. Code cardinality: read from the model whether a code element is single or a
     list, and lower membership to match.
-25. Static type tests (`LANG-CHOICE-MODEL`): resolve `as` and `is` on `value[x]` against the model and
+26. Static type tests (`LANG-CHOICE-MODEL`): resolve `as` and `is` on `value[x]` against the model and
     fold the resulting literal tests, so no dead branch reaches the SQL.
-26. Conditional as union over relations (`ARCH-COND-UNION`): a list-valued conditional with
+27. Conditional as union over relations (`ARCH-COND-UNION`): a list-valued conditional with
     relation-valued branches lowers to `UNION ALL` of filtered branches, with no boxing.
-27. Value-set membership (`LANG-TERMINOLOGY`, `DATA-ENVIRONMENT-LAYOUT`): `in ValueSet(…)` is a semi-join
+28. Value-set membership (`LANG-TERMINOLOGY`, `DATA-ENVIRONMENT-LAYOUT`): `in ValueSet(…)` is a semi-join
     against the value-set table.
-28. System.Code (`LANG-TERMINOLOGY`): one struct, `{system, version, code, display, userSelected}`, for a declared
+29. System.Code (`LANG-TERMINOLOGY`): one struct, `{system, version, code, display, userSelected}`, for a declared
     code and for `ToCode` of a FHIR Coding. `~` and `in` read it as a Concept of its one coding (`asConcept`).
-29. `with` and `without` (`LANG-QUERY-WITH`): a semi-join or anti-join filtered by `cqlTrue(such that)`. On the
+30. `with` and `without` (`LANG-QUERY-WITH`): a semi-join or anti-join filtered by `cqlTrue(such that)`. On the
     Array path (a query over one value, or a list held in a row) each is `exists` or `not exists` of the related
     query filtered by `such that`.
-30. `let` (`LANG-QUERY-LET`): on the Array path a carrier field per element. On the relation path each let is
+31. `let` (`LANG-QUERY-LET`): on the Array path a carrier field per element. On the relation path each let is
     inlined into the clauses that read it.
-31. `return distinct` (`LANG-QUERY-RETURN`): dedupe with equality semantics.
-32. `aggregate` (`LANG-QUERY-AGGREGATE`): fold the starting, step and result expressions in `__ordinal`
+32. `return distinct` (`LANG-QUERY-RETURN`): dedupe with equality semantics.
+33. `aggregate` (`LANG-QUERY-AGGREGATE`): fold the starting, step and result expressions in `__ordinal`
     order.
-33. Mixed-precision comparison (`LANG-INTERVAL`): two dates or times compare at the precision both have. Equal
+34. Mixed-precision comparison (`LANG-INTERVAL`): two dates or times compare at the precision both have. Equal
     there, and different in precision, is null (CQL Reference, Date and Time Operators).
-34. Named precision (`LANG-INTERVAL-PRECISION`): a relation or point comparison that names a precision (`during
+35. Named precision (`LANG-INTERVAL-PRECISION`): a relation or point comparison that names a precision (`during
     day of`, `before day of`, `on or after day of`, `starts day of`) truncates both operands to it, then compares
     as above. `overlaps before` and `overlaps after` are an edge test and `overlaps`, both at the precision.
-35. Discrete interval bounds (`LANG-INTERVAL`): turn open bounds on discrete types into closed ones, so
+36. Discrete interval bounds (`LANG-INTERVAL`): turn open bounds on discrete types into closed ones, so
     every relation compares closed intervals (`sema/CqlInterval.scala`).
-36. Quantities (`LANG-QUANTITY`): a `(value, unit)` struct. Arithmetic and comparison convert units.
-37. Scan sharing (`ARCH-SCAN-SHARE`): each retrieve and the context frame are built once and read by
+37. Quantities (`LANG-QUANTITY`): a `(value, unit)` struct. Arithmetic and comparison convert units.
+38. Scan sharing (`ARCH-SCAN-SHARE`): each retrieve and the context frame are built once and read by
     name.
-38. Hoisting (`ARCH-HOIST`): reused sub-expressions become named columns or CTEs, which keeps the SQL
+39. Hoisting (`ARCH-HOIST`): reused sub-expressions become named columns or CTEs, which keeps the SQL
     small (`SqlHoist`).
-39. Context frame projection (`ARCH-GRAIN`): a define that reads the context resource projects only the
+40. Context frame projection (`ARCH-GRAIN`): a define that reads the context resource projects only the
     fields it needs.
 
 ## Schedule
 
-40. Deterministic order (`CORE-DETERMINISM`): sort the define graph in a stable order, ties broken by
+41. Deterministic order (`CORE-DETERMINISM`): sort the define graph in a stable order, ties broken by
     name.
-41. Materialization (`DATA-MATERIALIZE`): pick which defines become stored barriers and which stay
+42. Materialization (`DATA-MATERIALIZE`): pick which defines become stored barriers and which stay
     views ([data-format.md](data-format.md) section 6).

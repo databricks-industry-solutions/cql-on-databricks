@@ -583,13 +583,20 @@ object SqlColumnLowering {
       case t if t.isInstanceOf[DateType] || t.isInstanceOf[DateTimeType] || t.isInstanceOf[TimeType] =>
         val cnt = precVal(p).getOrElse(throw UnsupportedNode("Boundary", "temporal boundary needs an explicit precision"))
         val target = if (t.isInstanceOf[TimeType]) timeRankFromCount(cnt) else dateRankFromCount(cnt)
-        // EMIT-SQL-TEMPORAL-UDF-OPAQUE (opaque): one call folds the step-up/step-down + re-truncate tower.
-        if (temporalUdf) return hoistT(Call(SqlNames.TemporalBoundary, Seq(go(v), int(target), bool(high))))
-        val s = go(v); val ownRank = hoist(rankOfLen(Call("length", Seq(s)))); val baseTs = tsOf(s)
-        val ts = if (!high) baseTs else addUnit(addUnit(baseTs, ownRank, minus = false), int(target), minus = true)
-        hoistT(fmtTrunc(ts, int(lenOfRank(target))))
+        temporalBoundary(go(v), target, high)
       case t => throw UnsupportedNode(if (high) "HighBoundary" else "LowBoundary", s"boundary of ${t.show} is not yet lowered")
     }
+    // The least (or, `high`, the greatest) value of a temporal ISO string `s` at precision rank `target`: its missing
+    // components at their first (or last) value (CQL Reference, Date and Time Operators, LowBoundary, HighBoundary).
+    // `h` binds its repeated parts; a caller inside a lambda that keeps its carrier shallow passes `noHoist`.
+    def temporalBoundary(s: SqlExpr, target: Int, high: Boolean, h: Hoister = hoist, hT: Hoister = hoistT): SqlExpr =
+      // EMIT-SQL-TEMPORAL-UDF-OPAQUE (opaque): one call folds the step-up/step-down + re-truncate tower.
+      if (temporalUdf) hT(Call(SqlNames.TemporalBoundary, Seq(s, int(target), bool(high))))
+      else {
+        val ownRank = h(rankOfLen(Call("length", Seq(s)))); val baseTs = tsOf(s)
+        val ts = if (!high) baseTs else addUnit(addUnit(baseTs, ownRank, minus = false), int(target), minus = true)
+        hT(fmtTrunc(ts, int(lenOfRank(target))))
+      }
 
     // --- Choice (LANG-CHOICE). Discriminated struct(__choice, as<Type>…); scalar members only here. ---
     // A DEGENERATE Choice whose members all share one physical tag (`Choice<Condition, Condition>` — two
@@ -1292,42 +1299,81 @@ object SqlColumnLowering {
       case DateFrom(o) => go(o).substr(int(1), int(10))
       case ToDateTimeExpr(o) => go(o)
       case Message(o)        => go(o)
-      case CalculateAgeAt(birth, asOf, prec) =>
-        if (!prec.contains("Year"))
-          throw UnsupportedNode("CalculateAgeAt", s"precision '${prec.getOrElse("?")}' not yet lowered (only Year)")
-        def asTemporal(e0: Expr): SqlExpr = e0 match {
+      // LANG-INTERVAL-UNCERTAINTY: one end of the uncertainty interval of a duration, a difference or an age (CQL
+      // Reference, Date and Time Operators, Duration and Difference; Clinical Operators, CalculateAgeAt). With both
+      // operands at least as precise as the unit it is the one value, a missing component read as its first value
+      // (`years between @1980 and @2024-06-01` is 44, `years between @1980-07-15 and @2024` is 43). Otherwise each
+      // operand is taken at the unit's precision, a finer one cut to it and a coarser one at its first or last value
+      // there. Each count grows with its second operand and shrinks with its first, so the low end is at (last first,
+      // first second) and the high end at (first first, last second): `months between @1980 and @2024-06-01` is 522
+      // to 533. This is what the reference computes. A value is an ISO string whose length is its
+      // precision, read with any offset stripped; the cast to TIMESTAMP reads it in the session time zone
+      // (compiler/docs/known-limitations.md). Native only, so it also lowers inside a higher-order function's lambda.
+      case UncertainEnd(n, high) =>
+        // Duration: the whole periods of the unit from `a` to `b`. Difference: the unit boundaries crossed, the whole
+        // periods between the two truncated to the unit (Jan 31 to Feb 1 is 1 month). Age: completed years.
+        def unitOf(p: String): (String, Int) = p match {
+          case "Week" => ("WEEK", DateTimePrecision.Day.rank)
+          case other  => (other.toUpperCase, precRank(other))
+        }
+        def ts(s: SqlExpr): SqlExpr = Cast(s, "TIMESTAMP")
+        def duration(unit: String)(x: SqlExpr, y: SqlExpr): SqlExpr =
+          Cast(Call("timestampdiff", Seq(Lit(unit), ts(x), ts(y))), "INT")
+        def difference(unit: String)(x: SqlExpr, y: SqlExpr): SqlExpr =
+          Cast(Call("timestampdiff", Seq(Lit(unit), Call("date_trunc", Seq(str(unit), ts(x))),
+            Call("date_trunc", Seq(str(unit), ts(y))))), "INT")
+        // EMIT-SQL-TEMPORAL-UDF-OPAQUE (opaque): one call folds the tsOf/year/month/day age tower.
+        def age(bs: SqlExpr, as_ : SqlExpr): SqlExpr =
+          if (temporalUdf) Call(SqlNames.AgeAt, Seq(bs, as_))
+          else {
+            val bt = hoist(tsOf(bs)); val at = hoist(tsOf(as_))
+            val notYet = (Call("month", Seq(at)) < Call("month", Seq(bt))) ||
+              (Call("month", Seq(at)) === Call("month", Seq(bt)) && Call("dayofmonth", Seq(at)) < Call("dayofmonth", Seq(bt)))
+            ifc(bs.isNull || as_.isNull, Cast(Null, "INT"),
+              (Call("year", Seq(at)) - Call("year", Seq(bt)) - ifc(notYet, int(1), int(0))).cast("int"))
+          }
+        def ageOperand(e0: Expr): SqlExpr = e0 match {
           case _: Property => fhirTemporal(go(e0), DateTimePrecision.Day.rank, hoist)
           case _           => go(e0)
         }
-        // EMIT-SQL-TEMPORAL-UDF-OPAQUE (opaque): one call folds the tsOf/year/month/day age tower.
-        if (temporalUdf) Call(SqlNames.AgeAt, Seq(asTemporal(birth), asTemporal(asOf)))
-        else {
-        val bs = hoist(asTemporal(birth)); val as_ = hoist(asTemporal(asOf))
-        val bt = hoist(tsOf(bs)); val at = hoist(tsOf(as_))
-        val notYet = (Call("month", Seq(at)) < Call("month", Seq(bt))) ||
-          (Call("month", Seq(at)) === Call("month", Seq(bt)) && Call("dayofmonth", Seq(at)) < Call("dayofmonth", Seq(bt)))
-        ifc(bs.isNull || as_.isNull, Cast(Null, "INT"),
-          (Call("year", Seq(at)) - Call("year", Seq(bt)) - ifc(notYet, int(1), int(0))).cast("int"))
+        val (a, b, rank, count, operand): (Expr, Expr, Int, (SqlExpr, SqlExpr) => SqlExpr, Expr => SqlExpr) = n match {
+          case DurationBetween(x, y, p) =>
+            val (unit, r) = unitOf(p); (x, y, r, duration(unit) _, go _)
+          case DifferenceBetween(x, y, p) =>
+            if (p == "Week") throw UnsupportedNode("DifferenceBetween", "a difference in weeks is not modeled")
+            val (unit, r) = unitOf(p); (x, y, r, difference(unit) _, go _)
+          case CalculateAgeAt(birth, asOf, p) =>
+            if (!p.contains("Year"))
+              throw UnsupportedNode("CalculateAgeAt", s"precision '${p.getOrElse("?")}' not yet lowered (only Year)")
+            (birth, asOf, DateTimePrecision.Year.rank, age _, ageOperand _)
+          case other => throw UnsupportedNode("UncertainEnd", s"no uncertainty interval of ${other.elmType}")
         }
-
-      // CQL Reference, Date and Time Operators, Duration: the whole periods of the unit from `a` to `b`. A value is
-      // an ISO string whose length is its precision, read with any offset stripped. A FHIR value arrives with its
-      // offset already dropped (`fhirTemporal`), and the cast to TIMESTAMP reads it in the session time zone
-      // (compiler/docs/known-limitations.md). A value coarser than the unit makes CQL's result an uncertainty
-      // interval, which lowers to null (compiler/docs/known-limitations.md).
-      // Native only, so it also lowers inside a higher-order function's lambda.
-      case DurationBetween(a, b, precision) =>
-        val (unit, rank) = precision match {
-          case "Week" => ("WEEK", DateTimePrecision.Day.rank)
-          case p      => (p.toUpperCase, precRank(p))
+        // The operands are bound only for an end, which reads each several times. The one value reads each twice at
+        // most, and a bound value inside a lambda is one more nested carrier (EMIT-SQL-LAMBDA-CSE).
+        val bind: Hoister = if (high.isDefined && rank != DateTimePrecision.Year.rank) hoist else noHoist
+        val (ca, cb) = (bind(operand(a)), bind(operand(b)))
+        def length(s: SqlExpr): SqlExpr =
+          Call("length", Seq(Call("regexp_replace", Seq(s, str("(Z|[+-][0-9]{2}:[0-9]{2})$"), str("")))))
+        // ARCH-SQL-CSE: only the operands and each end are bound. Inside a lambda each bound value is one more nested
+        // carrier (EMIT-SQL-LAMBDA-CSE), and the boundary branch is the rare one, so it stays inline.
+        val (la, lb) = (length(ca), length(cb))
+        val need = int(lenOfRank(rank))
+        // An operand at the unit's precision: a finer one cut to it, a coarser one its first or last value at it.
+        def atUnit(s: SqlExpr, len: SqlExpr, last: Boolean): SqlExpr =
+          ifc(len >= need, s.substr(int(1), need), temporalBoundary(s, rank, last, noHoist, noHoist))
+        val precise = Call("least", Seq(la, lb)) >= need
+        // Every value is at least as precise as a year, so a count in years is always the one value. The one value
+        // of a finer count is null when an operand is coarser than the unit. An end of a finer count is built once,
+        // as a comparison reads each end twice (ARCH-SQL-CSE).
+        high match {
+          case _ if rank == DateTimePrecision.Year.rank => count(ca, cb)
+          case None       => ifc(precise, count(ca, cb), Cast(Null, "INT"))
+          case Some(last) =>
+            val atBounds =
+              if (last) count(atUnit(ca, la, last = false), atUnit(cb, lb, last = true))
+              else count(atUnit(ca, la, last = true), atUnit(cb, lb, last = false))
+            hoist(ifc(precise, count(ca, cb), atBounds))
         }
-        val (ca, cb) = (go(a), go(b))
-        def precise(s: SqlExpr): SqlExpr =
-          Call("length", Seq(Call("regexp_replace", Seq(s, str("(Z|[+-][0-9]{2}:[0-9]{2})$"), str(""))))) >=
-            int(lenOfRank(rank))
-        ifc(precise(ca) && precise(cb),
-          Cast(Call("timestampdiff", Seq(Lit(unit), Cast(ca, "TIMESTAMP"), Cast(cb, "TIMESTAMP"))), "INT"),
-          Cast(Null, "INT"))
 
       // --- Allen interval relations (LANG-INTERVAL). ---
       // LANG-INTERVAL-PRECISION: `atPrecision` truncates BOTH operands when the relation names a precision
