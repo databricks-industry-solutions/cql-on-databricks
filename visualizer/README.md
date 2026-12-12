@@ -15,8 +15,9 @@ figures in the document come from the results.
   a library as `Name@version`, or `Name` for its newest version; and `crit`, a define. For example
   `/measures/define?env=uat&open=DiabetesHighOrMissingA1c&crit=Numerator`. Whoever opens a link runs it as
   themselves (`APP-VISUALIZER-URL`, `KNOWLEDGE-LINK-IDENTIFIER`).
-- Run. The execution menu at the top holds the environment, the warehouse and the run status. The default
-  environment is preselected (`DOC-ENVIRONMENT-PICKER`). Refresh
+- Run. The execution control at the top is a Refresh play button, then the run status and a menu of the
+  environment, the warehouse and Automatic (`APP-EXECUTION-PILL`). A measure opens in the default environment
+  in Automatic, so it starts processing on open (`DOC-ENVIRONMENT-PICKER`, `APP-UPDATE-MODE`). Refresh
   runs the measure through the Python client's durable calculations, as you, on the warehouse you picked.
   Results go to the environment's `draft_results`, as tables only you can read (`RUN-CLIENT-DRAFT-RESULTS`). Opening a measure reopens its last matching results when they exist
   (`RUN-CLIENT-REQUEST-REOPEN`).

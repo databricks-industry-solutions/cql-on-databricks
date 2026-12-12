@@ -1,0 +1,99 @@
+// APP-UPDATE-MODE, DOC-ENVIRONMENT-PICKER — a measure starts processing on open: the default environment is
+// computing and Automatic is on, so a measure with no results runs Compute missing in it. Neither choice is
+// kept between opens, so a choice stored by an earlier version does not stop it.
+
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import type { Definition } from "../catalog.ts";
+import { setCurrentEnvironment } from "../environment.ts";
+import { MeasureWorkspace } from "./MeasureWorkspace.tsx";
+
+const CQL = `library Example version '1.0.0'\n\ndefine "Initial Population": true\n`;
+const EXAMPLE: Definition = {
+  id: "Example@1.0.0", name: "Example", version: "1.0.0", location: "store:example.knowledge", title: "Example One",
+  src: "v1.0.0", cat: "measure", status: "pub", stat: "", statk: "", mine: false, meta: "", desc: "", source: CQL,
+};
+
+const { runMeasureStreaming, reopenResults } = vi.hoisted(() => ({
+  runMeasureStreaming: vi.fn(), reopenResults: vi.fn(),
+}));
+
+vi.mock("../library-client.ts", () => ({
+  fetchDefinitions: async () => [EXAMPLE],
+  fetchLibrarySource: async () => CQL,
+  fetchCurrentVersion: async () => "1.0.0",
+  fetchSpecification: async () => null,
+  fetchDataRequirements: async () => [],
+  fetchFolder: async () => ({ entries: [] }),
+  fetchLocations: async () => ({ stores: [], folders: [] }),
+}));
+
+vi.mock("../run-client.ts", () => ({
+  fetchEnvironments: async () => [
+    { name: "prod", default: true, catalog: "prod" }, { name: "uat", default: false, catalog: "uat" }],
+  fetchWarehouses: async () => ({ warehouses: [], default: null }),
+  reopenResults,
+  runMeasureStreaming,
+}));
+
+vi.mock("../authoring/diagnostics.ts", () => ({
+  translate: async () => ({ ok: false, elm: "", diagnostics: ["not compiled in this test"] }),
+}));
+
+let store: Map<string, string>;
+beforeEach(() => {
+  store = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => { store.set(k, v); },
+    removeItem: (k: string) => { store.delete(k); },
+  });
+  reopenResults.mockReset().mockResolvedValue({ found: false });
+  runMeasureStreaming.mockReset().mockResolvedValue({ ok: false, error: "no runs in this test" });
+});
+afterEach(() => { vi.unstubAllGlobals(); setCurrentEnvironment(null); });
+
+function open() {
+  const url = "/measures/define?open=Example%401.0.0";
+  window.history.replaceState(null, "", url);
+  return render(
+    <MemoryRouter initialEntries={[url]}>
+      <MeasureWorkspace chrome={{ onToggleTour: vi.fn(), tourOpen: false, theme: "light", onThemeChange: vi.fn() }} />
+    </MemoryRouter>);
+}
+
+describe("opening a measure (APP-UPDATE-MODE, DOC-ENVIRONMENT-PICKER)", () => {
+  it("runs Compute missing in the default environment when there are no results", async () => {
+    open();
+    await waitFor(() => expect(runMeasureStreaming).toHaveBeenCalledTimes(1));
+    const [source, options] = runMeasureStreaming.mock.calls[0]!;
+    expect(source).toBe(CQL);
+    expect(options).toMatchObject({ environment: "prod", trigger: "automatic", recompute: false });
+  });
+
+  it("selects the default environment and Automatic in the menu", async () => {
+    open();
+    await waitFor(() => expect(runMeasureStreaming).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "Execution control" }));
+    expect(screen.getByRole("button", { name: /^Environment:/ })).toHaveAccessibleName("Environment: prod");
+    expect(screen.getByRole("menuitemcheckbox", { name: /Automatic/ })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("ignores a stored Manual or None from an earlier version", async () => {
+    store.set("cql-databricks:compute", JSON.stringify({ computing: false, updateMode: "paused" }));
+    open();
+    await waitFor(() => expect(runMeasureStreaming).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(store.get("cql-databricks:compute")!)).not.toHaveProperty("updateMode");
+    expect(JSON.parse(store.get("cql-databricks:compute")!)).not.toHaveProperty("computing");
+  });
+
+  it("does not compute when the measure already has results, and shows them", async () => {
+    reopenResults.mockResolvedValue({ found: true, result: {
+      ok: true, results: [], computedAt: "2026-10-10T14:56:00", draft: "d", resultSet: "r" } });
+    open();
+    await waitFor(() => expect(reopenResults).toHaveBeenCalled());
+    await waitFor(() => expect(document.querySelector(".mw-exec-live")).toHaveTextContent(/^Last Data Refresh: Oct 10/));
+    expect(runMeasureStreaming).not.toHaveBeenCalled();
+  });
+});

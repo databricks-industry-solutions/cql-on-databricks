@@ -218,16 +218,9 @@
 .mw .mw-param .ar:hover:not(:disabled) { background: var(--tline-2); color: var(--tink); }
 .mw .mw-param .ar:disabled { opacity: .35; cursor: default; }
 
-/* APP-UPDATE-MODE — the status beside the execution pill: plain text, it reports and is not
-   pressed. The Run actions are inside the pill (`ComputeMenu`). */
-
-/* APP-PILL-MENU / APP-EXEC-MODE / APP-STABLE-LAYOUT — the reusable SELECTOR PILL (PillMenu;
-   the compute pill is its one consumer). It reads as a RAISED BUTTON — a filled surface (--panel-2) + a
-   visible hairline border, matching the secondary .btn / .mw-icon-btn family — so it is unmistakably
-   clickable: a status DOT and a caret. Axis names live in the tooltip + popover headings, not visible
-   chrome. The trigger holds no text at all, so its width is a constant and nothing a run or a selection
-   does can reflow the toolbar. Lava (the reserved accent, APP-DESIGN-SYSTEM) marks the live status;
-   the info tone marks synthetic/offline. */
+/* APP-PILL-MENU / APP-STABLE-LAYOUT — the reusable SELECTOR PILL (PillMenu; the execution control is its
+   one consumer). Its trigger is the consumer's fixed-width label and a caret, so nothing a run or a
+   selection does can reflow the toolbar. Axis names live in the tooltip and the popover's rows. */
 .mw-selpill { position: relative; }
 /* The selector pill shares ONE style with the parameter stepper beside it — the toolbar "context control"
    family: --panel-2 fill + --tline hairline + 9px radius. The only difference is the trailing caret.
@@ -242,13 +235,11 @@
 /* open-state indicator is a straight BAR (matching the lens active underline) — never a curved ring. */
 .mw-selpill.open .mw-selpill-trigger { border-color: var(--tink-3); }
 .mw-selpill.open .mw-selpill-trigger::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 2px 2px 0 0; background: var(--tacc); }
-/* APP-COMPUTE-ACTIVITY — the RUN HAIRLINE on the collapsed trigger. The stage badge lives on the popover's info line, so the collapsed trigger, the one control that says a run is happening, has to say how far along it is — and "is this worth waiting for?" should not cost an interaction.
-   2px, the bottom edge, `--fun-3` over a `--tline-2` track: the SAME material as the badge's bar
-   (`.mw-selpill-info .badge.running`), so collapsed and expanded are one idiom at two sizes. A FILL, not
-   an animation, for the reason the trigger dot does not pulse — a permanent motion in the corner of a
-   reading surface. `::before`, because `::after` is the open-state accent bar; and `:not(.open)` because
-   when the pill IS open the badge states the same thing in words, and two bars on one edge is two marks
-   for one fact. Inset to the border radius so the line does not run past the pill's corners. */
+/* APP-COMPUTE-ACTIVITY — the RUN HAIRLINE along the trigger's bottom edge: how far a run has got, without opening anything.
+   2px, `--fun-3` over a `--tline-2` track. A FILL, not an animation: a permanent motion in the corner of
+   a reading surface pulls the eye off the document. `::before`, because `::after` is the open-state accent bar;
+   and `:not(.open)` because two bars on one edge is two marks for one fact. Inset to the border radius so
+   the line does not run past the pill's corners. */
 .mw-selpill:not(.open) .mw-selpill-trigger[data-running]::before {
   content: ""; position: absolute; left: 9px; right: 9px; bottom: 0; height: 2px; border-radius: 2px;
   background: linear-gradient(to right, var(--fun-3) var(--run-pct, 0%), var(--tline-2) var(--run-pct, 0%)); }
@@ -256,15 +247,10 @@
 .mw-selpill-trigger .caret { display: grid; place-items: center; color: var(--tink-2); transition: transform .15s, color .15s; }
 .mw-selpill-trigger:hover .caret, .mw-selpill.open .mw-selpill-trigger .caret { color: var(--tink); }
 .mw-selpill.open .mw-selpill-trigger .caret { transform: rotate(180deg); }
-/* THE TRIGGER IS DOT + CARET — no value, and no min-width. The parameters are dialled in the bar (`.mw-param`), so what a value here would restate is the data source, named in the menu itself, or the run's engagement, which is what the dot is. The pill shows only what only it can say, and is not the widest thing in the bar's centre. */
-/* Status dot — COLOUR ONLY, and it does not pulse.
-   The dot sits in the toolbar for the whole session, so an infinite animation is a permanent moving
-   object in the corner of the eye of someone trying to read a clinical specification. Colour already
-   carries the state (gray = nothing engaged, accent = engaged), and the run's actual progress has a
-   surface that reports it properly: the stage badge's progress fill at the head of the popover. A pulse says "something is happening" without saying what, next to a control that says both. */
-.mw-selpill-trigger .dot, .mw-selpill-row .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--tinfo); flex: none; }
-.mw-selpill-trigger .dot.none, .mw-selpill-row .dot.none { background: var(--tink-3); }
-.mw-selpill-trigger[data-status="live"] .dot, .mw-selpill-row[data-status="live"] .dot { background: var(--tacc); }
+/* An option's status dot: COLOUR ONLY, and it does not pulse. */
+.mw-selpill-row .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--tinfo); flex: none; }
+.mw-selpill-row .dot.none { background: var(--tink-3); }
+.mw-selpill-row[data-status="live"] .dot { background: var(--tacc); }
 
 /* Wide enough for a source row's description to read as a sentence rather than a column of two-word
    lines — the popover's rows are name-over-blurb, and the blurb is what a reader chooses on. */
@@ -299,33 +285,37 @@
 .mw-selpill-subrow .val { font-size: 12px; font-weight: 600; color: var(--tink); min-width: 0; overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap; }
 .mw-selpill-subrow.open { background: var(--panel-2); }
-.mw-selpill-actions { border-top: 1px solid var(--tline-2); margin-top: 4px; padding: 6px 2px 2px; }
-/* APP-UPDATE-MODE — Refresh is a BUTTON, not a row: the toolbar control family's outline
-   (hairline, 9px radius, `--tline-2` hover), full width. Qualified with `.mw-selpill` to beat the global
-   `.mw button` reset, as the trigger is. */
-.mw-selpill .mw-selpill-action { width: 100%; height: 28px; border: 1px solid var(--tline); border-radius: 9px;
-  background: none; color: var(--tink); font-size: 12px; font-weight: 600; transition: background .12s ease, border-color .15s; }
-.mw-selpill .mw-selpill-action:hover { background: var(--tline-2); border-color: var(--tink-3); }
-.mw-selpill .mw-selpill-action:disabled { opacity: .5; cursor: default; }
-.mw-selpill .mw-selpill-action:disabled:hover { background: none; border-color: var(--tline); }
-
-@media (prefers-reduced-motion: reduce) { .mw-selpill-trigger .dot { animation: none !important; } }
-
-/* APP-COMPUTE-ACTIVITY — the popover's head: the stage badge, and nothing else. A "Serverless" label would state a constant in the position of a control, because Serverless is the only runtime. The badge is the head, and it starts where every row below it starts. A lone chip held against the right edge reads as something pinned to a corner rather than the first thing the popover says. */
-.mw-selpill-info { display: flex; align-items: center; gap: 7px; padding: 4px 8px 8px; margin-bottom: 4px; border-bottom: 1px solid var(--tline-2); }
-/* The popover is a fixed narrow width, so a long status wraps inside the badge rather than
-   widening it. The shown status is two lines: "Last Data Refresh" over its time (`.tx` / `.when`). 8px radius is fully round at one line's height. */
-.mw-selpill-info .badge { font-family: var(--f-mono); font-size: 9.5px; line-height: 1.3; color: var(--tgood); background: var(--tgood-w); padding: 2px 7px; border-radius: 8px; display: inline-flex; align-items: center; gap: 5px; max-width: 100%; }
-.mw-selpill-info .badge .d { flex: none; }
-.mw-selpill-info .badge .tx { display: flex; flex-direction: column; gap: 1px; }
-.mw-selpill-info .badge .when { font-weight: 600; }
-.mw-selpill-info .badge .d { width: 6px; height: 6px; border-radius: 50%; background: var(--tgood); }
-.mw-selpill-info .badge.static { color: var(--tink-3); background: var(--panel-2); }
-.mw-selpill-info .badge.static .d { background: var(--tink-3); }
-.mw-selpill-info .badge.running { color: #fff; background: linear-gradient(to right, var(--fun-3) var(--run-pct, 0%), color-mix(in oklch, var(--tink-3) 50%, var(--tgood-w)) var(--run-pct, 0%)); }
-.mw-selpill-info .badge.running .d { background: #fff; }
-.mw-selpill-info .badge.failed { color: var(--tcrit, #b91c1c); background: var(--panel-2); }
-.mw-selpill-info .badge.failed .d { background: var(--tcrit, #b91c1c); }
+/* APP-EXECUTION-PILL — the execution control is SEGMENTED: [ ▶ | ● status ▾ ]. The play button (Refresh)
+   and the pill's trigger share one outline, split by the play button's right hairline, so they read as
+   one control with two parts. Qualified with `.mw` to beat the global `.mw button` reset, as the
+   trigger is. */
+.mw-exec { position: relative; display: inline-flex; align-items: stretch; flex: none; }
+.mw .mw-exec-run { display: grid; place-items: center; width: 30px; height: 30px; padding: 0 0 0 1px;
+  border: 1px solid var(--tline); border-radius: 9px 0 0 9px; background: none; color: var(--tink);
+  transition: background .12s ease, color .12s ease; }
+.mw .mw-exec-run:hover:not(:disabled) { background: var(--tline-2); }
+.mw .mw-exec-run:disabled { color: var(--tink-3); cursor: default; }
+.mw-exec .mw-selpill .mw-selpill-trigger { border-left: 0; border-radius: 0 9px 9px 0; padding-left: 8px; }
+/* APP-STABLE-LAYOUT / APP-COMPUTE-ACTIVITY — the STATUS LABEL has a fixed width, so a status or a step
+   changing never moves the controls beside it. A head ("Running", "Last Data Refresh") is an eyebrow over
+   one line; a status without one may take two lines. The full words are in the trigger's tooltip.
+   Tabular digits, so "computing 9/12" to "10/12" does not jitter. */
+.mw-exec-status { display: inline-flex; align-items: center; gap: 6px; width: 150px; text-align: left; }
+.mw-exec-status .d { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--tink-3); }
+.mw-exec-status[data-tone="good"] .d { background: var(--tgood); }
+.mw-exec-status[data-tone="running"] .d { background: var(--fun-3); }
+.mw-exec-status[data-tone="failed"] .d { background: var(--tcrit, #b91c1c); }
+.mw-exec-status .tx { display: flex; flex-direction: column; min-width: 0; }
+.mw-exec-status .hd { font-family: var(--f-mono); font-size: 9px; line-height: 1.2; text-transform: uppercase;
+  letter-spacing: .08em; color: var(--tink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mw-exec-status .val { font-size: 11px; line-height: 1.15; font-weight: 600; color: var(--tink);
+  font-variant-numeric: tabular-nums; white-space: normal;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.mw-exec-status .hd + .val { -webkit-line-clamp: 1; }
+.mw-exec-status[data-tone="failed"] .val { color: var(--tcrit, #b91c1c); }
+.mw-selpill-trigger .lbl { display: inline-flex; min-width: 0; }
+/* The status's live region: read by assistive tech, not drawn (the label inside the trigger is). */
+.mw-exec-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Primary action inside ValidateLens — accent (lava) fill (APP-STYLE-GUIDE). Qualified with `.mw`
    so `background: var(--tacc)` out-specifies the `.mw button` reset (0,1,1). */
@@ -1654,7 +1644,6 @@
 .mw-golive:hover { background: var(--tacc); color: #fff; }
 .mw-golive .pulse { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .mw-static-cta { text-align: center; } .mw-static-cta .mw-desc { max-width: 46ch; margin: 0 auto; }
-/* The static badge is styled under `.mw-selpill-info` (APP-COMPUTE-ACTIVITY). */
 .mw-spec-static { color: var(--tink-3); font-weight: 600; }
 
 /* The Validate lens: a stack of finding sections (compilation, data gaps,

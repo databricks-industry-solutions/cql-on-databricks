@@ -28,7 +28,7 @@ import { TopBar, type TopBarChrome } from "./TopBar.tsx";
 import { Navigator } from "./Navigator.tsx";
 import { stageLabel, stageProgress } from "./Inspector.tsx";
 import { Workbench, type ProfileScope } from "./Workbench.tsx";
-import { ComputeMenu } from "./ComputeMenu.tsx";
+import { ComputeMenu, type ExecStatus } from "./ComputeMenu.tsx";
 import { ExecParamBar } from "./ExecParamBar.tsx";
 import { NavPane } from "./NavPane.tsx";
 import { GeniePanel, useGenieShortcut } from "./GeniePanel.tsx";
@@ -40,7 +40,7 @@ import { ErrorBanner } from "./ErrorBanner.tsx";
 import type { NavScope } from "./ScopeNav.tsx";
 import {
   defaultExampleId, periodYears, periodParam, themeAttr,
-  parseSelection, selectionToken, parseNavTab, loadPanes, savePanes, citableParams, storedUpdateMode, runStatusText, runStatusWhen,
+  parseSelection, selectionToken, parseNavTab, loadPanes, savePanes, citableParams, runStatusText, runStatusWhen,
   type MeasureView, type ExecMode, type ComputeTarget, type UpdateMode, type DeepLink, type Selection, type RunStatus,
   type PaneSize, type PaneState,
 } from "./model.ts";
@@ -57,10 +57,10 @@ type Compiled = { lib: string; source: string; result: TranslateResult };
 // Persist the Compute menu selections across page reloads via localStorage.
 const STORAGE_KEY = "cql-databricks:compute";
 // APP-COMPUTE-TARGET — `warehouseId` is the chosen SQL warehouse; null or absent means the deployment's.
-// DOC-ENVIRONMENT-PICKER — `computing` is whether the picked environment computes (None when false); the
-// environment itself is kept by `environment.ts`, which every knowledge read uses.
-interface StoredCompute { mode?: ExecMode; compute?: ComputeTarget; computing?: boolean; updateMode?: UpdateMode;
-  periodYear?: number; warehouseId?: string | null; }
+// APP-UPDATE-MODE — whether the environment computes, and the update mode, are not kept: every open starts in
+// the environment computing, in Automatic, so the measure starts processing on open. The environment itself
+// is kept by `environment.ts`, which every knowledge read uses.
+interface StoredCompute { mode?: ExecMode; compute?: ComputeTarget; periodYear?: number; warehouseId?: string | null; }
 function loadCompute(): StoredCompute {
   try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"); } catch { return {}; }
 }
@@ -219,18 +219,21 @@ export function MeasureWorkspace({ chrome, deepLink }: {
   const [defaultWarehouseId, setDefaultWarehouseId] = useState<string | null>(null);
   const [warehouseError, setWarehouseError] = useState<string | null>(null);
   const chosenWarehouse = warehouseId ?? undefined;
-  // APP-UPDATE-MODE — Manual is the default. Automatic computes missing results after CQL, source,
-  // period or warehouse changes that find no results; it does not detect source-data changes, which
-  // need Recompute everything. A stored `paused` or a missing value is Manual (`storedUpdateMode`).
-  const [updateMode, setUpdateMode] = useState<UpdateMode>(storedUpdateMode(stored.current.updateMode));
+  // APP-UPDATE-MODE — Automatic is the default. Automatic computes missing results after an open, or CQL,
+  // source, period or warehouse changes that find no results; it does not detect source-data changes,
+  // which need Refresh.
+  const [updateMode, setUpdateMode] = useState<UpdateMode>("live");
   // DOC-ENVIRONMENT-PICKER — the environments the picker offers and the one the Visualizer runs in: the picked one,
   // else the default once the list is read. `runEnvironment` is it while it computes, and null for None.
   // API-driven (APP-NO-UI-MOCK).
   const [environments, setEnvironments] = useState<EnvironmentRecord[]>([]);
   const [environmentError, setEnvironmentError] = useState<string | null>(null);
+  // Whether the environment list has been read, so the status says "looking" rather than "No environment"
+  // while it is still on its way.
+  const [environmentsRead, setEnvironmentsRead] = useState(false);
   const [environment, setEnvironment] = useState<string | null>(urlEnv);
-  // A link that names an environment opens with it computing, so its figures show.
-  const [computing, setComputing] = useState<boolean>(urlEnv ? true : stored.current.computing ?? false);
+  // APP-UPDATE-MODE — the environment computes on open, so its figures show. None turns it off.
+  const [computing, setComputing] = useState(true);
   const runEnvironment = computing ? environment : null;
   const computed = runEnvironment !== null;
   // PIPE-MEASUREMENT-PERIOD — the selected measurement period year, dialled in the toolbar's parameter
@@ -267,7 +270,7 @@ export function MeasureWorkspace({ chrome, deepLink }: {
   const busy = useRef(false);
   useEffect(() => {
     fetchEnvironments().then((list) => {
-      setEnvironments(list); setEnvironmentError(null);
+      setEnvironments(list); setEnvironmentError(null); setEnvironmentsRead(true);
       // APP-VISUALIZER-URL — an environment the link names but the reader can't see fails, naming the ones they can.
       if (urlEnv && !list.some((e) => e.name === urlEnv)) {
         setLinkError(`This link opens the environment ${urlEnv}, which you can't see. You can see: `
@@ -276,7 +279,7 @@ export function MeasureWorkspace({ chrome, deepLink }: {
       }
       // DOC-ENVIRONMENT-PICKER — the default is preselected.
       setEnvironment((picked) => picked ?? list.find((e) => e.default)?.name ?? null);
-    }).catch((e) => setEnvironmentError(e instanceof Error ? e.message : String(e)));
+    }).catch((e) => { setEnvironmentError(e instanceof Error ? e.message : String(e)); setEnvironmentsRead(true); });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setCurrentEnvironment(environment); }, [environment]);
   // A URL whose `env` changes under the page (Back, a pasted address) moves the page to it.
@@ -310,8 +313,8 @@ export function MeasureWorkspace({ chrome, deepLink }: {
     }).catch((e) => setWarehouseError(e instanceof Error ? e.message : String(e)));
   }, []);
   // Persist every change so the next page load restores the last selection.
-  useEffect(() => { saveCompute({ mode, compute, computing, updateMode, periodYear, warehouseId }); },
-    [mode, compute, computing, updateMode, periodYear, warehouseId]);
+  useEffect(() => { saveCompute({ mode, compute, periodYear, warehouseId }); },
+    [mode, compute, periodYear, warehouseId]);
 
   // APP-TOUR — apply a deep-link when it changes (a "Show me" while the workspace is already
   // mounted). The artifact and the view land as ONE write — two would race (`setParams`).
@@ -485,7 +488,8 @@ export function MeasureWorkspace({ chrome, deepLink }: {
 
   // APP-UPDATE-MODE — why the page shows what it shows; never a bare "Idle".
   const tasks = runStage?.tasks ?? [];
-  const runStatus: RunStatus = !runEnvironment ? { kind: "no-environment", error: environmentError ?? undefined }
+  const runStatus: RunStatus = !runEnvironment
+    ? (computing && !environmentsRead ? { kind: "checking" } : { kind: "no-environment", error: environmentError ?? undefined })
     : running ? (tasks.length
       ? { kind: "running", total: tasks.length,
           done: tasks.filter((t) => ["completed", "skipped", "failed"].includes(t.status)).length }
@@ -497,6 +501,12 @@ export function MeasureWorkspace({ chrome, deepLink }: {
     : lookup === "checking" || (!source && !sourceError) || lookedUp.current !== scopeKey ? { kind: "checking" }
     : lookup === "changed" ? { kind: "changed" }
     : { kind: "not-computed" };
+  // APP-EXECUTION-PILL — the status label: the step while running, else the run status. Only shown results
+  // and a failure take a colour; every other status is a fact about nothing shown.
+  const statusWhen = runStatusWhen(runStatus);
+  const execStatus: ExecStatus = running ? { tone: "running", head: "Running", text: stageLabel(runStage ?? null) }
+    : statusWhen ? { tone: "good", head: runStatusText(runStatus), text: statusWhen }
+    : { tone: runStatus.kind === "failed" ? "failed" : "none", text: runStatusText(runStatus) };
 
   // Compile status is part of READING the doc (APP-MEASURE-DOC) — refresh it on every source change,
   // regardless of Live; clear any prior run so a new artifact never shows the previous one's numbers.
@@ -994,25 +1004,12 @@ export function MeasureWorkspace({ chrome, deepLink }: {
             {/* APP-EXEC-PARAMS — the execution parameters, dialled in the bar. They scope every count,
                 rate and funnel on the page, and a value a reader changes while reading is right here. */}
             <ExecParamBar params={execParams} />
-            {/* APP-EXECUTION-PILL — the execution states: Data Source, Compute (the SQL warehouse) and
-                Updates (Manual or Automatic, APP-UPDATE-MODE). */}
-            {/* ONE progress figure, read once and given to both surfaces — the collapsed trigger's
-                hairline and the popover's badge bar. Derived twice, the pill could report a different
-                fraction from the badge it opens onto, which is the two-surfaces-disagreeing failure in
-                miniature. */}
+            {/* APP-EXECUTION-PILL — Refresh, the run status and the menu of Environment, Compute (the SQL
+                warehouse) and Automatic (APP-UPDATE-MODE). While running, the label names the step and the
+                hairline shows how far it has got (APP-COMPUTE-ACTIVITY). */}
             <ComputeMenu mode={mode} running={running} compiling={compiling}
               progress={running && runStage ? stageProgress(runStage) : null}
-              stageBadge={
-                <span className={"badge" + (computed ? "" : " static") + (running ? " running" : "")
-                  + (runStatus.kind === "failed" ? " failed" : "")}
-                  style={running && runStage ? { "--run-pct": `${stageProgress(runStage) * 100}%` } as React.CSSProperties : undefined}>
-                  <span className="d" />
-                  {running ? stageLabel(runStage ?? null) : runStatusWhen(runStatus) ? (
-                    <span className="tx"><span>{runStatusText(runStatus)}</span>
-                      <span className="when">{runStatusWhen(runStatus)}</span></span>
-                  ) : runStatusText(runStatus)}
-                </span>
-              }
+              status={execStatus}
               environments={environments} environment={runEnvironment}
               warehouses={warehouses} defaultWarehouseId={defaultWarehouseId} warehouseId={warehouseId}
               warehouseError={warehouseError}
