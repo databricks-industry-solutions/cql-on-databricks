@@ -417,6 +417,7 @@ object Corpus {
     qicore("FhirCodingMembership", "FhirCodingMembership: a declared code tested with contains, in, = and ~ against the System.Code values of FHIR codings, one user-selected and one with no display, diff clean (LANG-TERMINOLOGY)"),
     qicore("FhirDateComponent", "FhirDateComponent: year, month, day and hour from FHIR dates and date-times, a partial birth date included, diff clean (LANG-DATETIME-COMPONENT)"),
     qicore("FhirAnyInValueSet", "FhirAnyInValueSet: a list of codes or concepts in a value set, from a define, a query returning a property, a list property, and a filtered query, diff clean (LANG-TERMINOLOGY)"),
+    qicore("FhirAdverseEventCommunication", "FhirAdverseEventCommunication: QI-Core AdverseEvent, Communication and CommunicationNotDone retrieves filtered by value set, status and date diff clean (DATA-MODEL-SCHEMA/LANG-RETRIEVE-PROFILE)"),
     qicore("FhirFlattenLocations", "FhirFlattenLocations: flatten over the locations of each encounter, projected, filtered, counted and tested with exists, diff clean (LANG-LIST)"))
 
   /** Every differential fixture the executing suites iterate (SqlDifferentialSpec, the primary gate): the

@@ -1118,6 +1118,13 @@ object SqlColumnLowering {
       // `.value` on a System.Quantity reads the numeric FIELD (a Quantity is a struct with `value`), not
       // the FHIR-primitive `.value` unwrap that `navigate` applies (which returns the whole struct).
       case Property(Some(src), _, "value") if isQuantityLikeType(typeOf(src)) => go(src).getField("value")
+      // `.value` on a FHIR date or dateTime (the model info's path for some elements, `AdverseEvent.date.value`) is the
+      // System value FHIRHelpers.ToDate or ToDateTime gives, so it is read as they are: at its own precision, with no
+      // offset (LANG-DATETIME-OFFSET).
+      case Property(Some(src), _, "value") if typeOf(src).isInstanceOf[DateTimeType] =>
+        fhirTemporal(go(src), DateTimePrecision.Millisecond.rank, hoist)
+      case Property(Some(src), _, "value") if typeOf(src).isInstanceOf[DateType] =>
+        fhirTemporal(go(src), DateTimePrecision.Day.rank, hoist)
       // A Concept is kept as the FHIR CodeableConcept it came from (FHIRHelpers.ToConcept lowers as itself), so its
       // `codes` are its codings, each as a System.Code. FHIRHelpers 4.0.1, ToConcept: `codes: concept.coding C return
       // ToCode(C)` (LANG-TERMINOLOGY).

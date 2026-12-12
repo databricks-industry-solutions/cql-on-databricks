@@ -106,6 +106,8 @@ through every stage, see [pipeline-walkthrough.md](pipeline-walkthrough.md).
     an element whose equality is null is not a match (CQL Reference, List Operators, In).
 42. Date and time components (`LANG-DATETIME-COMPONENT`): `year from` and the others read the digits at the
     component's place in the ISO text, and null when the text is shorter than the component's precision.
+43. A FHIR date's or dateTime's `.value` (`LANG-DATETIME-OFFSET`): read as FHIRHelpers.ToDate or ToDateTime reads
+    it, at its own precision and with no offset. The model info reads some elements this way (`AdverseEvent.date`).
 
 ## Schedule
 
