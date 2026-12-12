@@ -1583,7 +1583,7 @@ object SqlColumnLowering {
     * (`Z`, `+00:00`). A fraction is then made exactly three digits, as milliseconds: `.5` is `.500` and `.1234` is
     * `.123` (FHIR R4, dateTime: a fraction of a second of any length). Cutting at a fixed length instead would keep part
     * of the offset of a value with no milliseconds (`2026-03-10T23:00:00+00:`). The engine compares date-times as
-    * offset-less local values (compiler/docs/known-limitations.md, returned date-time offset). The same rule as
+    * offset-less local values; a reader of a result reads them with the evaluation offset (LANG-DATETIME-OFFSET). The same rule as
     * `CqlOps.fhirMs` (EXEC-SELFDIFF). */
   private def fhirTemporal(s: SqlExpr, nominalRank: Int, hoist: Hoister): SqlExpr = {
     // ARCH-SQL-CSE, EMIT-SQL-LAMBDA-CSE: the read of one FHIR value is bound once, so each use of it reads a column

@@ -131,6 +131,28 @@ class RemoteProviderTests(unittest.TestCase):
         self.assertEqual(sent["context"], "Patient")
         self.assertEqual(sent["boundaries"], ["ctx_Patient", "rel_B"])  # sorted, deterministic
 
+    def test_compile_sql_parses_each_shapes_value_read(self):
+        """LANG-DATETIME-OFFSET — each define shape carries the compiler's read of its value column."""
+        read = "CASE WHEN (length(__val) = 23) THEN concat(__val, date_format(current_timestamp(), 'xxx')) " \
+               "ELSE __val END"
+        body = {"statements": [], "target": "Start", "defines": ["Start"],
+                "shapes": [{"define": "Start", "object": "Start", "kind": "scalar", "valueColumn": "__val",
+                            "valueRead": read}]}
+        provider = RemoteProvider("http://127.0.0.1:9999", StaticBearer("tok"))
+        with mock.patch("requests.post", return_value=_resp(json_body=body)):
+            res = provider.compile_sql(CompileRequest(elm="{...}"))
+        self.assertEqual(res.shape("Start").value_read, read)
+
+    def test_a_shape_without_a_value_read_is_refused_from_an_older_app(self):
+        """LANG-DATETIME-OFFSET, BUILD-CLIENT-COMPAT — a compiler App that sends no valueRead is older than this
+        client, so its result is refused, naming the define and the upgrade."""
+        body = {"statements": [], "target": "Start", "defines": ["Start"],
+                "shapes": [{"define": "Start", "object": "Start", "kind": "scalar", "valueColumn": "__val"}]}
+        provider = RemoteProvider("http://127.0.0.1:9999", StaticBearer("tok"))
+        with mock.patch("requests.post", return_value=_resp(json_body=body)):
+            with self.assertRaisesRegex(CompileError, "'Start' has no valueRead.*Upgrade the compiler App"):
+                provider.compile_sql(CompileRequest(elm="{...}"))
+
     def test_describe_posts_and_parses(self):
         body = {
             "defines": ["A", "B"],

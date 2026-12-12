@@ -279,6 +279,8 @@ object SqlDifferential {
       case other                                     => other
     }
     def q(id: String): String = "`" + id.replace("`", "``") + "`"
+    // LANG-DATETIME-OFFSET: a define's value reads through the compiler's read projection, as the client's does.
+    def readValue(n: String): String = s"${SqlRender.expr(lowered.readValue(n))} AS ${q(SystemColumns.Val)}"
     val relNames    = lowered.names.filter(lowered.relationDefines.contains)
     val scalarNames = lowered.names.filterNot(relNames.contains)
 
@@ -289,14 +291,14 @@ object SqlDifferential {
     // column out of its own object; only the ROW shape differs (one row per subject, vs one per element).
     val scalarMaps: Map[String, Map[String, ujson.Value]] = scalarNames.map { n =>
       val rows = readWithinLimit(spark, n,
-        s"SELECT ${q(SystemColumns.SubjectId)}, ${q(SystemColumns.Val)} FROM ${ident(lowered.located(SqlNames.obj(n)))}")
+        s"SELECT ${q(SystemColumns.SubjectId)}, ${readValue(n)} FROM ${ident(lowered.located(SqlNames.obj(n)))}")
       n -> rows.map(r => r.getString(0) -> rb.cell(r.get(1), typeOf(n))).toMap
     }.toMap
 
     val relMaps: Map[String, Map[String, ujson.Value]] = relNames.map { n =>
       val distinct = lowered.listDefines.getOrElse(n, false)
       val rows = readWithinLimit(spark, n,
-        s"SELECT ${q(SystemColumns.SubjectId)}, ${q(SystemColumns.Val)} FROM ${ident(lowered.located(SqlNames.rel(n)))} " +
+        s"SELECT ${q(SystemColumns.SubjectId)}, ${readValue(n)} FROM ${ident(lowered.located(SqlNames.rel(n)))} " +
           s"ORDER BY ${q(SystemColumns.SubjectId)}, ${q(SystemColumns.Ordinal)}")
       val bySubj = mutable.LinkedHashMap.empty[String, mutable.ArrayBuffer[ujson.Value]]
       rows.foreach(r => bySubj.getOrElseUpdate(r.getString(0), mutable.ArrayBuffer.empty) += rb.cell(r.get(1), elementOf(n)))

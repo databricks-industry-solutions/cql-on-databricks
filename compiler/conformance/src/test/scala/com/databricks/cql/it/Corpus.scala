@@ -244,6 +244,7 @@ object Corpus {
         Differential.ValueFor(d, SystemColumns.UnfilteredSubject,
           "the quotient is rounded to 8 places; CQF 4.8.0 floors it; the CQL spec names no rounding mode (Divide)"))),
     scalar("SingleValueQuery", "SingleValueQuery: a query over a single value returns one value of its return type diff clean (LANG-QUERY)"),
+    scalar("DateTimeOffsetReturned", "DateTimeOffsetReturned: a date-time computed from an offset-less parameter is returned with the evaluation offset (LANG-DATETIME-OFFSET)"),
     scalar("QuantitySelectorUnit", "QuantitySelectorUnit: date-time arithmetic with a selector-built quantity of a literal unit inside a query diff clean (LANG-QUANTITY)"),
     scalar("IntervalIntersect", "IntervalIntersect: the overlap of two intervals, null when apart or null, diff clean (LANG-INTERVAL)"),
     scalar("StringConcatenate", "StringConcatenate: `+` and `&` on strings, null operands included, diff clean (LANG-STRING)"),

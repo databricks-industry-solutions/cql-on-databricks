@@ -24,7 +24,7 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 | `LANG-INTERVAL` | Precision-aware temporal comparison and full interval (Allen-relation) algebra. | `language-semantics.md` |
 | `LANG-INTERVAL-PRECISION` | An Allen relation naming a precision truncates both operands to it before comparing. | `language-semantics.md` |
 | `LANG-DATETIME-COMPONENT` | `year from` and the other component extractors return one component of a date, time or date-time, null when less precise. Not built. | `language-semantics.md` |
-| `LANG-DATETIME-OFFSET` | A returned date-time with no offset of its own carries the evaluation request's offset, as the reference does. Not built. | `language-semantics.md` |
+| `LANG-DATETIME-OFFSET` | A reader of a define's result reads each millisecond-precision date-time in it with the evaluation request's offset, as the reference renders it, through the read each define shape publishes (`valueRead`). Stored results and define-to-define reads keep the plain value. | `language-semantics.md` |
 | `LANG-PARAM-INSTANT` | A parameter override binds at the precision its declared type calls for. | `language-semantics.md` |
 | `LANG-PARAMETER` | CQL parameters bind to declared defaults or explicit overrides; the compiler inlines bound values as literals. | `language-semantics.md` |
 | `LANG-QUANTITY` | Quantities are `(value, unit)` structs; arithmetic/comparison require UCUM conversion. | `language-semantics.md` |

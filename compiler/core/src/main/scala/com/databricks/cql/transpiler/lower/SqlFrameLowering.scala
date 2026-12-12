@@ -73,9 +73,17 @@ object SqlFrameLowering {
                                        * `materialize.schema`, by its one-part object name, to the qualified name
                                        * it is stored under. Empty for `temp_table` storage and on the pipeline
                                        * cut. */
-                                     storedObjects: Map[String, String] = Map.empty) {
+                                     storedObjects: Map[String, String] = Map.empty,
+                                     /** LANG-DATETIME-OFFSET: each define's CQL value type, per row: a relation
+                                       * define's element type, any other define's whole type. */
+                                     valueTypes: Map[String, CqlType] = Map.empty) {
     /** DATA-MATERIALIZE-STORAGE: the relation a reader reads object `obj` from: its stored table, or `obj`. */
     def located(obj: String): String = storedObjects.getOrElse(obj, obj)
+
+    /** LANG-DATETIME-OFFSET: how a reader of define `name`'s result reads its value column, with the evaluation
+      * offset on each date-time ([[SqlValueRead]]). A define that reads another reads the plain column. */
+    def readValue(name: String): SqlExpr =
+      SqlValueRead.of(valueTypes.getOrElse(name, CqlType.AnyType), Col(ValueCol))
   }
 
   /** Lower `lib` to a SQL script. `target` names the define the script produces (defaults to the last
@@ -318,7 +326,13 @@ object SqlFrameLowering {
     val script  = SqlScript(stmts.toSeq, stored.getOrElse(tgt, tgt))
     SqlLoweredLibrary(script, defines.map(_.name), relDefs.toSet, listMeta.toMap,
       nullDefines = nullDefs.toSet, decisions = decisions.toSeq, materializedDefines = matDefs.toSet,
-      materializedReads = reads, objectPrefix = env.config.objectPrefix, storedObjects = stored)
+      materializedReads = reads, objectPrefix = env.config.objectPrefix, storedObjects = stored,
+      valueTypes = defines.map { d =>
+        d.name -> (typeOf(d.expression) match {
+          case CqlType.ListType(e) if relDefs.contains(d.name) => e
+          case t                                               => t
+        })
+      }.toMap)
   }
 
   /** The single-term diagnostics REASON for a materialized read (`DATA-RETRIEVE-BARRIER-OPT`), in the same

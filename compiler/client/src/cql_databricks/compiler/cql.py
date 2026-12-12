@@ -24,7 +24,7 @@ from . import config
 from .binding import bound_request
 from .libraries import identity_of
 from .library import Library
-from .providers import CompileError, CompileRequest, LibraryGraph, PipelinePlan, SqlCompileResult
+from .providers import CompileError, CompileRequest, DefineShape, LibraryGraph, PipelinePlan, SqlCompileResult
 
 log = logging.getLogger(__name__)
 
@@ -192,7 +192,7 @@ class CqlQuery:
         if single and not session:
             result = self._compile(tset[0], boundaries)
             _run_statements(sp, result)
-            return _select(sp, result.target, persist_as)
+            return _select(sp, result.target, persist_as, _shape_for(tset[0], result))
         if persist_as is not None and not single:
             raise TypeError("persist_as is only valid when exec() names exactly one target")
         # Multiple targets: compile the WHOLE library ONCE (shared view DAG), run it, then hand back a lazy
@@ -203,8 +203,8 @@ class CqlQuery:
         result = self._compile(None, boundaries)
         _run_statements(sp, result)
         if single:
-            return _select(sp, _object_for(tset[0], result), persist_as)
-        return {t: _select(sp, _object_for(t, result), None) for t in tset}
+            return _select(sp, _object_for(tset[0], result), persist_as, _shape_for(tset[0], result))
+        return {t: _select(sp, _object_for(t, result), None, _shape_for(t, result)) for t in tset}
 
     def _reusing(self):
         """CLIENT-QUERY-REUSE — ``(result resolver, library name)`` when this run reads kept results, else None: the
@@ -333,6 +333,12 @@ def _object_for(define: str, result: SqlCompileResult) -> str:
 
     A result without that shape comes from a compiler App older than this client. It is refused, not
     re-derived (`BUILD-CLIENT-COMPAT`): the App and the client are upgraded together."""
+    return _shape_for(define, result).obj
+
+
+def _shape_for(define: str, result: SqlCompileResult) -> DefineShape:
+    """The compiler's published read shape of ``define`` (`EMIT-SQL-VALUE-COLUMN`), refused when the result has
+    none (`BUILD-CLIENT-COMPAT`)."""
     if not result.shapes:
         raise CompileError(
             "the compile result has no per-define shapes, so it names no object for any define: the compiler "
@@ -340,7 +346,7 @@ def _object_for(define: str, result: SqlCompileResult) -> str:
     shape = result.shape(define)
     if shape is None or not shape.obj:
         raise CompileError(f"the compile result names no object for define '{define}'")
-    return shape.obj
+    return shape
 
 
 def describe(library: Library, boundaries: Optional[Iterable[str]] = None,
@@ -442,11 +448,24 @@ def _run_statements(spark, result: SqlCompileResult) -> None:
         spark.sql(stmt.sql)
 
 
-def _select(spark, target: str, persist_as: Optional[str] = None):
+def _select(spark, target: str, persist_as: Optional[str], shape: DefineShape):
     """A lazy DataFrame over the (identifier-quoted) ``target`` object, so a define name with spaces reads
     correctly. ``persist_as`` (`BUILD-META`) additionally materializes it into a managed table
-    ``CREATE TABLE <persist_as> AS SELECT * FROM <target>`` (dotted, each part quoted) and returns that."""
-    return _select_relation(spark, _quote(target), persist_as)
+    ``CREATE TABLE <persist_as> AS SELECT * FROM <target>`` (dotted, each part quoted) and returns that.
+
+    LANG-DATETIME-OFFSET: the frame reads the value through ``shape.value_read``, so each date-time in it carries
+    the evaluation offset. A persisted table keeps the plain value, as every stored result does."""
+    return _read_value(_select_relation(spark, _quote(target), persist_as), shape)
+
+
+def _read_value(frame, shape: DefineShape):
+    """LANG-DATETIME-OFFSET: ``frame`` with its value column replaced by the compiler's read of it
+    (``DefineShape.value_read``), in place. A value with no date-time reads as it is."""
+    if shape.value_read == shape.value_column:
+        return frame
+    from pyspark.sql import functions as F
+
+    return frame.withColumn(shape.value_column, F.expr(shape.value_read))
 
 
 def _quote(identifier: str) -> str:

@@ -88,7 +88,9 @@ The payload is always `__val`. The define name names the object (`SqlNames.obj`)
 | `relation` | `(__subject_id, __ordinal, __val)` | One per element, in `__ordinal` order |
 
 A consumer reads `SELECT __val FROM <object>` for any define. The row shape travels as metadata
-(`ARCH-NO-RUNTIME-SCHEMA`).
+(`ARCH-NO-RUNTIME-SCHEMA`). A reader of a result selects the shape's `valueRead` as `__val`, so each date-time
+in it carries the evaluation offset (`LANG-DATETIME-OFFSET`). It is `__val` itself for a value with no
+date-time.
 
 ## 6. Materialization — `DATA-MATERIALIZE`
 

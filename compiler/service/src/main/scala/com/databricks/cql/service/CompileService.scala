@@ -160,9 +160,14 @@ final case class SqlStatementOut(name: String, kind: String, sql: String)
   *                    `__ordinal` order. A list carried as a per-subject ARRAY is `"scalar"` with an
   *                    array-typed value, so `kind` describes the ROW shape and nothing else.
   * @param valueColumn the payload column — always [[SystemColumns.Val]]. PUBLISHED rather than assumed so a
-  *                    consumer reads it off the contract instead of hard-coding the convention. */
+  *                    consumer reads it off the contract instead of hard-coding the convention.
+  * @param valueRead   LANG-DATETIME-OFFSET: the SQL expression over `valueColumn` a reader of the result selects as
+  *                    the value: each date-time in it carries the evaluation offset (`SqlValueRead`). It is the
+  *                    `valueColumn` itself, as `SqlRender` renders it, when the value holds no date-time. A define that reads another,
+  *                    and a stored result, keep the plain column. */
 final case class DefineShape(define: String, obj: String, kind: String,
-                             valueColumn: String = SystemColumns.Val)
+                             valueColumn: String = SystemColumns.Val,
+                             valueRead: String = SqlRender.quoteIdent(SystemColumns.Val))
 
 object DefineShape {
   val Scalar   = "scalar"
@@ -360,7 +365,8 @@ object CompileService {
       // EMIT-SQL-OBJECT-PREFIX: name it in the SAME namespace the script emitted under. This is the
       // value the client reads back to find a define's object, so it must never be re-derived bare.
       obj    = lowered.located(SqlNames.obj(n, lowered.objectPrefix)),
-      kind   = if (lowered.relationDefines.contains(n)) DefineShape.Relation else DefineShape.Scalar))
+      kind   = if (lowered.relationDefines.contains(n)) DefineShape.Relation else DefineShape.Scalar,
+      valueRead = SqlRender.expr(lowered.readValue(n))))
 
   /** Render one statement. */
   private def statementOut(s: SqlStmt): SqlStatementOut =
