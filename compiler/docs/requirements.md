@@ -215,6 +215,7 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 | `CONF-GATE-SCOREKEY` | Gate 4: whole-measure scorekey diff — engine per-patient population membership reduced to MeasureReport count must equal answer key. The answer key is hand-written per patient for the repository's own measures, not a published MeasureReport. | `testing-and-conformance.md` |
 | `CONF-GOLDEN-PLAN` | Golden snapshots surface optimizer/normalization changes as code-review diffs. | `testing-and-conformance.md` |
 | `CONF-REF-DEVIATION` | A divergence from Java CQF reference admissible only as DECLARED, JUSTIFIED deviation on the fixture, or for a measure in its `answer-key.json`. | `testing-and-conformance.md` |
+| `CONF-REF-EVERY-SUBJECT` | The reference evaluates every subject a run gives it. A subject it cannot evaluate fails the run, naming the subject and the error. Every caller of the reference applies this rule, the scale harnesses included. | `testing-and-conformance.md` |
 | `CONF-GATE-EMIT-INVARIANT` | Server-free, data-free type invariants on emitted SQL of every measure. | `testing-and-conformance.md` |
 | `CONF-PERF-TIME` | Perf gate on CPU-vs-wait timing model. | `testing-and-conformance.md` |
 | `CONF-PERF-BARRIER-DETAIL` | Extends perf-time to barrier granularity. | `testing-and-conformance.md` |
