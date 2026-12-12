@@ -60,7 +60,7 @@ class _FakeProvider(CompileProvider):
             n = request.target
             return SqlCompileResult(
                 statements=[SqlStatement(n, "view", f"CREATE OR REPLACE TEMP VIEW `{n}` AS SELECT 1")],
-                target=n, defines=[n])
+                target=n, defines=[n], shapes=[DefineShape(define=n, obj=n, kind=SCALAR)])
         stmts = [SqlStatement("__frame_base", "view", "CREATE OR REPLACE TEMP VIEW __frame_base AS SELECT 1")]
         stmts += [SqlStatement(d, "view", f"CREATE OR REPLACE TEMP VIEW `{d}` AS SELECT 1")
                   for d in self._defines]

@@ -266,25 +266,19 @@ export function execModeInfo(id: ExecMode): ExecModeInfo {
 // The pill's Compute section picks a SQL warehouse (`warehouseId` in the stored state).
 export type ComputeTarget = "serverless";
 
-// APP-UPDATE-MODE — whether a measure computes on its own. One checkable
-// "Automatic" item, unchecked by default (Manual). Checked, it takes the wash and tick of a selected row;
-// unchecked it is a plain row with no dot, and the status line beside the pill says why nothing is shown. `paused` is Manual: nothing computes until Run is pressed. `live` is Automatic:
-// a calculation change (CQL, data source, period, warehouse) that finds no results runs Compute missing.
-// Opening a measure always shows its existing results, read-only, in either mode
-// (RUN-CLIENT-REQUEST-REOPEN).
+// APP-UPDATE-MODE — whether a measure computes on its own. One checkable "Automatic" item, checked by
+// default. Checked, it takes the wash and tick of a selected row; unchecked it is a plain row with no dot,
+// and the status label says why nothing is shown. `paused` is Manual: nothing computes until Refresh is
+// pressed. `live` is Automatic: opening a measure, or a calculation change (CQL, environment, period,
+// warehouse), that finds no results runs Compute missing. Opening a measure always shows its existing
+// results, read-only, in either mode (RUN-CLIENT-REQUEST-REOPEN).
 //
 // A checkbox that read as on while unchecked (the row took a dot either way) made a reader wait on
 // a run that was never going to start and saw only "Idle".
 export type UpdateMode = "live" | "paused";
 
-/** APP-UPDATE-MODE — the one checkable item. Unchecked is Manual (the default): press Refresh to compute. */
+/** APP-UPDATE-MODE — the one checkable item. Checked is Automatic (the default); unchecked is Manual. */
 export const AUTOMATIC = { label: "Automatic", blurb: "Update when the library changes" };
-
-/** APP-UPDATE-MODE — stored-state migration. Only an explicitly stored `live` stays Automatic; a stored
- *  `paused`, a missing value, or anything else is Manual. */
-export function storedUpdateMode(value: unknown): UpdateMode {
-  return value === "live" ? "live" : "paused";
-}
 
 /** APP-UPDATE-MODE — why the page shows what it shows. Never a bare "Idle". */
 export type RunStatus =

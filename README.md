@@ -60,21 +60,30 @@ This project does not replace your existing quality measure vendor. Its goal is 
 
 ## Measure verification
 
-The repository ships four example measures written for it, with synthetic patients, in
+The repository ships ten example measures written for it, with synthetic patients, in
 [`examples/measures`](examples/README.md). They follow the shape CMS uses for FHIR quality measures (QI-Core
-6.0.0, proportion scoring, exclusions and exceptions), with value sets of our own. They are
-examples, not published measures.
+6.0.0, exclusions and exceptions), with value sets of our own. They are examples, not published measures.
 
-| Measure | Library | What it computes |
-|---|---|---|
-| Hypertension control | `HypertensionBPControl` | Adults 18–85 with hypertension whose most recent blood pressure is below 140/90 |
-| Diabetes, high or missing HbA1c | `DiabetesHighOrMissingA1c` | Adults 18–75 with diabetes whose most recent HbA1c is above 9% or missing (lower is better) |
-| Adult flu immunization | `AdultFluImmunization` | Adults seen in the flu season who were vaccinated in it, with declined or contraindicated vaccines as exceptions |
-| Colorectal screening | `ColorectalScreening` | Adults 45–75 current on colorectal cancer screening, each test with its own lookback |
+| Measure | Library | Scoring and basis | What it computes |
+|---|---|---|---|
+| Hypertension control | `HypertensionBPControl` | Proportion, patient | Adults 18–85 with hypertension whose most recent blood pressure is below 140/90 |
+| Diabetes, high or missing HbA1c | `DiabetesHighOrMissingA1c` | Proportion, patient | Adults 18–75 with diabetes whose most recent HbA1c is above 9% or missing (lower is better) |
+| Adult flu immunization | `AdultFluImmunization` | Proportion, patient | Adults seen in the flu season who were vaccinated in it, with declined or contraindicated vaccines as exceptions |
+| Colorectal screening | `ColorectalScreening` | Proportion, patient | Adults 45–75 current on colorectal cancer screening, each test with its own lookback |
+| Diabetes kidney protection | `DiabetesKidneyProtection` | Proportion, patient | Adults 18–80 with diabetes and kidney disease covered by a renin-angiotensin blocker for 180 days, on an SGLT2 inhibitor, and monitored |
+| Statin after a cardiac event | `StatinAfterCardiacEvent` | Proportion, patient | Adults 21–85 after a heart attack, unstable angina or revascularization who started a statin within 30 days and stayed on it for 80% of the days |
+| Older adult preventive care | `OlderAdultPreventiveCare` | Proportion, patient | Adults 65 and older with vaccines current, cognition assessed, and depression screened and followed up |
+| Child asthma emergency follow-up | `ChildAsthmaEmergencyFollowUp` | Proportion, encounter | Emergency visits for asthma by patients 5–17 with a controller medication and a follow-up visit within 14 days |
+| Emergency return within 72 hours | `EmergencyReturnWithin72Hours` | Ratio, encounter | Unplanned returns within 72 hours, per emergency visit that ended at home (lower is better) |
+| Emergency time to glucose | `EmergencyTimeToGlucose` | Continuous variable, encounter | Minutes from arrival to the first blood glucose for adults with altered mental status, as a median (lower is better) |
 
-They share `MeasureCommon`, and run over the 4,000 synthetic patients in `examples/data`, about 1,000
-synthesized for each measure (`DATA-SYNTH-SMALL`). The conformance tests keep their own 48 hand-written patients
-per measure, whose answer keys are checked against the Java CQF reference engine and the compiler
+The first four share `MeasureCommon` and run over the 4,000 synthetic patients in `examples/data`, about 1,000
+synthesized for each of them (`DATA-SYNTH-SMALL`). The other six share five larger libraries: status helpers,
+common exclusions, medication coverage, emergency episodes and payer category. The compiler compiles all ten, and
+their results match the Java CQF reference engine apart from the deviations each declares. The gaps the measures
+work around are in [`compiler/docs/known-limitations.md`](compiler/docs/known-limitations.md). The conformance tests
+keep their own hand-written patients per measure,
+whose answer keys are checked against the Java CQF reference engine and the compiler
 ([testing-and-conformance.md](compiler/docs/testing-and-conformance.md)).
 
 During development we also ran four published CMS eCQMs through the engine, in their FHIR versions: CMS124,

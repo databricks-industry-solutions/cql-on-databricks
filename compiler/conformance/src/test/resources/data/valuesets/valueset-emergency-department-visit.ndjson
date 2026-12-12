@@ -1,0 +1,2 @@
+{"valueset_id": "http://example.org/fhir/ValueSet/emergency-department-visit", "system": "http://snomed.info/sct", "code": "4525004", "display": "Emergency department patient visit"}
+{"valueset_id": "http://example.org/fhir/ValueSet/emergency-department-visit", "system": "http://snomed.info/sct", "code": "50849002", "display": "Emergency room admission"}

@@ -1,0 +1,11 @@
+{"valueset_id": "http://example.org/fhir/ValueSet/frailty-diagnosis", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "R54", "display": "Age-related physical debility"}
+{"valueset_id": "http://example.org/fhir/ValueSet/frailty-diagnosis", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "R26.81", "display": "Unsteadiness on feet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/frailty-diagnosis", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "R26.89", "display": "Other abnormalities of gait and mobility"}
+{"valueset_id": "http://example.org/fhir/ValueSet/frailty-diagnosis", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "R62.7", "display": "Adult failure to thrive"}
+{"valueset_id": "http://example.org/fhir/ValueSet/frailty-diagnosis", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "R63.4", "display": "Abnormal weight loss"}
+{"valueset_id": "http://example.org/fhir/ValueSet/frailty-diagnosis", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "Z91.81", "display": "History of falling"}
+{"valueset_id": "http://example.org/fhir/ValueSet/frailty-diagnosis", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "M62.81", "display": "Muscle weakness (generalized)"}
+{"valueset_id": "http://example.org/fhir/ValueSet/frailty-diagnosis", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "Z74.01", "display": "Bed confinement status"}
+{"valueset_id": "http://example.org/fhir/ValueSet/frailty-diagnosis", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "Z99.3", "display": "Dependence on wheelchair"}
+{"valueset_id": "http://example.org/fhir/ValueSet/frailty-diagnosis", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "Z99.81", "display": "Dependence on supplemental oxygen"}
+{"valueset_id": "http://example.org/fhir/ValueSet/frailty-diagnosis", "system": "http://snomed.info/sct", "code": "248279007", "display": "Frailty"}

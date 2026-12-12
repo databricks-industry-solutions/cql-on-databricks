@@ -65,7 +65,7 @@ Read in this order.
 | [technical-implementation.md](docs/technical-implementation.md) | Toolchain versions |
 | [engineering-principles.md](docs/engineering-principles.md) | Code-quality rules |
 | [glossary.md](docs/glossary.md) | Terms |
-| [known-limitations.md](docs/known-limitations.md) | CQL the compiler does not handle yet, and how the examples avoid it |
+| [known-limitations.md](docs/known-limitations.md) | CQL the compiler does not handle yet, and how the examples meet it |
 
 Requirements are in [docs/requirements.md](docs/requirements.md).
 
@@ -73,10 +73,9 @@ Requirements are in [docs/requirements.md](docs/requirements.md).
 
 - CQL operator coverage is incomplete. Four of the sixteen upstream operator test files are vendored:
   logical, nullological, comparison and arithmetic.
-- The measure corpus is the four example measures written for this repository (`HypertensionBPControl`,
-  `DiabetesHighOrMissingA1c`, `AdultFluImmunization`, `ColorectalScreening`), copies of those in `examples/`,
-  over 48 synthetic patients with expected results per patient. They run under the differential
-  (`CONF-GATE-MEASURE`) and the scorekey (`CONF-GATE-SCOREKEY`). The compiler's
-  harder patterns are covered by small fixtures instead. Continuous-variable and encounter-based measures
-  are not in the corpus.
+- The measure corpus is the ten example measures written for this repository, copies of those in `examples/`,
+  each over its own hand-written synthetic patients with expected results per patient. They run under the
+  differential (`CONF-GATE-MEASURE`) and the scorekey (`CONF-GATE-SCOREKEY`). Four are small proportion
+  measures. Six are larger, with shared libraries and encounter-based, ratio and continuous-variable scoring. The
+  compiler's harder patterns are covered by small fixtures as well, so a measure can change without losing them.
 - Where the compiler differs from the reference engine, the difference is documented and tested.

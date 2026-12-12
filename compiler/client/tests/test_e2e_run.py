@@ -12,6 +12,7 @@ import e2e_run  # noqa: E402
 
 from cql_databricks.compiler.providers import (  # noqa: E402
     CompileProvider,
+    DefineShape,
     SqlCompileResult,
     SqlStatement,
 )
@@ -51,7 +52,8 @@ class RunE2eSqlTests(unittest.TestCase):
         provider = _FakeProvider(SqlCompileResult(
             statements=[SqlStatement("Numerator", "view",
                                      "CREATE OR REPLACE TEMP VIEW Numerator AS SELECT 1")],
-            target="Numerator", defines=["Numerator"]))
+            target="Numerator", defines=["Numerator"],
+            shapes=[DefineShape("Numerator", "Numerator", "scalar")]))
         return e2e_run.run_e2e(spark, provider, elm="{}", targets=["Numerator"],
                                context="Unfiltered", conf={})
 

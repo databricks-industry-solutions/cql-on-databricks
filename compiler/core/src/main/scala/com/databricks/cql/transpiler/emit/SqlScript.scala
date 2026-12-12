@@ -21,10 +21,27 @@ object SqlStmt {
     * (DATA-RETRIEVE-NO-BARRIER), or any logical CTE-def. The default statement kind. */
   final case class CreateView(name: String, rel: SqlRel) extends SqlStmt
 
-  /** `CACHE TABLE <name> AS <rel>` — the materialization barrier (the SQL-native replacement for the
-    * proto path's `localCheckpoint`: it cuts lineage and caches, session-scoped). The ONLY barrier
-    * realization, identical for local and deploy — a session cache runs on any host, including a catalog
-    * that cannot REPLACE-TABLE-AS-SELECT. */
-  final case class CacheTable(name: String, rel: SqlRel) extends SqlStmt
+  /** `CREATE OR REPLACE TEMPORARY TABLE <name> AS <rel>`: a materialization barrier stored as a session temporary
+    * table (DATA-MATERIALIZE-STORAGE, `materialize.as = temp_table`). Databricks only. A reader scans its rows and never
+    * re-analyzes `rel`. */
+  final case class TempTable(name: String, rel: SqlRel) extends SqlStmt
+
+  /** `DROP TABLE IF EXISTS <name>`: clears a [[Table]] barrier's name before it is created, as OSS Spark cannot replace
+    * a table from a query (DATA-MATERIALIZE-STORAGE). `name` is the table it drops. */
+  final case class DropTable(name: String) extends SqlStmt
+
+  /** `CREATE TABLE <name> AS <rel>`: a materialization barrier stored as a table in `materialize.schema`
+    * (DATA-MATERIALIZE-STORAGE, `materialize.as = table`), `name` qualified by that schema. Any Spark. */
+  final case class Table(name: String, rel: SqlRel) extends SqlStmt
+
+  /** A materialization barrier of either storage: its name and its query. The pipeline cut and the size and
+    * dependency walks read a barrier the same way whatever stores it. */
+  object Barrier {
+    def unapply(s: SqlStmt): Option[(String, SqlRel)] = s match {
+      case TempTable(n, r) => Some((n, r))
+      case Table(n, r)     => Some((n, r))
+      case _               => None
+    }
+  }
 
 }

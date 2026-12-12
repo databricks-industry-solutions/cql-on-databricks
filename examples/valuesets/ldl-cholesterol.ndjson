@@ -1,0 +1,3 @@
+{"valueset_id": "http://example.org/fhir/ValueSet/ldl-cholesterol", "system": "http://loinc.org", "code": "13457-7", "display": "Cholesterol in LDL [Mass/volume] in Serum or Plasma by calculation"}
+{"valueset_id": "http://example.org/fhir/ValueSet/ldl-cholesterol", "system": "http://loinc.org", "code": "18262-6", "display": "Cholesterol in LDL [Mass/volume] in Serum or Plasma by Direct assay"}
+{"valueset_id": "http://example.org/fhir/ValueSet/ldl-cholesterol", "system": "http://loinc.org", "code": "2089-1", "display": "Cholesterol in LDL [Mass/volume] in Serum or Plasma"}

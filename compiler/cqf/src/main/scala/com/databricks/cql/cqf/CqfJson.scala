@@ -51,6 +51,9 @@ object CqfJson {
     case a: Array[_]                => ujson.Arr(a.iterator.map(recurse).toSeq: _*)
     case s: scala.collection.Seq[_] => ujson.Arr(s.iterator.map(recurse).toSeq: _*)
     case l: java.util.List[_]       => ujson.Arr(l.asScala.iterator.map(recurse).toSeq: _*)
+    // A resource's `id` returned as it is (`Tuple { id: E.id }`): its logical id (FHIR R4, Resource.id), which HAPI's
+    // `IdType` value prefixes with the resource type once the resource is parsed; FHIRHelpers.ToString yields the same.
+    case id: org.hl7.fhir.r4.model.IdType => ujson.Str(id.getIdPart)
     // A FHIR primitive returned without an explicit FHIRHelpers conversion (`return E.status`): its value.
     case p: org.hl7.fhir.instance.model.api.IPrimitiveType[_] => ujson.Str(p.getValueAsString)
     // A raw FHIR resource (DATA-EXPORT): its `Type/id` identity, the same reference the engine's resource struct

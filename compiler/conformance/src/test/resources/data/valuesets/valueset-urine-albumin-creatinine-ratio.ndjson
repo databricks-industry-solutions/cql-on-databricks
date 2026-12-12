@@ -1,0 +1,2 @@
+{"valueset_id": "http://example.org/fhir/ValueSet/urine-albumin-creatinine-ratio", "system": "http://loinc.org", "code": "9318-7", "display": "Albumin/Creatinine [Mass Ratio] in Urine"}
+{"valueset_id": "http://example.org/fhir/ValueSet/urine-albumin-creatinine-ratio", "system": "http://loinc.org", "code": "14959-1", "display": "Microalbumin/Creatinine [Mass Ratio] in Urine"}

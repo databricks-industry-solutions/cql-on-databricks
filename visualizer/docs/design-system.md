@@ -122,8 +122,10 @@ text. Run is a button.
 Toolbar controls are outlined, not raised: no fill at rest, a `--tline` hairline, a 9px radius and a 30px
 height. On hover, `--tline-2`. A two-state control that is on uses the `--texpl-w` wash.
 
-- The compute pill shows the execution parameters.
-- Parameter steppers step the measurement period, warehouse and data source.
+- The execution control is segmented: a play button (Refresh), then the status label and a caret that opens
+  its menu. The menu picks the environment, the warehouse and Automatic. The status label has a fixed width,
+  so a new status never moves the bar.
+- Parameter steppers step the execution parameters. Today the measurement period is the only one.
 - The top bar holds the theme, help and tour toggles.
 
 ### Menus and popovers

@@ -39,6 +39,14 @@ import scala.jdk.CollectionConverters._
   */
 object GroundTruthRunner {
 
+  /** CONF-REF-EVERY-SUBJECT: the reference could not evaluate the `failed` subjects, of the `total` it was given.
+    * The message names each subject and its error. The first error is the cause. */
+  final class ReferenceSubjectsFailed(val failed: Seq[(String, Throwable)], total: Int)
+    extends RuntimeException(
+      s"the reference could not evaluate ${failed.size} of $total subject(s) (CONF-REF-EVERY-SUBJECT):\n" +
+        failed.map { case (id, e) => s"  - $id: ${e.getMessage}" }.mkString("\n"),
+      failed.head._2)
+
   /** The injected reference inputs (the DI mirror of the engine's `EvalEnv`, PROC-SOLID): the
     * context that decides per-subject vs single evaluation, the sample FHIR resources, the
     * value-set expansions, and the subject ids to evaluate. Empty defaults describe a
@@ -122,27 +130,16 @@ object GroundTruthRunner {
     }
 
     if (context.hasSubjectGrouping) {
-      // A subject whose reference evaluation raises has NO in-process ground truth, so it is OMITTED
-      // from the differential rather than aborting the whole run. This is sound: the CQF reference is
-      // INDEPENDENT of the engine under test, so a subject it cannot evaluate can never mask an engine
-      // bug on the OTHER subjects. The trigger in practice is a `Message('Error')` from spec-strict
-      // FHIRHelpers on malformed test data — an `Observation` whose UCUM system is
-      // `https://ucum.org` instead of the canonical `http://unitsofmeasure.org` — which makes the
-      // reference throw for that one patient while the scorekey gate ([[MeasureScoreSpec]]) still checks
-      // it against the measure's hand-written answer key. GUARD: if EVERY subject fails, the cause
-      // is systemic (a library-load / config error, not per-subject poison data) — re-throw the first,
-      // so a broken reference can never yield a vacuously-empty (falsely passing) differential.
+      // CONF-REF-EVERY-SUBJECT: the reference evaluates every subject it is given, or the run fails. A subject it
+      // could not evaluate has no ground truth, so leaving it out would let a fixture pass while it checks fewer
+      // patients than it claims. Every subject is tried, so the error names all that fail, not only the first.
       val (ok, failed) = env.subjectIds.foldLeft(
         (Map.empty[String, Map[String, ujson.Value]], Vector.empty[(String, Throwable)])) {
         case ((acc, errs), id) =>
           try (acc + (id -> evalDefines(Some(id))), errs)
           catch { case e: RuntimeException => (acc, errs :+ (id -> e)) }
       }
-      if (failed.nonEmpty && ok.isEmpty) throw failed.head._2
-      if (failed.nonEmpty)
-        System.err.println(s"[GroundTruthRunner] reference could not evaluate ${failed.size} of " +
-          s"${env.subjectIds.size} subject(s) (no ground truth; excluded from the differential):\n" +
-          failed.map { case (id, e) => s"  - $id: ${e.getMessage}" }.mkString("\n"))
+      if (failed.nonEmpty) throw new ReferenceSubjectsFailed(failed, env.subjectIds.size)
       ok
     } else
       Map(SystemColumns.UnfilteredSubject -> evalDefines(None))

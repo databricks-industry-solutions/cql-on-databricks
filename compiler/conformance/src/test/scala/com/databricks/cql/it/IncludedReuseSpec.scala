@@ -20,7 +20,8 @@ final class IncludedReuseSpec extends AnyFunSuite {
     val model = measure.linesIterator.map(_.trim).find(_.startsWith("using "))
       .getOrElse(fail(s"${md.library} declares no data model"))
 
-    /** A synthetic library that includes the measure, re-exports each population and adds one define of its own. */
+    /** A synthetic library that includes the measure, re-exports each population and adds one define of its own, a
+      * tuple of the populations, so it reads them whether they are booleans or lists (an encounter-based measure). */
     val reexports = md.populations.zipWithIndex.map { case ((define, _), i) => s"Population $i" -> define }
     val wrapper =
       (Seq(s"library $Wrapper version '0.1.0'", model,
@@ -29,7 +30,8 @@ final class IncludedReuseSpec extends AnyFunSuite {
         "parameter \"Measurement Period\" Interval<DateTime>",
         "context Patient") ++
         reexports.map { case (own, define) => s"define \"$own\": Measure.\"$define\"" } ++
-        Seq("define \"Every Population\": " + reexports.map { case (own, _) => s"\"$own\"" }.mkString(" and ")))
+        Seq("define \"Every Population\": Tuple { " +
+          reexports.indices.map(i => s"p$i: \"Population $i\"").mkString(", ") + " }"))
         .mkString("\n")
 
     def compile(root: String, closure: Seq[String]): PipelinePlan =

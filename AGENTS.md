@@ -11,11 +11,29 @@ To install the product for a user rather than change it, follow [INSTALL.md](INS
 - If something failed, show the error. Do not guess or round up.
 - If a request is unclear, ask one clear question instead of guessing.
 
+## How to write
+
+This applies to replies, docs, comments, requirements and commit messages.
+
+- One idea per sentence. Keep sentences to about 25 words.
+- Use the active voice and name who acts. Use simple tenses.
+- Use the plain word ("use", not "utilize"). Use one term for each thing.
+- In prose, use no dashes or semicolons. Use a period, comma, colon or parentheses.
+- No filler: no run-up, no closing line that repeats the point, no "not X but Y".
+- Keep every fact, number, ID and qualifier exact. Do not drop a "may" or a "must".
+
+Commit messages:
+
+- Subject: what changed, in about 12 words or fewer, with no period at the end.
+- Body: short sentences, one fact each. Use a list when there are several changes.
+- Last line before any trailers, when the change realizes requirements: `Requirements:` and the IDs,
+  comma-separated. A change that realizes none, such as a typo fix or a rule edit, has no such line.
+
 ## Git: always ask first
 
 - Never stage (`git add`), commit, create or switch branches, or push without approval in the current request.
-- Never create git worktrees or worktree branches (`git worktree add`, or an agent tool's worktree
-  isolation mode). Work in the main checkout.
+- By default, work on a branch off `main` in the main checkout. When several sessions work at once, each may use
+  its own git worktree instead.
 - Approval covers only the action approved. Ask again next time.
 - Leave changes in the working tree and list the files you touched.
 - Never discard or rewrite work (`reset --hard`, `checkout -- .`, `rebase`, `push --force`, `stash drop`)

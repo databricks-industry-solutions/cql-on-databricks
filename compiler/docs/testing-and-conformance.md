@@ -27,11 +27,12 @@ The measure gates discover the measures; none is listed in code (`CONF-MEASURE-D
 directory `src/test/resources/data/measures/<library>/` holding one `<Type>.ndjson` per FHIR resource type
 and an `answer-key.json`. The answer key names the library, its version, its measurement period and its
 populations (population define to population code), and gives, per patient, the value of each population
-define and the reason. The CQL lives under `src/test/resources/cql/measures/`, and the include closure is
+define and the reason. An optional `deviations` list declares the measure's differences from the reference, each a
+define, its subjects and the reason (`CONF-REF-DEVIATION`). The CQL lives under `src/test/resources/cql/measures/`, and the include closure is
 read from the translated ELM. Adding a measure is adding its CQL and that directory.
 
 The measures are written for this repository, with synthetic test patients. Their CQL is a copy of the example
-measures in `examples/`, kept the same for now (`CONTENT-EXAMPLE-PRELOAD`). The 48 hand-written patients are the
+measures in `examples/`, kept the same for now (`CONTENT-EXAMPLE-PRELOAD`). The hand-written patients are the
 conformance corpus's own: `examples/` ships a synthesized population instead (`DATA-SYNTH-SMALL`). Their expected
 results are worked out per patient and checked against the reference by `RefScoreSpec`.
 
@@ -41,6 +42,15 @@ results are worked out per patient and checked against the reference by `RefScor
 | `DiabetesHighOrMissingA1c`: most recent HbA1c above 9% or missing | `MeasureCommon` | 48 |
 | `AdultFluImmunization`: vaccinated in the flu season, with exceptions | `MeasureCommon` | 48 |
 | `ColorectalScreening`: current on screening, per-test lookbacks | `MeasureCommon` | 48 |
+| `DiabetesKidneyProtection`: kidney-protective therapy days and monitoring | `ClinicalStatusHelpers`, `CommonExclusions`, `MedicationCoverage`, `PayerCategory` | 26 |
+| `StatinAfterCardiacEvent`: statin start and proportion of days covered after an index event | `ClinicalStatusHelpers`, `CommonExclusions`, `MedicationCoverage`, `PayerCategory` | 21 |
+| `OlderAdultPreventiveCare`: vaccines, cognition and depression follow-up, all or none | `ClinicalStatusHelpers`, `CommonExclusions`, `PayerCategory` | 23 |
+| `ChildAsthmaEmergencyFollowUp`: per emergency visit, controller and follow-up | `ClinicalStatusHelpers`, `CommonExclusions`, `EmergencyEncounters`, `MedicationCoverage`, `PayerCategory` | 19 |
+| `EmergencyReturnWithin72Hours`: returns per index visit, a ratio | `ClinicalStatusHelpers`, `CommonExclusions`, `EmergencyEncounters` | 12 |
+| `EmergencyTimeToGlucose`: minutes to the first glucose, continuous variable | `ClinicalStatusHelpers`, `EmergencyEncounters` | 12 |
+
+`RefScoreSpec` checks every answer key against the reference, and the engine gates check the compiler against both.
+An encounter-based population is a list per patient, which the answer key reduces to 1 when it is not empty.
 
 The measurement period is declared with no default. Both engines get it at run time as a parameter, from
 the answer key (`LANG-PARAMETER`); no library's CQL is edited for a run.
@@ -61,8 +71,20 @@ fixtures use are in `src/test/resources/data/valuesets/`.
 The vendored operator tests are five files: aggregate functions, arithmetic functions, comparison
 operators, logical operators and null operators. Their source and licence are in `cql-tests/attribution.md`.
 
-A wall-clock check also fails a fixture whose Spark run takes longer than
-`-Dcqldatabricks.maxRuntimeMs` (default 10,000) at corpus size (`CONF-PERF-TIME`).
+A time limit fails a run when one of its statements, or the read of one define, takes longer than
+`-Dcqldatabricks.maxStatementMs` (default 10,000) at corpus size (`CONF-PERF-STATEMENT-LIMIT`). With tens of patients,
+Spark's planning and job overhead is most of a statement's time. A larger measure's statement that reads several value
+sets takes up to about 6 s, about 4 s of it planning. A statement over the limit is planning or running far more than
+its rows need. The failure names the statement. `StatementLimitSpec` covers it.
+
+## Run cleanup — `CONF-RUN-CLEANUP`
+
+The tests store barriers as tables (`DATA-MATERIALIZE-STORAGE`, `materialize.as = table`), in a schema of the test
+JVM's own (`SparkConnect.barrierSchema`). A table outlives the session that made it. So every differential run
+removes the objects it creates once it has collected and dumped them, whether it passed or failed
+(`SqlDifferential.withCleanup`): it drops each table and view, last first. When the JVM exits it drops its schema and
+releases its Connect session. Without this, one measure run left about 8 GB of query plans on a local server with the
+default 12 GB heap, and the next run spent its time in garbage collection. `RunCleanupSpec` covers it.
 
 ## Golden snapshots — `CONF-GOLDEN-PLAN`
 
@@ -76,10 +98,27 @@ The golden files are in `src/test/resources/golden/<fixture>/`. Today there are 
 `-Dcqldatabricks.blessPlans=true` writes the new artifact to the dump directory, never to `src/`. Review it
 and move it into the golden directory by hand.
 
+## Every subject — `CONF-REF-EVERY-SUBJECT`
+
+The reference evaluates every subject a run gives it. A subject it cannot evaluate fails the run, naming the subject
+and the error (`GroundTruthRunner.ReferenceSubjectsFailed`). So a fixture cannot pass while it checks fewer patients
+than it claims. Every caller of the reference applies this rule, the scale harnesses included.
+`ReferenceEverySubjectSpec` covers it.
+
+## Fixture scale data — `CONF-SCALE-FIXTURE-DATA`
+
+`FixtureScaleSpec` runs each fixture over its own data directory, `data/fhir` or `data/qicore`, replicated with new
+ids (`ScaleData`). It takes the directory from the fixture's data provider and rebuilds that provider over the copy,
+so the data views keep their shapes and root columns. The terminology and the reference's expansions are the
+fixture's own, since value sets hold no patient ids. A declared deviation (`CONF-REF-DEVIATION`) for a subject is
+given to every replica of that subject, and the scale run compares results as the differential does. A fixture at
+scale differs from its differential run only in the number of patients. One test in `FixtureScaleSpec` checks this
+at factor 2 on every run. The sweep itself runs only with `-Dcqldatabricks.scale=true`.
+
 ## Declared deviations — `CONF-REF-DEVIATION`
 
 The reference is the oracle. A difference from it is allowed only when declared on the fixture with a
-reason (`Differential.Case.deviations`). Examples:
+reason (`Differential.Case.deviations`). A measure declares its own in its `answer-key.json`. Examples:
 
 - String equivalence normalizes whitespace, as the spec says. CQF 4.8.0 does not
   ([language-semantics.md](language-semantics.md) section 1.1).

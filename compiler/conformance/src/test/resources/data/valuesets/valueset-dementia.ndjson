@@ -1,0 +1,5 @@
+{"valueset_id": "http://example.org/fhir/ValueSet/dementia", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "F03.90", "display": "Unspecified dementia, unspecified severity, without behavioral disturbance, psychotic disturbance, mood disturbance, and anxiety"}
+{"valueset_id": "http://example.org/fhir/ValueSet/dementia", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "G30.9", "display": "Alzheimer's disease, unspecified"}
+{"valueset_id": "http://example.org/fhir/ValueSet/dementia", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "F01.50", "display": "Vascular dementia, unspecified severity, without behavioral disturbance, psychotic disturbance, mood disturbance, and anxiety"}
+{"valueset_id": "http://example.org/fhir/ValueSet/dementia", "system": "http://snomed.info/sct", "code": "52448006", "display": "Dementia"}
+{"valueset_id": "http://example.org/fhir/ValueSet/dementia", "system": "http://snomed.info/sct", "code": "26929004", "display": "Alzheimer's disease"}

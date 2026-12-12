@@ -6,7 +6,8 @@ requirements.
 ## The script
 
 The compiler emits a Spark SQL script (`EXEC-SQL-BACKEND`): one statement per define, in dependency order.
-Most defines are `CREATE OR REPLACE TEMP VIEW`. Materialization barriers are `CACHE TABLE`. SQL-body
+Most defines are `CREATE OR REPLACE TEMP VIEW`. Materialization barriers are temporary tables or tables
+(`DATA-MATERIALIZE-STORAGE`). SQL-body
 helpers are `CREATE OR REPLACE TEMPORARY FUNCTION` (`transpiler/emit/SqlRender.scala`). The client runs it
 with `spark.sql`.
 
@@ -98,6 +99,16 @@ needs the unit at compile time, which is a known gap.
   colocated.
 - `EXEC-CQF-LEVERAGE`: the CQF project supplies the ELM front end and the ground-truth oracle.
 - `EXEC-SELFDIFF`: UDF and native lowering must give identical results. A difference is a bug.
+- `EMIT-SQL-CORRELATED-ARRAY`: a query used as one value inside another query's clause
+  (`First("Admissions" S where S.start after Visit.end sort by start of period)`) runs over one array per
+  subject of each define or retrieve it reads, joined onto the outer rows, as higher-order functions whose
+  lambdas read the outer alias. A query nested in it is a nested lambda. A single-source `exists` in a
+  `where` stays a semi-join.
+- `EMIT-SQL-LAMBDA-CSE`: Spark does not eliminate common subexpressions inside a lambda. So an interval or
+  temporal operand that reads a lambda's own variable is built once at that lambda, as a field of a one-element
+  carrier array, and every use reads the field. An operand that reads only an enclosing lambda's variable is built
+  at that lambda, and one that reads none at the enclosing row. A column or field read is never bound.
+  `EmergencyTimeToGlucose`'s `Visit Observations` went from 382 KB of SQL to 21 KB.
 
 ## Known trade-offs
 

@@ -52,8 +52,8 @@ final class ReferenceCrossoverScaleSpec extends AnyFunSuite {
 
     // The CONF-PERF-TIME budgets in engineResults would (rightly) HARD-FAIL at scale — a scale run is
     // deliberately over the corpus-volume budget. Lift them for this JVM, restore after.
-    val saved = Seq("cqldatabricks.maxRuntimeMs", "cqldatabricks.maxClientMs").map(k => k -> sys.props.get(k))
-    Seq("cqldatabricks.maxRuntimeMs", "cqldatabricks.maxClientMs").foreach(System.setProperty(_, "3600000"))
+    val saved = Seq("cqldatabricks.maxRuntimeMs", "cqldatabricks.maxClientMs", "cqldatabricks.maxStatementMs").map(k => k -> sys.props.get(k))
+    Seq("cqldatabricks.maxRuntimeMs", "cqldatabricks.maxClientMs", "cqldatabricks.maxStatementMs").foreach(System.setProperty(_, "3600000"))
     try measure(spark) finally saved.foreach { case (k, v) => v match {
       case Some(x) => System.setProperty(k, x); case None => System.clearProperty(k) } }
   }

@@ -9,11 +9,12 @@ import com.databricks.cql.ir._
   * `OperandRef`s bound to the (already-inlined) argument expressions — never a runtime call
   * mechanism. Nested and argument-position calls inline by structural recursion.
   *
-  * OVERLOADS (LANG-FUNCTION): CQL permits several functions to share a name, differing by operand
-  * count/types (e.g. `ToDaily(Integer, Quantity)` and `ToDaily(Code)`). The ELM `FunctionRef`
-  * does not name which overload, so the table keys by name → ALL same-named defs, and each call site
-  * selects by ARITY (operand count). Arity disambiguates the corpus overloads; a genuinely ambiguous
-  * same-arity/type overload set is rejected loudly rather than silently picking one. */
+  * OVERLOADS (LANG-FUNCTION; CQL Author's Guide, Libraries, Functions): several functions may share a name,
+  * differing by operand count or types (`ToDaily(Integer, Quantity)` and `ToDaily(Code)`; `isOrdered(ServiceRequest)`
+  * and `isOrdered(MedicationRequest)`). The table keys by name to all same-named defs. A call selects the one def
+  * with its arity; when several share the arity, the one whose declared operand types equal the call's ELM
+  * `signature`, which the translator emits for an overloaded call. Several with no signature to choose by, or none
+  * matching it, fail loudly rather than pick one. */
 object FunctionInliner {
 
   /** Inline every `FunctionRef` in `expr`. `functions` maps a name to its overload set (all
@@ -27,22 +28,26 @@ object FunctionInliner {
 
     // Cross-library calls (e.g. FHIRHelpers.ToString) are NOT inlined — they are lowered
     // directly (FHIR primitive conversions). Recurse into their args, preserve the call.
-    case fr @ FunctionRef(_, Some(_), _) =>
+    case fr @ FunctionRef(_, Some(_), _, _) =>
       fr.withNewChildren(fr.children.map {
         case e: Expr => inline(e, functions, bindings)
         case c       => c
       }).asInstanceOf[Expr]
 
-    case FunctionRef(name, _, args) =>
+    case FunctionRef(name, _, args, signature) =>
       val overloads = functions.getOrElse(name,
         throw UnsupportedNode("FunctionRef", s"unresolved function '$name' (external or cross-library not yet supported)"))
-      // Resolve the overload by arity (the ELM FunctionRef does not carry the resolved target).
       val fn = overloads.filter(_.operands.size == args.size) match {
         case Seq(one) => one
         case Seq()    => throw UnsupportedNode("FunctionRef",
           s"arity mismatch calling '$name': no ${args.size}-operand overload (have ${overloads.map(_.operands.size).sorted.mkString("/")})")
-        case many     => throw UnsupportedNode("FunctionRef",
-          s"ambiguous overload calling '$name': ${many.size} defs with ${args.size} operands (type-based overload resolution not yet supported)")
+        case many if signature.isEmpty => throw UnsupportedNode("FunctionRef",
+          s"ambiguous overload calling '$name': ${many.size} defs with ${args.size} operands, and the ELM call carries no signature to choose by")
+        case many => many.filter(_.operands.map(_.operandType) == signature.map(Some(_))) match {
+          case Seq(one) => one
+          case matched  => throw UnsupportedNode("FunctionRef",
+            s"overload calling '$name': ${matched.size} of ${many.size} same-arity defs match the call's signature $signature")
+        }
       }
       if (fn.external)
         throw UnsupportedNode("FunctionRef", s"external function '$name' has no inlinable body")

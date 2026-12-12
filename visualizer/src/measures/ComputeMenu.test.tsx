@@ -1,11 +1,12 @@
-// APP-EXECUTION-PILL / APP-UPDATE-MODE / APP-COMPUTE-TARGET — ONE dropdown of items, in order: Environment
-// (a submenu), Compute (a submenu of SQL warehouses), Automatic (one checkable item; unchecked is Manual),
-// then the Refresh button. The trigger is the dot and caret alone; its tooltip names the choices.
+// APP-EXECUTION-PILL / APP-UPDATE-MODE / APP-COMPUTE-TARGET / APP-COMPUTE-ACTIVITY — a segmented control: the
+// Refresh play button, then the trigger with the status label and caret. The trigger opens ONE dropdown of
+// items, in order: Environment (a submenu), Compute (a submenu of SQL warehouses), Automatic (one checkable
+// item; unchecked is Manual). The trigger's tooltip names the choices and the status.
 
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ComputeMenu } from "./ComputeMenu.tsx";
-import { runStatusText, runStatusWhen, storedUpdateMode, type RunStatus } from "./model.ts";
+import { runStatusText, runStatusWhen, type RunStatus } from "./model.ts";
 import type { EnvironmentRecord, WarehouseRecord } from "../wire.ts";
 
 const WAREHOUSES: WarehouseRecord[] = [
@@ -16,6 +17,7 @@ const WAREHOUSES: WarehouseRecord[] = [
 function renderPill(over: Partial<Parameters<typeof ComputeMenu>[0]> = {}) {
   return render(
     <ComputeMenu mode="static" running={false} updateMode="paused" warehouses={WAREHOUSES}
+      status={{ tone: "none", text: "Not computed. Press Refresh" }}
       defaultWarehouseId="wh-default" onModeChange={vi.fn()} onUpdateModeChange={vi.fn()} {...over} />,
   );
 }
@@ -23,25 +25,31 @@ function renderPill(over: Partial<Parameters<typeof ComputeMenu>[0]> = {}) {
 const trigger = () => screen.getByRole("button", { name: "Execution control" });
 
 describe("ComputeMenu (APP-EXECUTION-PILL)", () => {
-  it("prints no value on the trigger and names the choices in its tooltip", () => {
+  it("is one segmented control: the Refresh play button, then the trigger", () => {
+    renderPill();
+    const group = screen.getByRole("group", { name: "Run" });
+    const buttons = within(group).getAllByRole("button");
+    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["Refresh", "Execution control"]);
+  });
+
+  it("shows the status on the trigger, and names the choices and the status in its tooltip", () => {
     renderPill({ environments: [environment()], environment: "example" });
-    expect(trigger().textContent).toBe("");
-    expect(trigger()).toHaveAttribute("title", "example · Shared Serverless · Manual");
+    expect(trigger()).toHaveTextContent("Not computed. Press Refresh");
+    expect(trigger()).toHaveAttribute("title", "example · Shared Serverless · Manual\nNot computed. Press Refresh");
   });
 
   it("says None is one inseparable state when nothing is engaged", () => {
     renderPill();
-    expect(trigger()).toHaveAttribute("title", "None — no computed data");
+    expect(trigger()).toHaveAttribute("title", "None — no computed data\nNot computed. Press Refresh");
   });
 
-  it("is one menu of items with no section headings: Environment, Compute, Automatic, then Refresh", () => {
+  it("is one menu of items with no section headings: Environment, Compute, then Automatic", () => {
     renderPill();
     fireEvent.click(trigger());
     expect(document.querySelectorAll(".mw-selpill-group")).toHaveLength(0);
     const items = [...document.querySelectorAll(".mw-selpill-list > *")];
     expect(items.map((i) => (i.textContent ?? "").trim())).toEqual([
-      expect.stringMatching(/^Environment/), expect.stringMatching(/^Compute/),
-      expect.stringMatching(/^Automatic/), "Refresh"]);
+      expect.stringMatching(/^Environment/), expect.stringMatching(/^Compute/), expect.stringMatching(/^Automatic/)]);
   });
 
   it("holds the environment behind one item that names it, and closes on a pick", () => {
@@ -84,7 +92,7 @@ describe("the Compute submenu (APP-COMPUTE-TARGET)", () => {
   it("opens the warehouse list beside it, and reports a pick", () => {
     const onWarehouseChange = vi.fn();
     renderPill({ warehouseId: "wh-big", onWarehouseChange, environments: [environment()], environment: "example" });
-    expect(trigger()).toHaveAttribute("title", "example · Large · Manual");
+    expect(trigger()).toHaveAttribute("title", "example · Large · Manual\nNot computed. Press Refresh");
     fireEvent.click(trigger());
     fireEvent.click(computeRow());
     const compute = screen.getByRole("listbox", { name: "Compute" });
@@ -102,39 +110,55 @@ describe("the Compute submenu (APP-COMPUTE-TARGET)", () => {
   });
 });
 
-// APP-UPDATE-MODE — the one act sits at the foot of the menu whose choices it acts on.
+// APP-UPDATE-MODE — the one act sits outside the menu, so running never costs opening it.
 describe("the Refresh button (APP-UPDATE-MODE)", () => {
   const refresh = () => screen.getByRole("button", { name: "Refresh" });
 
-  it("is the one act: a button, not a row, and there is no Run", () => {
+  it("is the one act: a play button beside the trigger, pressed without opening the menu", () => {
     const onRefresh = vi.fn();
     renderPill({ onRefresh });
-    fireEvent.click(trigger());
-    expect(refresh()).not.toHaveClass("mw-selpill-row");
+    expect(refresh().querySelector("svg")).not.toBeNull();
     // APP-VISUALIZER-URL — a run is the reader's own, on the data they can read.
     expect(refresh()).toHaveAttribute("title", "Recompute every define from the current data, as you: the figures come from the data you can read.");
     expect(screen.queryByRole("button", { name: /^Run/ })).toBeNull();
-    expect(screen.queryByText(/Recompute everything/)).toBeNull();
     fireEvent.click(refresh());
     expect(onRefresh).toHaveBeenCalledTimes(1);
-    // Acting closes the pill.
-    expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+    expect(trigger()).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("is not in the menu", () => {
+    renderPill();
+    fireEvent.click(trigger());
+    expect(within(document.querySelector<HTMLElement>(".mw-selpill-list")!).queryByRole("button", { name: "Refresh" }))
+      .toBeNull();
   });
 
   it("is disabled when nothing can run", () => {
     renderPill({ runDisabled: true });
-    fireEvent.click(trigger());
     expect(refresh()).toBeDisabled();
   });
 });
 
-// APP-UPDATE-MODE — the status lives at the head of the dropdown, not beside it in the toolbar.
-describe("the run status (APP-UPDATE-MODE)", () => {
-  it("is announced from the head of the open popover", () => {
-    renderPill({ stageBadge: <span className="badge">Not computed. Press Refresh</span> });
-    expect(screen.queryByRole("status")).toBeNull();
-    fireEvent.click(trigger());
+// APP-UPDATE-MODE / APP-COMPUTE-ACTIVITY — the status is on the trigger, read without opening the menu.
+describe("the status label (APP-UPDATE-MODE, APP-COMPUTE-ACTIVITY)", () => {
+  it("is announced without opening the menu", () => {
+    renderPill();
     expect(screen.getByRole("status")).toHaveTextContent("Not computed. Press Refresh");
+    expect(trigger()).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("shows the step under a head while running, and says both", () => {
+    renderPill({ running: true, progress: 0.5, status: { tone: "running", head: "Running", text: "computing 3/12" } });
+    const label = document.querySelector(".mw-exec-status")!;
+    expect(label).toHaveAttribute("data-tone", "running");
+    expect(label.querySelector(".hd")).toHaveTextContent("Running");
+    expect(label.querySelector(".val")).toHaveTextContent("computing 3/12");
+    expect(screen.getByRole("status")).toHaveTextContent("Running: computing 3/12");
+  });
+
+  it("keeps the label's text out of the trigger's accessible name", () => {
+    renderPill();
+    expect(trigger()).toHaveAccessibleName("Execution control");
   });
 });
 
@@ -158,24 +182,22 @@ describe("runStatusText (APP-UPDATE-MODE)", () => {
   });
 });
 
-// APP-UPDATE-MODE — two options, exactly one selected, so the state is never ambiguous.
 // APP-UPDATE-MODE — one checkable item. Unchecked is Manual; there is no Manual item to pick.
 describe("the Automatic item (APP-UPDATE-MODE)", () => {
   const automatic = () => screen.getByRole("menuitemcheckbox", { name: /Automatic/ });
 
-  it("is unchecked by default, a plain row with no tick and no form control, and offers no Manual item", () => {
-    renderPill({ updateMode: storedUpdateMode(undefined) });
+  it("is unchecked in Manual, a plain row with no tick and no form control, and offers no Manual item", () => {
+    renderPill({ updateMode: "paused" });
     fireEvent.click(trigger());
     expect(automatic()).toHaveAttribute("aria-checked", "false");
     expect(automatic()).not.toHaveClass("on");
     expect(automatic().querySelector(".tick, .box, .dot, input")).toBeNull();
     expect(screen.queryByText("Manual")).toBeNull();
-    expect(trigger()).toHaveAttribute("title", "None — no computed data");
   });
 
   it("is checked, with the accent wash and the tick, in Automatic", () => {
     renderPill({ updateMode: "live", environments: [environment()], environment: "example" });
-    expect(trigger()).toHaveAttribute("title", "example · Shared Serverless · Automatic");
+    expect(trigger()).toHaveAttribute("title", "example · Shared Serverless · Automatic\nNot computed. Press Refresh");
     fireEvent.click(trigger());
     expect(automatic()).toHaveAttribute("aria-checked", "true");
     expect(automatic()).toHaveClass("on");
@@ -193,13 +215,6 @@ describe("the Automatic item (APP-UPDATE-MODE)", () => {
     fireEvent.click(trigger());
     fireEvent.click(automatic());
     expect(onUpdateModeChange).toHaveBeenLastCalledWith("paused");
-  });
-
-  it("migrates stored state: only an explicit `live` stays Automatic", () => {
-    expect(storedUpdateMode("live")).toBe("live");
-    expect(storedUpdateMode("paused")).toBe("paused");
-    expect(storedUpdateMode(undefined)).toBe("paused");
-    expect(storedUpdateMode("something-else")).toBe("paused");
   });
 });
 
@@ -236,8 +251,8 @@ describe("DOC-ENVIRONMENT-PICKER environment subtitles", () => {
   });
 });
 
-// APP-COMPUTE-ACTIVITY — the collapsed trigger reports how far a run has got, so the reader does not
-// have to open the pill to find out whether waiting is worth it. The hairline is painted from
+// APP-COMPUTE-ACTIVITY — the trigger reports how far a run has got, so the reader does not have to open the
+// pill to find out whether waiting is worth it. The hairline is painted from
 // `--run-pct`, so these assert the property rather than a rendered pixel.
 describe("run hairline on the collapsed trigger (APP-COMPUTE-ACTIVITY)", () => {
   const pct = () => trigger().style.getPropertyValue("--run-pct");

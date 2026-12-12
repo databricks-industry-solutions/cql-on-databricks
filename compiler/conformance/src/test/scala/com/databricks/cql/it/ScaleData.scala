@@ -21,6 +21,9 @@ import java.nio.file.{Files, StandardCopyOption}
   * Java reference from the returned map), exactly as the base corpus feeds both (CONF-TESTDATA). */
 object ScaleData {
 
+  /** The id that `id` has in replica `k`. */
+  def replicaId(id: String, k: Int): String = s"$id-r$k"
+
   final case class Scaled(dir: File, resourcesByType: Map[String, Seq[String]], subjectIds: Seq[String]) {
     val patients: Int = subjectIds.size
   }
@@ -53,7 +56,7 @@ object ScaleData {
       .flatMap(l => scala.util.Try(ujson.read(l)("id").str).toOption).toSeq.distinct.sortBy(-_.length)
     val idRe = if (ids.isEmpty) None
       else Some(("(?<=[\"/])(" + ids.map(java.util.regex.Pattern.quote).mkString("|") + ")(?=\")").r)
-    def relabel(line: String, k: Int): String = idRe.fold(line)(_.replaceAllIn(line, m => s"${m.matched}-r$k"))
+    def relabel(line: String, k: Int): String = idRe.fold(line)(_.replaceAllIn(line, m => replicaId(m.matched, k)))
 
     val resourcesByType = resourceTypes.map { t =>
       val replicated = (0 until factor).flatMap(k => baseByType(t).map(relabel(_, k)))

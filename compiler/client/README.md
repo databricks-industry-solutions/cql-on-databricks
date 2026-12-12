@@ -276,7 +276,7 @@ with run_inline(content=content, run=session, compiler=compiler, resolvers=resol
 - With a result resolver, a define already computed (yours, then the official one) is read from its table in place
   of computing it, and only the rest become views. Without one, or over a resolver that is not reusable, nothing is
   reused.
-- `compiler` must render barriers as views: use `CqlDatabricksCompileProvider`. A `CACHE TABLE` is refused.
+- `compiler` must store barriers as temporary tables (`materialize.as = temp_table`, the default). A barrier stored as a table is refused.
 - Each run has its own view prefix, so two runs on one session never replace each other's views.
 - Includes resolve from `content`. A view reads the data as it is now; nothing is written or tagged.
 

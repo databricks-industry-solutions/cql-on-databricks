@@ -86,7 +86,7 @@ object LibraryLinker {
     def qualified(name: String): String = if (own.contains(name)) s"${lib.id}.$name" else name
     def rw(e: Expr): Expr = e match {
       case ExpressionRef(n, None)     => ExpressionRef(qualified(n), None)
-      case FunctionRef(n, None, args) => FunctionRef(qualified(n), None, args.map(rw))
+      case FunctionRef(n, None, args, sig) => FunctionRef(qualified(n), None, args.map(rw), sig)
       case other =>
         other.withNewChildren(other.children.map {
           case c: Expr => rw(c)
@@ -136,8 +136,8 @@ object LibraryLinker {
       }
     def walk(e: Expr): Unit = e match {
       case ExpressionRef(n, _)                     => visitExpr(n)
-      case FunctionRef(_, Some(FhirHelpers), args) => args.foreach(walk) // external, no def to keep
-      case FunctionRef(n, _, args)                 => visitFunc(n); args.foreach(walk)
+      case FunctionRef(_, Some(FhirHelpers), args, _) => args.foreach(walk) // external, no def to keep
+      case FunctionRef(n, _, args, _)                 => visitFunc(n); args.foreach(walk)
       case ValueSetRef(n, _)                       => keepValueSet += n
       case CodeSystemRef(n, _)                     => keepCodeSystem += n
       case CodeRef(n, _)                           => keepCode += n
@@ -219,8 +219,8 @@ object LibraryLinker {
       case CodeSystemRef(n, l) => val (rl, rn) = resolveRef(l, n); CodeSystemRef(rn, rl)
       case CodeRef(n, l)       => val (rl, rn) = resolveRef(l, n); CodeRef(rn, rl)
       case ConceptRef(n, l)    => val (rl, rn) = resolveRef(l, n); ConceptRef(rn, rl)
-      case FunctionRef(n, l, args) =>
-        val (rl, rn) = resolveRef(l, n); FunctionRef(rn, rl, args.map(rw))
+      case FunctionRef(n, l, args, sig) =>
+        val (rl, rn) = resolveRef(l, n); FunctionRef(rn, rl, args.map(rw), sig)
       case other =>
         other.withNewChildren(other.children.map {
           case c: Expr => rw(c)

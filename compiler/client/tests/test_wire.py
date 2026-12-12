@@ -144,6 +144,26 @@ class ResponseToleranceTests(unittest.TestCase):
                                 kind=SCALAR)])
         self.assertEqual(_object_for("Denominator Exclusions", res), "m__Denominator_Exclusions")
 
+    def test_a_value_with_no_date_time_reads_its_column_as_it_is(self):
+        """LANG-DATETIME-OFFSET — the default read is the plain value column, so the frame is returned unchanged."""
+        from cql_databricks.compiler.cql import _read_value
+        frame = object()
+        self.assertIs(_read_value(frame, DefineShape(define="N", obj="N", kind=SCALAR)), frame)
+
+    def test_a_date_time_value_reads_through_the_compilers_read_in_place(self):
+        """LANG-DATETIME-OFFSET — the value column is replaced by the compiler's read of it, keeping its position."""
+        from cql_databricks.compiler.cql import _read_value
+
+        class Frame:
+            def withColumn(self, name, column):
+                self.replaced = (name, str(column))
+                return self
+
+        read = "concat(`__val`, '+00:00')"
+        frame = _read_value(Frame(), DefineShape(define="S", obj="S", kind=SCALAR, value_read=read))
+        self.assertEqual(frame.replaced[0], VALUE_COLUMN)
+        self.assertIn("concat", frame.replaced[1])
+
     def test_a_result_without_shapes_is_refused_from_an_older_app(self):
         """BUILD-CLIENT-COMPAT — a compiler App that publishes no per-define shapes is older than this client.
         The client refuses the result and names the upgrade; it never re-derives the object name."""

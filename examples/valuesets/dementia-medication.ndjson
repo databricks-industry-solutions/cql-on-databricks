@@ -1,0 +1,10 @@
+{"valueset_id": "http://example.org/fhir/ValueSet/dementia-medication", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "997220", "display": "donepezil hydrochloride 10 MG Disintegrating Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/dementia-medication", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "997223", "display": "donepezil hydrochloride 10 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/dementia-medication", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "997226", "display": "donepezil hydrochloride 5 MG Disintegrating Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/dementia-medication", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "997229", "display": "donepezil hydrochloride 5 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/dementia-medication", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "996561", "display": "memantine hydrochloride 10 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/dementia-medication", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "996571", "display": "memantine hydrochloride 5 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/dementia-medication", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "310436", "display": "galantamine 4 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/dementia-medication", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "310437", "display": "galantamine 8 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/dementia-medication", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "312835", "display": "rivastigmine 3 MG Oral Capsule"}
+{"valueset_id": "http://example.org/fhir/ValueSet/dementia-medication", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "314214", "display": "rivastigmine 1.5 MG Oral Capsule"}

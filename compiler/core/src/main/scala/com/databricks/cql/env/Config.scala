@@ -41,6 +41,14 @@ final case class Config(
       * `materialize.retrieves = costly` (`DATA-RETRIEVE-BARRIER-OPT`). `2` mirrors the define-level
       * shared-cut-point threshold. Ignored under `none`/`all`. */
     materializeRetrieveMinReuse: Int = 2,
+    /** DATA-MATERIALIZE-STORAGE: where a barrier's rows are stored. [[Config.MaterializeAs.TempTable]] (the default) is
+      * a session temporary table, which only Databricks has; [[Config.MaterializeAs.Table]] is a table in
+      * [[materializeSchema]], which OSS Spark runs too. Either cuts the plan: a reader scans the stored rows and never
+      * re-analyzes the barrier's query. */
+    materializeAs: Config.MaterializeAs = Config.MaterializeAs.TempTable,
+    /** DATA-MATERIALIZE-STORAGE: the `schema` or `catalog.schema` a `table` barrier is created in. Required with
+      * `materialize.as = table`; a `table` lowering without it fails. */
+    materializeSchema: Option[String] = None,
     /** `BUILD-COMPILE-SERVICE` — the COMPILER MODE selector.
       * `None` (default) is GENERATION mode: the materialization boundary set is CHOSEN here by the cost
       * model ([[materializeMode]] × `Cost.score`). `Some(keys)` is RUNTIME mode: lower against a FIXED,
@@ -115,6 +123,8 @@ final case class Config(
     "materialize.skip_unfiltered_retrieves" -> materializeSkipUnfilteredRetrieves.toString,
     "materialize.retrieves"                 -> materializeRetrieves.key,
     "materialize.retrieve_min_reuse"        -> materializeRetrieveMinReuse.toString,
+    "materialize.as"                        -> materializeAs.key,
+    "materialize.schema"                    -> materializeSchema.getOrElse(""),
     // Compiler mode: the fixed boundary set if RUNTIME mode (sorted for determinism), else
     // `<cost>` for GENERATION mode (the cost model chooses). Recorded so a runtime-compiled artifact
     // pins the exact boundaries it lowered against (CORE-DETERMINISM / BUILD-VERSION-PIN).
@@ -155,6 +165,25 @@ object Config {
       case _           => scala.None
     }
   }
+
+  /** DATA-MATERIALIZE-STORAGE: how a barrier stores its rows. */
+  sealed abstract class MaterializeAs(val key: String)
+  object MaterializeAs {
+    /** `CREATE OR REPLACE TEMPORARY TABLE`: lives as long as the session. Databricks only. */
+    case object TempTable extends MaterializeAs("temp_table")
+    /** `CREATE TABLE <schema>.<name>` after `DROP TABLE IF EXISTS`: lives until it is dropped. Any Spark. */
+    case object Table     extends MaterializeAs("table")
+
+    def fromKey(k: String): Option[MaterializeAs] = k.toLowerCase match {
+      case "temp_table" => Some(TempTable)
+      case "table"      => Some(Table)
+      case _            => scala.None
+    }
+  }
+
+  /** A `schema` or `catalog.schema` of plain identifiers, the only form `materialize.schema` takes, so the name can
+    * never carry SQL. */
+  val SchemaName: scala.util.matching.Regex = "[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?".r
 
   /** The OPTIONAL retrieve-barrier policy (`DATA-RETRIEVE-BARRIER-OPT`). Deliberately a SEPARATE type
     * from [[MaterializeMode]] even though the key names match: the two policies govern different objects
@@ -217,6 +246,10 @@ object Config {
       materializeRetrieveMinReuse = parsed("materialize.retrieve_min_reuse", "an integer of at least 1")(v =>
           scala.util.Try(v.toInt).toOption.filter(_ >= 1))
         .getOrElse(base.materializeRetrieveMinReuse),
+      materializeAs = parsed("materialize.as", "temp_table or table")(MaterializeAs.fromKey)
+        .getOrElse(base.materializeAs),
+      materializeSchema = parsed("materialize.schema", "a schema or catalog.schema of plain identifiers")(v =>
+          Some(v.trim).filter(SchemaName.matches)).orElse(base.materializeSchema),
       terminologyAdapter = overrides.get("terminology.adapter").filter(_.nonEmpty)
         .orElse(base.terminologyAdapter),
       // EMIT-SQL-OBJECT-PREFIX: sanitized so the prefix can never inject punctuation into an identifier.

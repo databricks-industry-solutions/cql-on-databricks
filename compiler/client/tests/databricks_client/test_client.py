@@ -46,13 +46,13 @@ class ConnectTest(unittest.TestCase):
         self.assertIsInstance(c._provider, RemoteProvider)
         self.assertEqual(c._provider._base, "https://cql-databricks-compiler-123.aws.databricksapps.com")
 
-    def test_connect_wraps_the_provider_in_the_notebook_compile_shim(self):
-        """SVC-NOTEBOOK-RUNTIME-BIND — every notebook run goes through the shim, so barriers are
-        serverless-safe without the notebook asking."""
-        from cql_databricks.compiler.compile_shim import CqlDatabricksCompileProvider
+    def test_connect_uses_the_remote_provider_as_is(self):
+        """SVC-NOTEBOOK-RUNTIME-BIND, DATA-MATERIALIZE-STORAGE — barriers are temporary tables, which serverless runs,
+        so the compiled script needs no rewrite and the provider is the plain remote one."""
+        from cql_databricks.compiler.providers import RemoteProvider
         with mock.patch("cql_databricks.compiler.provider._workspace", _ws()):
             c = connect(udf_schema=UDF_SCHEMA)
-        self.assertIsInstance(c._provider, CqlDatabricksCompileProvider)
+        self.assertIs(type(c._provider), RemoteProvider)
 
     def test_udf_schema_is_carried_as_client_config_not_a_body_patch(self):
         """EMIT-UDF-QUALIFY — the OSS client owns this knob now (`.udf_schema()`), so the qualification

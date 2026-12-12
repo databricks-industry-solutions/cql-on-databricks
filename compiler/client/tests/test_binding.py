@@ -6,7 +6,7 @@ Stdlib unittest with fakes: no pyspark, no compile host.
 import unittest
 
 from cql_databricks.compiler import CqlClient
-from cql_databricks.compiler.providers import (CompileError, CompileProvider, CompileRequest, LibraryGraph,
+from cql_databricks.compiler.providers import (CompileError, CompileProvider, CompileRequest, DefineShape, LibraryGraph,
                                                PipelinePlan, SqlCompileResult, SqlStatement)
 
 
@@ -24,7 +24,7 @@ class _Provider(CompileProvider):
     def compile_sql(self, request: CompileRequest) -> SqlCompileResult:
         self.compiled.append(request)
         return SqlCompileResult(statements=[SqlStatement("X", "view", "CREATE TEMP VIEW `X` AS SELECT 1")],
-                                target="X", defines=["X"])
+                                target="X", defines=["X"], shapes=[DefineShape("X", "X", "scalar")])
 
     def compile_pipeline(self, request: CompileRequest) -> PipelinePlan:
         self.compiled.append(request)

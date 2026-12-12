@@ -145,17 +145,22 @@ class DefineShape:
     __val)``) or :data:`RELATION` (grain-first, one row per list ELEMENT in ``__ordinal`` order). A list
     carried as a per-subject ARRAY is :data:`SCALAR` with an array-typed value, so ``kind`` describes the
     ROW shape and nothing else. ``value_column`` is always :data:`VALUE_COLUMN` — published rather than
-    assumed, so the convention lives in the contract instead of in every consumer."""
+    assumed, so the convention lives in the contract instead of in every consumer.
+
+    ``value_read`` (`LANG-DATETIME-OFFSET`) is the SQL expression over ``value_column`` a reader selects as the
+    value: each date-time in it carries the evaluation offset. It is ``value_column`` itself when the value
+    holds no date-time. A stored result keeps the plain column."""
     define: str
     obj: str
     kind: str
     value_column: str = VALUE_COLUMN
+    value_read: str = VALUE_COLUMN
 
 
 @dataclass(frozen=True)
 class SqlStatement:
     """One statement of a compiled SQL script (EMIT-SQL-EXECUTE): the object it defines, its KIND
-    (``view`` | ``cache_table`` | ``table``), and the rendered single-statement SQL (no trailing ``;``)."""
+    (``view`` | ``temp_table`` | ``drop_table`` | ``table``), and the rendered single-statement SQL (no trailing ``;``)."""
     name: str
     kind: str
     sql: str
@@ -279,10 +284,10 @@ class DatasetRecipe:
     name a dependent recipe reads it by — the single naming source of truth, from the compiler). ``target``
     is the LOCAL object the recipe's own ``statements`` produce (what the node ``SELECT``s / returns).
     ``reads`` are the published names of the upstream materialized SIBLINGS this recipe depends on — the
-    DECLARED dataset reads (the SDP dependency edges). ``statements`` is the DDL form (``CREATE VIEW``/``CACHE
-    TABLE``) the interactive ``cql()`` / ``spark.sql`` path runs; ``query`` is the SAME sub-script collapsed
+    DECLARED dataset reads (the SDP dependency edges). ``statements`` is the DDL form (views, and a temporary
+    table or table per barrier) the interactive ``cql()`` / ``spark.sql`` path runs; ``query`` is the SAME sub-script collapsed
     to ONE declarative ``WITH … SELECT * FROM <target>`` (no DDL) that a Spark Declarative Pipeline dataset
-    body returns — SDP rejects ``CREATE VIEW``/``CACHE TABLE`` commands in a body, and traces the
+    body returns — SDP rejects DDL commands in a body, and traces the
     ``FROM cql_<sibling>`` reads in the query as the dependency edges.
 
     ``library``, ``library_version``, and ``define`` carry the **original ELM coordinates** — the fully
@@ -548,6 +553,16 @@ class CompileProvider(abc.ABC):
         raise NotImplementedError(f"{type(self).__name__} does not support resource_schemas()")
 
 
+def _value_read(shape: dict) -> str:
+    """LANG-DATETIME-OFFSET: a shape's ``valueRead``. A compiler that sends none is older than this client, and is
+    refused (`BUILD-CLIENT-COMPAT`)."""
+    if "valueRead" not in shape:
+        raise CompileError(f"the compile result's shape for define '{shape.get('define')}' has no valueRead: the "
+                           "compiler App is older than this client. Upgrade the compiler App and the cql-databricks "
+                           "client together.")
+    return shape["valueRead"]
+
+
 class _JsonProvider(CompileProvider):
     """One protocol decoder for the HTTP transport; no compiler logic."""
 
@@ -561,7 +576,7 @@ class _JsonProvider(CompileProvider):
             target=body["target"],
             defines=list(body.get("defines", [])),
             shapes=[DefineShape(define=s["define"], obj=s["object"], kind=s["kind"],
-                                value_column=s.get("valueColumn", VALUE_COLUMN))
+                                value_column=s.get("valueColumn", VALUE_COLUMN), value_read=_value_read(s))
                     for s in body.get("shapes", [])])
 
     def compile_pipeline(self, request: CompileRequest) -> PipelinePlan:

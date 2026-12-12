@@ -25,7 +25,7 @@ Each recipe (`DatasetRecipe`, Python `DatasetRecipe` in `providers.py`) has:
 | `name` | The published dataset name |
 | `target` | The define it computes |
 | `reads` | The published siblings it reads, sorted (`PIPE-READS-SORTED`) |
-| `statements` | The DDL script for the interactive path (`CREATE OR REPLACE TEMP VIEW`, `CACHE TABLE`) |
+| `statements` | The DDL script for the interactive path (`CREATE OR REPLACE TEMP VIEW`, and a temporary table or table per barrier) |
 | `query` | The same logic as one `WITH … SELECT * FROM <target>`, with no DDL, for a declarative orchestrator |
 | `library`, `libraryVersion`, `define` | The ELM coordinates, with the define's raw name |
 | `sqlFile` | A deploy-ready `CREATE OR REFRESH MATERIALIZED VIEW` (or `VIEW`) statement (`PIPE-EMIT-SQL`) |

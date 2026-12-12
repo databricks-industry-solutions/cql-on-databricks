@@ -17,6 +17,11 @@ object SparkConnect {
 
   val remote: String = sys.props.getOrElse("cqldatabricks.sparkRemote", "sc://localhost:15002")
 
+  /** DATA-MATERIALIZE-STORAGE, CONF-RUN-CLEANUP: the schema this JVM's `table` barriers are created in, its own so two
+    * test JVMs on one server never meet. Named without a session, so Spark-free specs lower with it too; created
+    * with the session and dropped, with every table in it, when the JVM exits. */
+  val barrierSchema: String = s"cql_test_${java.util.UUID.randomUUID().toString.replace("-", "").take(12)}"
+
   /** CONF-GATES: in CI the differential/self-diff gates are *required* status checks, so an
     * unreachable endpoint must be a hard FAILURE, not a clean skip — otherwise a server that
     * failed to launch would let every plan-executing gate cancel (green) and silently void the
@@ -63,6 +68,13 @@ object SparkConnect {
         catch { case _: Throwable => () }
         spark.range(0, 1).count() // force a round-trip so a half-open endpoint fails here
         installUdfCatalog(spark)
+        spark.sql(s"CREATE SCHEMA IF NOT EXISTS `$barrierSchema`")
+        // CONF-RUN-CLEANUP: drop this JVM's barrier schema and release the session on the server when this JVM exits,
+        // so its tables, temp views and mounts do not stay on the server. Best-effort: the JVM is exiting anyway.
+        sys.addShutdownHook {
+          try { spark.sql(s"DROP SCHEMA IF EXISTS `$barrierSchema` CASCADE"); spark.stop() }
+          catch { case e: Throwable => System.err.println(s"[SparkConnect] releasing the session failed: $e") }
+        }
         Right(spark)
       } catch {
         case e: Throwable =>

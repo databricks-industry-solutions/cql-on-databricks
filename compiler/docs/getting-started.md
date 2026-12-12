@@ -43,6 +43,14 @@ Without a server those tests skip, so the rest of the suite runs offline. To fai
 
 CI runs this way. `-Dcqldatabricks.sparkRemote=<url>` points the suite at another Spark Connect endpoint.
 
+`connectServer` stops whatever listens on its port before it starts. When two checkouts or sessions share a machine,
+give each its own port, on both commands (`CONF-CONNECT-PORT`):
+
+```bash
+./gradlew :compiler:conformance:connectServer -Dcqldatabricks.connectPort=15012
+./gradlew :compiler:conformance:test -Dcqldatabricks.connectPort=15012
+```
+
 ## API docs
 
 ```bash

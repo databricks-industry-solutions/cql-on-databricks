@@ -1,0 +1,154 @@
+{
+  "resourceType": "Measure",
+  "id": "ChildAsthmaEmergencyFollowUp",
+  "url": "http://example.org/fhir/Measure/ChildAsthmaEmergencyFollowUp",
+  "version": "1.0.0",
+  "name": "ChildAsthmaEmergencyFollowUp",
+  "title": "Child asthma emergency visits: controller and follow-up",
+  "status": "active",
+  "experimental": true,
+  "publisher": "CQL on Databricks examples",
+  "description": "Emergency department visits for asthma by patients 5 to 17 who went home, where a controller medication was prescribed at or just after the visit (or was already supplied) and the patient had an outpatient follow-up visit within 14 days. An example measure, written for this repository; not a published measure.",
+  "rationale": "A child seen in the emergency department for asthma is at risk of another attack. A controller medicine and a prompt follow-up visit lower that risk.",
+  "guidance": "Each visit is counted, not each patient. The visit must end at least 14 days before the end of the period. Visits by patients with another chronic lung disease, or by patients in hospice, are excluded. A controller not prescribed for a medical reason or at the family's request is an exception.",
+  "library": [
+    "http://example.org/fhir/Library/ChildAsthmaEmergencyFollowUp"
+  ],
+  "scoring": {
+    "coding": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/measure-scoring",
+        "code": "proportion"
+      }
+    ]
+  },
+  "type": [
+    {
+      "coding": [
+        {
+          "system": "http://terminology.hl7.org/CodeSystem/measure-type",
+          "code": "process"
+        }
+      ]
+    }
+  ],
+  "improvementNotation": {
+    "coding": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/measure-improvement-notation",
+        "code": "increase"
+      }
+    ]
+  },
+  "group": [
+    {
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/us/cqfmeasures/StructureDefinition/cqfm-populationBasis",
+          "valueCode": "Encounter"
+        }
+      ],
+      "population": [
+        {
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "initial-population"
+              }
+            ]
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Initial Population"
+          }
+        },
+        {
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Denominator"
+          }
+        },
+        {
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator-exclusion"
+              }
+            ]
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Denominator Exclusions"
+          }
+        },
+        {
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "numerator"
+              }
+            ]
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Numerator"
+          }
+        },
+        {
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator-exception"
+              }
+            ]
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Denominator Exceptions"
+          }
+        }
+      ],
+      "stratifier": [
+        {
+          "code": {
+            "text": "Age 5 to 11"
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Stratum Age 5 To 11"
+          }
+        },
+        {
+          "code": {
+            "text": "Age 12 to 17"
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Stratum Age 12 To 17"
+          }
+        },
+        {
+          "code": {
+            "text": "Medicaid"
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Stratum Medicaid"
+          }
+        }
+      ]
+    }
+  ]
+}

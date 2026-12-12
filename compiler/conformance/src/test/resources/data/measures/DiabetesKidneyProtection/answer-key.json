@@ -1,0 +1,230 @@
+{
+  "measure": "DiabetesKidneyProtection",
+  "version": "1.0.0",
+  "measurementPeriod": "Interval[@2026-01-01T00:00:00.000, @2026-12-31T23:59:59.999]",
+  "populations": {
+    "Initial Population": "initial-population",
+    "Denominator": "denominator",
+    "Denominator Exclusions": "denominator-exclusion",
+    "Numerator": "numerator",
+    "Denominator Exceptions": "denominator-exception"
+  },
+  "supplemental": [
+    "Renin Angiotensin Blocker Days",
+    "Kidney Function Stage",
+    "Stratum Age 18 To 64",
+    "Stratum Age 65 To 80",
+    "Payer Category"
+  ],
+  "about": "Written for this repository. For each example patient, the value of each population define (1 true or a non-empty list, 0 false, null or empty) over the measurement period, and why. These are the defines' own values: a patient can be in the numerator define and also excluded.",
+  "patients": {
+    "dkp-01": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "Diabetes and stage 3a kidney disease, lisinopril for 360 days, empagliflozin, eGFR, albumin and potassium checked."
+    },
+    "dkp-02": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 0,
+      "why": "Lisinopril supplied for 120 days only: below 180."
+    },
+    "dkp-03": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 0,
+      "why": "Two overlapping 90-day lisinopril fills cover January 1 to May 1, 121 days once overlap is counted once: below 180."
+    },
+    "dkp-04": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "No supply duration: 200 tablets at one a day supply 200 days."
+    },
+    "dkp-05": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 0,
+      "why": "No SGLT2 inhibitor."
+    },
+    "dkp-06": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 0,
+      "why": "Potassium not checked in the period."
+    },
+    "dkp-07": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "No kidney diagnosis and eGFR 75, but albumin 40 and 60 mg/g 167 days apart: persistent albuminuria. Fully treated and monitored."
+    },
+    "dkp-08": {
+      "initial-population": 0,
+      "denominator": 0,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 0,
+      "why": "Two elevated albumin results only 30 days apart, eGFR 70, no diagnosis: no chronic kidney disease."
+    },
+    "dkp-09": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 0,
+      "why": "eGFR 62 in March, then 55 in November: the most recent is below 60. Not treated."
+    },
+    "dkp-10": {
+      "initial-population": 0,
+      "denominator": 0,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 0,
+      "why": "eGFR 55 in March, then 62 in November: the most recent is not below 60, and nothing else shows kidney disease."
+    },
+    "dkp-11": {
+      "initial-population": 0,
+      "denominator": 0,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "83 at the end of the period: over 80. Treated and monitored, so the numerator define is true."
+    },
+    "dkp-12": {
+      "initial-population": 0,
+      "denominator": 0,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "Only visit was in 2025. Treated and monitored, so the numerator define is true."
+    },
+    "dkp-13": {
+      "initial-population": 0,
+      "denominator": 0,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "No diabetes. Treated and monitored, so the numerator define is true."
+    },
+    "dkp-14": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 1,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "Hospice care in November: excluded."
+    },
+    "dkp-15": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 1,
+      "numerator": 0,
+      "denominator-exception": 0,
+      "why": "70, a walker ordered, and chronic heart failure diagnosed on two visit dates: frailty with advanced illness."
+    },
+    "dkp-16": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "A walker and a dementia medication, but 64: frailty with advanced illness applies from 66."
+    },
+    "dkp-17": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 1,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "End-stage renal disease: excluded."
+    },
+    "dkp-18": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 1,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "Most recent eGFR 18: below 20, excluded."
+    },
+    "dkp-19": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 1,
+      "why": "Angioedema in 2025 and no blocker: an exception."
+    },
+    "dkp-20": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 1,
+      "why": "Lisinopril not ordered for a medical precaution: an exception."
+    },
+    "dkp-21": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "denominator-exception": 1,
+      "why": "A potassium of 5.8 in June: an exception. Fully treated and monitored too."
+    },
+    "dkp-22": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 1,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "Referred to palliative care in April: excluded."
+    },
+    "dkp-23": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 1,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "Pregnant in 2026: excluded."
+    },
+    "dkp-24": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 0,
+      "why": "The lisinopril order was cancelled: no blocker days."
+    },
+    "dkp-25": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "Covered by Medicaid; fully treated and monitored."
+    },
+    "dkp-26": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "75 with a wheeled walker but no advanced illness: not excluded."
+    }
+  }
+}

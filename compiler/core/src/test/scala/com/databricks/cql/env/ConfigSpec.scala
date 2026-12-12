@@ -54,6 +54,18 @@ class ConfigSpec extends AnyFunSuite {
     assert(c.materializeSkipUnfilteredRetrieves)
   }
 
+  test("materialize.as: temp_table by default, table with a schema; a bad value or schema fails (DATA-MATERIALIZE-STORAGE)") {
+    assert(Config.defaults.materializeAs == Config.MaterializeAs.TempTable)
+    val t = Config.resolve(Map("materialize.as" -> "table", "materialize.schema" -> "main.cql_runs"))
+    assert(t.materializeAs == Config.MaterializeAs.Table && t.materializeSchema.contains("main.cql_runs"))
+    assert(t.recordedView.toMap.get("materialize.as").contains("table"))
+    val bad = intercept[com.databricks.cql.error.ConfigError](Config.resolve(Map("materialize.as" -> "cache")))
+    assert(bad.key == "materialize.as")
+    val injected = intercept[com.databricks.cql.error.ConfigError](
+      Config.resolve(Map("materialize.schema" -> "runs; DROP TABLE x")))
+    assert(injected.key == "materialize.schema")
+  }
+
   test("materialize.mode keys: none/costly/all, and `selective` is a deprecated alias of costly") {
     assert(Config.resolve(Map("materialize.mode" -> "none")).materializeMode == Config.MaterializeMode.None)
     assert(Config.resolve(Map("materialize.mode" -> "costly")).materializeMode == Config.MaterializeMode.Costly)
@@ -88,6 +100,7 @@ class ConfigSpec extends AnyFunSuite {
     assert(view.map(_._1) == Seq(
       "optimize.retrieve_pushdown", "materialize.mode", "materialize.cost_threshold",
       "materialize.skip_unfiltered_retrieves", "materialize.retrieves", "materialize.retrieve_min_reuse",
+      "materialize.as", "materialize.schema",
       "materialize.boundaries", "terminology.adapter", "emit.object_prefix", "verifiers.enabled",
       "debug.dump_dir", "lower.grain_first",
       "optimize.conditional_union", "optimize.conditional_union_max_depth",

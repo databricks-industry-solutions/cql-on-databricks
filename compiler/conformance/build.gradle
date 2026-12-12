@@ -100,6 +100,11 @@ tasks.register('translateCorpus', JavaExec) {
     doFirst { delete fileTree(outDir) { include '*.json' } }
 }
 
+// CONF-CONNECT-PORT: the port of the local Spark Connect server, and of the tests' default endpoint. Two checkouts or
+// sessions on one machine each pick their own (`-Dcqldatabricks.connectPort=15012`), so one's `connectServer`, which
+// frees its port before it starts, never stops the other's server.
+def connectPort = System.getProperty('cqldatabricks.connectPort', '15002')
+
 // JDK 17 module opens required by Spark/Arrow off-heap access (both client and server JVMs).
 def sparkJvmOpens = [
     '--add-opens=java.base/java.nio=ALL-UNNAMED',
@@ -148,7 +153,10 @@ tasks.named('test') {
     // tests SKIP cleanly when no server is reachable, so the compiler suite stays green with no
     // Spark. Override to run the SAME suite against Databricks Connect:
     //   -Dcqldatabricks.sparkRemote='sc://<host>:443/;token=<pat>;x-databricks-cluster-id=<id>'
-    systemProperty 'cqldatabricks.sparkRemote', System.getProperty('cqldatabricks.sparkRemote', 'sc://localhost:15002')
+    // `-Dcqldatabricks.connectPort=<port>` moves the local server and this default together (CONF-CONNECT-PORT).
+    systemProperty 'cqldatabricks.sparkRemote', System.getProperty('cqldatabricks.sparkRemote', "sc://localhost:${connectPort}")
+    systemProperty 'cqldatabricks.connectPort', connectPort
+    systemProperty 'cqldatabricks.sparkRemoteSet', (System.getProperty('cqldatabricks.sparkRemote') != null).toString()
     // Per-CQL keyword filter (the Differential driver honors it): `-Dcqldatabricks.only=FhirVsFunction`
     // runs only matching fixtures and cancels the rest. Forwarded to the forked test JVM.
     def only = System.getProperty('cqldatabricks.only')
@@ -199,7 +207,7 @@ tasks.named('test') {
     // suite; `cqldatabricks.measureReport`/`measureReportDetail` toggle the pseudo-MeasureReport dump.
     ['cqldatabricks.blessPlans', 'cqldatabricks.skipMeasures', 'cqldatabricks.cseDebug', 'cqldatabricks.grainFirst', 'cqldatabricks.noGrainFirst', 'cqldatabricks.conditionalUnion', 'cqldatabricks.cteDefs', 'cqldatabricks.protoDump', 'cqldatabricks.dumpRawProto', 'cqldatabricks.dumpPreOptimizeIr', 'cqldatabricks.updateGolden', 'cqldatabricks.dumpExplain',
      'cqldatabricks.frontier', 'cqldatabricks.measureReport', 'cqldatabricks.measureReportDetail',
-     'cqldatabricks.test', 'cqldatabricks.materialize.mode', 'cqldatabricks.materialize.cost_threshold', 'cqldatabricks.barrierTrace', 'cqldatabricks.testHeap',
+     'cqldatabricks.test', 'cqldatabricks.maxStatementMs', 'cqldatabricks.materialize.mode', 'cqldatabricks.materialize.cost_threshold', 'cqldatabricks.barrierTrace', 'cqldatabricks.testHeap',
      // DATA-RETRIEVE-BARRIER-OPT: re-run the corpus with filtered retrieve reads promoted to their own
      // barrier objects. The barrier is a pure restructuring, so `retrieves=all` MUST diff clean against
      // the reference — that run is the correctness gate for the feature (`Differential.withMaterialize`).
@@ -239,10 +247,10 @@ tasks.named('test') {
 
 // Fast local loop: launch a local OSS Spark Connect server in its OWN JVM (no collision with
 // the client on the test classpath). Leave it running in one shell; run `:compiler:conformance:test`
-// (or `-t` continuous) in another. Binds sc://localhost:15002.
+// (or `-t` continuous) in another. Binds sc://localhost:<cqldatabricks.connectPort>, default 15002.
 tasks.register('connectServer', JavaExec) {
     group = 'cql'
-    description = 'Run a local OSS Spark Connect server (sc://localhost:15002) for the differential suite.'
+    description = "Run a local OSS Spark Connect server (sc://localhost:${connectPort}) for the differential suite."
     // `src/connectServer/resources/log4j2.properties` is FIRST on the classpath so log4j2 picks it up
     // before anything logs: it pins the root logger to ERROR and kills the per-request query-PLAN spew
     // (the giant `CASE WHEN … struct(ts,…,prec,…) … date_trunc …` blocks that flood the terminal). This
@@ -251,7 +259,10 @@ tasks.register('connectServer', JavaExec) {
     mainClass = 'org.apache.spark.sql.connect.SimpleSparkConnectService'
     jvmArgs = sparkJvmOpens + [
         '-Dspark.master=local[*]',
-        '-Dspark.connect.grpc.binding.port=15002',
+        "-Dspark.connect.grpc.binding.port=${connectPort}".toString(),
+        // DATA-MATERIALIZE-STORAGE: the tests store barriers as tables (OSS Spark has no temporary tables). Keep their
+        // files under this module's build directory, one directory per port, never in the checkout root.
+        "-Dspark.sql.warehouse.dir=${layout.buildDirectory.dir("spark-warehouse-${connectPort}").get().asFile.absolutePath}".toString(),
         '-Dspark.ui.enabled=false',
         // Pin the SERVER JVM to UTC (CONF-GROUND-TRUTH). The engine computes temporal values HERE
         // (on the server), and DateTime literals are stored as `timestamp_ntz` (no zone) but rendered/
@@ -275,13 +286,13 @@ tasks.register('connectServer', JavaExec) {
     // terminal, wasted CPU, and it never exits cleanly). With the real terminal attached the read BLOCKS
     // (no spin), and closing the terminal sends EOF so the server shuts down cleanly.
     standardInput = System.in
-    // Self-heal the port: a previous server (possibly wedged) may still hold :15002, which makes this
+    // Self-heal the port: a previous server (possibly wedged) may still hold the port, which makes this
     // launch die on `BindException`. Kill whatever is listening there first, so `connectServer` always
     // starts a FRESH server with no manual `kill` step. macOS/Linux (lsof); a no-op if nothing holds it.
     doFirst {
         def proc = ['bash', '-c',
-            'PIDS=$(lsof -ti tcp:15002 -sTCP:LISTEN 2>/dev/null); ' +
-            'if [ -n "$PIDS" ]; then echo "[connectServer] :15002 held by PID(s) $PIDS — killing for a fresh start"; ' +
+            "PIDS=\$(lsof -ti tcp:${connectPort} -sTCP:LISTEN 2>/dev/null); " +
+            "if [ -n \"\$PIDS\" ]; then echo \"[connectServer] :${connectPort} held by PID(s) \$PIDS — killing for a fresh start\"; " +
             'kill -9 $PIDS 2>/dev/null; sleep 1; fi'
         ].execute()
         proc.waitForProcessOutput(System.out as OutputStream, System.err as OutputStream)

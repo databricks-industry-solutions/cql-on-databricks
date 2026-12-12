@@ -92,6 +92,15 @@ final case class SqlEvalEnv(
       * combined frame and resolves the reference to its value column ([[SqlQueryLowering.combined]]). Empty
       * outside a define / on the Array path — a ref there still fails loudly (CORE-NO-SILENT-MISLOWER). */
     scalarDefs: scala.collection.Set[String] = Set.empty,
+    /** DATA-MATERIALIZE-STORAGE: the defines already stored as `table` barriers in `materialize.schema` when THIS define
+      * is lowered (grown by [[SqlFrameLowering]] in dependency order, like `scalarDefs`), so a reference to one reads
+      * `<schema>.<object>`. Empty for `temp_table` storage and on the pipeline cut, whose barriers keep one-part
+      * names. */
+    tableDefs: scala.collection.Set[String] = Set.empty,
+    /** EMIT-SQL-CORRELATED-ARRAY: the relation define names already lowered whose list is DISTINCT (a `return
+      * distinct` query or a set `union`), so a per-subject array of one dedups as its consumers' counts do. Grown
+      * by [[SqlFrameLowering]] in dependency order, like `scalarDefs`. */
+    distinctDefs: scala.collection.Set[String] = Set.empty,
     /** PIPE-EMIT-SQL — the naming context for published dataset names (`{library}_{version}[_{param_hash}]__
       * {define}`). Threaded from the compile request's library identity and parameter overrides. `None`
       * (the default, off the pipeline path) → `datasetName` is never called (the interactive `compileSql`
@@ -123,14 +132,18 @@ final case class SqlEvalEnv(
     * `(__subject_id, __ordinal, __val)` encoding is preserved across the cut —
     * only the physical name it reads from changes. */
   def relRefName(n: String): String =
-    if (cutSiblings.exists(_.contains(n))) publishedName(n) else SqlNames.rel(n, config.objectPrefix)
+    if (cutSiblings.exists(_.contains(n))) publishedName(n)
+    else if (tableDefs.contains(n)) storedName(SqlNames.rel(n, config.objectPrefix))
+    else SqlNames.rel(n, config.objectPrefix)
 
   /** PIPE-SQL-DAG-REUSE — the object name a REFERENCE to SCALAR define `n` reads: its published dataset
     * when `n` is a cut sibling, else its local `obj(n)` view. The VALUE COLUMN is `SystemColumns.Val`
     * either way (the published dataset carries the same `(__subject_id, __val)` payload,
     * `EMIT-SQL-VALUE-COLUMN`), so only the `FROM`-relation the join reads from is redirected. */
   def scalarRefName(n: String): String =
-    if (cutSiblings.exists(_.contains(n))) publishedName(n) else SqlNames.obj(n, config.objectPrefix)
+    if (cutSiblings.exists(_.contains(n))) publishedName(n)
+    else if (tableDefs.contains(n)) storedName(SqlNames.obj(n, config.objectPrefix))
+    else SqlNames.obj(n, config.objectPrefix)
 
   /** `DATA-RETRIEVE-BARRIER-OPT` — the object name a reference to materialized READ `obj` reads: its
     * PUBLISHED dataset on the pipeline path, its local object otherwise. Unlike `relRefName`/`scalarRefName`
@@ -138,7 +151,20 @@ final case class SqlEvalEnv(
     * selected read is emitted (always materialized, always before any define), so being in pipeline-cut
     * mode at all is the whole condition. */
   def readRefName(obj: String): String =
-    if (cutSiblings.isDefined) publishedName(obj) else obj
+    if (cutSiblings.isDefined) publishedName(obj) else if (qualifiesTables) storedName(obj) else obj
+
+  /** DATA-MATERIALIZE-STORAGE: whether this lowering stores barriers as tables named `<schema>.<object>`:
+    * `materialize.as = table`, off the pipeline cut. */
+  def qualifiesTables: Boolean =
+    config.materializeAs == com.databricks.cql.env.Config.MaterializeAs.Table && cutSiblings.isEmpty
+
+  /** DATA-MATERIALIZE-STORAGE: object `obj` stored as a table in `materialize.schema`. A `table` lowering without a
+    * schema fails, naming the setting. */
+  def storedName(obj: String): String = config.materializeSchema match {
+    case Some(schema) => s"$schema.$obj"
+    case None => throw com.databricks.cql.error.ConfigError("materialize.schema", "",
+      "a schema or catalog.schema of plain identifiers, required with materialize.as = table")
+  }
 
   /** The RELATION a reference to Relation define `n` reads ([[relRefName]]). */
   def relRef(n: String): SqlRel = SqlRel.TableRef(relRefName(n))

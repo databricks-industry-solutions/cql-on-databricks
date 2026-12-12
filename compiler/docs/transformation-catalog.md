@@ -76,5 +76,5 @@ through every stage, see [pipeline-walkthrough.md](pipeline-walkthrough.md).
 
 35. Deterministic order (`CORE-DETERMINISM`): sort the define graph in a stable order, ties broken by
     name.
-36. Materialization (`DATA-MATERIALIZE`): pick which defines become `CACHE TABLE` barriers and which stay
+36. Materialization (`DATA-MATERIALIZE`): pick which defines become stored barriers and which stay
     views ([data-format.md](data-format.md) section 6).

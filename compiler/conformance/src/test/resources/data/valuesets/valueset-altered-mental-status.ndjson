@@ -1,0 +1,6 @@
+{"valueset_id": "http://example.org/fhir/ValueSet/altered-mental-status", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "R41.82", "display": "Altered mental status, unspecified"}
+{"valueset_id": "http://example.org/fhir/ValueSet/altered-mental-status", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "R41.0", "display": "Disorientation, unspecified"}
+{"valueset_id": "http://example.org/fhir/ValueSet/altered-mental-status", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "R40.4", "display": "Transient alteration of awareness"}
+{"valueset_id": "http://example.org/fhir/ValueSet/altered-mental-status", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "R40.0", "display": "Somnolence"}
+{"valueset_id": "http://example.org/fhir/ValueSet/altered-mental-status", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "R40.1", "display": "Stupor"}
+{"valueset_id": "http://example.org/fhir/ValueSet/altered-mental-status", "system": "http://snomed.info/sct", "code": "419284004", "display": "Altered mental status"}

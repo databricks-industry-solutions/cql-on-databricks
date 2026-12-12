@@ -1,0 +1,2 @@
+{"valueset_id": "http://example.org/fhir/ValueSet/coronary-revascularization", "system": "http://snomed.info/sct", "code": "415070008", "display": "Percutaneous coronary intervention"}
+{"valueset_id": "http://example.org/fhir/ValueSet/coronary-revascularization", "system": "http://snomed.info/sct", "code": "232717009", "display": "Coronary artery bypass graft"}

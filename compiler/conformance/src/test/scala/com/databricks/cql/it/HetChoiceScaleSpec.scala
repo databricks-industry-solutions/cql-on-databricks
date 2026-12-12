@@ -78,7 +78,9 @@ final class HetChoiceScaleSpec extends AnyFunSuite {
   }
   private def exprsOfStmt(s: SqlStmt): Seq[SqlExpr] = s match {
     case SqlStmt.CreateView(_, r)  => exprsOfRel(r)
-    case SqlStmt.CacheTable(_, r)  => exprsOfRel(r)
+    case SqlStmt.TempTable(_, r)   => exprsOfRel(r)
+    case SqlStmt.Table(_, r)       => exprsOfRel(r)
+    case _: SqlStmt.DropTable      => Nil
   }
 
   /** Every `Field` (GetStructField) subexpression, as its rendered text — DISTINCT count == the set
@@ -101,6 +103,7 @@ final class HetChoiceScaleSpec extends AnyFunSuite {
     case SqlExpr.Postfix(x, _)    => Seq(x)
     case SqlExpr.Case(ws, oe)     => ws.flatMap { case (c, v) => Seq(c, v) } ++ oe.toSeq
     case SqlExpr.Cast(x, _)       => Seq(x)
+    case SqlExpr.TryCast(x, _)    => Seq(x)
     case SqlExpr.Lambda(_, b)     => Seq(b)
     case SqlExpr.Struct(fs)       => fs.map(_._2)
     case SqlExpr.Over(fn, p, o)   => (fn +: p) ++ o.map(_.expr)

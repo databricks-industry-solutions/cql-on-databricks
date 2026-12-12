@@ -1,0 +1,4 @@
+{"valueset_id": "http://example.org/fhir/ValueSet/blood-glucose", "system": "http://loinc.org", "code": "2345-7", "display": "Glucose [Mass/volume] in Serum or Plasma"}
+{"valueset_id": "http://example.org/fhir/ValueSet/blood-glucose", "system": "http://loinc.org", "code": "2339-0", "display": "Glucose [Mass/volume] in Blood"}
+{"valueset_id": "http://example.org/fhir/ValueSet/blood-glucose", "system": "http://loinc.org", "code": "41653-7", "display": "Glucose [Mass/volume] in Capillary blood by Glucometer"}
+{"valueset_id": "http://example.org/fhir/ValueSet/blood-glucose", "system": "http://loinc.org", "code": "32016-8", "display": "Glucose [Mass/volume] in Capillary blood"}

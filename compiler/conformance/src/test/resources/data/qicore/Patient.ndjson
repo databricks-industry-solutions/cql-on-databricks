@@ -14,3 +14,4 @@
 {"resourceType":"Patient","id":"c1","gender":"female","birthDate":"1990-01-15"}
 {"resourceType":"Patient","id":"c2","gender":"male","birthDate":"1988-07-07"}
 {"resourceType":"Patient","id":"c3","gender":"female","birthDate":"1979-09-09"}
+{"resourceType":"Patient","id":"pb1","gender":"male","birthDate":"1984-03-03"}

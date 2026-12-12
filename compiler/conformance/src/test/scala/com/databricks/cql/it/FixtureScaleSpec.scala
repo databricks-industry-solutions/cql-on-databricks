@@ -14,15 +14,17 @@ import org.scalatestplus.junit.JUnitRunner
   * the set-at-a-time Spark engine wins and where the row-at-a-time reference wins.
   *
   * Same opt-in / hermeticity contract as [[ReferenceCrossoverScaleSpec]] (see that scaladoc + doc/databricks-connect-
-  * setup.md section 4): skips green unless `-Dcqldatabricks.scale=true`; a directional laptop-OSS-Connect read
-  * on a REPLICATED deck ([[ScaleData]] blows the 8-patient `data/fhir` deck up `factor`×), not a cluster
-  * benchmark. Correctness is re-verified against the reference at every scale.
+  * setup.md section 4): the sweep skips green unless `-Dcqldatabricks.scale=true`; a directional laptop-OSS-Connect
+  * read on a REPLICATED deck, not a cluster benchmark. [[ScaleData]] replicates each fixture's own data directory
+  * `factor`×, `data/fhir` or `data/qicore`, and the fixture keeps its view shapes, value sets and declared
+  * deviations (`CONF-SCALE-FIXTURE-DATA`). One small test checks that at factor 2 on every run. Correctness is re-verified
+  * against the reference at every scale.
   *
   * WHY PER FIXTURE. The measures are dominated by one huge plan; the fixtures isolate ONE language feature
   * each (a bare retrieve, a value-set filter, a temporal `where`, a reference-follow join, a Choice union,
   * …), so their win/loss split shows WHICH shapes Spark's fixed overhead pays off on and which the
   * reference's near-zero-overhead row loop still wins at this scale. Config: `-Dcqldatabricks.scaleFactors=1,100`
-  * (× the 8-patient base — factor 1 anchors the low end, the large factor is the "much larger" point);
+  * (× each fixture's base deck — factor 1 anchors the low end, the large factor is the "much larger" point);
   * `-Dcqldatabricks.only=<substr>` narrows to matching fixtures. Uses [[Differential.evalConfig]] so each lowers
   * byte-identically to the differential gate. */
 @RunWith(classOf[JUnitRunner])
@@ -43,8 +45,8 @@ final class FixtureScaleSpec extends AnyFunSuite {
   test("fixtures at scale: Spark engine vs Java CQF reference (opt-in, -Dcqldatabricks.scale=true)") {
     assume(enabled, "opt-in scale harness — set -Dcqldatabricks.scale=true (skips by default; see docs/deploy.md)")
     val spark = SparkConnect.session()
-    val saved = Seq("cqldatabricks.maxRuntimeMs", "cqldatabricks.maxClientMs").map(k => k -> sys.props.get(k))
-    Seq("cqldatabricks.maxRuntimeMs", "cqldatabricks.maxClientMs").foreach(System.setProperty(_, "3600000"))
+    val saved = Seq("cqldatabricks.maxRuntimeMs", "cqldatabricks.maxClientMs", "cqldatabricks.maxStatementMs").map(k => k -> sys.props.get(k))
+    Seq("cqldatabricks.maxRuntimeMs", "cqldatabricks.maxClientMs", "cqldatabricks.maxStatementMs").foreach(System.setProperty(_, "3600000"))
     try measure(spark) finally saved.foreach { case (k, v) => v match {
       case Some(x) => System.setProperty(k, x); case None => System.clearProperty(k) } }
   }
@@ -57,17 +59,53 @@ final class FixtureScaleSpec extends AnyFunSuite {
       .filter(c => only.forall(k => c.library.toLowerCase.contains(k.toLowerCase)))
       .toSeq
 
-  /** One (spark_ms, ref_ms) measurement of `base` at `factor`, correctness re-verified against the reference. */
-  private def runScale(spark: SparkSession, base: Differential.Case, factor: Int): Row = {
-    val rtypes = base.refEnv.resourcesByType.keys.toSeq
-    val scaled = ScaleData.replicate(Paths.dataDir, rtypes, factor)
+  test("a fixture scales over its own data, view shapes, value sets and deviations (CONF-SCALE-FIXTURE-DATA)") {
+    val spark = SparkConnect.session()
+    // FhirSubsetShape binds narrowed views with root columns over data/fhir. FhirNegationRationale reads
+    // data/qicore and the value sets in data/valuesets. FhirChoiceValueOffDefine declares deviations.
+    Seq("FhirSubsetShape", "FhirNegationRationale", "FhirChoiceValueOffDefine").foreach { library =>
+      val base = Corpus.all.find(_.label.startsWith(library + ":")).getOrElse(fail(s"no fixture $library")).mk()
+      val (c, scaled) = scaledCase(base, 2)
+      val (baseData, data) = (base.data.get.asInstanceOf[DirectoryFhirData], c.data.get.asInstanceOf[DirectoryFhirData])
+      assert(scaled.patients == 2 * base.refEnv.resourcesByType("Patient").size, s"[$library] replicated patients")
+      base.refEnv.resourcesByType.keys.foreach { t =>
+        assert(data.fhirColumns(t).schema == baseData.fhirColumns(t).schema, s"[$library] $t view columns at scale")
+      }
+      assert(c.terminology == base.terminology && c.refEnv.expansions == base.refEnv.expansions,
+        s"[$library] value sets at scale")
+      assert(c.deviations.size == 2 * base.deviations.count(_.isInstanceOf[Differential.ValueFor]) +
+        base.deviations.count(_.isInstanceOf[Differential.OrderOnly]), s"[$library] deviations at scale")
+      runScale(spark, base, 2)
+    }
+  }
+
+  /** CONF-SCALE-FIXTURE-DATA: `base` over its own data directory replicated `factor` times. Everything else is the
+    * case the corpus built: the view shapes and root columns (rebuilt over the copy), the terminology, the
+    * reference's expansions and the declared deviations (`CONF-REF-DEVIATION`), each subject's declaration given to
+    * every replica of it. Value sets hold no patient ids, so they are not replicated. */
+  private def scaledCase(base: Differential.Case, factor: Int): (Differential.Case, ScaleData.Scaled) = {
+    val data = base.data match {
+      case Some(d: DirectoryFhirData) => d
+      case other => fail(s"[${base.library}] scales only data read from a directory (CONF-SCALE-FIXTURE-DATA): $other")
+    }
+    val scaled = ScaleData.replicate(data.directory, base.refEnv.resourcesByType.keys.toSeq, factor)
     val c = base.copy(
-      data = Some(new SparkFhirData(spark, scaled.dir.getAbsolutePath)),
-      terminology = base.terminology.map(_ => new SparkTerminology(spark, scaled.dir.getAbsolutePath)),
+      data = Some(data.over(scaled.dir)),
+      deviations = base.deviations.flatMap {
+        case Differential.ValueFor(d, subject, reason) =>
+          (0 until factor).map(k => Differential.ValueFor(d, ScaleData.replicaId(subject, k), reason))
+        case order: Differential.OrderOnly => Seq(order)
+      },
       refEnv = base.refEnv.copy(
         contextName = base.context.name,
         resourcesByType = scaled.resourcesByType,
         subjectIds = scaled.subjectIds))
+    (c, scaled)
+  }
+
+  /** One (spark_ms, ref_ms) measurement of `base` at `factor`, correctness re-verified against the reference. */
+  private def runScale(spark: SparkSession, base: Differential.Case, factor: Int): Row = {
+    val (c, scaled) = scaledCase(base, factor)
 
     // Throughput-only (experiment): force-materialize every view via count(*), no CQF, no driver collect —
     // the only path that survives 1M patients. Returns spark runtime as sparkMs; ref_ms=0.
@@ -97,16 +135,14 @@ final class FixtureScaleSpec extends AnyFunSuite {
     // Spark-vs-reference comparison at scale (same seam as `Differential.run`).
     if (sys.props.get("cqldatabricks.dumpDir").exists(_.nonEmpty)) Timing.recordReference(c.library, refMs)
 
-    ours.keys.foreach(k => names.foreach(n =>
-      assert(ours(k)(n) == reference(k)(n),
-        s"[${c.library} x$factor] subject '$k' define '$n': engine=${ours(k)(n)} reference=${reference(k)(n)}")))
+    withClue(s"[x$factor] ")(SqlDifferential.compare(c, names, ours, reference))
     Row(c.library, factor, scaled.patients, sparkMs, refMs)
   }
 
   private def measure(spark: SparkSession): Unit = {
     val fx = fixtures()
     assume(fx.nonEmpty, s"no data-backed FHIR fixtures matched${only.fold("")(k => s" '$k'")}")
-    info(s"${fx.size} fixture(s) at factors ${factors.mkString(",")} (× the 8-patient data/fhir deck) — OSS Connect")
+    info(s"${fx.size} fixture(s) at factors ${factors.mkString(",")} (× each fixture's own deck) — OSS Connect")
     if (!throughput) runScale(spark, fx.head, factors.min) // discarded warm-up (skip at 1M throughput — too costly to run twice)
 
     // Rewrite the report after EACH fixture (rows keyed by fixture+factor), so a slow/heavy fixture that
@@ -142,7 +178,7 @@ final class FixtureScaleSpec extends AnyFunSuite {
     val maxFactor = factors.max
     val sb = new StringBuilder
     sb ++= "# Per-fixture throughput: OUR Spark engine vs the Java CQF reference, at scale (OPT-IN, -Dcqldatabricks.scale=true).\n"
-    sb ++= "# Replicated data/fhir deck (ScaleData) on OSS Spark Connect — directional, NOT a cluster benchmark\n"
+    sb ++= "# Each fixture's own deck, replicated (ScaleData), on OSS Spark Connect — directional, NOT a cluster benchmark\n"
     sb ++= "# (see docs/deploy.md). winner = faster engine; ref/spark > 1 => Spark faster.\n"
     sb ++= f"#\n${"fixture"}%-34s ${"factor"}%7s ${"patients"}%9s ${"spark_ms"}%10s ${"ref_ms"}%10s ${"winner"}%7s ${"ref/spark"}%10s\n"
     rows.sortBy(r => (r.fixture, r.factor)).foreach { r =>

@@ -21,7 +21,11 @@ trait FhirColumns {
   * is given, and that the coarse filter drops no row the refine step keeps. */
 final class NarrowedFhirData(inner: SparkFhirData, shapes: Map[String, String],
                              access: Map[String, Seq[(String, String)]] = Map.empty)
-  extends DataProvider with FhirColumns {
+  extends DirectoryFhirData {
+
+  def directory: java.io.File = inner.directory
+
+  def over(dir: java.io.File): NarrowedFhirData = new NarrowedFhirData(inner.over(dir), shapes, access)
 
   override def retrieve(fhirType: String, hints: RetrieveHints = RetrieveHints.none): DataFrame =
     inner.retrieve(fhirType, hints)
