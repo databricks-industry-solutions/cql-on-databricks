@@ -46,9 +46,9 @@ timing, hospice and palliative care. The other six share five:
 | `EmergencyEncounters` | Emergency visits, admissions, arrival and departure, how a visit ended, returns and follow-up visits |
 | `PayerCategory` | The patient's payer category in the period, for stratifiers |
 
-The compiler does not compile these six: each uses forms listed in `compiler/docs/known-limitations.md`, and the
-compile fails naming the form. The example patients in `data/`
-were synthesized for the first four, so the other six find few or no patients there.
+The compiler compiles these six. Their results match the Java CQF reference engine on the conformance patients,
+apart from the deviations each answer key declares. The example patients in `data/` were synthesized for the first
+four, so the other six find few or no patients there.
 
 `FHIRHelpers.cql` is FHIRHelpers 4.0.1, unmodified, from the cqframework `quick` 4.8.0 artifact (Apache License
 2.0). Every library includes it. The compiler bundles no FHIRHelpers, so an include of it resolves from this

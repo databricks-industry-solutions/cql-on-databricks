@@ -1,10 +1,7 @@
 # Known limitations
 
-CQL the compiler does not handle yet. The Java CQF reference engine handles each one. The four smaller example
-measures avoid all of them. The six larger ones (`DiabetesKidneyProtection` and the five after it in
-`examples/README.md`) use the forms their logic needs, so they fail on several of these, each of which has its own
-conformance fixture. The last column says how each example meets the gap. Silent gaps come first: they give a
-wrong answer with no error.
+CQL the compiler does not handle. The Java CQF reference engine handles each one. The last column says how the
+example measures meet the gap. Silent gaps come first: they give a wrong answer with no error.
 
 | Gap | What happens | Requirement | In the examples |
 |---|---|---|---|

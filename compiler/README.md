@@ -76,6 +76,6 @@ Requirements are in [docs/requirements.md](docs/requirements.md).
 - The measure corpus is the ten example measures written for this repository, copies of those in `examples/`,
   each over its own hand-written synthetic patients with expected results per patient. They run under the
   differential (`CONF-GATE-MEASURE`) and the scorekey (`CONF-GATE-SCOREKEY`). Four are small proportion
-  measures. Six are larger, with shared libraries and encounter-based, ratio and continuous-variable scoring; they
-  use forms the compiler does not handle (`known-limitations.md`), so their engine gates fail. The compiler's harder patterns are covered by small fixtures instead.
+  measures. Six are larger, with shared libraries and encounter-based, ratio and continuous-variable scoring. The
+  compiler's harder patterns are covered by small fixtures as well, so a measure can change without losing them.
 - Where the compiler differs from the reference engine, the difference is documented and tested.

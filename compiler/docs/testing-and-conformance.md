@@ -49,9 +49,8 @@ results are worked out per patient and checked against the reference by `RefScor
 | `EmergencyReturnWithin72Hours`: returns per index visit, a ratio | `ClinicalStatusHelpers`, `CommonExclusions`, `EmergencyEncounters` | 12 |
 | `EmergencyTimeToGlucose`: minutes to the first glucose, continuous variable | `ClinicalStatusHelpers`, `EmergencyEncounters` | 12 |
 
-The six larger measures use forms the compiler does not handle (`known-limitations.md`), so their engine gates
-fail; `RefScoreSpec` checks their answer keys against the reference. An encounter-based
-population is a list per patient, which the answer key reduces to 1 when it is not empty.
+`RefScoreSpec` checks every answer key against the reference, and the engine gates check the compiler against both.
+An encounter-based population is a list per patient, which the answer key reduces to 1 when it is not empty.
 
 The measurement period is declared with no default. Both engines get it at run time as a parameter, from
 the answer key (`LANG-PARAMETER`); no library's CQL is edited for a run.

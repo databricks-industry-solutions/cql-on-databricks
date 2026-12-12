@@ -79,9 +79,10 @@ The repository ships ten example measures written for it, with synthetic patient
 
 The first four share `MeasureCommon` and run over the 4,000 synthetic patients in `examples/data`, about 1,000
 synthesized for each of them (`DATA-SYNTH-SMALL`). The other six share five larger libraries: status helpers,
-common exclusions, medication coverage, emergency episodes and payer category. The compiler does not compile
-these six: their CQL uses forms listed in
-[`compiler/docs/known-limitations.md`](compiler/docs/known-limitations.md). The conformance tests keep their own hand-written patients per measure,
+common exclusions, medication coverage, emergency episodes and payer category. The compiler compiles all ten, and
+their results match the Java CQF reference engine apart from the deviations each declares. The gaps the measures
+work around are in [`compiler/docs/known-limitations.md`](compiler/docs/known-limitations.md). The conformance tests
+keep their own hand-written patients per measure,
 whose answer keys are checked against the Java CQF reference engine and the compiler
 ([testing-and-conformance.md](compiler/docs/testing-and-conformance.md)).
 
