@@ -1922,7 +1922,26 @@ object SqlQueryLowering {
       case _                           => None
     }
 
+    // LANG-CHOICE: choice element `p` of alias `a` as a value of choice `cts`: the member present on the row, from its
+    // typed slot converted to the System type. A row with no slot set is null.
+    def choiceFromSlots(a: String, p: String, cts: Seq[String], asType: String, strict: Boolean): Expr = {
+      val live = cts.flatMap(m => slot(a, p, m).map(m -> _))
+      if (live.isEmpty) NullExpr()
+      else CqlCase(None, live.map { case (m, s) =>
+        CaseItem(Not(IsNull(prop(a, s))), As(valueXConverter(m, prop(a, s)), asType, strict, cts))
+      }, NullExpr())
+    }
+    // The System member types a FHIR choice slot can hold, in the order the choice struct lists them.
+    val slotMemberTypes = Seq("DateTime", "Date", "Time", "Quantity", "Interval<DateTime>", "Interval<Quantity>",
+      "Boolean", "Integer", "String", "Concept")
+
     def rwValueX(e: Expr): Expr = Expr.coerce(e.transformDown {
+      // LANG-CHOICE: the choice element itself cast to a choice, as a function's choice parameter used whole is
+      // (returned, or passed on): the value is the element's member present on the row (CQL Author's Guide, Choice
+      // Types). Build it from the typed slots, each converted to its System type, so no read names the bare element.
+      case As(ToValueChoice(a, p), asType, strict, cts)
+          if cts.nonEmpty && aliasTypes.contains(a) && FhirModel.isChoiceElement(p) =>
+        choiceFromSlots(a, p, cts, asType, strict)
       case As(operand, asType, strict, cts) if cts.nonEmpty =>
         underlyingChoiceElement(operand) match {
           case Some((a, p)) if aliasTypes.contains(a) && FhirModel.isChoiceElement(p) =>
@@ -1975,6 +1994,14 @@ object SqlQueryLowering {
                             Seq(Property(Some(prop(a, s)), None, if (lh == "low") "start" else "end")))
           case None    => NullExpr()
         }
+      // LANG-CHOICE: the choice element read whole, where no test, cast or bound read above takes it (a function's
+      // choice parameter returned, the translator having dropped the cast to the parameter's type). Its value is the
+      // choice of the members its slots hold. A slot of a type with no System member here is left as it is, so its
+      // read still fails loudly.
+      case ToValueChoice(a, p) if aliasTypes.contains(a) && FhirModel.isChoiceElement(p) &&
+          choiceSlots(a, p).forall(s => slotMemberTypes.exists(m => slot(a, p, m).contains(s))) =>
+        // A choice-constructing cast keeps its members in `cts` and an empty `asType`, as the loader builds it.
+        choiceFromSlots(a, p, slotMemberTypes.filter(m => slot(a, p, m).isDefined), "", strict = false)
     })
 
     def clause(e: Expr): Expr = foldConstants(fuseChoiceProjection(rwValueX(e)))

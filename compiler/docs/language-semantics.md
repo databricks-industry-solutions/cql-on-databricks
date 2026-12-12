@@ -145,6 +145,10 @@ different branch types, from `union` of differently typed lists, and from FHIR `
 A choice is encoded as typed slots, one per type, with one populated per row. `as`, `is` and implicit
 conversions read the slot for the target type and give null on a mismatch.
 
+A FHIR choice element used whole (`Condition.onset` passed to a function whose parameter is a choice, then returned
+or passed on) is the choice of the members its `value[x]` slots hold. Each slot is converted to its System type, and
+the populated one is the value.
+
 - `LANG-CHOICE-MODEL`: `value[x]` slots are used only for genuine FHIR choice elements, as the model says.
   On a single-type element (`Encounter.status`), `as` and `is` are ordinary navigation.
 - `LANG-CHOICE-RESOURCE`: a choice member can be a whole resource. `[Encounter] union [Condition]` stays

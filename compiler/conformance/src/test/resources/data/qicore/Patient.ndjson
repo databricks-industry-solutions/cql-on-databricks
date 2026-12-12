@@ -15,3 +15,7 @@
 {"resourceType":"Patient","id":"c2","gender":"male","birthDate":"1988-07-07"}
 {"resourceType":"Patient","id":"c3","gender":"female","birthDate":"1979-09-09"}
 {"resourceType":"Patient","id":"pb1","gender":"male","birthDate":"1984-03-03"}
+{"resourceType":"Patient","id":"ab1","gender":"female","birthDate":"1980-03-10"}
+{"resourceType":"Patient","id":"ab2","gender":"male","birthDate":"1975-07-01"}
+{"resourceType":"Patient","id":"ab3","gender":"female","birthDate":"1990-01-15"}
+{"resourceType":"Patient","id":"ab4","gender":"male","birthDate":"1985-11-20"}

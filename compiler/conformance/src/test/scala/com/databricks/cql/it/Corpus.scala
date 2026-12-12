@@ -77,6 +77,12 @@ object Corpus {
     }.toMap
   }
 
+  /** CONF-REF-DEVIATION: an age interval for a patient with no birth date. The compiler keeps the interval with two null
+    * bounds; the reference collapses it to null. `FhirAgeIntervalBoundaries` gives the reason. */
+  private val noBirthDateSpan =
+    "a5 has no birthDate, so both age bounds are null: the compiler keeps the struct `{low: null, high: null}`, the " +
+      "reference collapses it to null (the FhirAgeIntervalBoundaries deviation)"
+
   /** A scalar/Unfiltered fixture: no data, no terminology, a single synthetic subject. */
   private def scalar(library: String, label: String,
                      deviations: Seq[Differential.Deviation] = Nil): Entry =
@@ -361,7 +367,31 @@ object Corpus {
         + "(a guard on EVERY interval build)."),
         Differential.ValueFor("Onset Overlaps Period", "a5",
           "Follows from the `Onset Spans` a5 deviation: we read the null bounds of the kept struct as unbounded, "
-            + "so it overlaps the period; the reference has no interval at all, so it does not."))))
+            + "so it overlaps the period; the reference has no interval at all, so it does not."))),
+    qicore("FhirChoiceIntervalBounds", "FhirChoiceIntervalBounds: `low` and `high` read off an uncast choice element in an `if` type-test chain come from the member present diff clean (LANG-CHOICE)",
+      // CONF-REF-DEVIATION: CQF 4.8.0 answers `is Interval<T>` true for an interval of any point type. The CQL spec
+      // says `is` is true only when the value is of the type (Types Operators, Is), so a Range's interval is not an
+      // Interval<DateTime> and a Period's is not an Interval<Quantity>. The reference then takes the Interval<Quantity>
+      // arm for ab4's Period, and its span is null.
+      deviations = {
+        val reason = "CQF 4.8.0 answers `is Interval<T>` true for an interval of any point type; the CQL spec says " +
+          "`is` is true only when the value is of the type (Types Operators, Is)"
+        Seq(Differential.ValueFor("Abatement Is Interval Of DateTime", "ab3", reason)) ++
+          Seq("Abatement Is Interval Of Quantity", "Abatement Spans", "Either Abatement Spans", "Abatement Ends In Period")
+            .map(d => Differential.ValueFor(d, "ab4", reason))
+      }),
+    qicore("FhirChoiceArgumentWide", "FhirChoiceArgumentWide: a choice element passed to a function whose parameter is a choice of date-times and quantities, tested with is, as and is null, passed on and returned whole, diff clean (LANG-CHOICE)",
+      deviations = Seq("Onset Spans", "Onset Spans Passed On").map(d => Differential.ValueFor(d, "a5", noBirthDateSpan)) ++
+        // CONF-REF-DEVIATION: ab2 to ab4 have no onset. The CQL spec says `null is T` is false (Types Operators, Is);
+        // the reference answers null.
+        Seq("ab2", "ab3", "ab4").map(s => Differential.ValueFor("Onset Returned Whole Is Quantity", s,
+          "CQF 4.8.0 answers null for `is` on a null value; the CQL spec says false (Types Operators, Is)")) ++
+        // CONF-REF-DEVIATION: an Age returned as a value keeps its UCUM code `a`; FHIRHelpers.ToQuantity maps it to the
+        // calendar unit `year`, which the reference returns (compiler/docs/known-limitations.md).
+        Seq("a1", "a2", "a3", "a5").map(s => Differential.ValueFor("Onset Returned Whole", s,
+          "a FHIR Quantity's UCUM calendar code is returned as is (`a`), not as the calendar unit (`year`) (LANG-QUANTITY)"))),
+    qicore("FhirChoiceCaseDispatch", "FhirChoiceCaseDispatch: a case dispatch on a choice parameter reads low and high off the uncast choice, and a singleton query binds its interval, diff clean (LANG-CHOICE)",
+      deviations = Seq(Differential.ValueFor("Onset Spans", "a5", noBirthDateSpan))))
 
   /** Every differential fixture the executing suites iterate (SqlDifferentialSpec, the primary gate): the
     * fixtures above, then every discovered measure ([[measureDefs]]).

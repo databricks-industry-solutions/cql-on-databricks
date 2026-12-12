@@ -87,6 +87,9 @@ object SqlColumnLowering {
     case "string"        => "STRING"
     case "boolean"       => "BOOLEAN"
     case "timestamp_ntz" => "TIMESTAMP_NTZ"
+    // A struct or array type keeps its field names as written: upper-casing them renames the fields of the value
+    // (a choice's Quantity member would return `VALUE` and `UNIT`). LANG-CHOICE.
+    case other if other.contains("<") => other
     case other           => other.toUpperCase
   }
 
