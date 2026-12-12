@@ -194,12 +194,12 @@ class CqlQuery:
             return _select(sp, result.target, persist_as, _shape_for(tset[0], result))
         if persist_as is not None and not single:
             raise TypeError("persist_as is only valid when exec() names exactly one target")
-        # Multiple targets: compile the WHOLE library ONCE (shared view DAG), run it, then hand back a lazy
-        # SELECT per requested define. Views are lazy, so a define is only computed when its frame is
-        # actioned; the cost-chosen barriers (materialized once) are shared across the populations.
+        # Multiple targets: compile the library ONCE for exactly those targets (shared view DAG), run it, then hand
+        # back a lazy SELECT per requested define. Views are lazy, so a define is only computed when its frame is
+        # actioned; the cost-chosen barriers (materialized once) are shared across the targets.
         # The session library always takes this path: every run re-creates every session view, so a view
         # built on a name a later fragment redefined is never stale (SVC-NOTEBOOK-SESSION-SCOPE).
-        result = self._compile(None, boundaries)
+        result = self._compile(None, boundaries, targets=tset)
         _run_statements(sp, result)
         if single:
             return _select(sp, _object_for(tset[0], result), persist_as, _shape_for(tset[0], result))
@@ -273,13 +273,17 @@ class CqlQuery:
         from dataclasses import replace
         return CqlQuery(replace(self._lib, recompute=recompute), self._spark)
 
-    def _compile(self, target: Optional[str], boundaries: Optional[Iterable[str]]) -> SqlCompileResult:
+    def _compile(self, target: Optional[str], boundaries: Optional[Iterable[str]], *,
+                 targets: Optional[Iterable[str]] = None) -> SqlCompileResult:
         """One run's compile. EMIT-SQL-OBJECT-PREFIX: with no prefix bound on the library, the run's views and
         temporary tables are under a prefix of its own, so a later ``exec`` in the session, of this query or any
         other, never replaces the objects an earlier frame reads. A prefix the caller bound is kept as given.
         Each run compiles, since the prefix is part of the emitted SQL. BIND-CALL-SITE: the binder binds this
-        compile's call sites against its current choice (CLIENT-RESOLVER-IDENTITY)."""
+        compile's call sites against its current choice (CLIENT-RESOLVER-IDENTITY). BUILD-CLIENT-QUERY: a
+        whole-library compile sends its ``targets``, so the service compiles exactly them and what they read."""
         request = _request(self._lib, target=target, boundaries=boundaries)
+        if targets is not None:
+            request = replace(request, targets=tuple(targets))
         if not request.object_prefix:
             request = replace(request, object_prefix=f"cql_{uuid.uuid4().hex[:12]}")
         return self._lib.provider.compile_sql(bound_request(self._lib, request))

@@ -281,6 +281,24 @@ class ExecTests(unittest.TestCase):
         self.assertEqual(len(set(prefixes)), len(prefixes))
         self.assertEqual(prov.seen.to_json()["objectPrefix"], prefixes[-1])
 
+    def test_exec_of_several_targets_sends_exactly_those_targets(self):
+        """BUILD-CLIENT-QUERY: the service prunes to the targets sent, so a non-population define is compiled."""
+        prov = _FakeProvider()
+        q = _client(prov).cql(cql='define "x": 1')
+        q.exec("Numerator", "ConditionList")
+        self.assertIsNone(prov.seen.target)
+        self.assertEqual(prov.seen.targets, ("Numerator", "ConditionList"))
+        self.assertEqual(prov.seen.to_json()["targets"], ["Numerator", "ConditionList"])
+        q.exec()
+        self.assertEqual(prov.seen.targets, ("Initial Population", "Denominator", "Numerator"))
+
+    def test_exec_of_one_target_sends_the_target_and_no_targets(self):
+        prov = _FakeProvider()
+        _client(prov).cql(cql='define "x": 1').exec("Numerator")
+        self.assertEqual(prov.seen.target, "Numerator")
+        self.assertIsNone(prov.seen.targets)
+        self.assertNotIn("targets", prov.seen.to_json())
+
     def test_a_bound_object_prefix_is_kept_as_given(self):
         prov = _FakeProvider()
         client = CqlClient.builder().provider(prov).spark(_FakeSpark()).object_prefix("acme").build()

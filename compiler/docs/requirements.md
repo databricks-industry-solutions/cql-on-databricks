@@ -310,7 +310,7 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 | `BUILD-VERSION-PIN` | Deployed pipeline compiles against pinned compiler + terminology version. | `pipeline-runtime.md` |
 | `BUILD-CLIENT-SESSION` | Session holds endpoint/auth/resolvers/context/data-model resolved through BUILD-RESOLVE. | `pipeline-runtime.md` |
 | `BUILD-CLIENT-SESSION-PARAMETERS` | Client session may set parameter values once, for every query; service applies only those the library declares. | `pipeline-runtime.md` |
-| `BUILD-CLIENT-QUERY` | `cql(source)` returns lazy `CqlQuery` handle; `source` is raw CQL/ELM/resource path or bound `Library`. | `pipeline-runtime.md` |
+| `BUILD-CLIENT-QUERY` | `cql(source)` returns lazy `CqlQuery` handle; `source` is raw CQL/ELM/resource path or bound `Library`. `exec` with one target sends it as `target`; any other `exec` sends the defines it evaluates as `targets`, and `/compile-sql` compiles exactly those and what they read. | `pipeline-runtime.md` |
 | `BUILD-CLIENT-POPULATIONS` | `exec()` with no targets defaults to measure population defines. | `pipeline-runtime.md` |
 | `BUILD-LIBRARY-PROVIDER` | Library source resolution is client-side seam; OSS ships `FileLibraryProvider` over search path. | `pipeline-runtime.md` |
 | `BUILD-RESOLVE-COMPILE` | One resolution for every caller: `cql_databricks.compiler.resolve`. | `compiler-service.md` |

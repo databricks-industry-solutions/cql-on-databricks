@@ -353,6 +353,43 @@ class CompileServiceSqlSpec extends AnyFunSuite {
     assert(ex.getMessage.contains("Reporting Year"))
   }
 
+  test("targets compile exactly the named defines of a linked measure, a non-population one included (BUILD-CLIENT-QUERY)") {
+    // With no target the default slice is the populations, which drops "Supplemental Sex".
+    val request = CompileRequest(data = TestBindings.Data, terminology = TestBindings.Terminology,
+      elmJson = translate(multiLibCql, Seq(sdeHelperCql)), deps = Seq(translate(sdeHelperCql)))
+    assert(!CompileService.compileSql(request).defines.contains("Supplemental Sex"))
+    val res = CompileService.compileSql(request.copy(targets = Some(Seq("Supplemental Sex", "Initial Population"))))
+    assert(Set("Supplemental Sex", "Initial Population").subsetOf(res.defines.toSet))
+  }
+
+  test("targets prune a library with no dependencies, so a define they do not read is not lowered (BUILD-CLIENT-QUERY)") {
+    val cql =
+      """library Slice version '1.0.0'
+        |define "Kept": 1 + 1
+        |define "Unmodeled": Substring('collapse', 2, 3)
+        |""".stripMargin
+    val request = CompileRequest(elmJson = translate(cql))
+    intercept[Throwable](CompileService.compileSql(request))
+    val res = CompileService.compileSql(request.copy(targets = Some(Seq("Kept"))))
+    assert(res.defines == Seq("Kept"))
+  }
+
+  test("targets with a target, an empty list or an unknown define are refused (BUILD-CLIENT-QUERY)") {
+    val request = CompileRequest(elmJson = translate("library T version '1.0.0'\ndefine \"A\": 1\n"))
+    val both = intercept[IllegalArgumentException](
+      CompileService.compileSql(request.copy(target = Some("A"), targets = Some(Seq("A")))))
+    assert(both.getMessage.contains("not both"))
+    intercept[IllegalArgumentException](CompileService.compileSql(request.copy(targets = Some(Seq.empty))))
+    val unknown = intercept[IllegalArgumentException](
+      CompileService.compileSql(request.copy(targets = Some(Seq("A", "Nope")))))
+    assert(unknown.getMessage.contains("Nope"))
+  }
+
+  test("CompileRequest.fromJson parses targets, and leaves them unset when absent (BUILD-CLIENT-QUERY)") {
+    assert(CompileRequest.fromJson("""{"elm":"","targets":["A","B"]}""").targets.contains(Seq("A", "B")))
+    assert(CompileRequest.fromJson("""{"elm":""}""").targets.isEmpty)
+  }
+
   test("the same measure fed WITHOUT its deps fails loudly, never StackOverflows (ARCH-SCHEDULE-ACYCLIC)") {
     // The un-linked root still carries the qualified same-named re-export. Before the fix this overflowed the
     // scheduler; it must now degrade to a loud compile error (CORE-NO-SILENT-MISLOWER) instead.
