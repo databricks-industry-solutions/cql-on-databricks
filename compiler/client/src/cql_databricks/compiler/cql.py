@@ -18,7 +18,7 @@ from __future__ import annotations
 import logging
 import uuid
 from dataclasses import replace
-from typing import Dict, Iterable, List, Optional
+from typing import Iterable, List, Optional
 
 from . import config
 from .binding import bound_request
@@ -71,14 +71,13 @@ class CqlQuery:
     :class:`~.library.Library` (the ELM/CQL, provider, context, config overrides, parameter bindings) plus an
     optional Spark session. Immutable-fluent: ``with_parameter`` / ``with_measurement_period`` (and their
     bare aliases ``parameter`` / ``measurement_period``) return a NEW handle, so one bound query can be
-    reused and specialized. Terminal ``exec(*targets)`` runs it. Compile results are memoized (compile is
-    pure + data-free) so inspecting then running does not double round-trip the service."""
+    reused and specialized. Terminal ``exec(*targets)`` runs it, each run under object names of its own
+    (`EMIT-SQL-OBJECT-PREFIX`). The default ``describe()`` is memoized."""
 
     def __init__(self, library: Library, spark=None):
         self._lib = library
         self._spark = spark
         self._describe_cache: Optional[LibraryGraph] = None
-        self._compile_cache: Dict[tuple, SqlCompileResult] = {}
 
     # -- immutable-fluent refinement -------------------------------------------------------------
     def with_parameter(self, name: str, value) -> "CqlQuery":
@@ -275,18 +274,15 @@ class CqlQuery:
         return CqlQuery(replace(self._lib, recompute=recompute), self._spark)
 
     def _compile(self, target: Optional[str], boundaries: Optional[Iterable[str]]) -> SqlCompileResult:
-        # CLIENT-RESOLVER-IDENTITY: a binder whose choice can change keys the cache by its generation, so a query
-        # compiled before the change recompiles against the new relations.
-        generation = getattr(getattr(self._lib, "binder", None), "generation", None)
-        key = (target, frozenset(boundaries) if boundaries is not None else None,
-               generation() if generation is not None else None)
-        cached = self._compile_cache.get(key)
-        if cached is None:
-            # BIND-CALL-SITE: the binder binds this compile's call sites.
-            req = bound_request(self._lib, _request(self._lib, target=target, boundaries=boundaries))
-            cached = self._lib.provider.compile_sql(req)
-            self._compile_cache[key] = cached
-        return cached
+        """One run's compile. EMIT-SQL-OBJECT-PREFIX: with no prefix bound on the library, the run's views and
+        temporary tables are under a prefix of its own, so a later ``exec`` in the session, of this query or any
+        other, never replaces the objects an earlier frame reads. A prefix the caller bound is kept as given.
+        Each run compiles, since the prefix is part of the emitted SQL. BIND-CALL-SITE: the binder binds this
+        compile's call sites against its current choice (CLIENT-RESOLVER-IDENTITY)."""
+        request = _request(self._lib, target=target, boundaries=boundaries)
+        if not request.object_prefix:
+            request = replace(request, object_prefix=f"cql_{uuid.uuid4().hex[:12]}")
+        return self._lib.provider.compile_sql(bound_request(self._lib, request))
 
 
 def _request(lib, *, target: Optional[str] = None, boundaries: Optional[Iterable[str]] = None,

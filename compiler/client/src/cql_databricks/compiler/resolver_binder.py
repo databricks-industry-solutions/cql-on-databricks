@@ -73,15 +73,6 @@ class ResolverBinder:
             self._run = self._run_factory()
         return self._run
 
-    def generation(self):
-        """A compile is cached only against reusable resolvers, by their identities: a development resolver's frames
-        can change under the same identity, so its compiles are never reused."""
-        data = self.data
-        if data is not None and not data.reusable:
-            return object()
-        terminology = self.terminology
-        return (data.identity() if data else None, terminology.identity() if terminology else None)
-
     def bind_request(self, library, request: CompileRequest, describe: Callable[[], LibraryGraph], *,
                      durable: bool) -> CompileRequest:
         """``request`` bound through its resolvers."""
