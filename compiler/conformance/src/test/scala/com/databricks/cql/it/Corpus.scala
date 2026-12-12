@@ -411,7 +411,8 @@ object Corpus {
       deviations = Seq(Differential.ValueFor("Onset Spans", "a5", noBirthDateSpan))),
     qicore("FhirPartialBirthDate", "FhirPartialBirthDate: an age and a duration from a birth date known to the year or month diff clean (LANG-INTERVAL-UNCERTAINTY)"),
     qicore("FhirRaceEthnicity","FhirRaceEthnicity: QI-Core race and ethnicity read their sub-extensions' typed values diff clean (DATA-MODEL-SCHEMA, BUILD-MODEL-EXTENSIONS)"),
-    qicore("FhirValueSetInRelationship","FhirValueSetInRelationship: value-set membership on a with or without source, for a coded value and an extension-backed element, diff clean (LANG-TERMINOLOGY)"))
+    qicore("FhirValueSetInRelationship","FhirValueSetInRelationship: value-set membership on a with or without source, for a coded value and an extension-backed element, diff clean (LANG-TERMINOLOGY)"),
+    qicore("FhirFlattenLocations", "FhirFlattenLocations: flatten over the locations of each encounter, projected, filtered, counted and tested with exists, diff clean (LANG-LIST)"))
 
   /** Every differential fixture the executing suites iterate (SqlDifferentialSpec, the primary gate): the
     * fixtures above, then every discovered measure ([[measureDefs]]).
