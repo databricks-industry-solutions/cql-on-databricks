@@ -2,7 +2,7 @@ package com.databricks.cql.verify
 
 import com.databricks.cql.error.{ReferenceCycle, TypeError, VerifierError}
 import com.databricks.cql.ir._
-import com.databricks.cql.passes.TypeEncoding
+import com.databricks.cql.passes.{FunctionInliner, TypeEncoding}
 
 /** A verifier pass: a cheap assertion of a post-condition at a pass boundary, run in
   * test/debug builds (CONF-VERIFIER, ARCH-ROBUSTNESS pillar 4; cf. LLVM's verifier and
@@ -111,11 +111,39 @@ object DefineGraph {
       case r: FunctionRef   if r.libraryName.isEmpty && defined.contains(r.name) => r.name
     }.toSet
 
-  /** Throw `ReferenceCycle` if the dependency graph has a cycle. DFS with a recursion
+  /** The reference graph the cycle check walks (LANG-FUNCTION): a define is a node by its name, and each function
+    * overload is its own node, named with its operand types when its name is overloaded. A call is an edge to the
+    * overload it resolves to ([[FunctionInliner.resolve]]), so one overload calling another of the same name is not a
+    * cycle. A call that resolves to no overload has no edge; inlining fails loudly on it. */
+  private def overloadGraph(lib: Library): Map[String, Set[String]] = {
+    val functions = lib.statements.collect { case f: FunctionDef => f }.groupBy(_.name)
+    val defines = lib.statements.collect { case e: ExpressionDef => e.name }.toSet
+    def show(t: TypeSpecifier): String = t match {
+      case TypeSpecifier.Named(n)      => n.substring(n.lastIndexOf('}') + 1)
+      case TypeSpecifier.ListOf(e)     => s"List<${show(e)}>"
+      case TypeSpecifier.IntervalOf(p) => s"Interval<${show(p)}>"
+      case TypeSpecifier.ChoiceOf(ms)  => ms.map(show).mkString("Choice<", ", ", ">")
+      case TypeSpecifier.TupleOf(es)   => es.map { case (n, s) => s"$n ${show(s)}" }.mkString("Tuple{", ", ", "}")
+    }
+    def key(f: FunctionDef): String =
+      if (functions(f.name).size == 1) f.name
+      else f.operands.map(o => o.operandType.map(show).getOrElse("?")).mkString(s"${f.name}(", ", ", ")")
+    def refsIn(expr: Expr): Set[String] = expr.collect {
+      case r: ExpressionRef if r.libraryName.isEmpty && defines.contains(r.name) => Some(r.name)
+      case r: FunctionRef if r.libraryName.isEmpty && functions.contains(r.name) =>
+        FunctionInliner.resolve(r.name, r.operands.size, r.signature, functions).toOption.map(key)
+    }.flatten.toSet
+    lib.statements.collect {
+      case e: ExpressionDef => e.name -> refsIn(e.expression)
+      case f: FunctionDef   => key(f) -> refsIn(f.body)
+    }.toMap
+  }
+
+  /** Throw `ReferenceCycle` if the reference graph has a cycle. DFS with a recursion
     * stack; deterministic iteration order (TECH-DETERMINISM: names sorted, never hashmap
     * order). */
   def assertAcyclic(lib: Library): Unit = {
-    val deps = dependencies(lib)
+    val deps = overloadGraph(lib)
     val visited  = scala.collection.mutable.Set.empty[String]
     val onStack  = scala.collection.mutable.LinkedHashSet.empty[String]
 

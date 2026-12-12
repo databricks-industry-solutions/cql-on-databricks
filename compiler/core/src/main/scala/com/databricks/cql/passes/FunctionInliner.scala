@@ -17,6 +17,27 @@ import com.databricks.cql.ir._
   * matching it, fail loudly rather than pick one. */
 object FunctionInliner {
 
+  /** LANG-FUNCTION: the overload a call to `name` with `argCount` arguments resolves to: the one def of that arity, or
+    * among several the one whose operand types are the ELM call's `signature` (HL7 CQL 1.5.3 Author's Guide,
+    * Libraries, Functions: a call resolves to the overload whose operand types match). `Left` says why none does. */
+  def resolve(name: String, argCount: Int, signature: Seq[TypeSpecifier],
+              functions: Map[String, Seq[FunctionDef]]): Either[String, FunctionDef] =
+    functions.get(name) match {
+      case None => Left(s"unresolved function '$name' (external or cross-library not yet supported)")
+      case Some(overloads) => overloads.filter(_.operands.size == argCount) match {
+        case Seq(one) => Right(one)
+        case Seq()    => Left(s"arity mismatch calling '$name': no $argCount-operand overload " +
+          s"(have ${overloads.map(_.operands.size).sorted.mkString("/")})")
+        case many if signature.isEmpty => Left(s"ambiguous overload calling '$name': ${many.size} defs with " +
+          s"$argCount operands, and the ELM call carries no signature to choose by")
+        case many => many.filter(_.operands.map(_.operandType) == signature.map(Some(_))) match {
+          case Seq(one) => Right(one)
+          case matched  => Left(s"overload calling '$name': ${matched.size} of ${many.size} same-arity defs match " +
+            s"the call's signature $signature")
+        }
+      }
+    }
+
   /** Inline every `FunctionRef` in `expr`. `functions` maps a name to its overload set (all
     * same-named `FunctionDef`s); `bindings` maps an enclosing function's operand names to their
     * bound argument expressions. */
@@ -35,20 +56,7 @@ object FunctionInliner {
       }).asInstanceOf[Expr]
 
     case FunctionRef(name, _, args, signature) =>
-      val overloads = functions.getOrElse(name,
-        throw UnsupportedNode("FunctionRef", s"unresolved function '$name' (external or cross-library not yet supported)"))
-      val fn = overloads.filter(_.operands.size == args.size) match {
-        case Seq(one) => one
-        case Seq()    => throw UnsupportedNode("FunctionRef",
-          s"arity mismatch calling '$name': no ${args.size}-operand overload (have ${overloads.map(_.operands.size).sorted.mkString("/")})")
-        case many if signature.isEmpty => throw UnsupportedNode("FunctionRef",
-          s"ambiguous overload calling '$name': ${many.size} defs with ${args.size} operands, and the ELM call carries no signature to choose by")
-        case many => many.filter(_.operands.map(_.operandType) == signature.map(Some(_))) match {
-          case Seq(one) => one
-          case matched  => throw UnsupportedNode("FunctionRef",
-            s"overload calling '$name': ${matched.size} of ${many.size} same-arity defs match the call's signature $signature")
-        }
-      }
+      val fn = resolve(name, args.size, signature, functions).fold(msg => throw UnsupportedNode("FunctionRef", msg), identity)
       if (fn.external)
         throw UnsupportedNode("FunctionRef", s"external function '$name' has no inlinable body")
       // Arguments are in the CALLER's scope: inline them under the current bindings first,

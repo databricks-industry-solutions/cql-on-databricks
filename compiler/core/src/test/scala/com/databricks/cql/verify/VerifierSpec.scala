@@ -53,4 +53,22 @@ class VerifierSpec extends AnyFunSuite {
     val l = lib(edef("A", ref("A")))
     assertThrows[ReferenceCycle](DefineGraph.assertAcyclic(l))
   }
+
+  // LANG-FUNCTION: one overload calling another of the same name and arity is not recursion.
+  private val strT = TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}String")
+  private val intT = TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Integer")
+  private val aString = Literal("{urn:hl7-org:elm-types:r1}String", Some("a"))
+  private def fdef(operand: TypeSpecifier, body: Expr) =
+    FunctionDef("f", None, Seq(OperandDef("x", Some(operand))), body, fluent = true, external = false)
+
+  test("DefineGraph accepts an overload that calls another overload of the same name (LANG-FUNCTION)") {
+    val l = lib(fdef(strT, bool(true)), fdef(intT, FunctionRef("f", None, Seq(aString), Seq(strT))))
+    DefineGraph.assertAcyclic(l) // does not throw
+  }
+
+  test("DefineGraph rejects an overload that calls itself (LANG-FUNCTION)") {
+    val l = lib(fdef(strT, bool(true)), fdef(intT, FunctionRef("f", None, Seq(int("1")), Seq(intT))))
+    val ex = intercept[ReferenceCycle](DefineGraph.assertAcyclic(l))
+    assert(ex.getMessage.contains("f(Integer)"))
+  }
 }
