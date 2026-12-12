@@ -39,10 +39,11 @@ Terms the compiler docs use. Not normative.
 - IR: the intermediate representation, a sealed ADT that mirrors ELM.
 - Pass: a step that transforms the IR (Resolve, Normalize, Optimize) or turns it into SQL (Lower).
 - Lowering: generating Spark SQL from the IR.
-- Emitted SQL: the output script, one `CREATE OR REPLACE TEMP VIEW` or `CACHE TABLE` per define.
+- Emitted SQL: the output script, one `CREATE OR REPLACE TEMP VIEW`, temporary table or table per define.
 - Grain: the natural shape of a result. A scalar is one row per subject; a list is rows per subject with
   `__ordinal`.
-- Materialization barrier: a `CACHE TABLE` statement that cuts the plan.
+- Materialization barrier: a define stored as a temporary table or table, which cuts the plan
+  (`DATA-MATERIALIZE-STORAGE`).
 - Pushdown: moving a filter to the scan so rows are pruned early.
 - Subject: the entity being measured, keyed by `__subject_id`.
 - Context frame: the per-subject base relation, built once and read by every define.

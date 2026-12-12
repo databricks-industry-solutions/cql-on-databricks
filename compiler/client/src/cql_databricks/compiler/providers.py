@@ -155,7 +155,7 @@ class DefineShape:
 @dataclass(frozen=True)
 class SqlStatement:
     """One statement of a compiled SQL script (EMIT-SQL-EXECUTE): the object it defines, its KIND
-    (``view`` | ``cache_table`` | ``table``), and the rendered single-statement SQL (no trailing ``;``)."""
+    (``view`` | ``temp_table`` | ``drop_table`` | ``table``), and the rendered single-statement SQL (no trailing ``;``)."""
     name: str
     kind: str
     sql: str
@@ -279,10 +279,10 @@ class DatasetRecipe:
     name a dependent recipe reads it by — the single naming source of truth, from the compiler). ``target``
     is the LOCAL object the recipe's own ``statements`` produce (what the node ``SELECT``s / returns).
     ``reads`` are the published names of the upstream materialized SIBLINGS this recipe depends on — the
-    DECLARED dataset reads (the SDP dependency edges). ``statements`` is the DDL form (``CREATE VIEW``/``CACHE
-    TABLE``) the interactive ``cql()`` / ``spark.sql`` path runs; ``query`` is the SAME sub-script collapsed
+    DECLARED dataset reads (the SDP dependency edges). ``statements`` is the DDL form (views, and a temporary
+    table or table per barrier) the interactive ``cql()`` / ``spark.sql`` path runs; ``query`` is the SAME sub-script collapsed
     to ONE declarative ``WITH … SELECT * FROM <target>`` (no DDL) that a Spark Declarative Pipeline dataset
-    body returns — SDP rejects ``CREATE VIEW``/``CACHE TABLE`` commands in a body, and traces the
+    body returns — SDP rejects DDL commands in a body, and traces the
     ``FROM cql_<sibling>`` reads in the query as the dependency edges.
 
     ``library``, ``library_version``, and ``define`` carry the **original ELM coordinates** — the fully

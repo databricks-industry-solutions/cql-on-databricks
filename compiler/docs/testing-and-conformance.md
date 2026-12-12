@@ -71,8 +71,20 @@ fixtures use are in `src/test/resources/data/valuesets/`.
 The vendored operator tests are five files: aggregate functions, arithmetic functions, comparison
 operators, logical operators and null operators. Their source and licence are in `cql-tests/attribution.md`.
 
-A wall-clock check also fails a fixture whose Spark run takes longer than
-`-Dcqldatabricks.maxRuntimeMs` (default 10,000) at corpus size (`CONF-PERF-TIME`).
+A time limit fails a run when one of its statements, or the read of one define, takes longer than
+`-Dcqldatabricks.maxStatementMs` (default 10,000) at corpus size (`CONF-PERF-STATEMENT-LIMIT`). With tens of patients,
+Spark's planning and job overhead is most of a statement's time. A larger measure's statement that reads several value
+sets takes up to about 6 s, about 4 s of it planning. A statement over the limit is planning or running far more than
+its rows need. The failure names the statement. `StatementLimitSpec` covers it.
+
+## Run cleanup — `CONF-RUN-CLEANUP`
+
+The tests store barriers as tables (`DATA-MATERIALIZE-STORAGE`, `materialize.as = table`), in a schema of the test
+JVM's own (`SparkConnect.barrierSchema`). A table outlives the session that made it. So every differential run
+removes the objects it creates once it has collected and dumped them, whether it passed or failed
+(`SqlDifferential.withCleanup`): it drops each table and view, last first. When the JVM exits it drops its schema and
+releases its Connect session. Without this, one measure run left about 8 GB of query plans on a local server with the
+default 12 GB heap, and the next run spent its time in garbage collection. `RunCleanupSpec` covers it.
 
 ## Golden snapshots — `CONF-GOLDEN-PLAN`
 

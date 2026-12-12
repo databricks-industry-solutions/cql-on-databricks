@@ -43,15 +43,15 @@ class SqlRetrieveBarrierSpec extends AnyFunSuite {
     assert(out.split("__describe.condition", -1).length - 1 == 2)
   }
 
-  test("all: a filtered read becomes its own CACHE TABLE and every consumer READS it") {
+  test("all: a filtered read becomes its own temp table barrier and every consumer READS it") {
     val on = SqlFrameLowering.lower(twoConsumers, env(Config.RetrieveMode.All))
     assert(on.materializedReads.sizeIs == 1)
     val obj = on.materializedReads.head.obj
     val out = SqlRender.render(on.script)
 
     // The read is a barrier object, emitted BEFORE any define that reads it.
-    assert(out.contains(s"CACHE TABLE $obj AS"))
-    assert(out.indexOf(s"CACHE TABLE $obj AS") < out.indexOf("DiabetesA"))
+    assert(out.contains(s"CREATE OR REPLACE TEMPORARY TABLE $obj AS"))
+    assert(out.indexOf(s"CREATE OR REPLACE TEMPORARY TABLE $obj AS") < out.indexOf("DiabetesA"))
     // The mount is called exactly ONCE now — inside the read object, not at each use site.
     assert(out.split("__describe.condition", -1).length - 1 == 1)
     // ...and each consumer reads the object instead.
@@ -101,7 +101,7 @@ class SqlRetrieveBarrierSpec extends AnyFunSuite {
   test("the decision report names each read barrier with a read- reason term") {
     val on = SqlFrameLowering.lower(twoConsumers, env(Config.RetrieveMode.All))
     val d = on.decisions.find(_.name == on.materializedReads.head.obj).get
-    assert(d.kind == "cache_table")
+    assert(d.kind == "temp_table")
     assert(d.reason == "read-valueset")
   }
 }

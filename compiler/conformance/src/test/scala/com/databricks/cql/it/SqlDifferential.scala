@@ -11,7 +11,7 @@ import com.databricks.cql.sema.ResourceShape
 import com.databricks.cql.runtime.ExplainCapture
 import com.databricks.cql.service.{CompileService, PipelinePlan}
 import com.databricks.cql.spark.SystemColumns
-import com.databricks.cql.transpiler.emit.{SqlNames, SqlRender}
+import com.databricks.cql.transpiler.emit.{SqlNames, SqlRender, SqlStmt}
 import com.databricks.cql.transpiler.lower.{CallSite, SqlEvalEnv, SqlFrameLowering}
 import org.apache.spark.sql.{DataFrame, SparkSession, functions => F}
 import org.scalatest.Assertions._
@@ -76,7 +76,7 @@ object SqlDifferential {
   /** Force-compute one object and return `(rowCount, elapsedMs)` — a per-materialization runtime for the
     * diagnostics report (a `count(*)` executes the view/table's whole DAG). Best-effort. */
   private def timeCount(spark: SparkSession, name: String): (Long, Double) = {
-    val q = "`" + name.replace("`", "``") + "`"
+    val q = ident(name)
     val t0 = System.nanoTime()
     val rows = try spark.sql(s"SELECT count(*) FROM $q").collect().head.getLong(0)
                catch { case _: Throwable => -1L }
@@ -84,21 +84,22 @@ object SqlDifferential {
   }
 
   /** The COMBINED diagnostics report (EMIT-SQL-EXECUTE): one row per emitted statement — its
-    * materialization KIND (`view` vs `cache_table`/`table` barrier), the single-term REASON the classifier
+    * materialization KIND (`view` vs a `temp_table`/`table` barrier), the single-term REASON the classifier
     * assigned, its SQL byte size, its row count, and its per-materialization RUNTIME (ms to force-compute
     * it). Merges the old size + materialization reports and adds runtimes. */
   private def diagnosticsReport(fixture: String, lowered: SqlFrameLowering.SqlLoweredLibrary,
                                 spark: Option[SparkSession]): String = {
-    val decisionBy = lowered.decisions.map(d => d.name -> d).toMap
+    val decisionBy = lowered.decisions.map(d => lowered.located(d.name) -> d).toMap
     // Byte size is the CHEAP structural estimate (`SqlRender.sizeOf`) — never materializes the (possibly
     // huge) string, so this report is safe to write even for a define that blew up. `spark` present =>
     // also force-compute per-statement rows/runtime (post-execution); absent => sizes only (written
     // BEFORE execution, so the breakdown survives even if a later statement stalls).
-    val rows = lowered.script.statements.map { s =>
+    val rows = lowered.script.statements.filterNot(_.isInstanceOf[SqlStmt.DropTable]).map { s =>
       val bytes = SqlRender.sizeOf(s)
       val (n, ms) = spark.map(sp => timeCount(sp, s.name)).getOrElse((-1L, 0.0))
       val d = decisionBy.get(s.name)
-      (s.name, d.map(_.kind).getOrElse("view"), d.map(_.reason).getOrElse("-"), bytes, n, ms)
+      (s.name, d.map(_.kind).getOrElse("view"), d.map(_.reason).getOrElse("-"), bytes, n, ms,
+        statementMs.getOrElse(s.name, -1L))
     }
     val totalBytes = rows.map(_._4).sum
     val barriers   = rows.count(_._2 != "view")
@@ -107,15 +108,16 @@ object SqlDifferential {
     sb ++= s"# $fixture — SQL transpiler diagnostics (EMIT-SQL-EXECUTE) — $phase\n"
     sb ++= f"# target=${lowered.script.target}   statements=${rows.size}   est_total_bytes=$totalBytes%,d\n"
     sb ++= "# bytes = STRUCTURAL estimate (SqlRender.sizeOf, monotone in the real rendered size), NOT the exact byte count.\n"
-    sb ++= "# kind: view = logical (Catalyst re-derives/shares); cache_table/table = a materialization barrier.\n"
+    sb ++= "# kind: view = logical (Catalyst re-derives/shares); temp_table/table = a materialization barrier.\n"
     sb ++= "# reason (priority order): population > valueset > date > pushdown > passthru > filter > scalar.\n"
     sb ++= "#   population=always materialize; valueset/date/filter=applies a filter, materialize;\n"
     sb ++= "#   passthru=bare/unfiltered retrieve, pushdown=filter flows through upstream, scalar=subject-grained → view.\n"
-    sb ++= "# rows/ms = force-computed count(*) over the object (post-execution only; -1 = pending/not run).\n\n"
-    sb ++= f"${"kind"}%-12s  ${"reason"}%-10s  ${"est_bytes"}%12s  ${"rows"}%6s  ${"ms"}%7s   name\n"
-    sb ++= "------------  ----------  ------------  ------  -------   ----\n"
-    rows.foreach { case (n, kind, reason, bytes, rc, ms) =>
-      sb ++= f"$kind%-12s  $reason%-10s  $bytes%,12d  $rc%6d  $ms%7.1f   $n\n"
+    sb ++= "# rows/ms = force-computed count(*) over the object (post-execution only; -1 = pending/not run).\n"
+    sb ++= "# create_ms = the statement's own run time, the time CONF-PERF-STATEMENT-LIMIT checks (-1 = not run).\n\n"
+    sb ++= f"${"kind"}%-12s  ${"reason"}%-10s  ${"est_bytes"}%12s  ${"rows"}%6s  ${"ms"}%7s  ${"create_ms"}%9s   name\n"
+    sb ++= "------------  ----------  ------------  ------  -------  ---------   ----\n"
+    rows.foreach { case (n, kind, reason, bytes, rc, ms, cms) =>
+      sb ++= f"$kind%-12s  $reason%-10s  $bytes%,12d  $rc%6d  $ms%7.1f  $cms%9d   $n\n"
     }
     sb ++= "------------\n"
     sb ++= f"# totals: est $totalBytes%,d bytes, ${rows.map(_._5).filter(_ >= 0).sum}%,d rows, ${rows.map(_._6).sum}%.1f ms;  $barriers barrier(s), ${rows.size - barriers} view(s)\n"
@@ -286,16 +288,16 @@ object SqlDifferential {
     // EMIT-SQL-VALUE-COLUMN: a scalar define reads exactly like a relation define — the SAME `__val` payload
     // column out of its own object; only the ROW shape differs (one row per subject, vs one per element).
     val scalarMaps: Map[String, Map[String, ujson.Value]] = scalarNames.map { n =>
-      val rows = spark.sql(
-        s"SELECT ${q(SystemColumns.SubjectId)}, ${q(SystemColumns.Val)} FROM ${q(SqlNames.obj(n))}").collect()
+      val rows = readWithinLimit(spark, n,
+        s"SELECT ${q(SystemColumns.SubjectId)}, ${q(SystemColumns.Val)} FROM ${ident(lowered.located(SqlNames.obj(n)))}")
       n -> rows.map(r => r.getString(0) -> rb.cell(r.get(1), typeOf(n))).toMap
     }.toMap
 
     val relMaps: Map[String, Map[String, ujson.Value]] = relNames.map { n =>
       val distinct = lowered.listDefines.getOrElse(n, false)
-      val rows = spark.sql(
-        s"SELECT ${q(SystemColumns.SubjectId)}, ${q(SystemColumns.Val)} FROM ${q(SqlNames.rel(n))} " +
-          s"ORDER BY ${q(SystemColumns.SubjectId)}, ${q(SystemColumns.Ordinal)}").collect()
+      val rows = readWithinLimit(spark, n,
+        s"SELECT ${q(SystemColumns.SubjectId)}, ${q(SystemColumns.Val)} FROM ${ident(lowered.located(SqlNames.rel(n)))} " +
+          s"ORDER BY ${q(SystemColumns.SubjectId)}, ${q(SystemColumns.Ordinal)}")
       val bySubj = mutable.LinkedHashMap.empty[String, mutable.ArrayBuffer[ujson.Value]]
       rows.foreach(r => bySubj.getOrElseUpdate(r.getString(0), mutable.ArrayBuffer.empty) += rb.cell(r.get(1), elementOf(n)))
       n -> bySubj.map { case (s, vals) => s -> rb.list((if (distinct) vals.distinct else vals).toSeq) }.toMap
@@ -333,11 +335,13 @@ object SqlDifferential {
       try spark.sql(s"DROP VIEW IF EXISTS ${q(s.name)}") catch { case _: Throwable => () }
       try spark.sql(SqlRender.render(s)) catch { case e: Throwable => failed(s.name) = messages(e) }
     }
-    defines.map { d =>
-      val name = SqlNames.obj(d)
+    val out = defines.map { d =>
+      val name = lowered.located(SqlNames.obj(d))
       d -> failed.get(name).orElse(
-        scala.util.Try(spark.sql(s"SELECT count(*) FROM ${q(name)}").collect()).failed.toOption.map(messages))
+        scala.util.Try(spark.sql(s"SELECT count(*) FROM ${ident(name)}").collect()).failed.toOption.map(messages))
     }.toMap
+    dropObjects(spark, created(lowered.script.statements))
+    out
   }
 
   /** Lower `c` to SQL, mount + run it on `spark`, and diff per (subject, define) vs the Java reference.
@@ -407,31 +411,35 @@ object SqlDifferential {
     // The Connect session is memoized across fixtures, so a barrier (`CACHE TABLE`, not "OR REPLACE")
     // would collide with a same-named object from an earlier fixture. Drop each object first so the run
     // is idempotent (best-effort; a no-op for a first-seen name). Views already use CREATE OR REPLACE.
-    lowered.script.statements.foreach { s =>
-      val q = "`" + s.name.replace("`", "``") + "`"
-      try spark.sql(s"DROP VIEW IF EXISTS $q") catch { case _: Throwable => () }
-      spark.sql(SqlRender.render(s))
-    }
-    val ours = collect(spark, lowered, optimized)
-    val runtimeMs = (System.nanoTime() - runtimeT0) / 1e6
-    val totalWallMs = (System.nanoTime() - totalWallT0) / 1e6
-
-    // Record the SQL-path row — same dump gate as the artifacts (one `-Dcqldatabricks.dumpDir` yields the SQL
-    // dump AND its timing, so the file lands beside the dump). client_wait is a structural 0 here.
     val timingTag = s"${c.library}.sql"
-    if (dumpDir(c).isDefined)
-      Timing.record(timingTag, clientCpuMs, 0.0, runtimeMs, totalWallMs, lowered.names.size)
+    // CONF-RUN-CLEANUP: every object the run creates is removed once it is collected and dumped.
+    val ours = withCleanup(spark, created(lowered.script.statements)) {
+      lowered.script.statements.foreach { s =>
+        val q = "`" + s.name.replace("`", "``") + "`"
+        try spark.sql(s"DROP VIEW IF EXISTS $q") catch { case _: Throwable => () }
+        execWithinLimit(spark, c.library, s.name, SqlRender.render(s))
+      }
+      val ours = collect(spark, lowered, optimized)
+      val runtimeMs = (System.nanoTime() - runtimeT0) / 1e6
+      val totalWallMs = (System.nanoTime() - totalWallT0) / 1e6
 
-    // Post-execution artifacts: `resolved-plan.txt` (Spark's analyzed→optimized→physical plan of the
-    // target — what Catalyst folds that we could fold upfront) and the combined `diagnostics.txt`
-    // (kind/reason/bytes/rows/runtime per statement). Run AFTER the timed span (their extra
-    // `count(*)`/explain queries are measurement, not the evaluate) and BEFORE the diff so a diff-failing
-    // fixture still leaves them. Best-effort — never perturbs the run.
-    dumpDir(c).foreach { dir =>
-      val q = "`" + lowered.script.target.replace("`", "``") + "`"
-      ExplainCapture.capture(spark.sql(s"SELECT * FROM $q"))
-        .foreach(plan => writeArtifact(dir, c.library, "resolved-plan.txt", plan))
-      writeArtifact(dir, c.library, "diagnostics.txt", diagnosticsReport(c.library, lowered, Some(spark)))
+      // Record the SQL-path row — same dump gate as the artifacts (one `-Dcqldatabricks.dumpDir` yields the SQL
+      // dump AND its timing, so the file lands beside the dump). client_wait is a structural 0 here.
+      if (dumpDir(c).isDefined)
+        Timing.record(timingTag, clientCpuMs, 0.0, runtimeMs, totalWallMs, lowered.names.size)
+
+      // Post-execution artifacts: `resolved-plan.txt` (Spark's analyzed→optimized→physical plan of the
+      // target — what Catalyst folds that we could fold upfront) and the combined `diagnostics.txt`
+      // (kind/reason/bytes/rows/runtime per statement). Run AFTER the timed span (their extra
+      // `count(*)`/explain queries are measurement, not the evaluate) and BEFORE the diff so a diff-failing
+      // fixture still leaves them. Best-effort — never perturbs the run.
+      dumpDir(c).foreach { dir =>
+        val q = ident(lowered.script.target)
+        ExplainCapture.capture(spark.sql(s"SELECT * FROM $q"))
+          .foreach(plan => writeArtifact(dir, c.library, "resolved-plan.txt", plan))
+        writeArtifact(dir, c.library, "diagnostics.txt", diagnosticsReport(c.library, lowered, Some(spark)))
+      }
+      ours
     }
 
     // EVERY emitted define is diffed, not just the population roots (`CONF-GATE-MEASURE`).
@@ -525,13 +533,15 @@ object SqlDifferential {
     val lowered   = SqlFrameLowering.lower(optimized, env)
     // Drop each object first (idempotent across fixtures in the memoized session; a barrier CACHE TABLE
     // is not "OR REPLACE"), then register/execute — mirroring [[run]].
-    lowered.script.statements.foreach { s =>
-      val q = "`" + s.name.replace("`", "``") + "`"
-      try spark.sql(s"DROP VIEW IF EXISTS $q") catch { case _: Throwable => () }
-      try spark.sql(s"UNCACHE TABLE IF EXISTS $q") catch { case _: Throwable => () }
-      spark.sql(SqlRender.render(s))
+    withCleanup(spark, created(lowered.script.statements)) {
+      lowered.script.statements.foreach { s =>
+        val q = "`" + s.name.replace("`", "``") + "`"
+        try spark.sql(s"DROP VIEW IF EXISTS $q") catch { case _: Throwable => () }
+        try spark.sql(s"UNCACHE TABLE IF EXISTS $q") catch { case _: Throwable => () }
+        execWithinLimit(spark, lib.id, s.name, SqlRender.render(s))
+      }
+      collect(spark, lowered, optimized)
     }
-    collect(spark, lowered, optimized)
   }
 
   /** PIPELINE-PLAN entry (`PIPE-SQL-DAG-REUSE`), SERVER-FREE: lower `c` ONCE in pipeline-cut mode and cut
@@ -575,16 +585,19 @@ object SqlDifferential {
     }
     // Run each recipe, then publish its produced object under `cql_<define>` — the declared dataset a
     // dependent recipe's `FROM cql_<sibling>` resolves against (idempotent across the shared session).
-    plan.datasets.foreach { r =>
-      r.statements.foreach { s => drop(s.name); spark.sql(s.sql) }
-      drop(r.name)
-      val qn = "`" + r.name.replace("`", "``") + "`"
-      val qt = "`" + r.target.replace("`", "``") + "`"
-      spark.sql(s"CREATE OR REPLACE TEMP VIEW $qn AS SELECT * FROM $qt")
+    val objects = plan.datasets.flatMap(r => r.statements.map(s => Created(s.name, s.kind)) :+ Created(r.name, "view"))
+    withCleanup(spark, objects) {
+      plan.datasets.foreach { r =>
+        r.statements.foreach { s => drop(s.name); execWithinLimit(spark, lib.id, s.name, s.sql) }
+        drop(r.name)
+        val qn = "`" + r.name.replace("`", "``") + "`"
+        val qt = "`" + r.target.replace("`", "``") + "`"
+        spark.sql(s"CREATE OR REPLACE TEMP VIEW $qn AS SELECT * FROM $qt")
+      }
+      // Collect off the LOCAL objects the recipes produced — a dependent define's object was computed from
+      // its sibling's PUBLISHED dataset (the cut path), so this is the cut result.
+      collect(spark, lowered, optimized)
     }
-    // Collect off the LOCAL objects the recipes produced — a dependent define's object was computed from
-    // its sibling's PUBLISHED dataset (the cut path), so this is the cut result.
-    collect(spark, lowered, optimized)
   }
 
   /** GENERATED-LIBRARY entry (CONF-GATE-PROPERTY, EXEC-SQL-BACKEND): lower an already-normalized `lib` in a
@@ -595,17 +608,21 @@ object SqlDifferential {
     * `Config.defaults` (no per-fixture grain-first/materialize wrappers), matching the property gate's
     * historical proto env. */
   def runGenerated(spark: SparkSession, lib: Library, context: Context): Map[String, Map[String, ujson.Value]] = {
-    val config    = Config.defaults
+    // DATA-MATERIALIZE-STORAGE: OSS Spark has no temporary tables, so a barrier is a table in this JVM's schema.
+    val config    = Config.defaults.copy(materializeAs = Config.MaterializeAs.Table,
+      materializeSchema = Some(SparkConnect.barrierSchema))
     val optimized = Optimize.run(lib, config)
     val env       = SqlEvalEnv(context, config)
     val lowered   = SqlFrameLowering.lower(optimized, env)
-    lowered.script.statements.foreach { s =>
-      val q = "`" + s.name.replace("`", "``") + "`"
-      try spark.sql(s"DROP VIEW IF EXISTS $q") catch { case _: Throwable => () }
-      try spark.sql(s"UNCACHE TABLE IF EXISTS $q") catch { case _: Throwable => () }
-      spark.sql(SqlRender.render(s))
+    withCleanup(spark, created(lowered.script.statements)) {
+      lowered.script.statements.foreach { s =>
+        val q = "`" + s.name.replace("`", "``") + "`"
+        try spark.sql(s"DROP VIEW IF EXISTS $q") catch { case _: Throwable => () }
+        try spark.sql(s"UNCACHE TABLE IF EXISTS $q") catch { case _: Throwable => () }
+        execWithinLimit(spark, lib.id, s.name, SqlRender.render(s))
+      }
+      collect(spark, lowered, optimized)
     }
-    collect(spark, lowered, optimized)
   }
 
   /** THROUGHPUT-ONLY scale entry (no Java reference, no per-subject diff): lower via the SQL back end,
@@ -626,18 +643,96 @@ object SqlDifferential {
     val lowerMs = (System.nanoTime() - lowerT0) / 1e6
 
     val runT0 = System.nanoTime()
-    lowered.script.statements.foreach { s =>
-      val q = "`" + s.name.replace("`", "``") + "`"
-      try spark.sql(s"DROP VIEW IF EXISTS $q") catch { case _: Throwable => () }
-      try spark.sql(s"UNCACHE TABLE IF EXISTS $q") catch { case _: Throwable => () }
-      spark.sql(SqlRender.render(s))
+    withCleanup(spark, created(lowered.script.statements)) {
+      lowered.script.statements.foreach { s =>
+        val q = "`" + s.name.replace("`", "``") + "`"
+        try spark.sql(s"DROP VIEW IF EXISTS $q") catch { case _: Throwable => () }
+        try spark.sql(s"UNCACHE TABLE IF EXISTS $q") catch { case _: Throwable => () }
+        spark.sql(SqlRender.render(s))
+      }
+      // Force full execution of every materialized view — count, not collect (no 62k×N driver map).
+      lowered.script.statements.foreach { s =>
+        if (!s.isInstanceOf[SqlStmt.DropTable]) spark.sql(s"SELECT count(*) FROM ${ident(s.name)}").collect()
+      }
+      val runtimeMs = (System.nanoTime() - runT0) / 1e6
+      val patients  = spark.sql(s"SELECT count(*) FROM __frame_base").collect().head.getLong(0)
+      (patients, lowerMs, runtimeMs)
     }
-    // Force full execution of every materialized view — count, not collect (no 62k×N driver map).
-    lowered.script.statements.foreach { s =>
-      spark.sql(s"SELECT count(*) FROM `" + s.name.replace("`", "``") + "`").collect()
-    }
-    val runtimeMs = (System.nanoTime() - runT0) / 1e6
-    val patients  = spark.sql(s"SELECT count(*) FROM __frame_base").collect().head.getLong(0)
-    (patients, lowerMs, runtimeMs)
   }
+
+  /** CONF-PERF-STATEMENT-LIMIT: each statement's own run time, by name, for the diagnostics report. The suite runs
+    * its cases one after another, and a name's newest time replaces the older one. */
+  private val statementMs = scala.collection.concurrent.TrieMap.empty[String, Long]
+
+  /** CONF-PERF-STATEMENT-LIMIT: the longest one statement of a run may take, `-Dcqldatabricks.maxStatementMs`
+    * (default 10,000). At corpus size, with tens of patients, Spark's planning and job overhead is most of a
+    * statement's time: a larger measure's statement that reads several value sets takes up to about 6 s. A
+    * statement over the limit is planning or running far more than its rows need. */
+  private[it] def maxStatementMs: Long =
+    sys.props.get("cqldatabricks.maxStatementMs").map(_.toLong).getOrElse(10000L)
+
+  /** CONF-PERF-STATEMENT-LIMIT: execute one statement and fail the run, naming it, when it takes longer than
+    * [[maxStatementMs]]. Spark cannot be stopped mid-statement from here, so the check runs when it returns. */
+  private[it] def execWithinLimit(spark: SparkSession, library: String, name: String, sql: String): Unit = {
+    val t0 = System.nanoTime()
+    spark.sql(sql)
+    val ms = (System.nanoTime() - t0) / 1000000L
+    statementMs(name) = ms
+    if (ms > maxStatementMs)
+      fail(s"[$library] statement '$name' took $ms ms, over the $maxStatementMs ms limit (CONF-PERF-STATEMENT-LIMIT). " +
+        "At corpus size it is planning or running far more than its rows need; -Dcqldatabricks.maxStatementMs raises " +
+        "the limit to inspect it.")
+  }
+
+  /** CONF-PERF-STATEMENT-LIMIT: read one define's rows, failing when the read takes longer than [[maxStatementMs]].
+    * Reading a define view plans it, so an exploded plan shows here as well as at a statement. */
+  private def readWithinLimit(spark: SparkSession, define: String, sql: String): Array[org.apache.spark.sql.Row] = {
+    val t0 = System.nanoTime()
+    val rows = spark.sql(sql).collect()
+    val ms = (System.nanoTime() - t0) / 1000000L
+    if (ms > maxStatementMs)
+      fail(s"reading define '$define' took $ms ms, over the $maxStatementMs ms limit (CONF-PERF-STATEMENT-LIMIT). " +
+        "At corpus size it is planning or running far more than its rows need; -Dcqldatabricks.maxStatementMs raises " +
+        "the limit to inspect it.")
+    rows
+  }
+
+  /** An object a run created: its name and statement kind (`view`, `temp_table`, `drop_table` or `table`). */
+  private[it] final case class Created(name: String, kind: String)
+
+  /** The objects `statements` create, by name and kind. */
+  private[it] def created(statements: Seq[SqlStmt]): Seq[Created] = statements.map {
+    case s: SqlStmt.CreateView => Created(s.name, "view")
+    case s: SqlStmt.TempTable  => Created(s.name, "temp_table")
+    case s: SqlStmt.DropTable  => Created(s.name, "drop_table")
+    case s: SqlStmt.Table      => Created(s.name, "table")
+  }
+
+  /** A possibly qualified object name (`schema.object`), each part quoted. */
+  private[it] def ident(name: String): String = name.split('.').map(p => "`" + p.replace("`", "``") + "`").mkString(".")
+
+  /** CONF-RUN-CLEANUP: run `body`, then remove every object it created, last first: drop each table and each view. A
+    * table outlives the session that made it, so a run that leaves one keeps its rows for every later run. The cleanup
+    * runs whether `body` passed or failed. A cleanup failure fails the run, or is attached to the run's own failure. */
+  private[it] def withCleanup[T](spark: SparkSession, created: Seq[Created])(body: => T): T = {
+    var failure: Throwable = null
+    try body
+    catch { case t: Throwable => failure = t; throw t }
+    finally {
+      try dropObjects(spark, created)
+      catch { case c: Throwable => if (failure != null) failure.addSuppressed(c) else throw c }
+    }
+  }
+
+  /** CONF-RUN-CLEANUP: drop each created object, last first, so an object is gone before the ones it reads. A table
+    * (either storage) is dropped with `DROP TABLE`, a view with `DROP VIEW`. `IF EXISTS` makes a name the run never
+    * created a no-op. */
+  private[it] def dropObjects(spark: SparkSession, created: Seq[Created]): Unit =
+    created.distinct.reverse.foreach { o =>
+      val q = ident(o.name)
+      o.kind match {
+        case "table" | "drop_table" | "temp_table" => spark.sql(s"DROP TABLE IF EXISTS $q")
+        case _                                     => spark.sql(s"DROP VIEW IF EXISTS $q")
+      }
+    }
 }

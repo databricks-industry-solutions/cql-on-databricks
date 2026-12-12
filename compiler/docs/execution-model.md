@@ -6,7 +6,8 @@ requirements.
 ## The script
 
 The compiler emits a Spark SQL script (`EXEC-SQL-BACKEND`): one statement per define, in dependency order.
-Most defines are `CREATE OR REPLACE TEMP VIEW`. Materialization barriers are `CACHE TABLE`. SQL-body
+Most defines are `CREATE OR REPLACE TEMP VIEW`. Materialization barriers are temporary tables or tables
+(`DATA-MATERIALIZE-STORAGE`). SQL-body
 helpers are `CREATE OR REPLACE TEMPORARY FUNCTION` (`transpiler/emit/SqlRender.scala`). The client runs it
 with `spark.sql`.
 

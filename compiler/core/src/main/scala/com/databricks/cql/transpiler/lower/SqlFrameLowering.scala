@@ -68,7 +68,15 @@ object SqlFrameLowering {
                                        * `shapesOf`, the pipeline recipe cut — must use the same namespace
                                        * the script actually used; re-deriving it from a config the
                                        * consumer may not hold is how the two drift apart. */
-                                     objectPrefix: String = "")
+                                     objectPrefix: String = "",
+                                     /** DATA-MATERIALIZE-STORAGE: each object stored as a `table` barrier in
+                                       * `materialize.schema`, by its one-part object name, to the qualified name
+                                       * it is stored under. Empty for `temp_table` storage and on the pipeline
+                                       * cut. */
+                                     storedObjects: Map[String, String] = Map.empty) {
+    /** DATA-MATERIALIZE-STORAGE: the relation a reader reads object `obj` from: its stored table, or `obj`. */
+    def located(obj: String): String = storedObjects.getOrElse(obj, obj)
+  }
 
   /** Lower `lib` to a SQL script. `target` names the define the script produces (defaults to the last
     * scheduled define); the runtime `SELECT`s it after running the statements. */
@@ -128,8 +136,8 @@ object SqlFrameLowering {
     reads.foreach { s =>
       val rel = SqlQueryLowering.filteredRetrieveInline(
         s.nodes.head, s.coords.resourceType, env, lib, typeOf)
-      val (stmt, kind) = SqlMaterialization.statement(s.obj, rel, materialize = true)
-      stmts += stmt
+      val (out, kind) = SqlMaterialization.statements(s.obj, rel, materialize = true, env)
+      stmts ++= out
       decisions += SqlMaterialization.Decision(s.obj, kind, readReason(s))
     }
 
@@ -139,7 +147,7 @@ object SqlFrameLowering {
     // prunes nothing (bare passthru, pushdown-fed, plain scalar) stays a logical view. Records the
     // single-term decision for the report.
     // DATA-MATERIALIZE-POLICY: honor the materialize MODE the SQL path had ignored. `all` forces EVERY
-    // define to a cache_table barrier (no logical views) — the diagnostic that rules out cross-view
+    // define to a barrier (no logical views) — the diagnostic that rules out cross-view
     // Catalyst re-analysis as a hang/perf cause by materializing each step before the next reads it;
     // `none` forces all views. `costly` (default) keeps the structural [[classify]] decision.
     def withMode(c: (Boolean, String)): (Boolean, String) = env.config.materializeMode.key match {
@@ -150,8 +158,8 @@ object SqlFrameLowering {
     def emit(name: String, rel: SqlRel, expr: Expr): Unit = {
       val (mat0, term0) = withMode(classify(name, expr, relDefs.toSet))
       val (mat, term) = sizeGate(rel, mat0, term0)
-      val (stmt, kind) = SqlMaterialization.statement(relName(name, env.config.objectPrefix), rel, mat)
-      stmts += stmt; decisions += SqlMaterialization.Decision(relName(name, env.config.objectPrefix), kind, term)
+      val (out, kind) = SqlMaterialization.statements(relName(name, env.config.objectPrefix), rel, mat, env)
+      stmts ++= out; decisions += SqlMaterialization.Decision(relName(name, env.config.objectPrefix), kind, term)
       if (mat) matDefs += name
     }
 
@@ -169,6 +177,8 @@ object SqlFrameLowering {
         // like `matDefs`), so a relation query in THIS define can resolve a scalar-sibling reference by
         // LEFT-joining its per-subject view ([[SqlQueryLowering.combined]]).
         scalarDefs = scalarDefs,
+        // DATA-MATERIALIZE-STORAGE: a reference to a define stored as a `table` reads `<schema>.<object>`.
+        tableDefs = if (env.qualifiesTables) matDefs else Set.empty,
         // EMIT-SQL-CORRELATED-ARRAY: the distinct relation defines lowered so far, so a per-subject array of one
         // dedups as its consumers' counts do.
         distinctDefs = listMeta.collect { case (n, true) => n }.toSet)
@@ -204,8 +214,8 @@ object SqlFrameLowering {
             from = asFrom(agg, "__agg"))
           val (mat0, term0) = withMode(classify(d.name, q, relDefs.toSet))
           val (mat, term) = sizeGate(rel, mat0, term0)
-          val (stmt, kind) = SqlMaterialization.statement(defName(d.name, env.config.objectPrefix), rel, mat)
-          stmts += stmt; decisions += SqlMaterialization.Decision(defName(d.name, env.config.objectPrefix), kind, term)
+          val (out, kind) = SqlMaterialization.statements(defName(d.name, env.config.objectPrefix), rel, mat, env)
+          stmts ++= out; decisions += SqlMaterialization.Decision(defName(d.name, env.config.objectPrefix), kind, term)
           if (mat) matDefs += d.name
           scalarDefs += d.name
 
@@ -259,8 +269,8 @@ object SqlFrameLowering {
           val rel = scalarRel(d.name, scalar, e, lib, typeOf, scalarDefs.toSet, relDefs.toSet, listMeta.toMap, nullDefs.toSet)
           val (mat0, term0) = withMode(classify(d.name, scalar, relDefs.toSet))
           val (mat, term) = sizeGate(rel, mat0, term0)
-          val (stmt, kind) = SqlMaterialization.statement(defName(d.name, env.config.objectPrefix), rel, mat)
-          stmts += stmt; decisions += SqlMaterialization.Decision(defName(d.name, env.config.objectPrefix), kind, term)
+          val (out, kind) = SqlMaterialization.statements(defName(d.name, env.config.objectPrefix), rel, mat, env)
+          stmts ++= out; decisions += SqlMaterialization.Decision(defName(d.name, env.config.objectPrefix), kind, term)
           if (mat) matDefs += d.name
           scalarDefs += d.name
       }
@@ -287,10 +297,13 @@ object SqlFrameLowering {
     val tgt = target.orElse(defines.lastOption.map(_.name))
       .map(n => if (relDefs.contains(n)) relName(n, env.config.objectPrefix) else defName(n, env.config.objectPrefix))
       .getOrElse(baseView(env.config.objectPrefix))
-    val script  = SqlScript(stmts.toSeq, tgt)
+    val stored = stmts.collect {
+      case SqlStmt.Table(n, _) if env.qualifiesTables => n.substring(n.lastIndexOf('.') + 1) -> n
+    }.toMap
+    val script  = SqlScript(stmts.toSeq, stored.getOrElse(tgt, tgt))
     SqlLoweredLibrary(script, defines.map(_.name), relDefs.toSet, listMeta.toMap,
       nullDefines = nullDefs.toSet, decisions = decisions.toSeq, materializedDefines = matDefs.toSet,
-      materializedReads = reads, objectPrefix = env.config.objectPrefix)
+      materializedReads = reads, objectPrefix = env.config.objectPrefix, storedObjects = stored)
   }
 
   /** The single-term diagnostics REASON for a materialized read (`DATA-RETRIEVE-BARRIER-OPT`), in the same

@@ -436,7 +436,7 @@ def _ship_udf_catalog(spark, lib) -> None:
 
 def _run_statements(spark, result: SqlCompileResult) -> None:
     """Run a compiled SQL script (EMIT-SQL-EXECUTE): execute each statement via ``spark.sql`` in dependency
-    order (each `CREATE OR REPLACE TEMP VIEW` / `CACHE TABLE` registers a name). The script itself is an
+    order (each view, temporary table or table registers a name, `DATA-MATERIALIZE-STORAGE`). The script itself is an
     internal detail and is never returned; only the resulting DataFrames are exposed."""
     for stmt in result.statements:
         spark.sql(stmt.sql)

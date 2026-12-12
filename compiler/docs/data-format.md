@@ -92,9 +92,27 @@ A consumer reads `SELECT __val FROM <object>` for any define. The row shape trav
 
 ## 6. Materialization — `DATA-MATERIALIZE`
 
-Some defines become `CACHE TABLE` barriers. A barrier caches a node of the define graph and cuts the
-Catalyst plan on deep graphs. Not every define is materialized: a measure has hundreds of them.
-`transpiler/lower/SqlMaterialization.scala` maps each decision to a statement.
+Some defines become barriers. A barrier stores a node of the define graph and cuts the Catalyst plan on
+deep graphs. Not every define is materialized: a measure has hundreds of them, and a define that only
+renames another stays a view. `transpiler/lower/SqlMaterialization.scala` maps each decision to statements.
+
+### 6.0 Storage — `DATA-MATERIALIZE-STORAGE`
+
+A barrier stores its rows, so a reader scans them and never re-analyzes the barrier's query. A cached view
+(`CACHE TABLE`) does not do this: Spark keeps the view's SQL text and re-analyzes it, and every view above
+it, at each reference. `materialize.as` picks the storage:
+
+| `materialize.as` | Statements | Where it runs | Lifetime |
+|---|---|---|---|
+| `temp_table` (default) | `CREATE OR REPLACE TEMPORARY TABLE <name> AS …` | Databricks | the session |
+| `table` | `DROP TABLE IF EXISTS <schema>.<name>`, then `CREATE TABLE <schema>.<name> AS …` | any Spark, OSS included | until dropped |
+
+`table` needs `materialize.schema`, a `schema` or `catalog.schema`. A `table` lowering without it fails,
+naming the setting. Every reference to a `table` barrier reads `<schema>.<name>`, and a compiled library
+reports that name as the define's object. OSS Spark has no temporary tables and cannot replace a table
+from a query, so a local run uses `table` and drops first. The run that creates `table` barriers drops
+them. On the pipeline cut a recipe's barrier keeps its one-part name, as its `WITH` form needs, so a
+recipe's `table` statements create it in the session's current schema.
 
 ### 6.1 Skip bare retrieves — `DATA-SKIP-UNFILTERED`
 

@@ -50,9 +50,8 @@ pytestmark = pytest.mark.skipif(
 
 def _compiler():
     from cql_databricks.compiler import RemoteProvider, StaticBearer
-    from cql_databricks.compiler.compile_shim import CqlDatabricksCompileProvider
 
-    return CqlDatabricksCompileProvider(RemoteProvider(ENDPOINT, StaticBearer(TOKEN), timeout=300.0))
+    return RemoteProvider(ENDPOINT, StaticBearer(TOKEN), timeout=300.0)
 
 
 @pytest.fixture(scope="module")

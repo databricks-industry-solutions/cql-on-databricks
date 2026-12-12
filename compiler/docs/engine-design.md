@@ -52,8 +52,8 @@ Lowering performs no Spark action, no I/O and no shared mutation. Schema comes f
 FHIR model, never from a running Spark session (`ARCH-NO-RUNTIME-SCHEMA`).
 
 Each retrieve and the context frame are built once and referenced by name (`ARCH-SCAN-SHARE`). Each define
-is its own named statement (`CREATE OR REPLACE TEMP VIEW`, or `CACHE TABLE` at a materialization
-barrier), referenced by name, not inlined.
+is its own named statement (`CREATE OR REPLACE TEMP VIEW`, or a temporary table or table at a
+materialization barrier, `DATA-MATERIALIZE-STORAGE`), referenced by name, not inlined.
 
 ## 6. Conditionals
 

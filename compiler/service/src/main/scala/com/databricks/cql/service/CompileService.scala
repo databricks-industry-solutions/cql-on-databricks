@@ -142,7 +142,7 @@ object CompileRequest {
 }
 
 /** One statement of a compiled SQL script (EMIT-SQL-EXECUTE): the object it defines, its KIND
-  * (`view` | `cache_table` | `table`), and the rendered single-statement SQL (no trailing `;`). */
+  * (`view` | `temp_table` | `drop_table` | `table`), and the rendered single-statement SQL (no trailing `;`). */
 final case class SqlStatementOut(name: String, kind: String, sql: String)
 
 /** The READ SHAPE of one define's result (`EMIT-SQL-VALUE-COLUMN`) — everything a consumer needs to read
@@ -359,7 +359,7 @@ object CompileService {
       define = n,
       // EMIT-SQL-OBJECT-PREFIX: name it in the SAME namespace the script emitted under. This is the
       // value the client reads back to find a define's object, so it must never be re-derived bare.
-      obj    = SqlNames.obj(n, lowered.objectPrefix),
+      obj    = lowered.located(SqlNames.obj(n, lowered.objectPrefix)),
       kind   = if (lowered.relationDefines.contains(n)) DefineShape.Relation else DefineShape.Scalar))
 
   /** Render one statement. */
@@ -368,7 +368,9 @@ object CompileService {
 
   private def kindOf(s: SqlStmt): String = s match {
     case _: SqlStmt.CreateView     => "view"
-    case _: SqlStmt.CacheTable     => "cache_table"
+    case _: SqlStmt.TempTable      => "temp_table"
+    case _: SqlStmt.DropTable      => "drop_table"
+    case _: SqlStmt.Table          => "table"
   }
 
   /** The compile-once PIPELINE PLAN (`PIPE-SQL-DAG-REUSE`): lower the WHOLE library ONCE in pipeline-cut
@@ -470,8 +472,14 @@ object CompileService {
     val readPublished: Map[String, String] = // local object -> published dataset name
       lowered.materializedReads.iterator.map(s => s.obj -> SqlNames.datasetName(s.obj, dsCtx)).toMap
     val publishedNames: Set[String] = publishedToDefine.keySet ++ readPublished.values
-    val stmtByName: Map[String, SqlStmt] = lowered.script.statements.iterator.map(s => s.name -> s).toMap
-    val stmtOrder: Seq[String] = lowered.script.statements.map(_.name) // a valid topological order
+    // DATA-MATERIALIZE-STORAGE: a `table` barrier is two statements of one name, its `DROP TABLE` and its `CREATE TABLE`;
+    // the name maps to the statement that creates the object, whose relation the walk reads.
+    val stmtByName: Map[String, SqlStmt] = lowered.script.statements.iterator
+      .filterNot(_.isInstanceOf[SqlStmt.DropTable]).map(s => s.name -> s).toMap
+    // The script's own statements a recipe holds, in the script's (topological) order, so a `table` barrier keeps its
+    // drop before its create.
+    def inOrder(included: collection.Set[String]): Seq[SqlStmt] =
+      lowered.script.statements.filter(s => included.contains(s.name))
     // EMIT-ROOT-INDEPENDENT: the compiled library's own defines are published by their authored names, an
     // included library's by their merged `<library>.<define>` names, as before owner naming.
     def authored(d: String): String = dsCtx.owners.get(d).filter(_.library == rootLibrary).map(_.name).getOrElse(d)
@@ -488,14 +496,14 @@ object CompileService {
         // else: an external relation (a bound retrieve or terminology read) the runtime provides — left as-is.
       visit(producerName(d))
 
-      val ordered = stmtOrder.filter(included.contains).map(stmtByName)
+      val ordered = inOrder(included)
       // The DECLARATIVE form for a Spark Declarative Pipeline body: collapse the recipe's view/cache
       // statements into ONE `WITH <name> AS (<rel>), … SELECT * FROM <target>` query (no DDL). The
       // statements are already in dependency order, so each CTE references only earlier CTEs + external
       // reads (`<sibling>` / a bound retrieve relation) — a valid sequential `WITH`.
       val ctes = ordered.collect {
         case SqlStmt.CreateView(n, r) => n -> r
-        case SqlStmt.CacheTable(n, r) => n -> r
+        case SqlStmt.Barrier(n, r)    => n -> r
       }
       val query = SqlRender.renderRel(
         SqlRel.With(ctes, SqlRel.Select(Seq(SqlRel.Proj.star), from = SqlRel.TableRef(producerName(d)))), 0)
@@ -542,10 +550,10 @@ object CompileService {
         }
       visit(s.obj)
 
-      val ordered = stmtOrder.filter(included.contains).map(stmtByName)
+      val ordered = inOrder(included)
       val ctes = ordered.collect {
         case SqlStmt.CreateView(n, r) => n -> r
-        case SqlStmt.CacheTable(n, r) => n -> r
+        case SqlStmt.Barrier(n, r)    => n -> r
       }
       val query = SqlRender.renderRel(
         SqlRel.With(ctes, SqlRel.Select(Seq(SqlRel.Proj.star), from = SqlRel.TableRef(s.obj))), 0)

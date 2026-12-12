@@ -29,8 +29,12 @@ object SqlRender {
   def render(stmt: SqlStmt): String = stmt match {
     case SqlStmt.CreateView(name, rel) =>
       s"CREATE OR REPLACE TEMP VIEW ${quoteIdent(name)} AS\n" + renderRel(rel, 0)
-    case SqlStmt.CacheTable(name, rel) =>
-      s"CACHE TABLE ${quoteIdent(name)} AS\n" + renderRel(rel, 0)
+    case SqlStmt.TempTable(name, rel) =>
+      s"CREATE OR REPLACE TEMPORARY TABLE ${quoteIdent(name)} AS\n" + renderRel(rel, 0)
+    case SqlStmt.DropTable(name) =>
+      s"DROP TABLE IF EXISTS ${qualifiedIdent(name)}"
+    case SqlStmt.Table(name, rel) =>
+      s"CREATE TABLE ${qualifiedIdent(name)} AS\n" + renderRel(rel, 0)
   }
 
   // ---------------------------------------------------------------- relations
@@ -152,7 +156,9 @@ object SqlRender {
     * is all the gate needs. */
   def sizeOf(stmt: SqlStmt): Long = stmt match {
     case SqlStmt.CreateView(n, r)     => n.length + 30L + sizeOf(r)
-    case SqlStmt.CacheTable(n, r)     => n.length + 20L + sizeOf(r)
+    case SqlStmt.TempTable(n, r)      => n.length + 36L + sizeOf(r)
+    case SqlStmt.Table(n, r)          => n.length + 16L + sizeOf(r)
+    case SqlStmt.DropTable(n)         => n.length + 21L
   }
 
   def sizeOf(rel: SqlRel): Long = rel match {
@@ -193,7 +199,9 @@ object SqlRender {
     * semi-join), so a `SqlRel` walk is exhaustive. */
   def tableRefs(stmt: SqlStmt): Set[String] = stmt match {
     case SqlStmt.CreateView(_, r)  => tableRefs(r)
-    case SqlStmt.CacheTable(_, r)  => tableRefs(r)
+    case SqlStmt.TempTable(_, r)   => tableRefs(r)
+    case SqlStmt.Table(_, r)       => tableRefs(r)
+    case SqlStmt.DropTable(_)      => Set.empty
   }
 
   def tableRefs(rel: SqlRel): Set[String] = rel match {

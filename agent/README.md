@@ -56,7 +56,7 @@ The research tools find a definition, read what was saved, and run experiments t
 | `compare_cql` | Runs a baseline and an edit inline, and reports what changed and who moved |
 
 `run_cql` and `compare_cql` run on the caller's SQL warehouse session through the client's inline path
-(`CLIENT-INLINE-WAREHOUSE`). They create temporary views only, and drop them before returning. Their figures
+(`CLIENT-INLINE-WAREHOUSE`). They create temporary views and temporary tables only, and drop them before returning. Their figures
 are labelled `experiment`, never the measure's result. Any CQL the agent writes is shown to the user, or
 offered, before it runs (`AGENT-CQL-REVIEW`).
 
