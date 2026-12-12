@@ -24,13 +24,14 @@ Commit messages:
 
 - Subject: what changed, in about 12 words or fewer, with no period at the end.
 - Body: short sentences, one fact each. Use a list when there are several changes.
-- Last line before any trailers: `Requirements:` and the IDs, comma-separated.
+- Last line before any trailers, when the change realizes requirements: `Requirements:` and the IDs,
+  comma-separated. A change that realizes none, such as a typo fix or a rule edit, has no such line.
 
 ## Git: always ask first
 
 - Never stage (`git add`), commit, create or switch branches, or push without approval in the current request.
-- Never create git worktrees or worktree branches (`git worktree add`, or an agent tool's worktree
-  isolation mode). Work in the main checkout.
+- By default, work on a branch off `main` in the main checkout. When several sessions work at once, each may use
+  its own git worktree instead.
 - Approval covers only the action approved. Ask again next time.
 - Leave changes in the working tree and list the files you touched.
 - Never discard or rewrite work (`reset --hard`, `checkout -- .`, `rebase`, `push --force`, `stash drop`)

@@ -20,7 +20,9 @@ define "Visits Ending In July 2024":
     return E.id
 
 // True only when `.5` reads as 500 milliseconds: read as `08:00:00` at second precision, the comparison is null.
+// ep5b is the only Encounter that ends on 2024-07-10. It is selected by that date, not by id, so a replicated copy
+// of the data selects the same.
 define "Start With One Fraction Digit After 08:00":
   [Encounter] E
-    where E.id = 'ep5b'
+    where end of E.period same day as @2024-07-10T00:00:00.000Z
     return start of E.period after @2024-07-10T08:00:00.000Z

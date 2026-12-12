@@ -98,6 +98,23 @@ The golden files are in `src/test/resources/golden/<fixture>/`. Today there are 
 `-Dcqldatabricks.blessPlans=true` writes the new artifact to the dump directory, never to `src/`. Review it
 and move it into the golden directory by hand.
 
+## Every subject — `CONF-REF-EVERY-SUBJECT`
+
+The reference evaluates every subject a run gives it. A subject it cannot evaluate fails the run, naming the subject
+and the error (`GroundTruthRunner.ReferenceSubjectsFailed`). So a fixture cannot pass while it checks fewer patients
+than it claims. Every caller of the reference applies this rule, the scale harnesses included.
+`ReferenceEverySubjectSpec` covers it.
+
+## Fixture scale data — `CONF-SCALE-FIXTURE-DATA`
+
+`FixtureScaleSpec` runs each fixture over its own data directory, `data/fhir` or `data/qicore`, replicated with new
+ids (`ScaleData`). It takes the directory from the fixture's data provider and rebuilds that provider over the copy,
+so the data views keep their shapes and root columns. The terminology and the reference's expansions are the
+fixture's own, since value sets hold no patient ids. A declared deviation (`CONF-REF-DEVIATION`) for a subject is
+given to every replica of that subject, and the scale run compares results as the differential does. A fixture at
+scale differs from its differential run only in the number of patients. One test in `FixtureScaleSpec` checks this
+at factor 2 on every run. The sweep itself runs only with `-Dcqldatabricks.scale=true`.
+
 ## Declared deviations — `CONF-REF-DEVIATION`
 
 The reference is the oracle. A difference from it is allowed only when declared on the fixture with a

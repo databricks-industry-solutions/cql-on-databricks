@@ -6,16 +6,8 @@ import org.scalatest.funsuite.AnyFunSuite
 import org.scalatestplus.junit.JUnitRunner
 
 /** SERVER-FREE oracle for the age arms (`EXEC-SQL-TEMPORAL-RUNTIME-UNIT`, `CONF-GROUND-TRUTH`): pins what
-  * the Java CQF reference computes for `FhirAgeIntervalBoundaries`, and — the load-bearing part — asserts
-  * the reference could evaluate EVERY subject.
-  *
-  * WHY THE SUBJECT-COVERAGE ASSERTION EXISTS. [[GroundTruthRunner]] drops a subject the reference cannot
-  * evaluate, logs it to stderr, and returns the rest; the differential then diffs only what survived. Its only
-  * guard is "if EVERY subject fails, re-throw", so a fixture where MOST subjects fail still passes over
-  * whatever is left. A QICore library that omits `include FHIRHelpers` does exactly that: the implicit value[x]
-  * conversions put `FHIRHelpers.ToValue` into the ELM, the reference cannot load the library, and every
-  * patient with a Condition is dropped. Asserting full coverage is what makes the differential's green mean
-  * something here.
+  * the Java CQF reference computes for `FhirAgeIntervalBoundaries`. The reference evaluates every subject or
+  * fails (`CONF-REF-EVERY-SUBJECT`), so a library the reference cannot load fails here.
   *
   * The expected dates are the reference's, and they sit on the 2026 measurement period's boundaries: an age is
   * a DURATION, so the interval starts on the date the patient turned that age, and a one-day error moves a
@@ -39,14 +31,6 @@ final class AgeIntervalOracleSpec extends AnyFunSuite {
         contextName = "Patient",
         resourcesByType = Seq("Patient", "Condition").map(t => t -> lines(s"$t.ndjson")).toMap,
         subjectIds = subjects, extraLibrarySources = Corpus.librarySources(library)))
-
-  test("the reference evaluates EVERY subject — no silent exclusions (CONF-GROUND-TRUTH)") {
-    val missing = subjects.filterNot(reference.contains)
-    assert(missing.isEmpty,
-      s"the Java CQF reference could not evaluate ${missing.size} of ${subjects.size} subject(s): " +
-        s"${missing.mkString(", ")}. GroundTruthRunner drops them NON-FATALLY, so the differential would " +
-        s"still pass over whatever remains — see this spec's scaladoc. Check stderr for the per-subject cause.")
-  }
 
   test("an age-coded onset starts on the date the patient turned that age (EXEC-SQL-TEMPORAL-RUNTIME-UNIT)") {
     def low(subject: String): Seq[String] =
