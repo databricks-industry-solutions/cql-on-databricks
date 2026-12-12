@@ -16,7 +16,6 @@ example measures meet the gap. Silent gaps come first: they give a wrong answer 
 | Date and time components | `year from X` fails at Normalize | `LANG-DATETIME-COMPONENT` | The flu season is interval arithmetic on the period start |
 | Choice element off a union define | A choice-typed fluent function reading `onset` on a define that unions two condition profiles, read by another query, fails in Spark with `FIELD_NOT_FOUND` `onset` | `LANG-CHOICE-MODEL` | The union is written inside the query that reads it |
 | Date-time offset inside a Choice | A define whose value is a Choice holding a date-time returns it with no offset. The reference returns the evaluation offset (`+00:00`) at millisecond precision | `LANG-DATETIME-OFFSET` | No example returns a Choice value |
-| Race and ethnicity through QI-Core | The data model keeps US Core race and ethnicity, an extension nested one level (`DATA-MODEL-SCHEMA`), but no conformance test reads them through the QI-Core `Patient.race` and `Patient.ethnicity` elements yet | `DATA-MODEL-SCHEMA` | No example reads race or ethnicity |
 | String functions | `Substring`, `PositionOf`, `LastPositionOf`, `Combine`, `Matches`, `ReplaceMatches` and `SplitOnMatches` fail at Normalize (`UnknownExpr`). Indexing a string fails in Spark (`DATATYPE_MISMATCH`), and `Split` takes only a constant separator | `LANG-STRING` | Not used |
 
 A gap, when fixed, ships with a conformance test: the smallest CQL that causes and checks it, under

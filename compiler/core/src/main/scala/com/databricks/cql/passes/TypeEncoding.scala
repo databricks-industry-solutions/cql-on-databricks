@@ -302,6 +302,9 @@ object TypeEncoding {
       // for the value[x] `Interval<Quantity>` branch of `toInterval`); typed so the enclosing interval
       // is `Interval<Quantity>` (LANG-QUANTITY).
       case FunctionRef("ToQuantity", Some("FHIRHelpers"), _, _) => QuantityType(None)
+      // A FHIR Coding converts to a System.Code (LANG-TERMINOLOGY), so a membership test knows to read it as a
+      // Concept of its one coding.
+      case FunctionRef("ToCode", Some("FHIRHelpers"), _, _)     => NamedType("Code")
       // -- Other user functions are inlined in Normalize; cross-library (FHIRHelpers) calls reaching
       //    here are conservatively `AnyType` until structural converters are typed. --
       case _: FunctionRef         => AnyType

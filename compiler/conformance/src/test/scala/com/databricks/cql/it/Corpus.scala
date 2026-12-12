@@ -400,7 +400,8 @@ object Corpus {
           "a FHIR Quantity's UCUM calendar code is returned as is (`a`), not as the calendar unit (`year`) (LANG-QUANTITY)"))),
     qicore("FhirChoiceCaseDispatch", "FhirChoiceCaseDispatch: a case dispatch on a choice parameter reads low and high off the uncast choice, and a singleton query binds its interval, diff clean (LANG-CHOICE)",
       deviations = Seq(Differential.ValueFor("Onset Spans", "a5", noBirthDateSpan))),
-    qicore("FhirValueSetInRelationship", "FhirValueSetInRelationship: value-set membership on a with or without source, for a coded value and an extension-backed element, diff clean (LANG-TERMINOLOGY)"))
+    qicore("FhirRaceEthnicity", "FhirRaceEthnicity: QI-Core race and ethnicity read their sub-extensions' typed values diff clean (DATA-MODEL-SCHEMA, BUILD-MODEL-EXTENSIONS)"),
+    qicore("FhirValueSetInRelationship","FhirValueSetInRelationship: value-set membership on a with or without source, for a coded value and an extension-backed element, diff clean (LANG-TERMINOLOGY)"))
 
   /** Every differential fixture the executing suites iterate (SqlDifferentialSpec, the primary gate): the
     * fixtures above, then every discovered measure ([[measureDefs]]).

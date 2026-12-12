@@ -62,7 +62,7 @@ object SqlQueryLowering {
     val hetSources = q0.sources.flatMap(s => hetAliasMembers(s.expr, typeOf).map(s.alias -> _)).toMap
     val qHet = if (hetSources.nonEmpty) rewriteHetUnionNav(q0, hetSources, flat = true) else q0
     val qSub = rewriteChoiceSubfieldValueX(qHet, aliasTypes)
-    val qStat = rewriteExtensionValueX(if (hasToValueExtractor(qSub)) rewriteChoiceValueXStatic(qSub, aliasTypes) else qSub)
+    val qStat = if (hasToValueExtractor(qSub)) rewriteChoiceValueXStatic(qSub, aliasTypes) else qSub
     // NESTED value[x] (LANG-CHOICE-MODEL): a choice reached through a `let`/alias chain (e.g.
     // `timing.repeat.bounds`) has no alias root the by-name rewrites key on — resolve it via the query scope.
     val q1   = rewriteNestedChoiceValueX(qStat, typeOf)
@@ -248,12 +248,15 @@ object SqlQueryLowering {
             lowerWith(a.body, withLets(Map(a.identifier -> Col(acc), s.alias -> Col(x)), hv), hv) })))
       case None =>
         q.sources match {
+          // LANG-QUERY: a query over one value that is null returns null (CQL Author's Guide, Queries), so a return
+          // built from it (a Tuple of its fields) is not read off a null source.
           case Seq(s) if oneValueSource(s, stypeOf) =>
             val v = srcOf(s, Map.empty)
             if (q.lets.isEmpty) {
               val binds = Map(s.alias -> v)
               val result = projectElem(binds, Seq(s.alias), q.returnExpr)
-              q.where.fold(result)(p => SqlExpr.Case(Seq(lowerWith(p, binds) -> result), Some(Null)))
+              val kept = q.where.fold(result)(p => SqlExpr.Case(Seq(lowerWith(p, binds) -> result), Some(Null)))
+              SqlExpr.Case(Seq(Postfix(hoistOut(v), "IS NULL") -> Null), Some(kept))
             } else {
               // The let-DAG carrier (see `letCarrier`): seed a ONE-element array holding the source, thread
               // the lets through it, then evaluate `where`/`return` over the fully-bound carrier and extract
@@ -263,7 +266,8 @@ object SqlQueryLowering {
               val p = fresh("__let")
               val binds = mkBinds(p)
               val result = projectElem(binds, Seq(s.alias), q.returnExpr)
-              val body = q.where.fold(result)(pr => SqlExpr.Case(Seq(lowerWith(pr, binds) -> result), Some(Null)))
+              val kept = q.where.fold(result)(pr => SqlExpr.Case(Seq(lowerWith(pr, binds) -> result), Some(Null)))
+              val body = SqlExpr.Case(Seq(Postfix(binds(s.alias), "IS NULL") -> Null), Some(kept))
               Call("element_at", Seq(hof("transform", arr, Lambda(Seq(p), body)), int(1)))
             }
           case _ =>
@@ -368,45 +372,6 @@ object SqlQueryLowering {
 
   private def bindScopes(e: Expr): Expr =
     Expr.coerce(e.transformDown { case Property(None, Some(sc), p) => Property(Some(AliasRef(sc)), None, p) })
-
-  /** Typed-slot dispatch for a bare `extension(url).value` (e.g. a `Patient.sex` extension): resolve `.value`
-    * to the model-declared typed slot for the profiled URL (us-core-sex → `valueCode`). Copied verbatim
-    * from QueryLowering (pure IR→IR) so the array path never silently mislowers the extension case. */
-  private def rewriteExtensionValueX(q: Query): Query = {
-    def aliasOf(p: Property): Option[String] = p.scope.orElse(p.source match {
-      case Some(AliasRef(a)) => Some(a)
-      case _                 => None
-    })
-    val slots: Map[String, String] = q.where.toSeq.flatMap { w =>
-      def urlAlias(x: Expr): Option[String] = x match {
-        case p @ Property(_, _, "url")                                => aliasOf(p)
-        case FunctionRef("ToString", Some("FHIRHelpers"), Seq(inner), _) => urlAlias(inner)
-        case _                                                        => None
-      }
-      def urlConst(x: Expr): Option[String] = x match {
-        case Literal(t, Some(v)) if t.endsWith("String") => Some(v)
-        case _                                           => None
-      }
-      def pair(l: Expr, r: Expr): Option[(String, String)] =
-        for { a <- urlAlias(l); u <- urlConst(r); s <- FhirModel.profiledExtensionSlot(u) } yield a -> s
-      w.collect {
-        case Equal(l, r)      => pair(l, r).orElse(pair(r, l))
-        case Equivalent(l, r) => pair(l, r).orElse(pair(r, l))
-      }.flatten
-    }.toMap
-    if (slots.isEmpty) q
-    else {
-      def rw(e: Expr): Expr = Expr.coerce(e.transformDown {
-        case p @ Property(src, scope, path)
-            if aliasOf(p).exists(slots.contains) && (path == "value" || path.startsWith("value.")) =>
-          Property(src, scope, slots(aliasOf(p).get) + path.drop("value".length))
-      })
-      q.copy(where = q.where.map(rw), returnExpr = q.returnExpr.map(rw),
-        relationships = q.relationships.map(r => r.copy(suchThat = rw(r.suchThat))),
-        lets = q.lets.map(l => l.copy(expr = rw(l.expr))),
-        sort = q.sort.map(si => si.copy(expr = si.expr.map(rw))))
-    }
-  }
 
   // ===========================================================================
   // Relation realization (EMIT-SQL-EXECUTE): the SQL twin of QueryLowering's `Relation` half — a
@@ -1015,8 +980,7 @@ object SqlQueryLowering {
     val demandOf = hetSources.keys.map(a => a -> aliasNavFields(q0, a)).toMap
     val qHet = if (hetSources.nonEmpty) rewriteHetUnionNav(q0, hetSources, flat = true) else q0
     val qs = rewriteChoiceSubfieldValueX(qHet, aliasTypes)
-    val qStat = rewriteExtensionValueX(
-      if (hasToValueExtractor(qs)) rewriteChoiceValueXStatic(qs, aliasTypes) else qs)
+    val qStat = if (hasToValueExtractor(qs)) rewriteChoiceValueXStatic(qs, aliasTypes) else qs
     // NESTED value[x] (LANG-CHOICE-MODEL): a choice reached through a `let`/alias chain — resolve via scope.
     val qr = rewriteNestedChoiceValueX(qStat, typeOf)
 
@@ -1571,7 +1535,7 @@ object SqlQueryLowering {
           // Lower the CODE OPERAND to a SqlExpr (resolving source aliases via `binds`), then semi-join its
           // coding(s) against the value-set expansion — robust to any code shape (Property / SingletonFrom /
           // extension-derived CodeableConcept), unlike the retrieve-scan semi-join which needs `alias.path`.
-          val codeCol = lowerClause(code, binds, typeOf, resolveRef, temporalUdf = true)
+          val codeCol = SqlColumnLowering.asConcept(lowerClause(code, binds, typeOf, resolveRef, temporalUdf = true), typeOf(code))
           joinFlag(c, membershipMatched(codeCol, codeIsList(code), vsId, c)); c
         })
         ExpressionRef(col, None)

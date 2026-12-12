@@ -186,6 +186,7 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 | id | statement | source |
 |----|-----------|--------|
 | `BUILD-FHIR-CODEGEN` | FHIR model code-generated at build time from vendored FHIR R4 XSDs (deterministic + incremental). | `data-model.md` |
+| `BUILD-MODEL-EXTENSIONS` | Each supported CQL model's extension values (url and value type) are generated at build time from that model's model info, and an extension value is read from the `value[x]` slot its type names. | `data-model.md` |
 
 ## TECH — technology choices
 

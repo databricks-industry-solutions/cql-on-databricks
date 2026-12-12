@@ -175,7 +175,7 @@ object SqlColumnLowering {
 
     // --- `~` between a FHIR CodeableConcept/Coding and a resolved concept: coding membership. ---
     def conceptEquiv(cc: Expr, codes: Seq[(String, String)]): SqlExpr = {
-      val col = go(cc); val coding = col.getField("coding")
+      val col = asConcept(go(cc), typeOf(cc)); val coding = col.getField("coding")
       val pred =
         if (codes.isEmpty) bool(false)
         else codes.map[SqlExpr] { case (sys, code) =>
@@ -1099,12 +1099,6 @@ object SqlColumnLowering {
 
       // --- FHIR property navigation + FHIRHelpers converters (DATA-RETRIEVER). ---
       case Property(None, Some(_), path) => Col(path)
-      // A System.Code field read off `ToCode(<FHIR Coding>)` (e.g. `Encounter.class.code`): FHIRHelpers
-      // ToCode yields a System.Code whose `code`/`system`/`version`/`display` ARE the FHIR Coding's fields
-      // (the `{coding:[…]}` ToCode lowering is the Concept shape for `conceptEquiv`'s `.coding`, which has no
-      // top-level `code`), so read the field straight off the Coding.
-      case Property(Some(FunctionRef("ToCode", Some("FHIRHelpers"), Seq(arg), _)), _, field)
-          if Set("code", "system", "version", "display")(field) => go(arg).getField(field)
       // `.value` on a System.Quantity reads the numeric FIELD (a Quantity is a struct with `value`), not
       // the FHIR-primitive `.value` unwrap that `navigate` applies (which returns the whole struct).
       case Property(Some(src), _, "value") if isQuantityLikeType(typeOf(src)) => go(src).getField("value")
@@ -1130,7 +1124,12 @@ object SqlColumnLowering {
         ifc(q.isNull, Null,
           Struct(Seq("value" -> q.getField("value").cast("decimal(28,8)"), "unit" -> fhirQuantityUnit(q))))
       case FunctionRef("ToConcept", Some("FHIRHelpers"), Seq(arg), _) => go(arg)
-      case FunctionRef("ToCode", Some("FHIRHelpers"), Seq(arg), _)    => Struct(Seq("coding" -> Call("array", Seq(go(arg)))))
+      // FHIRHelpers.ToCode: the System.Code of a FHIR Coding, the same struct a declared code lowers to ([[CodeValue]]),
+      // and null for a null Coding (LANG-TERMINOLOGY). A membership test reads it as a Concept ([[asConcept]]).
+      case FunctionRef("ToCode", Some("FHIRHelpers"), Seq(arg), _) =>
+        val c = hoist(go(arg))
+        ifc(c.isNull, Null, Struct(Seq("system" -> c.getField("system"), "version" -> c.getField("version"),
+          "code" -> c.getField("code"), "display" -> c.getField("display"), "userSelected" -> c.getField("userSelected"))))
       // ToValue on a NON-choice FHIR primitive is an identity unwrap in the bare-primitive model (as the
       // other FHIRHelpers primitive conversions are). The value[x] CHOICE forms are resolved upstream:
       // alias-rooted by `SqlQueryLowering.rewriteChoiceValueXStatic` (relation and Array query paths), and
@@ -1184,8 +1183,9 @@ object SqlColumnLowering {
           Call("array_contains", Seq(keys, Call("concat", Seq(Field(c, "system"), str("|"), Field(c, "code")))))
         def conceptIn(cc: SqlExpr): SqlExpr =
           Call("exists", Seq(Field(cc, "coding"), Lambda(Seq("__vsc"), codingIn(Col("__vsc")))))
-        val test = if (anyOf || isList(code)) Call("exists", Seq(go(code), Lambda(Seq("__vscc"), conceptIn(Col("__vscc")))))
-                   else conceptIn(go(code))
+        val concepts = asConcept(go(code), typeOf(code))
+        val test = if (anyOf || isList(code)) Call("exists", Seq(concepts, Lambda(Seq("__vscc"), conceptIn(Col("__vscc")))))
+                   else conceptIn(concepts)
         Call("coalesce", Seq(test, bool(false)))
       // CQL Reference, String Operators, Concatenate: null if any operand is null, as Spark `concat` is.
       case Concatenate(os)  => Call("concat", os.map(go))
@@ -1481,6 +1481,16 @@ object SqlColumnLowering {
       SystemColumns.ResourceId   -> Cast(Field(body, "id"), "STRING"))
     val fields = demand.toSeq.sorted.flatMap(d => physSlots(rt, d).map(s => s -> Field(body, s)))
     Struct(identity ++ fields)
+  }
+
+  /** LANG-TERMINOLOGY: a value-set or `~` test reads the codings of a Concept (`{coding: [...]}`). A System.Code is
+    * the Code struct, which is a Concept of its one coding (CQL Reference, Terminology Operators, In and Equivalent),
+    * so a Code, or a list of them, is wrapped as one here. `t` is the operand's CQL type. */
+  private[lower] def asConcept(col: SqlExpr, t: CqlType): SqlExpr = t match {
+    case NamedType("Code") => Struct(Seq("coding" -> Call("array", Seq(col))))
+    case ListType(NamedType("Code")) =>
+      Call("transform", Seq(col, Lambda(Seq("__code"), Struct(Seq("coding" -> Call("array", Seq(Col("__code"))))))))
+    case _ => col
   }
 
   private[lower] def choiceStructOf(value: SqlExpr, tag: String, members: Seq[CqlType]): SqlExpr =
