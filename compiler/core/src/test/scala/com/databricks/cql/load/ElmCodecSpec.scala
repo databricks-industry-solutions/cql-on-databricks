@@ -115,6 +115,45 @@ class ElmCodecSpec extends AnyFunSuite {
     }
   }
 
+  // LANG-INTERVAL-PRECISION: a relation's named precision is kept at load and emitted again, never dropped.
+  test("ELM point and interval relations keep their named precision through load and emit (LANG-INTERVAL-PRECISION)") {
+    def lib(expr: String) =
+      s"""{"library":{"identifier":{"id":"P","version":"1"},"statements":{"def":[
+         |  {"type":"ExpressionDef","name":"X","context":"Unfiltered","expression":$expr}]}}}""".stripMargin
+    val d = """{"type":"Literal","valueType":"{urn:hl7-org:elm-types:r1}Integer","value":"1"}"""
+    Seq("Before", "After", "SameOrBefore", "SameOrAfter", "Includes", "Starts", "Ends").foreach { t =>
+      val ir = ElmCodec.loadString(lib(s"""{"type":"$t","precision":"Day","operand":[$d,$d]}"""))
+      val precision = ir.collect {
+        case Before(_, _, p) => p; case After(_, _, p) => p; case SameOrBefore(_, _, p) => p
+        case SameOrAfter(_, _, p) => p; case Includes(_, _, p) => p; case Starts(_, _, p) => p; case Ends(_, _, p) => p
+      }
+      assert(precision == Seq(Some("Day")), s"$t lost its precision at load")
+      assert(ElmCodec.loadString(ElmCodec.emitString(ir)) == ir, s"$t lost its precision at emit")
+    }
+  }
+
+  // LANG-INTERVAL-PRECISION: `overlaps before` and `overlaps after` load as an edge test and `overlaps`, both at the
+  // named precision (CQL Reference, Interval Operators).
+  test("ELM OverlapsBefore and OverlapsAfter load as an edge comparison and Overlaps at the named precision") {
+    def lib(expr: String) =
+      s"""{"library":{"identifier":{"id":"O","version":"1"},"statements":{"def":[
+         |  {"type":"ExpressionDef","name":"X","context":"Unfiltered","expression":$expr}]}}}""".stripMargin
+    val iv = """{"type":"Interval","lowClosed":true,"highClosed":true,
+               |"low":{"type":"Literal","valueType":"{urn:hl7-org:elm-types:r1}Integer","value":"1"},
+               |"high":{"type":"Literal","valueType":"{urn:hl7-org:elm-types:r1}Integer","value":"2"}}""".stripMargin
+    def load(t: String) =
+      ElmCodec.loadString(lib(s"""{"type":"$t","precision":"Day","operand":[$iv,$iv]}"""))
+        .statements.collect { case ExpressionDef(_, _, e) => e }.head
+    load("OverlapsBefore") match {
+      case And(Before(Start(_), Start(_), Some("Day")), Overlaps(_, _, Some("Day"))) =>
+      case other => fail(s"OverlapsBefore loaded as $other")
+    }
+    load("OverlapsAfter") match {
+      case And(After(End(_), End(_), Some("Day")), Overlaps(_, _, Some("Day"))) =>
+      case other => fail(s"OverlapsAfter loaded as $other")
+    }
+  }
+
   test("ELM IdentifierRef loads as IdentifierRef and round-trips") {
     val elm =
       """{"library":{"identifier":{"id":"R","version":"1"},

@@ -227,7 +227,8 @@ object Corpus {
     scalar("Quantities", "Quantities: UCUM cross-unit comparison + arithmetic diff clean (LANG-QUANTITY)"),
     scalar("Temporal", "Temporal: precision-aware date comparison + Measurement-Period math diff clean (LANG-INTERVAL)"),
     scalar("TemporalPartialPrecision", "TemporalPartialPrecision: partial-precision DateTime comparison truth table vs a static bound — coarse prefix-equal -> NULL (alignment-moot), equal-precision decided (LANG-INTERVAL)"),
-    scalar("ChoiceTypes", "ChoiceTypes: heterogeneous if/case + as/is over a discriminated struct diff clean (LANG-CHOICE)"),
+    scalar("TemporalNamedPrecision", "TemporalNamedPrecision: before, after, on or before, on or after, starts, ends, includes and overlaps before or after at a named precision truncate both operands diff clean (LANG-INTERVAL-PRECISION)"),
+    scalar("ChoiceTypes","ChoiceTypes: heterogeneous if/case + as/is over a discriminated struct diff clean (LANG-CHOICE)"),
     scalar("QueryClauses", "QueryClauses: list set-ops + sort/distinct/aggregate diff clean (LANG-QUERY/LANG-LIST)"),
     scalar("MultiSource", "MultiSource: multi-source Cartesian queries + tuple encoding diff clean (LANG-QUERY-MULTISOURCE)"),
     // Operators the larger example measures use.

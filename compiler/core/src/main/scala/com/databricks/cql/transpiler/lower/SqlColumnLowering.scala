@@ -451,8 +451,12 @@ object SqlColumnLowering {
     def boundaryOf(e: Expr): Option[Expr] = e match {
       case Start(iv) if isInterval(iv) => Some(iv); case End(iv) if isInterval(iv) => Some(iv); case _ => None }
     def isBoundary(e: Expr): Boolean = boundaryOf(e).isDefined
-    def pointCmp(a: Expr, b: Expr, dateMode: Boolean)(kind: Cmp): SqlExpr =
-      ivGuard(Seq(a, b).flatMap(boundaryOf): _*)(cmpB(pointBnd(a), pointBnd(b), dateMode)(kind))
+    // A named `precision` (LANG-INTERVAL-PRECISION) truncates both temporal points to it, as [[atPrecision]] does
+    // for interval bounds.
+    def pointCmp(a: Expr, b: Expr, dateMode: Boolean, precision: Option[String] = None)(kind: Cmp): SqlExpr = {
+      val (pa, pb) = if (dateMode) atPrecision(precision)((pointBnd(a), pointBnd(b))) else (pointBnd(a), pointBnd(b))
+      ivGuard(Seq(a, b).flatMap(boundaryOf): _*)(cmpB(pa, pb, dateMode)(kind))
+    }
     def dateScalarCmp(a: Expr, b: Expr)(kind: Cmp): SqlExpr = pointCmp(a, b, dateMode = true)(kind)
 
     def sameAs(a: Expr, b: Expr, precision: Option[String]): SqlExpr = {
@@ -1316,25 +1320,33 @@ object SqlColumnLowering {
           Cast(Null, "INT"))
 
       // --- Allen interval relations (LANG-INTERVAL). ---
-      case Before(a, b) if isInterval(a) => ivGuard(a, b){ val (_, ah) = ivOperand(a); val (bl, _) = ivOperand(b); cmpB(ah, bl, ivIsDate(a))(Lt) }
-      case After(a, b)  if isInterval(a) => ivGuard(a, b){ val (al, _) = ivOperand(a); val (_, bh) = ivOperand(b); cmpB(al, bh, ivIsDate(a))(Gt) }
-      case Before(a, b) => pointCmp(a, b, isDate(a))(Lt)
-      case After(a, b)  => pointCmp(a, b, isDate(a))(Gt)
-      case SameOrBefore(a, b) if isInterval(a) => ivGuard(a, b){ val (_, ah) = ivOperand(a); val (bl, _) = ivOperand(b); cmpB(ah, bl, ivIsDate(a))(Le) }
-      case SameOrAfter(a, b)  if isInterval(a) => ivGuard(a, b){ val (al, _) = ivOperand(a); val (_, bh) = ivOperand(b); cmpB(al, bh, ivIsDate(a))(Ge) }
-      case SameOrBefore(a, b) => pointCmp(a, b, isDate(a))(Le)
-      case SameOrAfter(a, b)  => pointCmp(a, b, isDate(a))(Ge)
-      // LANG-INTERVAL-PRECISION: `atPrecision` truncates BOTH operands when the relation names one
-      // (`overlaps day of`, `during day of`); a no-op when it does not.
+      // LANG-INTERVAL-PRECISION: `atPrecision` truncates BOTH operands when the relation names a precision
+      // (`before day of`, `on or after day of`, `overlaps day of`, `during day of`, `starts day of`); a no-op when it
+      // does not. HL7 CQL 1.5.3 Reference, Interval Operators and Comparison Operators: the comparison is performed
+      // at the named precision.
+      case Before(a, b, p) if isInterval(a) => ivGuard(a, b){ val (_, ah) = atPrecision(p)(ivOperand(a)); val (bl, _) = atPrecision(p)(ivOperand(b)); cmpB(ah, bl, ivIsDate(a))(Lt) }
+      case After(a, b, p)  if isInterval(a) => ivGuard(a, b){ val (al, _) = atPrecision(p)(ivOperand(a)); val (_, bh) = atPrecision(p)(ivOperand(b)); cmpB(al, bh, ivIsDate(a))(Gt) }
+      case Before(a, b, p) => pointCmp(a, b, isDate(a), p)(Lt)
+      case After(a, b, p)  => pointCmp(a, b, isDate(a), p)(Gt)
+      case SameOrBefore(a, b, p) if isInterval(a) => ivGuard(a, b){ val (_, ah) = atPrecision(p)(ivOperand(a)); val (bl, _) = atPrecision(p)(ivOperand(b)); cmpB(ah, bl, ivIsDate(a))(Le) }
+      case SameOrAfter(a, b, p)  if isInterval(a) => ivGuard(a, b){ val (al, _) = atPrecision(p)(ivOperand(a)); val (_, bh) = atPrecision(p)(ivOperand(b)); cmpB(al, bh, ivIsDate(a))(Ge) }
+      case SameOrBefore(a, b, p) => pointCmp(a, b, isDate(a), p)(Le)
+      case SameOrAfter(a, b, p)  => pointCmp(a, b, isDate(a), p)(Ge)
       case Overlaps(a, b, p) => ivGuard(a, b){ val dm = ivIsDate(a)
         val (al, ah) = atPrecision(p)(ivOperand(a)); val (bl, bh) = atPrecision(p)(ivOperand(b))
         cmpB(al, bh, dm)(Le) && cmpB(bl, ah, dm)(Le) }
-      case Includes(a, b)  => ivGuard(a, b){ val dm = ivIsDate(a); val (al, ah) = ivOperand(a); val (bl, bh) = ivOperand(b); cmpB(al, bl, dm)(Le) && cmpB(bh, ah, dm)(Le) }
+      case Includes(a, b, p) => ivGuard(a, b){ val dm = ivIsDate(a)
+        val (al, ah) = atPrecision(p)(ivOperand(a)); val (bl, bh) = atPrecision(p)(ivOperand(b))
+        cmpB(al, bl, dm)(Le) && cmpB(bh, ah, dm)(Le) }
       case IncludedIn(a, b, p) => ivGuard(a, b){ val dm = ivIsDate(a)
         val (al, ah) = atPrecision(p)(ivOperand(a)); val (bl, bh) = atPrecision(p)(ivOperand(b))
         cmpB(bl, al, dm)(Le) && cmpB(ah, bh, dm)(Le) }
-      case Starts(a, b)    => ivGuard(a, b){ val dm = ivIsDate(a); val (al, ah) = ivOperand(a); val (bl, bh) = ivOperand(b); cmpB(al, bl, dm)(Eq) && cmpB(ah, bh, dm)(Le) }
-      case Ends(a, b)      => ivGuard(a, b){ val dm = ivIsDate(a); val (al, ah) = ivOperand(a); val (bl, bh) = ivOperand(b); cmpB(ah, bh, dm)(Eq) && cmpB(al, bl, dm)(Ge) }
+      case Starts(a, b, p) => ivGuard(a, b){ val dm = ivIsDate(a)
+        val (al, ah) = atPrecision(p)(ivOperand(a)); val (bl, bh) = atPrecision(p)(ivOperand(b))
+        cmpB(al, bl, dm)(Eq) && cmpB(ah, bh, dm)(Le) }
+      case Ends(a, b, p) => ivGuard(a, b){ val dm = ivIsDate(a)
+        val (al, ah) = atPrecision(p)(ivOperand(a)); val (bl, bh) = atPrecision(p)(ivOperand(b))
+        cmpB(ah, bh, dm)(Eq) && cmpB(al, bl, dm)(Ge) }
 
       case other =>
         val detail = other match { case FunctionRef(n, lib, _, _) => s" ('${lib.map(_ + ".").getOrElse("")}$n')"; case _ => "" }

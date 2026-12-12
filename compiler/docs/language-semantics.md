@@ -79,9 +79,14 @@ list gives null, unless the whole list shares it. `Product` and `GeometricMean` 
 
 ### 3.1 Named precision — `LANG-INTERVAL-PRECISION`
 
-An interval operator can name a precision: `X during day of Y`. ELM carries it as a `precision`
-attribute. The precision belongs to the comparison, so both operands are truncated to it before
-comparing. Without that, a coarse bound against a fine value returns null.
+An interval operator or a point comparison can name a precision: `X during day of Y`, `X on or before day of Y`.
+ELM carries it as a `precision` attribute on `IncludedIn`, `Overlaps`, `OverlapsBefore`, `OverlapsAfter`,
+`Includes`, `Starts`, `Ends`, `Before`, `After`, `SameOrBefore`, `SameOrAfter` and `SameAs`. The precision belongs to
+the comparison, so both operands are truncated to it before comparing. Without that, a coarse bound against a fine
+value returns null, and two values on the same day compare by their times.
+
+`A overlaps before B` is `A` starting before `B` and overlapping it. `A overlaps after B` is `A` ending after `B` and
+overlapping it. Both halves use the named precision (CQL Reference, Interval Operators).
 
 ### 3.2 Date and time components — `LANG-DATETIME-COMPONENT`
 

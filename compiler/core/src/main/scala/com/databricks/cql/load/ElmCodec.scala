@@ -166,15 +166,9 @@ object ElmCodec {
     "StartsWith" -> (StartsWith(_, _)), "EndsWith" -> (EndsWith(_, _)),
     // List set operators (LANG-LIST) — binary, `operand` array of two lists.
     "Union" -> (Union(_, _)), "Intersect" -> (Intersect(_, _)), "Except" -> (Except(_, _)),
-    // Interval (Allen-relation) operators (LANG-INTERVAL) — binary, `operand` array of two.
-    // `Overlaps`/`IncludedIn` additionally carry an optional `precision` NAME and so are decoded
-    // explicitly below (LANG-INTERVAL-PRECISION), not through this arity-only table.
-    "Before" -> (Before(_, _)), "After" -> (After(_, _)),
-    "Includes" -> (Includes(_, _)),
-    "Starts" -> (Starts(_, _)), "Ends" -> (Ends(_, _)),
-    // Inclusive point-comparison siblings of Before/After (LANG-INTERVAL); precision modifier, when
-    // present, is dropped at lowering as Before/After already do.
-    "SameOrBefore" -> (SameOrBefore(_, _)), "SameOrAfter" -> (SameOrAfter(_, _)),
+    // The Allen relations and the point comparisons that carry an optional `precision` NAME (`Overlaps`,
+    // `IncludedIn`, `Before`, `After`, `SameOrBefore`, `SameOrAfter`, `Includes`, `Starts`, `Ends`) are decoded
+    // explicitly below (LANG-INTERVAL-PRECISION), not through this arity-only table, which would drop the name.
     // Boundary operators (LANG-INTERVAL) — binary, `operand` array of [value, precision].
     "LowBoundary" -> (LowBoundary(_, _)), "HighBoundary" -> (HighBoundary(_, _))
   )
@@ -250,11 +244,32 @@ object ElmCodec {
       // (LANG-INTERVAL-PRECISION). The name is a property of the COMPARISON: lowering truncates BOTH
       // operands to it, so operands at different precisions cannot tie into an UNCERTAIN null. Dropping
       // it here (as the arity-only table above would) silently reintroduces that defect.
-      case t @ ("Overlaps" | "IncludedIn") =>
+      case t @ ("Overlaps" | "IncludedIn" | "Before" | "After" | "SameOrBefore" | "SameOrAfter" | "Includes" |
+                "Starts" | "Ends") =>
         val ops = arrField(v, "operand")
         if (ops.size != 2) throw ElmLoadError(s"binary '$t' expects 2 operands, got ${ops.size}")
         val (l, r, p) = (loadExpr(ops.head), loadExpr(ops(1)), str(v, "precision"))
-        if (t == "Overlaps") Overlaps(l, r, p) else IncludedIn(l, r, p)
+        t match {
+          case "Overlaps"     => Overlaps(l, r, p)
+          case "IncludedIn"   => IncludedIn(l, r, p)
+          case "Before"       => Before(l, r, p)
+          case "After"        => After(l, r, p)
+          case "SameOrBefore" => SameOrBefore(l, r, p)
+          case "SameOrAfter"  => SameOrAfter(l, r, p)
+          case "Includes"     => Includes(l, r, p)
+          case "Starts"       => Starts(l, r, p)
+          case _              => Ends(l, r, p)
+        }
+      // LANG-INTERVAL-PRECISION: HL7 CQL 1.5.3 Reference, Interval Operators, Overlaps Before: true if the first
+      // interval starts before the second and overlaps it; Overlaps After: true if the first interval ends after the
+      // second and overlaps it. Each is that conjunction, both halves at the named precision, so a null interval
+      // gives null as each half does.
+      case t @ ("OverlapsBefore" | "OverlapsAfter") =>
+        val ops = arrField(v, "operand")
+        if (ops.size != 2) throw ElmLoadError(s"binary '$t' expects 2 operands, got ${ops.size}")
+        val (l, r, p) = (loadExpr(ops.head), loadExpr(ops(1)), str(v, "precision"))
+        val edge = if (t == "OverlapsBefore") Before(Start(l), Start(r), p) else After(End(l), End(r), p)
+        And(edge, Overlaps(l, r, p))
 
       // In: two `operand`s plus an optional `precision` NAME. `point during day of X` translates to
       // `In(point, X, Day)` (LANG-INTERVAL-PRECISION), and dropping the name (as the arity-only table above
@@ -698,6 +713,18 @@ object ElmCodec {
     case IncludedIn(left, right, precision) =>
       val o = scala.collection.mutable.LinkedHashMap[String, ujson.Value](
         "type" -> ujson.Str("IncludedIn"), "operand" -> ujson.Arr(emitExpr(left), emitExpr(right)))
+      precision.foreach(p => o("precision") = ujson.Str(p))
+      ujson.Obj.from(o)
+    case b @ (Before(_, _, _) | After(_, _, _) | SameOrBefore(_, _, _) | SameOrAfter(_, _, _) | Includes(_, _, _) |
+              Starts(_, _, _) | Ends(_, _, _)) =>
+      val precision = b match {
+        case Before(_, _, p) => p; case After(_, _, p) => p; case SameOrBefore(_, _, p) => p
+        case SameOrAfter(_, _, p) => p; case Includes(_, _, p) => p; case Starts(_, _, p) => p
+        case Ends(_, _, p) => p; case _ => None
+      }
+      val bin = b.asInstanceOf[BinaryExpr]
+      val o = scala.collection.mutable.LinkedHashMap[String, ujson.Value](
+        "type" -> ujson.Str(bin.elmType), "operand" -> ujson.Arr(emitExpr(bin.left), emitExpr(bin.right)))
       precision.foreach(p => o("precision") = ujson.Str(p))
       ujson.Obj.from(o)
 

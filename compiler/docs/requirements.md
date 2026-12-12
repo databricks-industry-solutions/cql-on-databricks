@@ -22,7 +22,7 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 | `LANG-LIST-NULL-STATE` | A list's null/empty/non-empty state is distinguished only for observing operators; every other consumer conflates null and empty. | `language-semantics.md` |
 | `LANG-AGGREGATE-FUNCTIONS` | The CQL aggregate functions (`Sum`, `Min`, `Max`, `Avg` and the rest) reduce a list per CQL: nulls ignored; null for an empty or all-null list except `Count` (0), `AllTrue` (true) and `AnyTrue` (false); CQL ordering for `Min`/`Max`; quantity units converted. | `language-semantics.md` |
 | `LANG-INTERVAL` | Precision-aware temporal comparison and full interval (Allen-relation) algebra. | `language-semantics.md` |
-| `LANG-INTERVAL-PRECISION` | An Allen relation naming a precision truncates both operands to it before comparing. | `language-semantics.md` |
+| `LANG-INTERVAL-PRECISION` | An interval relation or a point comparison naming a precision (`during day of`, `overlaps before day of`, `before day of`, `on or after day of`, `starts day of`) truncates both operands to it before comparing. | `language-semantics.md` |
 | `LANG-DATETIME-COMPONENT` | `year from` and the other component extractors return one component of a date, time or date-time, null when less precise. Not built. | `language-semantics.md` |
 | `LANG-DATETIME-OFFSET` | A reader of a define's result reads each millisecond-precision date-time in it with the evaluation request's offset, as the reference renders it, through the read each define shape publishes (`valueRead`). Stored results and define-to-define reads keep the plain value. | `language-semantics.md` |
 | `LANG-PARAM-INSTANT` | A parameter override binds at the precision its declared type calls for. | `language-semantics.md` |
