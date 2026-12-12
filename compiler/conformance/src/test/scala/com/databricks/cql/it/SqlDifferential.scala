@@ -477,6 +477,15 @@ object SqlDifferential {
     val reference = GroundTruthRunner.evaluateAcross(cqlText, lib.id, byLibrary, refEnv)
     if (dumpDir(c).isDefined)
       Timing.recordReference(timingTag, (System.nanoTime() - refT0) / 1e6)
+    // DEBUG-PLAN-DUMP: both sides' values per subject and define, so a fixture's expected answers can be read
+    // against the reference's.
+    dumpDir(c).foreach { dir =>
+      def values(m: Map[String, Map[String, ujson.Value]]): ujson.Value =
+        ujson.Obj.from(m.toSeq.sortBy(_._1).map { case (k, ds) =>
+          k -> ujson.Obj.from(names.map(n => n -> ds.getOrElse(n, ujson.Null))) })
+      writeArtifact(dir, c.library, "reference.json", ujson.write(values(reference), indent = 2))
+      writeArtifact(dir, c.library, "results.json", ujson.write(values(ours), indent = 2))
+    }
 
     // Diff over the subjects the REFERENCE could evaluate (`reference.keys` ⊆ `ours.keys`, since the
     // reference is fed `ours.keys`): a subject the reference cannot evaluate has no ground truth and is
