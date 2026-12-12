@@ -962,16 +962,47 @@ object SqlQueryLowering {
         from = retrieveMount(None, env.context.name, lib, env)))
     else None
 
+  /** LANG-QUERY-WITH: `q` with each relationship as a test in its `where`. HL7 CQL 1.5.3 Author's Guide, Queries,
+    * Relationships: `with R such that c` keeps a row when some `R` satisfies `c`, and `without` keeps it when none
+    * does, which is `exists (R where c)` and `not exists (R where c)`. The Array path, which realizes a query over a
+    * single value or a list held in a row, lowers relationships this way. */
+  private[lower] def relationshipsAsWhere(q: Query): Query = {
+    val tests = q.relationships.map { r =>
+      val related: Expr = Exists(Query(Seq(QuerySource(r.alias, r.expr)), Some(r.suchThat), None))
+      if (r.negated) Not(related) else related
+    }
+    q.copy(relationships = Nil, where = (q.where.toSeq ++ tests).reduceOption(And(_, _)))
+  }
+
+  /** LANG-QUERY-LET: `q` with each `let` substituted for its references, in dependency order. A let is a binding of a
+    * value per row (HL7 CQL 1.5.3 Author's Guide, Queries, Let), so reading its expression in place gives the same
+    * result. A nested query's own let of the same name shadows it. */
+  private[lower] def inlineLets(q: Query): Query = {
+    def subst(e: Expr, lets: Map[String, Expr]): Expr = e match {
+      case QueryLetRef(n) if lets.contains(n) => lets(n)
+      case inner: Query =>
+        val scoped = lets -- inner.lets.map(_.identifier)
+        inner.withNewChildren(inner.children.map { case c: Expr => subst(c, scoped); case c => c }).asInstanceOf[Expr]
+      case other => other.withNewChildren(other.children.map { case c: Expr => subst(c, lets); case c => c }).asInstanceOf[Expr]
+    }
+    val bound = q.lets.foldLeft(Map.empty[String, Expr]) { (m, l) => m + (l.identifier -> subst(l.expr, m)) }
+    q.copy(
+      lets          = Nil,
+      where         = q.where.map(subst(_, bound)),
+      returnExpr    = q.returnExpr.map(subst(_, bound)),
+      sort          = q.sort.map(si => si.copy(expr = si.expr.map(subst(_, bound)))),
+      aggregate     = q.aggregate.map(a => a.copy(body = subst(a.body, bound))),
+      relationships = q.relationships.map(r => r.copy(suchThat = subst(r.suchThat, bound))))
+  }
+
   /** The Cartesian combination of all sources (inner-joined on `__subject_id`), with the value[x] static
     * rewrites applied, then `where` (residual 3VL filter + value-set-membership semi-joins) and each
     * `with`/`without` (semi-/anti-join). The SQL twin of `QueryLowering.combined`, MINUS the proto-tree
     * CSE/hoist/staging machinery (SQL shares natively). */
   private[lower] def combined(q0: Query, env: SqlEvalEnv, lib: Library, typeOf: Expr => CqlType,
                               relDefs: Set[String]): Combined = {
-    // `let` on a RELATION-realized query is not yet lowered (only the Array path binds lets, [[array]]).
-    // Fail loudly rather than silently drop the bindings (CORE-NO-SILENT-MISLOWER).
-    if (q0.lets.nonEmpty)
-      throw UnsupportedNode("Query.let", "let over a relation-realized query is not yet lowered (Array-path only)")
+    // LANG-QUERY-LET: a relation frame has no per-row binding, so each `let` is inlined into the clauses that read it.
+    if (q0.lets.nonEmpty) return combined(inlineLets(q0), env, lib, typeOf, relDefs)
     val aliasTypes = (q0.sources.map(s => s.alias -> s.expr) ++ q0.relationships.map(r => r.alias -> r.expr))
       .flatMap { case (a, e) => aliasResourceType(e, typeOf).map(a -> _) }.toMap
     // Navigation on a HETEROGENEOUS-resource union alias (an inline union, or a relation define typed
