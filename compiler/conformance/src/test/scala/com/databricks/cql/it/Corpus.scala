@@ -340,6 +340,8 @@ object Corpus {
     fhir("FhirFluentOverloads", withTerminology = false, "FhirFluentOverloads: fluent overloads by operand type, one calling another of the same name and arity, resolve by signature diff clean (LANG-FUNCTION)"),
     fhir("FhirLetInAggregate", withTerminology = false, "FhirLetInAggregate: a let in a query over a retrieve inside an aggregate diff clean (LANG-QUERY-LET)"),
     fhir("FhirSingleValueSource", withTerminology = false, "FhirSingleValueSource: a query over First or Last of a retrieve, with and without a relationship, diff clean (LANG-QUERY)"),
+    fhir("FhirNestedOuterAlias", withTerminology = false, "FhirNestedOuterAlias: an outer alias read two query levels down diff clean (LANG-QUERY)"),
+    fhir("FhirInAtPrecisionFunction", withTerminology = false, "FhirInAtPrecisionFunction: a point during day of an interval a function returns diff clean (LANG-INTERVAL-PRECISION)"),
     fhir("FhirTemporalDynamic", withTerminology = false, "FhirTemporalDynamic: TWO runtime operands (Condition.recordedDate during Encounter.period) — precision-aware comparison with no static bound diffs clean vs the Java reference (LANG-INTERVAL)"),
     // --- QICore (`data/qicore/`) ---
     qicore("FhirProfileOnlyRetrieve", "FhirProfileOnlyRetrieve: a profile-only retrieve keeps the resources that claim the profile or claim none, and drops one that claims only another (LANG-RETRIEVE-PROFILE)"),

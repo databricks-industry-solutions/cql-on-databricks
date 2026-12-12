@@ -101,7 +101,10 @@ final class Pipeline(config: Config) {
     val bound = ParameterResolver.normalize(inlined)
     // Resolve code/concept promotions to literal ConceptValues (LANG-TERMINOLOGY) after inlining, so
     // codes inside inlined fluent-function bodies (a status check, an onset interval) are resolved too.
-    val concepts = ConceptResolver.normalize(bound)
+    val concepts0 = ConceptResolver.normalize(bound)
+    // Decide each `In` that names a precision by its container's type (LANG-INTERVAL-PRECISION), after inlining so a
+    // function's interval result is in place.
+    val concepts = PrecisionInResolver.normalize(concepts0)
     // Eliminate CORRELATED scalar-source let-queries (LANG-QUERY): `(e) a return body` over a singular
     // source that references an enclosing alias is `body[a := e]`. Runs after inlining so a fluent
     // function's let-query (an onset-interval helper's `(end of …abatementSpan()) abatementDate return …`)

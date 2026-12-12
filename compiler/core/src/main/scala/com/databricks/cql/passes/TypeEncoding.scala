@@ -113,7 +113,7 @@ object TypeEncoding {
       case _: And | _: Or | _: Xor | _: Implies | _: Not                  => BooleanType
       case _: Equal | _: NotEqual | _: Equivalent                         => BooleanType
       case _: Less | _: Greater | _: LessOrEqual | _: GreaterOrEqual      => BooleanType
-      case _: IsNull | _: Exists | _: In | _: InValueSet | _: Is          => BooleanType
+      case _: IsNull | _: Exists | _: In | _: InAtPrecision | _: InValueSet | _: Is => BooleanType
       case _: IsTrue | _: IsFalse                                         => BooleanType
       // Interval (Allen-relation) operators are boolean-valued (LANG-INTERVAL).
       case _: Before | _: After | _: Overlaps                             => BooleanType

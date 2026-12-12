@@ -274,9 +274,8 @@ object ElmCodec {
       // In: two `operand`s plus an optional `precision` NAME. `point during day of X` translates to
       // `In(point, X, Day)` (LANG-INTERVAL-PRECISION), and dropping the name (as the arity-only table above
       // would) compares at full precision, so a day-precision point on the interval's first day reads as
-      // uncertain. A point in an interval at a precision is that point's unit interval included in it at the
-      // precision (CQL spec, Interval Operators: In), so it loads as `IncludedIn`, with a null point kept null.
-      // `In` with a precision over a list is not modeled: fail loudly rather than drop the precision.
+      // uncertain. With a precision it loads as `InAtPrecision`, and Normalize, which types the container, makes it
+      // the point's unit interval included in the interval at the precision (CQL spec, Interval Operators: In).
       case "In" =>
         val ops = arrField(v, "operand")
         if (ops.size != 2) throw ElmLoadError(s"binary 'In' expects 2 operands, got ${ops.size}")
@@ -552,18 +551,19 @@ object ElmCodec {
   }
 
   /** `element in container`, from ELM `In(element, container)` or `Contains(container, element)`. With a
-    * precision over an interval, the point's unit interval included in it at that precision, a null point kept
-    * null (CQL spec, Interval Operators: In). A precision over a list is not modeled and fails loudly. */
+    * precision, an [[InAtPrecision]] that keeps whether the ELM types the container as an interval
+    * (LANG-INTERVAL-PRECISION); [[com.databricks.cql.passes.PrecisionInResolver]] decides it. */
   private def loadIn(element: ujson.Value, container: ujson.Value, precision: Option[String]): Expr = {
     val (l, r) = (loadExpr(element), loadExpr(container))
     precision match {
       case None => In(l, r)
-      // An interval container: typed by its ELM result type, or an `Interval` selector, which carries none.
-      case Some(p) if field(container, "resultTypeSpecifier").flatMap(t => str(t, "type")).contains("IntervalTypeSpecifier") ||
-          str(container, "type").contains("Interval") =>
-        If(IsNull(l), NullExpr(), IncludedIn(IntervalExpr(Some(l), Some(l), lowClosed = true, highClosed = true), r, Some(p)))
+      // The ELM types an interval container by its result type, or it is an `Interval` selector, which carries none.
+      // Where it gives no type (a FHIRHelpers or user function call), Normalize types the container itself.
       case Some(p) =>
-        throw ElmLoadError(s"'In' with precision '$p' over a non-interval operand is not modeled")
+        val typedInterval =
+          field(container, "resultTypeSpecifier").flatMap(t => str(t, "type")).contains("IntervalTypeSpecifier") ||
+            str(container, "type").contains("Interval")
+        InAtPrecision(l, r, p, typedInterval)
     }
   }
 
@@ -716,6 +716,14 @@ object ElmCodec {
       precision.foreach(p => o("precision") = ujson.Str(p))
       ujson.Obj.from(o)
     case b @ (Before(_, _, _) | After(_, _, _) | SameOrBefore(_, _, _) | SameOrAfter(_, _, _) | Includes(_, _, _) |
+    // LANG-INTERVAL-PRECISION: emitted as the ELM `In` it loaded from; an interval the ELM typed keeps that type, so a
+    // reload decides alike.
+    case InAtPrecision(element, container, precision, typedInterval) =>
+      val c = emitExpr(container)
+      if (typedInterval && !str(c, "type").contains("Interval"))
+        c.obj("resultTypeSpecifier") = ujson.Obj("type" -> ujson.Str("IntervalTypeSpecifier"))
+      ujson.Obj("type" -> ujson.Str("In"), "operand" -> ujson.Arr(emitExpr(element), c),
+        "precision" -> ujson.Str(precision))
               Starts(_, _, _) | Ends(_, _, _)) =>
       val precision = b match {
         case Before(_, _, p) => p; case After(_, _, p) => p; case SameOrBefore(_, _, p) => p

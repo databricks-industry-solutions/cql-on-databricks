@@ -529,6 +529,15 @@ final case class In(element: Expr, list: Expr) extends BinaryExpr {
 final case class Distinct(operand: Expr) extends UnaryExpr {
   val elmType = "Distinct"; protected def rebuild(o: Expr) = Distinct(o)
 }
+/** ELM `In` (or `Contains`) with a named `precision` (LANG-INTERVAL-PRECISION), as loaded, before its container's type
+  * decides what it means. `containerIsInterval` is true when the ELM itself types the container as an interval. The
+  * Normalize step [[com.databricks.cql.passes.PrecisionInResolver]] rewrites it over an interval container and fails
+  * loudly over any other, so no lowering reads it. */
+final case class InAtPrecision(element: Expr, container: Expr, precision: String, containerIsInterval: Boolean)
+    extends BinaryExpr {
+  val elmType = "In"; def left = element; def right = container
+  protected def rebuild(l: Expr, r: Expr) = InAtPrecision(l, r, precision, containerIsInterval)
+}
 
 /** ELM `Flatten` (LANG-LIST; CQL Reference, List Operators, Flatten): a list of lists becomes one list of their
   * elements, in order; null when the argument is null. `elementType` is the element type name the ELM result type
