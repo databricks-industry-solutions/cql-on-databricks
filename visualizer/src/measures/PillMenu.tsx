@@ -1,32 +1,24 @@
 // APP-PILL-MENU / APP-STABLE-LAYOUT / APP-EXECUTION-PILL — the reusable SELECTOR PILL: a
-// compact toolbar control for the execution states (Data Source · Compute · Updates).
-// Its trigger is a status DOT and a caret, and it opens a popover. Open-state is a straight accent bar,
-// never a ring (cql-databricks-no-curved-accent-rings).
+// compact toolbar control that opens a popover. Its trigger is an optional LABEL and a caret.
+// Open-state is a straight accent bar, never a ring (cql-databricks-no-curved-accent-rings).
 //
-// THE TRIGGER CARRIES NO VALUE (APP-EXECUTION-PILL). A `● <data source> · <warehouse> ▾` label would be
-// long and reflow the toolbar. The values are in the tooltip and in the popover's rows.
+// THE LABEL IS THE CONSUMER'S. A label that changes must keep a fixed width, so nothing it says can
+// reflow the toolbar (APP-STABLE-LAYOUT). The pill does not size it.
 //
 // THE POPOVER IS ONE SHORT MENU OF ITEMS, no section headings. An item is one of:
 //   • SUBMENU — one row: its label as an eyebrow above the current value, then `›`; its options open
-//               beside the popover. For a choice set once (data source, warehouse).
+//               beside the popover. For a choice set once (environment, warehouse).
 //   • CHECK   — one checkable item (`Automatic`) in the shared row language: checked takes the accent
 //               wash and the tick every selected row takes; unchecked is a plain row. No form controls
 //               (no box, no dot), and no second item for the off state (Manual).
-//   • ACTIONS — verbs that act on the items above them (Refresh), after a separator. Drawn as BUTTONS,
-//               not rows: a verb that looks like a choice was read as one. The blurb is the
-//               button's tooltip, so the popover stays narrow.
-// Picking closes the pill: everything in here is a decision.
-//
-// DRAWN AS BUTTONS, NOT ROWS (items are: submenu — one row with its label as eyebrow, options open
-// beside; check — one checkable item in the shared row language; actions — verbs that act on the items
-// above them after a separator, drawn as buttons not rows because a verb that looks like a choice reads
-// as one).
+// Picking closes the pill: everything in here is a decision. Verbs (Refresh) are not in the popover:
+// the consumer draws them beside the trigger, so acting never costs opening a menu.
 
 import type React from "react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Check } from "../icons.tsx";
 
-/** Semantic status of a pill option / the trigger dot, driving its color (and the running pulse). */
+/** Semantic status of a pill option, driving its dot's color. */
 export type PillStatus = "none" | "info" | "live";
 
 export interface PillOption {
@@ -57,49 +49,25 @@ export interface PillCheckSection {
   onChange: (checked: boolean) => void;
 }
 
-/** One verb in an ACTIONS group. */
-export interface PillAction {
-  id: string;
-  label: string;
-  blurb?: string;
-  disabled?: boolean;
-  onPick: () => void;
-}
-
-/** ACTIONS — verbs that act on the items above them. `label` names the group for assistive tech. */
-export interface PillActionSection {
-  kind: "actions";
-  label: string;
-  actions: PillAction[];
-}
-
-export type PillSection = PillSubmenuSection | PillCheckSection | PillActionSection;
+export type PillSection = PillSubmenuSection | PillCheckSection;
 
 export function PillMenu({
-  status, running = false, progress = null, ariaLabel, title, sections, stageBadge,
+  label, running = false, progress = null, ariaLabel, title, sections,
 }: {
-  /** The trigger dot's status color. */
-  status: PillStatus;
-  /** True while a live/async selection is computing. Exposed as `data-running` on the trigger — state
-   *  on the DOM, not motion: the dot does not pulse (a permanent animation in the toolbar corner of
-   *  a reading surface), and progress is reported by the stage badge at the head of the popover. */
+  /** What the trigger shows before its caret. Drawn hidden from assistive tech: the trigger's name is
+   *  `ariaLabel`, and a consumer that reports state through the label announces it elsewhere. */
+  label?: ReactNode;
+  /** True while a run is computing. Exposed as `data-running` on the trigger: state on the DOM, not
+   *  motion. */
   running?: boolean;
   /** APP-COMPUTE-ACTIVITY — how far the running work has got, 0–1, or null when there is no figure.
-   *
-   *  Drawn as a HAIRLINE along the collapsed trigger's bottom edge, so the pill reports progress without
-   *  being opened. The stage badge is inside the popover, which means the one control that says a run is
-   *  happening cannot say how far along it is until you click it — and the answer to "is it worth
-   *  waiting?" should not itself cost an interaction. Same material as the badge's bar (`--fun-3` over a
-   *  hairline track) so the collapsed and expanded readings are one idiom at two sizes, and a fill rather
-   *  than an animation for the same reason the dot does not pulse. */
+   *  Drawn as a HAIRLINE along the trigger's bottom edge, so the pill reports progress without being
+   *  opened. A fill rather than an animation: a permanent motion in the corner of a reading surface
+   *  pulls the eye off the document. */
   progress?: number | null;
   ariaLabel: string;
   title?: string;
   sections: PillSection[];
-  /** Stage badge, at the head of the popover: the run status (APP-UPDATE-MODE). LEFT-ALIGNED: the badge
-   *  is the head, and the head of a popover starts where every row below it starts — a chip alone against the
-   *  right edge reads as an afterthought pinned to the corner rather than the first thing stated. */
-  stageBadge?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   // One submenu open at a time; closing the pill closes it.
@@ -117,32 +85,22 @@ export function PillMenu({
 
   return (
     <div className={"mw-selpill" + (open ? " open" : "")} ref={ref}>
-      {/* `aria-haspopup="true"`, not "listbox": the popover holds submenus, a checkable item and actions,
-          so it is a menu of controls rather than one list of options. */}
+      {/* `aria-haspopup="true"`, not "listbox": the popover holds submenus and a checkable item, so it is
+          a menu of controls rather than one list of options. */}
       {/* The hairline is painted from `--run-pct`, set only while running and only when there is a
           figure to state — an unset property leaves the track empty rather than claiming 0% progress,
           which is a different assertion (`SPEC-METRIC`: absence is stated, never rendered as a zero). */}
-      <button className="mw-selpill-trigger" data-status={status} data-running={running || undefined}
+      <button className="mw-selpill-trigger" data-running={running || undefined}
         style={running && progress != null
           ? { "--run-pct": `${Math.round(progress * 100)}%` } as React.CSSProperties : undefined}
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="true" aria-expanded={open} aria-label={ariaLabel} title={title ?? ariaLabel}>
-        <Dot status={status} />
+        {label != null && <span className="lbl" aria-hidden="true">{label}</span>}
         <span className="caret" aria-hidden="true"><ChevronDown size={14} /></span>
       </button>
       {open && (
         <div className="mw-selpill-list" aria-label={ariaLabel}>
-          {stageBadge && <div className="mw-selpill-info" role="status">{stageBadge}</div>}
-          {sections.map((s) => s.kind === "actions" ? (
-            <div key={s.label} className="mw-selpill-sec mw-selpill-actions" role="group" aria-label={s.label}>
-              {s.actions.map((a) => (
-                <button key={a.id} className="mw-selpill-action" title={a.blurb}
-                  disabled={a.disabled} onClick={() => { setOpen(false); a.onPick(); }}>
-                  {a.label}
-                </button>
-              ))}
-            </div>
-          ) : s.kind === "check" ? (
+          {sections.map((s) => s.kind === "check" ? (
             <button key={s.label} className={"mw-selpill-row mw-selpill-check" + (s.checked ? " on" : "")}
               role="menuitemcheckbox" aria-checked={s.checked}
               onClick={() => { s.onChange(!s.checked); setOpen(false); }}>
