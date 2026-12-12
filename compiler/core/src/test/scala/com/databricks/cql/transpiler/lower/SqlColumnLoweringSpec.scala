@@ -66,7 +66,7 @@ class SqlColumnLoweringSpec extends AnyFunSuite {
 
   test("arithmetic guards division by zero to null (LANG-RUNTIME-COND)") {
     assert(sql(Divide(lit("Integer", "22"), lit("Integer", "7"))) ==
-      "CASE WHEN (7 = 0) THEN NULL ELSE round((22 / 7), 8) END")
+      "CASE WHEN (7 = 0) THEN NULL ELSE round((CAST(22 AS DECIMAL(28,8)) / CAST(7 AS DECIMAL(28,8))), 8) END")
   }
 
   test("precision-aware temporal comparison compares to the lesser precision") {

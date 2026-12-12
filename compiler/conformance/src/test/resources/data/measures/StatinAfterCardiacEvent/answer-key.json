@@ -187,5 +187,44 @@
       "denominator-exception": 0,
       "why": "Referred to palliative care in August: excluded."
     }
-  }
+  },
+  "deviations": [
+    {
+      "define": "Statin Proportion Of Days Covered",
+      "subjects": [
+        "sac-04"
+      ],
+      "reason": "the quotient is rounded to 8 places; CQF 4.8.0 floors it; the CQL spec names no rounding mode (Divide)"
+    },
+    {
+      "define": "Follow Up Window",
+      "subjects": [
+        "sac-06",
+        "sac-07",
+        "sac-11",
+        "sac-16"
+      ],
+      "reason": "no index event, so the window's closed low is null; it is returned as null, not the minimum Date (LANG-INTERVAL)"
+    },
+    {
+      "define": "Statin Proportion Of Days Covered",
+      "subjects": [
+        "sac-06",
+        "sac-07",
+        "sac-11",
+        "sac-16"
+      ],
+      "reason": "days between a null window start and its end is null, where the reference counts from the minimum Date (LANG-INTERVAL)"
+    },
+    {
+      "define": "Adherent To Statin",
+      "subjects": [
+        "sac-06",
+        "sac-07",
+        "sac-11",
+        "sac-16"
+      ],
+      "reason": "follows from the null proportion of days covered: the comparison is null, where the reference answers false (LANG-INTERVAL)"
+    }
+  ]
 }

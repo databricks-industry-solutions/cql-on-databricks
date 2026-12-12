@@ -228,10 +228,20 @@ object CqlOps {
   // -------------------------------------------------------------------- interval construction (ToInterval)
 
   /** `cql_to_interval(start, end)` — `FHIRHelpers.ToInterval` over a FHIR Period: normalize each endpoint
-    * to millisecond width (`fhirTemporal`, i.e. cap at 23 chars) into a `{low, high}` struct. Always a
-    * non-null struct (null endpoints become null FIELDS), matching the native `named_struct`. */
+    * to millisecond width (`fhirMs`: the date or date-time prefix, offset dropped) into a `{low, high}` struct.
+    * Always a non-null struct (null endpoints become null FIELDS), matching the native `named_struct`. */
   def toInterval(start: String, end: String): CqlInterval = CqlInterval(fhirMs(start), fhirMs(end))
-  private def fhirMs(s: String): String = if (s == null || s.length <= 23) s else s.substring(0, 23)
+
+  /** The date or date-time prefix of a FHIR dateTime, its fraction made exactly three digits (`.5` is `.500`); the
+    * same rule as the native `SqlColumnLowering.fhirTemporal`, so the two paths agree (EXEC-SELFDIFF). No match gives
+    * the empty string, as `regexp_extract` does. */
+  private val FhirDateTimePrefix = "^[0-9]{4}(-[0-9]{2}(-[0-9]{2}(T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?)?)?)?".r
+  private def fhirMs(s: String): String =
+    if (s == null) s
+    else {
+      val p = FhirDateTimePrefix.findPrefixOf(s).getOrElse("")
+      if (p.length > 19) p.padTo(23, '0').take(23) else p
+    }
 
   // -------------------------------------------------------------------- quantity conversion (ConvertQuantity)
 

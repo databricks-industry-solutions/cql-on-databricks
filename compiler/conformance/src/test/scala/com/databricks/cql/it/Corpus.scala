@@ -231,9 +231,29 @@ object Corpus {
     scalar("QueryClauses", "QueryClauses: list set-ops + sort/distinct/aggregate diff clean (LANG-QUERY/LANG-LIST)"),
     scalar("MultiSource", "MultiSource: multi-source Cartesian queries + tuple encoding diff clean (LANG-QUERY-MULTISOURCE)"),
     // Operators the larger example measures use.
+    scalar("IntervalNullBound", "IntervalNullBound: start and end of an interval with a null bound, and comparisons with them, diff clean (LANG-INTERVAL)",
+      // CONF-REF-DEVIATION: the CQL Reference makes a closed null bound the point type's minimum or maximum value,
+      // and the reference returns it; the compiler returns null (compiler/docs/known-limitations.md).
+      Seq("StartOfOpenEndedDates", "EndOfOpenEndedIntegers", "DaysFromUnboundedStart").map(d =>
+        Differential.ValueFor(d, SystemColumns.UnfilteredSubject,
+          "a closed null bound is returned as null, not the point type's minimum or maximum (LANG-INTERVAL)"))),
+    scalar("DecimalDivision", "DecimalDivision: decimal division to eight places diff clean (LANG-3VL)",
+      // CONF-REF-DEVIATION: the compiler rounds a quotient to 8 places; the reference floors. The CQL spec names no
+      // rounding mode (Arithmetic Operators, Divide), so the 8th place can differ by 1.
+      Seq("TwoThirds", "IntegersDivided", "DecimalsDivided").map(d =>
+        Differential.ValueFor(d, SystemColumns.UnfilteredSubject,
+          "the quotient is rounded to 8 places; CQF 4.8.0 floors it; the CQL spec names no rounding mode (Divide)"))),
+    scalar("SingleValueQuery", "SingleValueQuery: a query over a single value returns one value of its return type diff clean (LANG-QUERY)"),
+    scalar("QuantitySelectorUnit", "QuantitySelectorUnit: date-time arithmetic with a selector-built quantity of a literal unit inside a query diff clean (LANG-QUANTITY)"),
+    scalar("IntervalIntersect", "IntervalIntersect: the overlap of two intervals, null when apart or null, diff clean (LANG-INTERVAL)"),
     scalar("StringConcatenate", "StringConcatenate: `+` and `&` on strings, null operands included, diff clean (LANG-STRING)"),
     scalar("DurationBetween", "DurationBetween: whole-unit duration between dates and date-times, and of an interval, diff clean (LANG-INTERVAL)"),
-    scalar("Collapse", "Collapse: overlapping and meeting intervals merge, nulls dropped, diff clean (LANG-INTERVAL)"),
+    scalar("Collapse", "Collapse: overlapping and meeting intervals merge, nulls dropped, diff clean (LANG-INTERVAL)",
+      // CONF-REF-DEVIATION: the reference returns a closed null bound as the point type's minimum or maximum value;
+      // the compiler keeps the null bound (compiler/docs/known-limitations.md).
+      Seq("CollapseUnboundedHigh", "CollapseUnboundedLow").map(d =>
+        Differential.ValueFor(d, SystemColumns.UnfilteredSubject,
+          "a merged interval keeps its null bound, not the point type's minimum or maximum (LANG-INTERVAL)"))),
     scalar("Flatten", "Flatten: a list of lists becomes one list in order diff clean (LANG-LIST)"),
     scalar("IntervalContainsPoint", "IntervalContainsPoint: an interval contains or includes a point, open ends and null honored, diff clean (LANG-INTERVAL)"),
     scalar("FunctionOverloads", "FunctionOverloads: a call resolves to the overload whose operand types match diff clean (LANG-FUNCTION)"),
@@ -300,6 +320,9 @@ object Corpus {
     fhir("FhirFluentSingletonQuery", withTerminology = false, "FhirFluentSingletonQuery: a fluent function whose SINGLETON-resource param body is a QUERY, called on an outer query alias — the inner query's source is an AliasRef to the outer singleton alias; combined's scope-aware `typeOf` augmentation types it as a singleton source (not a list `transform`), a medication-request period helper's shape (LANG-CHOICE-MODEL)"),
     fhir("FhirCorrelatedScalarQuery", withTerminology = false, "FhirCorrelatedScalarQuery: a query correlated with an outer alias, used as one value through First or Count, over a define or a retrieve, diff clean (LANG-QUERY)"),
     fhir("FhirQueryOverCorrelatedQuery", withTerminology = false, "FhirQueryOverCorrelatedQuery: a query whose source is a query correlated with an outer alias diff clean (LANG-QUERY)"),
+    fhir("FhirValueSetInCorrelatedValue", withTerminology = true, "FhirValueSetInCorrelatedValue: a value-set membership inside a correlated query used as one value diff clean (LANG-TERMINOLOGY/EMIT-SQL-CORRELATED-ARRAY)"),
+    fhir("FhirDateTimeOffsetNoMillis", withTerminology = false, "FhirDateTimeOffsetNoMillis: a FHIR dateTime with an offset and no milliseconds reads at its own precision, diff clean (LANG-INTERVAL)"),
+    fhir("FhirSortKeyThis", withTerminology = false, "FhirSortKeyThis: a sort key that calls a fluent function on $this, and a sort by $this, diff clean (LANG-QUERY-SORT)"),
     fhir("FhirSortKeyReadsPatient", withTerminology = false, "FhirSortKeyReadsPatient: a sort key that reads the Patient diff clean (LANG-QUERY-SORT)"),
     fhir("FhirDeepNavigation", withTerminology = false, "FhirDeepNavigation: navigation the old depth cap dropped — a value in an extension nested inside a resource extension, a dose bound five levels down, and a read through the Identifier.assigner cut (DATA-MODEL-SCHEMA/DATA-MODEL-CUTS)"),
     fhir("FhirNestedChoiceValue", withTerminology = false, "FhirNestedChoiceValue: a value[x] choice reached through a `let`/nav CHAIN (`comp.value as Quantity` where `comp` = `singleton from R.component`) has no alias root — rewriteNestedChoiceValueX resolves the base type via the query scope and dispatches to the `valueQuantity` slot; the nested-value[x] shape of a medication-request period helper (LANG-CHOICE-MODEL)"),
@@ -310,6 +333,13 @@ object Corpus {
     // --- QICore (`data/qicore/`) ---
     qicore("FhirProfileOnlyRetrieve", "FhirProfileOnlyRetrieve: a profile-only retrieve keeps the resources that claim the profile or claim none, and drops one that claims only another (LANG-RETRIEVE-PROFILE)"),
     qicore("FhirNegationRationale", "FhirNegationRationale: a procedure not done, with a reason in a value set and a QI-Core recorded time in the period (LANG-RETRIEVE-PROFILE/LANG-TERMINOLOGY)"),
+    qicore("FhirChoiceArgument", "FhirChoiceArgument: a FHIR choice element passed to a function whose parameter is a choice diff clean (LANG-CHOICE)"),
+    qicore("FhirPeriodOpenBound", "FhirPeriodOpenBound: start of, end of and point comparisons on a Period with only an end, only a start, or none diff clean (LANG-INTERVAL)",
+      // CONF-REF-DEVIATION: the end of a Period with no end is a closed null high, the maximum DateTime by the CQL
+      // Reference, which the reference returns; the compiler returns null (compiler/docs/known-limitations.md).
+      deviations = Seq(Differential.ValueFor("Only Start End", "pb1",
+        "a closed null bound is returned as null, not the maximum DateTime (LANG-INTERVAL)"))),
+    qicore("FhirNestedChoiceDose", "FhirNestedChoiceDose: a dose[x] choice read through lets and cast to each of its types diff clean (LANG-CHOICE-MODEL)"),
     qicore("FhirDayPrecisionDuring", "FhirDayPrecisionDuring: `during day of` admits a visit (and a visit's start, a point) on a boundary day outside the window's time of day; plain `during` does not (LANG-INTERVAL-PRECISION)"),
     qicore("FhirChoiceValueOffDefine", "FhirChoiceValueOffDefine: `is T`, `is null` and `as T` on the value[x] of a define holding one resource dispatch to the typed slots; an absent value is a null quantity (LANG-CHOICE-MODEL)",
       // CONF-REF-DEVIATION: v4's and q3's results have no value. The CQL spec says `null is T` is false ("the
@@ -375,6 +405,11 @@ object Corpus {
     val resourceTypes = Option(dir.listFiles((_, n) => n.endsWith(".ndjson"))).getOrElse(Array.empty[File])
       .map(_.getName.stripSuffix(".ndjson")).sorted.toSeq
     val patients = key("patients").obj.size
+    // CONF-REF-DEVIATION: a known, intended difference from the reference, one `(define, subject)` pair each, with
+    // its reason. As narrow as a fixture's declaration, and failing when it no longer fires.
+    val deviations = key.obj.get("deviations").map(_.arr.toSeq).getOrElse(Nil).flatMap { d =>
+      d("subjects").arr.map(subject => Differential.ValueFor(d("define").str, subject.str, d("reason").str))
+    }
     MeasureDef(library,
       version = key("version").str,
       deps = includeClosure(library),
@@ -383,7 +418,8 @@ object Corpus {
       populations = populations,
       measurementPeriod = key("measurementPeriod").str,
       label = s"$library: ${populations.map(_._1).mkString(", ")} over $patients synthetic patients (CONF-GATE-MEASURE)",
-      extraRoots = supplemental)
+      extraRoots = supplemental,
+      deviations = deviations)
   }
 
   /** The CQL of every library `library` includes, transitively: the sources the reference is given so its

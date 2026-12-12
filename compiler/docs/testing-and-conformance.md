@@ -27,7 +27,8 @@ The measure gates discover the measures; none is listed in code (`CONF-MEASURE-D
 directory `src/test/resources/data/measures/<library>/` holding one `<Type>.ndjson` per FHIR resource type
 and an `answer-key.json`. The answer key names the library, its version, its measurement period and its
 populations (population define to population code), and gives, per patient, the value of each population
-define and the reason. The CQL lives under `src/test/resources/cql/measures/`, and the include closure is
+define and the reason. An optional `deviations` list declares the measure's differences from the reference, each a
+define, its subjects and the reason (`CONF-REF-DEVIATION`). The CQL lives under `src/test/resources/cql/measures/`, and the include closure is
 read from the translated ELM. Adding a measure is adding its CQL and that directory.
 
 The measures are written for this repository, with synthetic test patients. Their CQL is a copy of the example
@@ -101,7 +102,7 @@ and move it into the golden directory by hand.
 ## Declared deviations — `CONF-REF-DEVIATION`
 
 The reference is the oracle. A difference from it is allowed only when declared on the fixture with a
-reason (`Differential.Case.deviations`). Examples:
+reason (`Differential.Case.deviations`). A measure declares its own in its `answer-key.json`. Examples:
 
 - String equivalence normalizes whitespace, as the spec says. CQF 4.8.0 does not
   ([language-semantics.md](language-semantics.md) section 1.1).

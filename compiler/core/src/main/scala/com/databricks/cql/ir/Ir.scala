@@ -751,11 +751,14 @@ final case class Property(source: Option[Expr], scope: Option[String], path: Str
 // Terminology membership (LANG-TERMINOLOGY) — lowered to a broadcast semi-join later.
 // ---------------------------------------------------------------------------
 
-final case class InValueSet(code: Expr, valueset: Expr) extends Expr {
+/** ELM `InValueSet`, or `AnyInValueSet` when `anyOf` (LANG-TERMINOLOGY; CQL Reference, Terminology Operators, In
+  * (Codes)): `code` is in the value set; with `anyOf`, `code` is a LIST of concepts and the test is whether any of
+  * them is. The flag keeps what the ELM states, so a lowering never has to infer the list from a type. */
+final case class InValueSet(code: Expr, valueset: Expr, anyOf: Boolean = false) extends Expr {
   val elmType = "InValueSet"
   def children: Seq[IrNode] = Seq(code, valueset)
   def withNewChildren(n: Seq[IrNode]): IrNode =
-    InValueSet(Expr.coerce(n(0)), Expr.coerce(n(1)))
+    InValueSet(Expr.coerce(n(0)), Expr.coerce(n(1)), anyOf)
 }
 
 // ---------------------------------------------------------------------------

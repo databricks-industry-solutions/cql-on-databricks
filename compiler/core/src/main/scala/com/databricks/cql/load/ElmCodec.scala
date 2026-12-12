@@ -389,10 +389,12 @@ object ElmCodec {
           // CQL `return` defaults to DISTINCT (ELM ReturnClause.distinct defaults true when omitted);
           // `return all` sets it false. (Verified by the property gate — a plain return dedups.)
           returnDistinct = ret.exists(r => boolField(r, "distinct", default = true)),
-          // sort `by` items: ByDirection (element), ByColumn (a `path` field), ByExpression (a key).
+          // sort `by` items: ByDirection (element), ByColumn (a `path` field), ByExpression (a key). A ByColumn on
+          // `$this` is the element itself (LANG-QUERY-SORT; CQL Author's Guide, Queries, Sorting), so it loads as a
+          // sort by the element.
           sort = field(v, "sort").map(s => arrField(s, "by").map(b =>
             SortItem(str(b, "direction").getOrElse("asc"),
-              field(b, "expression").map(loadExpr), str(b, "path")))).getOrElse(Nil),
+              field(b, "expression").map(loadExpr), str(b, "path").filterNot(_ == "$this")))).getOrElse(Nil),
           aggregate = field(v, "aggregate").map(a => AggregateClause(
             identifier = str(a, "identifier").getOrElse("$this"),
             starting = field(a, "starting").map(loadExpr).getOrElse(NullExpr()),
@@ -520,7 +522,7 @@ object ElmCodec {
         val codes = field(v, "codes").getOrElse(ujson.Null)
         val srcs  = arrField(codes, "source")
         if (str(codes, "type").contains("Query") && srcs.size == 1 && field(codes, "where").isEmpty)
-          InValueSet(field(srcs.head, "expression").map(loadExpr).getOrElse(NullExpr()), vs)
+          InValueSet(field(srcs.head, "expression").map(loadExpr).getOrElse(NullExpr()), vs, anyOf = true)
         else UnknownExpr("AnyInValueSet", ujson.write(v))
 
       case "Retrieve" =>
@@ -541,7 +543,9 @@ object ElmCodec {
     val (l, r) = (loadExpr(element), loadExpr(container))
     precision match {
       case None => In(l, r)
-      case Some(p) if field(container, "resultTypeSpecifier").flatMap(t => str(t, "type")).contains("IntervalTypeSpecifier") =>
+      // An interval container: typed by its ELM result type, or an `Interval` selector, which carries none.
+      case Some(p) if field(container, "resultTypeSpecifier").flatMap(t => str(t, "type")).contains("IntervalTypeSpecifier") ||
+          str(container, "type").contains("Interval") =>
         If(IsNull(l), NullExpr(), IncludedIn(IntervalExpr(Some(l), Some(l), lowClosed = true, highClosed = true), r, Some(p)))
       case Some(p) =>
         throw ElmLoadError(s"'In' with precision '$p' over a non-interval operand is not modeled")
@@ -880,7 +884,11 @@ object ElmCodec {
       source.foreach(s => o("source") = emitExpr(s))
       ujson.Obj.from(o)
 
-    case InValueSet(code, valueset) =>
+    case InValueSet(codes, valueset, true) =>
+      ujson.Obj("type" -> ujson.Str("AnyInValueSet"), "valuesetExpression" -> emitExpr(valueset),
+        "codes" -> ujson.Obj("type" -> ujson.Str("Query"),
+          "source" -> ujson.Arr(ujson.Obj("alias" -> ujson.Str("$this"), "expression" -> emitExpr(codes)))))
+    case InValueSet(code, valueset, false) =>
       ujson.Obj("type" -> ujson.Str("InValueSet"), "code" -> emitExpr(code), "valueset" -> emitExpr(valueset))
 
     case Retrieve(dataType, templateId, codeProperty, codes, dateProperty, dateRange, datePointConverter, _) =>

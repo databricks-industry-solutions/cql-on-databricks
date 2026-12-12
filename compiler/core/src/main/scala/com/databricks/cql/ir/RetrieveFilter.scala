@@ -23,7 +23,7 @@ object RetrieveFilter {
     * test (it then stays a residual predicate). Accepts both the pre-bind `scope` form
     * (`Property(scope = a, …)`) and the post-bind `AliasRef` form. */
   def membership(e: Expr): Option[(String, String, ValueSetRef)] = e match {
-    case InValueSet(code, vs: ValueSetRef) => codeAliasPath(code).map { case (a, p) => (a, p, vs) }
+    case InValueSet(code, vs: ValueSetRef, _) => codeAliasPath(code).map { case (a, p) => (a, p, vs) }
     case _                                 => None
   }
 

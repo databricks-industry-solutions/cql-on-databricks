@@ -2,7 +2,8 @@ library Collapse version '1.0.0'
 
 // `collapse` (LANG-INTERVAL). HL7 CQL 1.5.3 Reference, Interval Operators, Collapse: merges the intervals of a list
 // that overlap or meet into one, in order of their starts; null elements are dropped. A null bound of a closed
-// interval is the point type's minimum or maximum value, which the Java CQF reference returns in its place.
+// interval is the point type's minimum or maximum value, which the Java CQF reference returns in its place. The
+// compiler returns the null bound (compiler/docs/known-limitations.md).
 
 define "CollapseOverlapping": collapse { Interval[1, 5], Interval[3, 8], Interval[10, 12] }          // {[1, 8], [10, 12]}
 define "CollapseMeeting": collapse { Interval[@2026-01-01, @2026-01-10], Interval[@2026-01-11, @2026-01-20] }

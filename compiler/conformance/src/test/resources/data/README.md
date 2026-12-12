@@ -33,7 +33,8 @@ diverge later. The hand-written patients in each directory and their answer keys
 
 Each has an `answer-key.json`. It names the measure, its version, its measurement period
 and its populations (population define to population code), and gives, for each patient, the value of each
-population define (1 true, 0 false or null) and why. `RefScoreSpec` checks each key against the Java CQF
+population define (1 true, 0 false or null) and why. An optional `deviations` list declares where the SQL differential
+accepts a different value from the reference: a define, its subjects and the reason (`CONF-REF-DEVIATION`). `RefScoreSpec` checks each key against the Java CQF
 reference (`CONF-REF-ANSWER-KEY`) and `MeasureScoreSpec` against the engine (`CONF-GATE-SCOREKEY`).
 
 ## Layout

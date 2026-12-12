@@ -187,6 +187,9 @@ object TypeEncoding {
       case _: Length              => IntegerType
       // List set operators yield a list whose element type unifies the two operands' elements.
       case Union(a, b)            => ListType(CqlType.join(elementOf(go(a)), elementOf(go(b))))
+      // Interval intersect is an interval of the joined point type (LANG-INTERVAL); list intersect a list.
+      case Intersect(a, b) if go(a).isInstanceOf[IntervalType] || go(b).isInstanceOf[IntervalType] =>
+        IntervalType(CqlType.join(intervalPointOf(go(a)), intervalPointOf(go(b))))
       case Intersect(a, b)        => ListType(CqlType.join(elementOf(go(a)), elementOf(go(b))))
       case Except(a, b)           => ListType(CqlType.join(elementOf(go(a)), elementOf(go(b))))
       case IntervalExpr(low, high, _, _) =>
@@ -255,8 +258,19 @@ object TypeEncoding {
       // -- Query: bind each source alias to its element type, then type the result shape. An
       //    `aggregate` yields the accumulator type (scalar); otherwise a list of the return shape. --
       case q: Query =>
-        val boundSrc = q.sources.foldLeft(ctx) { (c, s) =>
-          c.withAlias(s.alias, elementOf(infer(s.expr, c, visiting)))
+        // A source alias binds a list source's ELEMENT, and a single-value source's value itself (CQL Author's Guide,
+        // Queries: a query over a single value iterates that one value), as `LetQueryInliner.aliasType` does.
+        def aliasType(t: CqlType): CqlType = t match { case ListType(e) => e; case other => other }
+        // Each source is typed in the scope of the earlier ones.
+        val (boundSrc, srcTypesRev) = q.sources.foldLeft((ctx, List.empty[CqlType])) { case ((c, ts), s) =>
+          val t = infer(s.expr, c, visiting); (c.withAlias(s.alias, aliasType(t)), t :: ts)
+        }
+        val srcTypes = srcTypesRev.reverse
+        // A query whose one source is a single value returns a single value, not a list (CQL Author's Guide,
+        // Queries), matching the Array lowering of a single-value source (`SqlQueryLowering.sourceIsOneValue`).
+        val singleValue = srcTypes match {
+          case Seq(t) => !t.isInstanceOf[ListType] && t != AnyType
+          case _      => false
         }
         // `let` bindings are query-iteration-scoped VALUES (not list elements): each sees the source
         // aliases + earlier lets, so type them in order into the scope (LANG-QUERY-LET).
@@ -270,10 +284,10 @@ object TypeEncoding {
           case None =>
             val elemT = q.returnExpr match {
               case Some(r)                     => infer(r, bound, visiting)
-              case None if q.sources.size == 1 => elementOf(infer(q.sources.head.expr, ctx, visiting))
+              case None if q.sources.size == 1 => aliasType(srcTypes.head)
               case None                        => AnyType // multi-source implicit tuple
             }
-            ListType(elemT)
+            if (singleValue) elemT else ListType(elemT)
         }
 
       // -- FHIRHelpers temporal converters carry a CQL temporal type so the interval/precision

@@ -97,9 +97,35 @@ class SqlFrameLoweringSpec extends AnyFunSuite {
       returnExpr = None)
     val lib = library(define("AllEncounters", retrieve(Encounter)), define("Finished", filtered))
     val out = SqlRender.render(SqlFrameLowering.lower(lib, env()).script)
-    assert(out.contains("CACHE TABLE Finished AS"))                        // own filter → barrier
+    assert(out.contains("CREATE OR REPLACE TEMPORARY TABLE Finished AS"))  // own filter → barrier
     assert(out.contains("CREATE OR REPLACE TEMP VIEW AllEncounters AS"))   // bare retrieve → view
-    assert(!out.contains("CACHE TABLE AllEncounters"))
+    assert(!out.contains("TABLE AllEncounters"))
+  }
+
+  private val finished = Query(
+    sources = Seq(QuerySource("E", retrieve(Encounter))),
+    where = Some(Equal(Property(None, Some("E"), "status"), lit("String", "finished"))),
+    returnExpr = None)
+  private val readsBarrier = library(
+    define("Finished", finished),
+    define("HasFinished", Exists(ExpressionRef("Finished", None))))
+
+  test("table storage: a barrier is dropped then created in materialize.schema, and its readers read that table (DATA-MATERIALIZE-STORAGE)") {
+    val cfg = Config.defaults.copy(materializeAs = Config.MaterializeAs.Table, materializeSchema = Some("runs"))
+    val lowered = SqlFrameLowering.lower(readsBarrier, env(cfg))
+    val out = SqlRender.render(lowered.script)
+    assert(out.contains("DROP TABLE IF EXISTS runs.Finished;"))
+    assert(out.indexOf("DROP TABLE IF EXISTS runs.Finished") < out.indexOf("CREATE TABLE runs.Finished AS"))
+    assert(!out.contains("TEMPORARY TABLE"))
+    assert(out.contains("FROM runs.Finished"), out)                       // the reader scans the stored table
+    assert(lowered.located("Finished") == "runs.Finished")
+    assert(lowered.located("AllEncounters") == "AllEncounters")           // a view keeps its name
+  }
+
+  test("table storage without materialize.schema fails, naming the setting (DATA-MATERIALIZE-STORAGE)") {
+    val cfg = Config.defaults.copy(materializeAs = Config.MaterializeAs.Table)
+    val e = intercept[com.databricks.cql.error.ConfigError](SqlFrameLowering.lower(readsBarrier, env(cfg)))
+    assert(e.key == "materialize.schema")
   }
 
   test("DATA-MODEL-SUBSET: choice dispatch reads only the slots the bound shapes hold") {

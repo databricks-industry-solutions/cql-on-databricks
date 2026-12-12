@@ -175,7 +175,7 @@ object SqlQueryLowering {
           Lambda(Seq(acc, x), fix(lowerWith(a.body, withLets(Map(a.identifier -> Col(acc), s.alias -> Col(x)))))))
       case None =>
         q.sources match {
-          case Seq(s) if isSingletonSourceExpr(s.expr, typeOf) =>
+          case Seq(s) if oneValueSource(s, stypeOf) =>
             val v = srcOf(s, Map.empty)
             if (q.lets.isEmpty) {
               val binds = Map(s.alias -> v)
@@ -208,22 +208,27 @@ object SqlQueryLowering {
     }
   }
 
-  private def isSingletonSource(t: CqlType): Boolean = t match {
-    case _: CqlType.ListType => false
-    case CqlType.AnyType     => false
-    case _                   => true
+  /** LANG-QUERY (CQL Author's Guide, Queries: a query over a single value iterates that one value and returns one
+    * value): whether a query source is ONE VALUE (`Some(true)`) or a LIST (`Some(false)`), or `None` when neither its
+    * structure nor its type tells. A `First`/`Last`/`singleton from`/`Indexer` is one value whatever its inferred type
+    * (`Last( [...] where … sort … ) L where L.value ~ …`); otherwise the type decides. The one decision the Array path
+    * ([[array]]), `combined`'s scope-aware typing and [[scopeTypeResolver]] share. */
+  private[lower] def sourceIsOneValue(e: Expr, typeOf: Expr => CqlType): Option[Boolean] = e match {
+    case _: First | _: Last | _: SingletonFrom | _: Indexer => Some(true)
+    case As(inner, _, _, _)                                 => sourceIsOneValue(inner, typeOf)
+    case _ => typeOf(e) match {
+      case _: CqlType.ListType => Some(false)
+      case CqlType.AnyType     => None
+      case _                   => Some(true)
+    }
   }
 
-  /** A query SOURCE that yields a SINGLE element, so the query is a scalar-source (`Case(where, elem)`)
-    * not a list `filter`/`transform`. Beyond the type-based [[isSingletonSource]], a `First`/`Last`/
-    * `singleton from`/`Indexer` operand is STRUCTURALLY single regardless of its (often `Any`, e.g. a
-    * boxed synthetic ref) inferred type — `Last( [...] where … sort … ) L where
-    * L.value ~ …`. */
-  private def isSingletonSourceExpr(e: Expr, typeOf: Expr => CqlType): Boolean = e match {
-    case _: First | _: Last | _: SingletonFrom | _: Indexer => true
-    case As(inner, _, _, _)                                 => isSingletonSourceExpr(inner, typeOf)
-    case _                                                  => isSingletonSource(typeOf(e))
-  }
+  /** The Array path's reading of a single source: one value or a list, failing loudly (CORE-NO-SILENT-MISLOWER) when
+    * the type is unknown, since assuming a list lowers a one-value source to a `transform` over a struct. */
+  private def oneValueSource(s: QuerySource, typeOf: Expr => CqlType): Boolean =
+    sourceIsOneValue(s.expr, typeOf).getOrElse(throw UnsupportedNode("Query",
+      s"cannot tell whether the source of the query over alias '${s.alias}' is one value or a list: its type is " +
+        s"unknown (source ${s.expr.getClass.getSimpleName}: ${s.expr.toString.take(200)})"))
 
   /** LANG-QUERY-SORT: `sort` over an Array list. A single sort by the element itself is `sort_array`. Any other sort,
     * by an expression of the element, a field of it or several keys, is one `array_sort` comparator over `keyOf`'s
@@ -919,8 +924,17 @@ object SqlQueryLowering {
     val aliasElemTypes: Map[String, CqlType] =
       (qr.sources.map(s => s.alias -> s.expr) ++ qr.relationships.map(r => r.alias -> r.expr))
         .map { case (a, e) => a -> elemType(typeOf(e)) }.toMap
+    def aliasTypeOf(a: String): Expr => CqlType = {
+      case AliasRef(`a`) => aliasElemTypes(a)
+      case other         => typeOf(other)
+    }
     val augTypeOf0: Expr => CqlType = {
       case AliasRef(a) if aliasElemTypes.get(a).exists(_ != CqlType.AnyType) => aliasElemTypes(a)
+      // A single-source query over one of this query's aliases (`Visit.someFunction()` inlined to `Visit V let … return
+      // …`) is one value of its return's type (CQL Author's Guide, Queries).
+      case q @ Query(Seq(QuerySource(_, src @ AliasRef(a))), _, Some(ret), _, _, None, Nil, _)
+          if aliasElemTypes.contains(a) && sourceIsOneValue(src, aliasTypeOf(a)).contains(true) =>
+        scopeTypeResolver(q, aliasTypeOf(a))(ret)
       case other => typeOf(other)
     }
 
@@ -1066,6 +1080,14 @@ object SqlQueryLowering {
       from = asFrom(source, srcAlias), groupBy = Seq(Col(SubjectId)))
   }
 
+  /** EMIT-SQL-CORRELATED-ARRAY, LANG-TERMINOLOGY: a value set's expansion as ONE ROW holding one constant column,
+    * the array of its `system|code` keys, which an `InValueSet` on the Array path tests a coding against (a semi-join
+    * cannot run inside a higher-order function's lambda). Cross-joined onto a frame. */
+  private[lower] def valueSetKeys(vsName: String, col: String, lib: Library, env: SqlEvalEnv): SqlRel =
+    SqlRel.Select(
+      Seq(SqlRel.Proj(Call("collect_set", Seq(Call("concat", Seq(Col("system"), str("|"), Col("code"))))), col)),
+      from = asFrom(valueSetMount(valueSetId(lib, vsName), lib, env), s"${col}_vs"))
+
   /** EMIT-SQL-CORRELATED-ARRAY: a query used as ONE VALUE in a clause of a relation query (`First("Admissions" S
     * where S.start after Visit.end sort by …)`, `Count([Condition] C where … Visit.id)`), correlated with the outer
     * alias or not, lowers on the Array path, whose sources are arrays. So each relation define and each retrieve a
@@ -1083,27 +1105,68 @@ object SqlQueryLowering {
         (s"__arr_${env.hoistCounter.getAndIncrement()}", source, distinct, t))
       ExpressionRef(col, None)
     }
-    def rw(e: Expr, inWhere: Boolean): Expr = e match {
-      case ex @ Exists(inner: Query) if inWhere && liftableExists(inner, relDefs) => ex
+    // A value-set membership INSIDE a nested query lowers on the Array path, and one in a relationship's `such that`
+    // is a join condition, so its value set becomes a constant column of `system|code` keys ([[valueSetKeys]]),
+    // cross-joined once; one in the `where` or `return` itself keeps its semi-join.
+    val vsCols = scala.collection.mutable.LinkedHashMap.empty[String, String] // value set name -> col
+    // `scope` is the aliases in scope at a node: this query's, and those of the nested queries around it. A relation
+    // query that reads none of them is one per-subject array of its own rows, realized as a relation (its
+    // relationships, value-set semi-joins and pushdowns included), as `SqlFrameLowering.scalarRel` boxes one; a
+    // query that reads one, or that a relation frame cannot realize (an aggregate, several sort keys), is descended.
+    def readsScope(x: Expr, scope: Set[String]): Boolean = x.exists {
+      case AliasRef(a)             => scope.contains(a)
+      case Property(_, Some(a), _) => scope.contains(a)
+      case _                       => false
+    }
+    def rw(e: Expr, inWhere: Boolean, inQuery: Boolean, scope: Set[String]): Expr = e match {
+      case ex @ Exists(inner: Query) if inWhere && !inQuery && liftableExists(inner, relDefs) => ex
       case ref @ ExpressionRef(n, None) if relDefs.contains(n) =>
         arrayRef(s"def:$n", env.relRef(n), env.distinctDefs.contains(n), typeOf(ref))
       case r: Retrieve =>
         arrayRef(s"ret:${r.toString}", retrieveRelationFrame(r, env, lib, typeOf), distinct = false, typeOf(r))
+      case InValueSet(code, ValueSetRef(vs, _), anyOf) if inQuery =>
+        val col = vsCols.getOrElseUpdate(vs, s"__vs_${env.hoistCounter.getAndIncrement()}")
+        InValueSet(rw(code, inWhere, inQuery, scope), ExpressionRef(col, None), anyOf)
+      case q: Query if q.sources.nonEmpty && q.sources.forall(s => isRelationSource(s.expr, relDefs)) &&
+          !readsScope(q, scope) && q.aggregate.isEmpty && q.sort.sizeIs <= 1 =>
+        arrayRef(s"q:${q.toString}",
+          if (q.sort.isEmpty) relationFrameDirect(q, env, lib, typeOf, relDefs)
+          else relationFrameSortedDirect(q, env, lib, typeOf, relDefs),
+          q.returnDistinct, typeOf(q))
+      case q: Query =>
+        val inner = scope ++ q.sources.map(_.alias) ++ q.relationships.map(_.alias) ++ q.lets.map(_.identifier)
+        q.copy(
+          sources       = q.sources.map(s => s.copy(expr = rw(s.expr, inWhere, inQuery = true, scope))),
+          lets          = q.lets.map(l => l.copy(expr = rw(l.expr, inWhere, inQuery = true, inner))),
+          where         = q.where.map(rw(_, inWhere, inQuery = true, inner)),
+          returnExpr    = q.returnExpr.map(rw(_, inWhere, inQuery = true, inner)),
+          sort          = q.sort.map(si => si.copy(expr = si.expr.map(rw(_, inWhere, inQuery = true, inner)))),
+          aggregate     = q.aggregate.map(a => a.copy(starting = rw(a.starting, inWhere, inQuery = true, scope),
+                                                      body = rw(a.body, inWhere, inQuery = true, inner))),
+          relationships = q.relationships.map(r => r.copy(expr = rw(r.expr, inWhere, inQuery = true, scope),
+                                                          suchThat = rw(r.suchThat, inWhere, inQuery = true, inner))))
       case other =>
-        other.withNewChildren(other.children.map { case c: Expr => rw(c, inWhere); case c => c }).asInstanceOf[Expr]
+        other.withNewChildren(other.children.map { case c: Expr => rw(c, inWhere, inQuery, scope); case c => c }).asInstanceOf[Expr]
     }
+    val own = qr.sources.map(_.alias).toSet ++ qr.relationships.map(_.alias)
     val q2 = qr.copy(
-      where      = qr.where.map(rw(_, inWhere = true)),
-      returnExpr = qr.returnExpr.map(rw(_, inWhere = false)),
-      sort       = qr.sort.map(si => si.copy(expr = si.expr.map(rw(_, inWhere = false)))),
-      relationships = qr.relationships.map(r => r.copy(suchThat = rw(r.suchThat, inWhere = false))))
-    if (cols.isEmpty) return (joined, qr, Map.empty, Map.empty)
-    val frame = cols.values.foldLeft(joined) { case (acc, (col, source, distinct, _)) =>
+      where      = qr.where.map(rw(_, inWhere = true, inQuery = false, own)),
+      returnExpr = qr.returnExpr.map(rw(_, inWhere = false, inQuery = false, own)),
+      sort       = qr.sort.map(si => si.copy(expr = si.expr.map(rw(_, inWhere = false, inQuery = false, own)))),
+      // A membership in a relationship's `such that` is part of the join condition, where a semi-join cannot run
+      // either, so it reads the value set's keys as one inside a nested query does.
+      relationships = qr.relationships.map(r => r.copy(suchThat = rw(r.suchThat, inWhere = false, inQuery = true, own))))
+    if (cols.isEmpty && vsCols.isEmpty) return (joined, qr, Map.empty, Map.empty)
+    val withArrays = cols.values.foldLeft(joined) { case (acc, (col, source, distinct, _)) =>
       SqlRel.Join(acc, SqlRel.AliasRel(perSubjectArray(source, distinct, col, s"${col}_src"), s"${col}_j"),
         SqlRel.JoinKind.LeftOuter, using = Seq(SubjectId))
     }
+    val frame = vsCols.foldLeft(withArrays) { case (acc, (vs, col)) =>
+      SqlRel.Join(acc, SqlRel.AliasRel(valueSetKeys(vs, col, lib, env), s"${col}_j"), SqlRel.JoinKind.Cross)
+    }
     val types   = cols.values.map { case (col, _, _, t) => col -> t }.toMap
-    val readers = cols.values.map { case (col, _, _, _) => col -> (Call("coalesce", Seq(Col(col), Call("array", Nil))): SqlExpr) }.toMap
+    val readers = cols.values.map { case (col, _, _, _) => col -> (Call("coalesce", Seq(Col(col), Call("array", Nil))): SqlExpr) }.toMap ++
+      vsCols.values.map(col => col -> (Col(col): SqlExpr))
     (frame, q2, types, readers)
   }
 
@@ -1355,7 +1418,7 @@ object SqlQueryLowering {
     }
 
     def rw(e: Expr): Expr = e match {
-      case InValueSet(code, vs: ValueSetRef) =>
+      case InValueSet(code, vs: ValueSetRef, _) =>
         val vsId = valueSetId(lib, vs.name)
         val col = memo.getOrElseUpdate(s"invs:${code.hashCode}|$vsId", {
           val c = s"__invs_${memo.size}"
@@ -1824,7 +1887,27 @@ object SqlQueryLowering {
       case QueryLetRef(n)                                     => scope.getOrElse(n, typeOf(e))
       case Property(Some(b), _, p)                            => nav(resolve(b, scope), p)
       case Property(None, Some(sc), p)                        => nav(scope.getOrElse(sc, CqlType.AnyType), p)
+      // One element of a list types as the list's element (`First(Dosage.doseAndRate)` is a `Dosage.DoseAndRate`).
       case SingletonFrom(o)                                   => elemT(resolve(o, scope))
+      case First(o)                                           => elemT(resolve(o, scope))
+      case Last(o)                                            => elemT(resolve(o, scope))
+      case Indexer(o, _)                                      => elemT(resolve(o, scope))
+      // A single-source query over a value the scope types (`Controller.supplyPeriod()`, inlined to `Controller R
+      // let … return …`): its return typed with the alias and lets in scope, one value when the source is one value
+      // (CQL Author's Guide, Queries), a list when it is a list.
+      case q: Query if q.sources.sizeIs == 1 && q.aggregate.isEmpty && q.relationships.isEmpty &&
+          sourceIsOneValue(q.sources.head.expr, resolve(_, scope)).isDefined =>
+        val one = sourceIsOneValue(q.sources.head.expr, resolve(_, scope)).contains(true)
+        val st = resolve(q.sources.head.expr, scope)
+        val inner0 = scope + (q.sources.head.alias -> elemT(st))
+        val inner = q.lets.foldLeft(inner0) { (m, l) => m + (l.identifier -> resolve(l.expr, m)) }
+        val rt = q.returnExpr.map(resolve(_, inner)).getOrElse(elemT(st))
+        if (one) rt else CqlType.ListType(rt)
+      // A list set operation types as its operands joined, each resolved in scope, so a source that unions two
+      // per-subject arrays (a retrieve split into arms) types as their list (CqlType.join).
+      case Union(a, b)                                        => CqlType.join(resolve(a, scope), resolve(b, scope))
+      case Intersect(a, b)                                    => CqlType.join(resolve(a, scope), resolve(b, scope))
+      case Except(a, b)                                       => CqlType.join(resolve(a, scope), resolve(b, scope))
       case FunctionRef("ToValue", Some("FHIRHelpers"), Seq(a), _) => resolve(a, scope)
       case As(_, t, _, _)                                     => CqlType.parse(t)
       case _                                                  => typeOf(e)

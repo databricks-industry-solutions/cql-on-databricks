@@ -53,8 +53,11 @@ object IdentifierRefResolver {
     if (!hasSortIdentifier) q
     else q.sources match {
       case Seq(single) =>
+        // `$this` is the sort element itself (CQL Author's Guide, Queries, Sorting: `sort by $this.f()` sorts by a
+        // function of the element), so it binds to the alias, which the sort-key lowering reads as the element.
         def bind(e: Expr): Expr = Expr.coerce(e.transformDown {
-          case IdentifierRef(name) => Property(None, Some(single.alias), name)
+          case IdentifierRef("$this") => AliasRef(single.alias)
+          case IdentifierRef(name)    => Property(None, Some(single.alias), name)
         })
         q.copy(sort = q.sort.map(si => si.copy(expr = si.expr.map(bind))))
       case _ =>

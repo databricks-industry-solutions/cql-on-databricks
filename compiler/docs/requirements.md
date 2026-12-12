@@ -213,14 +213,14 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 | `CONF-MEASURE-LINK` | Multi-library eCQM flattened into one self-contained library before lowering. | `testing-and-conformance.md` |
 | `CONF-GATE-SCOREKEY` | Gate 4: whole-measure scorekey diff — engine per-patient population membership reduced to MeasureReport count must equal answer key. The answer key is hand-written per patient for the repository's own measures, not a published MeasureReport. | `testing-and-conformance.md` |
 | `CONF-GOLDEN-PLAN` | Golden snapshots surface optimizer/normalization changes as code-review diffs. | `testing-and-conformance.md` |
-| `CONF-REF-DEVIATION` | A divergence from Java CQF reference admissible only as DECLARED, JUSTIFIED deviation on the fixture. | `testing-and-conformance.md` |
+| `CONF-REF-DEVIATION` | A divergence from Java CQF reference admissible only as DECLARED, JUSTIFIED deviation on the fixture, or for a measure in its `answer-key.json`. | `testing-and-conformance.md` |
 | `CONF-GATE-EMIT-INVARIANT` | Server-free, data-free type invariants on emitted SQL of every measure. | `testing-and-conformance.md` |
 | `CONF-PERF-TIME` | Perf gate on CPU-vs-wait timing model. | `testing-and-conformance.md` |
 | `CONF-PERF-BARRIER-DETAIL` | Extends perf-time to barrier granularity. | `testing-and-conformance.md` |
 | `CONF-GROUND-TRUTH` | Reference in-memory providers live in `:compiler:cqf`, the conformance oracle. | `testing-and-conformance.md` |
 | `CONF-TESTDATA` | Test data: synthetic FHIR + measure decks + targeted edge fixtures. Measure decks are written for this repository. | `testing-and-conformance.md` |
 | `CONF-REF-ANSWER-KEY` | Spark-free gate scoring Java CQF reference against each measure's hand-written `answer-key.json` (per patient, per population), the same key `CONF-GATE-SCOREKEY` reads; a mismatch fails rather than cancels. | `testing-and-conformance.md` |
-| `CONF-MEASURE-DISCOVERY` | The measure gates discover the corpus measures; none is listed in code. A measure is a directory `data/measures/<library>/` holding one `<Type>.ndjson` per resource type and an `answer-key.json` that names the library, its version, its measurement period and its populations (population define to population code). The include closure comes from the translated ELM. Adding or removing a measure changes no spec. | `testing-and-conformance.md` |
+| `CONF-MEASURE-DISCOVERY` | The measure gates discover the corpus measures; none is listed in code. A measure is a directory `data/measures/<library>/` holding one `<Type>.ndjson` per resource type and an `answer-key.json` that names the library, its version, its measurement period and its populations (population define to population code), and may list the measure's declared deviations (`CONF-REF-DEVIATION`). The include closure comes from the translated ELM. Adding or removing a measure changes no spec. | `testing-and-conformance.md` |
 | `CONF-REF-PROFILE` | Reference retrieve provider honors a retrieve's PROFILE against `meta.profile`. | `testing-and-conformance.md` |
 | `CONF-VERIFIER` | Verifier passes assert post-conditions between compiler stages in test/debug builds. | `testing-and-conformance.md` |
 | `CONF-TEST-CONVENTIONS` | Conventions for writing tests. | `testing-and-conformance.md` |

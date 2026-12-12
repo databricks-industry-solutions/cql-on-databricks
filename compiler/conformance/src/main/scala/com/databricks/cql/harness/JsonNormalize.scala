@@ -11,12 +11,18 @@ package com.databricks.cql.harness
   * evaluator's point App (`DEC-SAME-ANSWER`). */
 object JsonNormalize {
   import com.databricks.cql.ir.CqlType
-  import com.databricks.cql.ir.CqlType.{AnyType, ListType, NamedType, TupleType}
+  import com.databricks.cql.ir.CqlType.{AnyType, ChoiceType, ListType, NamedType, TupleType}
   import com.databricks.cql.sema.FhirModel
 
   /** DATA-EXPORT: the FHIR resource type a CQL type names, if it names one. */
   private def resourceType(t: CqlType): Option[String] = t match {
     case NamedType(n) => Some(FhirModel.localName(n.stripPrefix("FHIR."))).filter(FhirModel.resourceTypes.contains)
+    // A union of two profiles of one resource (`ConditionProblemsHealthConcerns` union `ConditionEncounterDiagnosis`)
+    // types as a Choice of them but is that one resource (LANG-CHOICE-RESOURCE), and renders by its identity.
+    case ChoiceType(ms) => ms.map(resourceType).distinct match {
+      case Seq(Some(r)) => Some(r)
+      case _            => None
+    }
     case _            => None
   }
 
