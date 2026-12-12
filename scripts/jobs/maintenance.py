@@ -2,8 +2,8 @@
 
 It runs as the deployment's maintenance principal (`scripts/deploy/maintenance_principal.py`) and calls the
 client's expiry, ``cql_databricks.result.maintenance.maintain_draft_results``, over one environment's
-``draft_results`` (`RUN-CLIENT-DRAFT-RESULTS`). Locally, preview with
-``scripts/with-local-env.sh python scripts/jobs/maintenance.py --environment-catalog <c> --warehouse <id>``.
+draft schema (`RUN-CLIENT-DRAFT-RESULTS`). Locally, preview with
+``scripts/with-local-env.sh python scripts/jobs/maintenance.py --draft-schema <catalog>.<schema> --warehouse <id>``.
 """
 from __future__ import annotations
 
@@ -20,7 +20,8 @@ from cql_databricks.result.maintenance import maintain_draft_results
 def parser() -> argparse.ArgumentParser:
     """RUN-CLIENT-MAINTENANCE — deployment arguments only; no user session or Compiler credentials."""
     command = argparse.ArgumentParser(description=__doc__)
-    command.add_argument("--environment-catalog", required=True)
+    command.add_argument("--draft-schema", required=True, help="catalog.schema of the default environment's draft "
+                         "schema")
     command.add_argument("--warehouse", required=True)
     command.add_argument("--retention-days", type=int, default=7)
     command.add_argument("--limit", type=int, default=1000)
@@ -42,7 +43,8 @@ def main(argv=None) -> int:
     logging.basicConfig(level=logging.INFO)
     # RUN-CLIENT-WAREHOUSE-CONNECTOR — one warehouse session for the Job's run, closed at its end.
     with warehouse_session(workspace, args.warehouse) as run:
-        report = maintain_draft_results(run=run, catalog=args.environment_catalog,
+        catalog, _, schema = args.draft_schema.partition(".")
+        report = maintain_draft_results(run=run, catalog=catalog, schema=schema,
             retention_days=args.retention_days, limit=args.limit, dry_run=not args.apply)
     print(json.dumps(asdict(report), default=lambda value: value.isoformat()))
     return 0

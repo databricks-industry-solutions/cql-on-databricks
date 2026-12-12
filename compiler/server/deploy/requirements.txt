@@ -1,5 +1,7 @@
-# CQL on Databricks Compiler Service App — Python deps for bootstrap.py (SVC-PACKAGING). The App runs a JVM; the only
-# Python need is the launcher, which uses the Databricks SDK to pull the JRE + oversized jars from the
-# runtime UC Volume (CQL_DATABRICKS_ARTIFACT_VOLUME), authed as the ambient App identity. If the SDK/volume are
-# unavailable the launcher falls back to the public URLs (stdlib urllib), so this stays a soft dependency.
+# CQL on Databricks Compiler Service App — Python deps for bootstrap.py (SVC-PACKAGING). The App runs a JVM:
+# - jdk4py is the Java runtime, pinned. pip installs it like any other package, through the workspace's default
+#   Python package repository when an admin configured one, so no JRE is downloaded or staged.
+# - databricks-sdk reads the three oversized Maven jars from the runtime UC Volume (CQL_DATABRICKS_ARTIFACT_VOLUME),
+#   authed as the ambient App identity.
+jdk4py==21.0.13.1
 databricks-sdk>=0.20

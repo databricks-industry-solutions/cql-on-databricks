@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Govern the environment tags, so only the project's admins can tag a catalog an environment or the default
-# (DEPLOY-ENVIRONMENT-TAG-POLICIES). Runs before the deploy tags any catalog. A bundle has no tag-policy resource, so
+# Govern the environment tags, so only the project's admins can make an object a member of an environment or the
+# default (DEPLOY-ENVIRONMENT-TAG-POLICIES). A shared deploy runs it before it tags any schema; a sandbox makes no
+# policy (DEPLOY-SANDBOX). A bundle has no tag-policy resource, so
 # this is a bundle script: `databricks bundle run environment_tag_policies` runs it in the bundle's auth and target, and
 # scripts/deploy/deploy.sh calls it directly.
 #

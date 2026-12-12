@@ -54,8 +54,10 @@ Set in `databricks.local.yml`:
 The bundle creates the `visualizer` schema with its grants: `USE SCHEMA` and `MODIFY` to the Visualizer App's service
 principal, `USE SCHEMA` and `SELECT` to the readers group. They are the schema's whole grant list, so a grant made on
 it by hand is revoked by the next deploy. `scripts/deploy/deploy.sh` then runs `scripts/deploy/provision-run-log.py`,
-which creates both tables with `CREATE TABLE IF NOT EXISTS`, fails if their columns differ from the definition, and
-grants both `USE CATALOG` on `visualizer_catalog`, which the bundle doesn't hold.
+in a shared deploy, which creates both tables with `CREATE TABLE IF NOT EXISTS`, fails if their columns differ from
+the definition, and grants the readers group `USE CATALOG` on `visualizer_catalog`, which the bundle doesn't hold.
+`scripts/deploy/grant-app-access.sh` grants the Visualizer's principal the same. A sandbox keeps no run log, so its
+`visualizer` schema, named after the sandbox, stays empty (`DEPLOY-SANDBOX`).
 
 The App only inserts. It writes in the background, so logging never delays a run. A failed write is logged
 at ERROR with the run ID (`DEC-RUN-LOG-FAILURE`).

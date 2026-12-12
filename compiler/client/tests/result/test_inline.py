@@ -13,7 +13,9 @@ import pytest
 from dataclasses import replace
 from datetime import datetime, timezone
 
-from cql_databricks.resolvers.environment import Environment, EnvironmentResolver
+from cql_databricks.resolvers.environment import EnvironmentResolver
+
+from cql_databricks.resolvers.environment_rows import standard_environment
 from cql_databricks.compiler.providers import LibraryGraph, DefineShape, SqlCompileResult, SqlStatement
 from cql_databricks.resolvers.interfaces import KeptResult, ResultResolver, TableRef
 from cql_databricks.data_bindings import Corpus
@@ -36,7 +38,7 @@ class Content:
     generation = 1
 
 
-ENVIRONMENT = Environment(name="synthetic-population", catalog="synthetic", version="3")
+ENVIRONMENT = standard_environment("synthetic-population", "synthetic")
 
 
 class Compiler:

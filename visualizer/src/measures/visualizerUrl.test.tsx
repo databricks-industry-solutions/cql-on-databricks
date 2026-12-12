@@ -30,7 +30,7 @@ vi.mock("../library-client.ts", () => ({
 
 vi.mock("../run-client.ts", () => ({
   fetchEnvironments: async () => [
-    { name: "prod", default: true, catalog: "prod" }, { name: "uat", default: false, catalog: "uat" }],
+    { name: "prod", default: true, catalogs: ["prod"] }, { name: "uat", default: false, catalogs: ["uat"] }],
   fetchWarehouses: async () => ({ warehouses: [], default: null }),
   reopenResults: async () => ({ found: false }),
   runMeasureStreaming: async () => ({ ok: false, error: "no runs in this test" }),
@@ -63,7 +63,7 @@ function open(search: string) {
   window.history.replaceState(null, "", url);
   return render(
     <MemoryRouter initialEntries={[url]}>
-      <MeasureWorkspace chrome={{ onToggleTour: vi.fn(), tourOpen: false, theme: "light", onThemeChange: vi.fn() }} />
+      <MeasureWorkspace chrome={{ onToggleWelcome: vi.fn(), welcomeOpen: false, theme: "light", onThemeChange: vi.fn() }} />
       <Url />
     </MemoryRouter>);
 }

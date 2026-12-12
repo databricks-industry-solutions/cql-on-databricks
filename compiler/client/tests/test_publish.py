@@ -69,7 +69,7 @@ class _Runner:
 
 def _plan(fhir=None):
     fhir = fhir or {"Patient": "acme.silver.patient", "Observation": "acme.silver.observation"}
-    return publish_data_source(_Spark(), "acme_env", fhir=fhir, client=_Model())
+    return publish_data_source(_Spark(), "acme_env.data", fhir=fhir, client=_Model())
 
 
 class PlanTests(unittest.TestCase):
@@ -85,7 +85,7 @@ class PlanTests(unittest.TestCase):
                          [("INFO", "Observation", "valueQuantity.value")])
 
     def test_it_tags_nothing_and_creates_no_function(self):
-        """BIND-PUBLISH, CLIENT-ENVIRONMENT — the environment's catalog carries the tags; a view is the mapping."""
+        """BIND-PUBLISH, CLIENT-ENVIRONMENT — the data schema carries the tags, and each view inherits them."""
         self.assertNotIn("TAGS", _plan().sql)
         self.assertNotIn("FUNCTION", _plan().sql)
 
@@ -105,17 +105,17 @@ class SourceTests(unittest.TestCase):
         with self.assertRaisesRegex(TypeError, "FhirJson.*publish reads tables only"):
             _plan({"Observation": raw})
         with self.assertRaisesRegex(TypeError, "publish reads tables only"):
-            publish_data_source(_Spark(), "acme_env", fhir=raw, client=_Model())
+            publish_data_source(_Spark(), "acme_env.data", fhir=raw, client=_Model())
 
     def test_an_empty_map_is_refused(self):
         with self.assertRaisesRegex(ValueError, "nothing to publish"):
-            publish_data_source(_Spark(), "acme_env", fhir={}, client=_Model())
+            publish_data_source(_Spark(), "acme_env.data", fhir={}, client=_Model())
 
     def test_strings_are_never_guessed_at(self):
         with self.assertRaisesRegex(ValueError, "write it as catalog.schema.table"):
             _plan({"Patient": "silver.patient"})
-        for target in ("", "acme.cql_fhir", "/Volumes/acme/cql_fhir"):
-            with self.assertRaisesRegex(ValueError, "an environment's catalog"):
+        for target in ("", "acme", "acme.cql.fhir", "/Volumes/acme/cql_fhir"):
+            with self.assertRaisesRegex(ValueError, "an environment's data schema"):
                 publish_data_source(_Spark(), target, fhir={"Patient": "acme.silver.patient"}, client=_Model())
 
 

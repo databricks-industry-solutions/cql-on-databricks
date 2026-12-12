@@ -1,17 +1,19 @@
-"""APP-RUN-LOG, DEC-RUN-LOG-LOCATION — create the Visualizer run log tables, as the deployer.
+"""APP-RUN-LOG, DEC-RUN-LOG-LOCATION — create the Visualizer run log tables, as the deployer, in a shared deploy.
 
-Run by ``scripts/deploy/deploy.sh`` after the bundle deploy, which creates the ``visualizer`` schema and its grants: the
-Visualizer App's ``USE SCHEMA`` and ``MODIFY``, the readers group's ``USE SCHEMA`` and ``SELECT``. Idempotent. The tables' one definition is
-``cql_databricks_visualizer.run_log``; the App only inserts and never runs this DDL.
+Run by ``scripts/deploy/deploy.sh`` after the bundle deploy, which creates the ``visualizer`` schema and its whole
+grant list: the Visualizer App's ``USE SCHEMA`` and ``MODIFY``, the readers' ``USE SCHEMA`` and ``SELECT``. A sandbox
+keeps no run log, so the deploy does not run this there and its schema stays empty (`DEPLOY-SANDBOX`). Idempotent.
+The tables' one definition is ``cql_databricks_visualizer.run_log``; the App only inserts and never runs this DDL.
 
 1. ``CREATE TABLE IF NOT EXISTS`` both tables, then migrate a table an earlier deploy made (:data:`RENAMED`), then
    compare their columns with that definition. A table that differs fails the deploy: ``IF NOT EXISTS`` does not
    change an existing table, so a column added to the definition needs a migration here, not a silent mismatch.
-2. ``USE CATALOG`` on ``visualizer_catalog`` for the Visualizer App's service principal and the readers group: the bundle
-   does not hold the catalog, so it cannot grant on it.
+2. ``USE CATALOG`` on ``visualizer_catalog`` for the readers group: the bundle does not hold the catalog, so it cannot
+   grant on it. The Visualizer App's ``USE CATALOG`` is ``grant-app-access.sh``'s, the one place an App principal's
+   catalog grants are made (`DEPLOY-APP-GRANTS`).
 
     python scripts/deploy/provision-run-log.py --catalog <visualizer_catalog> --warehouse <id> \\
-        --visualizer-app <Visualizer App name> --readers-group <group>
+        --readers-group <group>
 """
 from __future__ import annotations
 
@@ -68,12 +70,12 @@ def column_problems(run, catalog: str) -> list[str]:
     return problems
 
 
-def provision(run, catalog: str, app_principal: str, readers_group: str) -> None:
-    """APP-RUN-LOG — the DDL, and the catalog grant the bundle cannot make. Raises on any failure, which fails the
-    deploy."""
+def provision(run, catalog: str, readers_group: str) -> None:
+    """APP-RUN-LOG — the tables in the bundle's ``visualizer`` schema, and the readers' ``USE CATALOG``, in a shared
+    deploy. Raises on any failure, which fails the deploy."""
     from cql_databricks_visualizer import run_log
-    if not app_principal or not readers_group:
-        raise ValueError("the Visualizer App's service principal and the readers group are both required")
+    if not readers_group:
+        raise ValueError("a shared deploy needs the readers group (run_log_readers_group)")
     for ddl in run_log.create_statements(catalog):
         run(ddl)
     migrate(run, catalog)
@@ -81,15 +83,13 @@ def provision(run, catalog: str, app_principal: str, readers_group: str) -> None
     if problems:
         raise RuntimeError("the run log tables do not match their definition; add a migration to this "
                            "script:\n  " + "\n  ".join(problems))
-    for principal in (app_principal, readers_group):
-        run(f"GRANT USE CATALOG ON CATALOG `{catalog}` TO `{principal}`")
+    run(f"GRANT USE CATALOG ON CATALOG `{catalog}` TO `{readers_group}`")
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--catalog", required=True, help="visualizer_catalog")
     parser.add_argument("--warehouse", required=True)
-    parser.add_argument("--visualizer-app", required=True, help="the Visualizer App's name")
     parser.add_argument("--readers-group", required=True, help="run_log_readers_group")
     args = parser.parse_args(argv)
 
@@ -98,12 +98,10 @@ def main(argv: list[str] | None = None) -> int:
 
     # Locally the shared client IS the deployer (`SEC-LOCAL-IDENTITY`): the profile's OAuth.
     w = service_principal_client()
-    app_principal = w.apps.get(args.visualizer_app).service_principal_client_id or ""
     # RUN-CLIENT-WAREHOUSE-CONNECTOR — one warehouse session for the provisioning, closed at its end.
     with warehouse_session(w, args.warehouse) as run:
-        provision(run, args.catalog, app_principal, args.readers_group)
-    print(f"==> APP-RUN-LOG: {args.catalog}.visualizer.runs and run_steps current; MODIFY to {app_principal}, "
-          f"SELECT to {args.readers_group}")
+        provision(run, args.catalog, args.readers_group)
+    print(f"==> APP-RUN-LOG: {args.catalog}.visualizer.runs and run_steps current; USE CATALOG to {args.readers_group}")
     return 0
 
 

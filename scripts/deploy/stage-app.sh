@@ -30,8 +30,10 @@ agent_components=("$here/agent/service" "$here/agent/skills" "$here/agent/server
 venv_py="$here/.venv/bin/python"
 [ -x "$venv_py" ] || { echo "!!! $venv_py not found — run scripts/setup.sh; staging builds the agent's packages with it"; exit 1; }
 
-echo "==> build the Visualizer SPA (vite) -> visualizer/dist/"
-( cd "$here/visualizer" && npm install --no-audit --no-fund && npm run ui:build )
+# DEPLOY-RELEASE-ARTIFACTS — the Visualizer's SPA comes from the release; nothing is built here.
+release="$here/build/release"
+python3 "$here/scripts/release/manifest.py" verify "$release" >/dev/null \
+  || { echo "!!! build/release/ is not a checked release; scripts/release/prepare.sh makes it"; exit 1; }
 
 # stage <out> <deploy dir> <src root>... — app.yaml + requirements.txt from <deploy dir>, then EVERY
 # top-level `cql_databricks_*` package and EVERY `cql_databricks.*` namespace package under each source
@@ -82,7 +84,7 @@ stage_agent() {
 
 echo "==> assemble the Visualizer App at $out_visualizer (+ dist/)"
 stage "$out_visualizer" "$here/visualizer/server/deploy" "$visualizer_src" "$common_src"
-cp -R "$here/visualizer/dist" "$out_visualizer/dist"
+cp -R "$release/visualizer-dist" "$out_visualizer/dist"
 echo "==> assemble the agent App at $out_agent"
 stage "$out_agent" "$here/agent/server/deploy" "$common_src"
 stage_agent "$out_agent"
@@ -96,31 +98,9 @@ stage_agent "$out_agent"
 # `compileall` needs no packages, only the interpreter, so this is a stock python3.11 and one second.
 # A missing interpreter FAILS rather than skipping: a check that quietly passes when it did not run is
 # the class of thing this exists to catch. `brew install python@3.11` on macOS.
-echo "==> verify the staged payloads parse under Python 3.11 (SVC-PY311-SYNTAX)"
-command -v python3.11 >/dev/null 2>&1 || {
-  echo "!!! python3.11 not found — it is required to verify the staged payloads against the"
-  echo "    Databricks Apps runtime (SVC-PY311-SYNTAX). Install it: brew install python@3.11"; exit 1; }
-# The client wheel each App installs from the Volume is built from compiler/client/src, so it is checked too: it is
-# imported at startup like the staged source (observed 2026-11-01: a PEP 701 f-string in resolve.py).
-# The bytecode goes to a scratch directory, never the source tree.
-PYTHONPYCACHEPREFIX="$(mktemp -d)" python3.11 -m compileall -q "$here/compiler/client/src/cql_databricks" || {
-  echo "!!! the client wheel's source does not parse under Python 3.11, which is what the Apps run (SVC-PY311-SYNTAX)."
-  exit 1; }
-# Each payload's own packages: the Visualizer's is cql_databricks_visualizer and common; the agent's adds
-# cql_databricks (the agent, from stage_agent).
-for o in "$out_visualizer" "$out_agent"; do
-  packages=("$o"/cql_databricks_*)
-  [ "$o" = "$out_agent" ] && packages+=("$o/cql_databricks")
-  python3.11 -m compileall -q "${packages[@]}" || {
-    echo "!!! the staged source in $o does not parse under Python 3.11, which is what the App runs."
-    echo "    It would deploy cleanly and then crash at import (SVC-PY311-SYNTAX). Fix the syntax above."
-    exit 1; }
-  # compileall writes __pycache__ next to each module; drop it again so the payload ships source only.
-  find "$o" -name '__pycache__' -type d -prune -exec rm -rf {} + 2>/dev/null || true
-done
+# SVC-PY311-SYNTAX — the release build checked that every source staged here parses under the Apps' Python 3.11
+# (scripts/release/build.sh), and the deploy runs only a release built from this checkout's sources.
 
-# APP-RUN-LOG — the build the run log records as app_version: the source revision, marked when the
-# working tree has uncommitted changes. Empty outside a git checkout, which drops the entry below.
 CQL_APP_VERSION="$(git -C "$here" rev-parse --short=12 HEAD 2>/dev/null || true)"
 if [ -n "$CQL_APP_VERSION" ] && [ -n "$(git -C "$here" status --porcelain 2>/dev/null)" ]; then
   CQL_APP_VERSION="$CQL_APP_VERSION-dirty"
@@ -140,6 +120,11 @@ s = open(p).read()
 mapping = {
     "__UC_CATALOG__": os.environ.get("BUNDLE_VAR_uc_catalog", ""),
     "__CQL_RUNTIME_CATALOG__": os.environ.get("BUNDLE_VAR_uc_catalog", ""),
+    # SVC-CATALOG-LAYOUT, DEPLOY-SANDBOX — the schema of the runtime functions, prefixed in a sandbox.
+    "__CQL_RUNTIME_SCHEMA__": os.environ.get("BUNDLE_VAR_uc_schema", ""),
+    # DEPLOY-SANDBOX — the deploy kind, sandbox or shared: the Apps of a shared deploy refuse ungoverned environment
+    # tags, and the Visualizer of a sandbox says it has no run log.
+    "__CQL_DATABRICKS_DEPLOYMENT__": os.environ.get("BUNDLE_VAR_audience", ""),
     # APP-RUN-LOG — the catalog of the shared `visualizer` schema, and the build the log records.
     "__CQL_VISUALIZER_CATALOG__": os.environ.get("BUNDLE_VAR_visualizer_catalog", ""),
     "__CQL_APP_VERSION__": os.environ.get("CQL_APP_VERSION", ""),

@@ -4,9 +4,13 @@
 A Databricks App runs Python (not Java), and its source is Workspace files with a 10 MB/file limit. Our
 OWN jars (compiler / -service, the accelerator jar) are all < 10 MB, so they ship as normal app
 source alongside every other small dependency. Only THREE jars exceed 10 MB — and all three are PUBLIC
-Maven artifacts (icu4j, spark-connect-client-jvm, scala-compiler). Plus a portable Temurin JRE (linux-x64).
+Maven artifacts (icu4j, spark-connect-client-jvm, scala-compiler).
 
-Where those oversized artifacts come from (SVC-PACKAGING): the deploy stages them into the runtime UC Volume
+The Java runtime is the `jdk4py` package, which `requirements.txt` pins: the App's pip installs it like any other
+dependency, through the workspace's default Python package repository when an admin configured one. So no JRE is
+downloaded, staged or kept in the Volume.
+
+Where the three jars come from (SVC-PACKAGING): the deploy stages them into the runtime UC Volume
 (`scripts/deploy/deploy.sh`), and this launcher reads them FROM THE VOLUME via the Databricks SDK — authenticated
 as the ambient App identity, authorized by the App's `uc_securable` READ_VOLUME grant (databricks.yml). That
 removes the public-internet egress dependency at cold start. When the volume is configured it is the only
@@ -21,16 +25,9 @@ manifest from THIS file (`python bootstrap.py --manifest`), so the list lives in
 """
 import os
 import shutil
-import subprocess
 import sys
-import tarfile
 import urllib.request
 
-JRE_URL = os.environ.get(
-    "CQL_DATABRICKS_JRE_URL",
-    "https://github.com/adoptium/temurin21-binaries/releases/download/"
-    "jdk-21.0.5%2B11/OpenJDK21U-jre_x64_linux_hotspot_21.0.5_11.tar.gz",
-)
 # Maven base for the 3 oversized PUBLIC jars. Default: Maven Central, a public host the App can
 # reach. Repoint with
 # CQL_DATABRICKS_MAVEN_URL to an in-network mirror if public egress is locked down.
@@ -45,7 +42,6 @@ MAIN_CLASS = "com.databricks.cql.platform.compiler.CompilerServiceApp"
 # Spark-on-JDK opens (build.gradle applicationDefaultJvmArgs). Inert while Spark-free, kept for safety.
 JVM_OPENS = [f"--add-opens=java.base/{p}=ALL-UNNAMED"
              for p in ("java.nio", "sun.nio.ch", "java.lang", "java.util", "java.lang.invoke")]
-JRE_DIR = "/tmp/cql-jre"
 EXTRA_LIB = "/tmp/cql-extra-lib"
 
 # The runtime UC Volume the deploy stages artifacts into (databricks.yml var; app.yaml passes the concrete
@@ -53,13 +49,12 @@ EXTRA_LIB = "/tmp/cql-extra-lib"
 # also what deploy.sh uploads to (see `--manifest`), so the two sides never drift.
 _vol = os.environ.get("CQL_DATABRICKS_ARTIFACT_VOLUME", "")
 ARTIFACT_VOLUME = "" if _vol.startswith("__") else _vol.rstrip("/")
-_JRE_BASENAME = JRE_URL.rsplit("/", 1)[-1].replace("%2B", "+")
 
 
 def artifact_manifest():
     """The full artifact set as ``(public_url, volume_relpath)`` pairs. The single source of truth for
     BOTH this launcher's fetches and what `scripts/deploy/deploy.sh` uploads to the volume."""
-    items = [(JRE_URL, f"jre/{_JRE_BASENAME}")]
+    items = []
     for group_path, artifact, version in MAVEN_JARS:
         jar = f"{artifact}-{version}.jar"
         items.append((f"{MAVEN_URL}/{group_path}/{artifact}/{version}/{jar}", f"maven/{jar}"))
@@ -91,25 +86,13 @@ def _fetch(dest: str, volume_relpath: str, url: str) -> None:
             f"has READ_VOLUME on the volume (databricks.yml, uc_securable).") from e
 
 
-def ensure_jre() -> str:
-    if os.path.exists(os.path.join(JRE_DIR, "bin", "java")):
-        print(f"[bootstrap] JRE cached at {JRE_DIR}", flush=True)
-        return JRE_DIR
-    tmp = "/tmp/cql-jre.tar.gz"
-    _fetch(tmp, f"jre/{_JRE_BASENAME}", JRE_URL)
-    ex = "/tmp/cql-jre-x"
-    shutil.rmtree(ex, ignore_errors=True)
-    os.makedirs(ex)
-    with tarfile.open(tmp) as tf:
-        try:
-            tf.extractall(ex, filter="data")
-        except TypeError:
-            tf.extractall(ex)
-    top = os.path.join(ex, os.listdir(ex)[0])   # Temurin tar has a single jdk-* top dir
-    shutil.rmtree(JRE_DIR, ignore_errors=True)
-    shutil.move(top, JRE_DIR)
-    print(f"[bootstrap] JRE ready at {JRE_DIR}", flush=True)
-    return JRE_DIR
+def java_home() -> str:
+    """The Java runtime the ``jdk4py`` package installed beside this App (SVC-PACKAGING)."""
+    import jdk4py
+    if not jdk4py.JAVA.exists():
+        raise RuntimeError(f"jdk4py installed no java at {jdk4py.JAVA}; check requirements.txt")
+    print(f"[bootstrap] Java {'.'.join(map(str, jdk4py.JAVA_VERSION))} from jdk4py at {jdk4py.JAVA_HOME}", flush=True)
+    return str(jdk4py.JAVA_HOME)
 
 
 def ensure_maven_jars() -> str:
@@ -128,14 +111,14 @@ def ensure_maven_jars() -> str:
 def main() -> None:
     src = "volume " + ARTIFACT_VOLUME if ARTIFACT_VOLUME else "public URLs"
     print(f"[bootstrap] artifact source: {src}", flush=True)
-    java_home = ensure_jre()
+    home = java_home()
     extra = ensure_maven_jars()
     here = os.path.dirname(os.path.abspath(__file__))
     classpath = os.pathsep.join([os.path.join(here, "lib", "*"), os.path.join(extra, "*")])
     port = os.environ.get("DATABRICKS_APP_PORT") or os.environ.get("PORT") or "8080"
-    java = os.path.join(java_home, "bin", "java")
+    java = os.path.join(home, "bin", "java")
     cmd = [java, *JVM_OPENS, "-cp", classpath, MAIN_CLASS]
-    env = dict(os.environ, JAVA_HOME=java_home, PORT=port)
+    env = dict(os.environ, JAVA_HOME=home, PORT=port)
     print(f"[bootstrap] DATABRICKS_APP_PORT={os.environ.get('DATABRICKS_APP_PORT')} -> binding {port}", flush=True)
     print(f"[bootstrap] exec {java} -cp <app lib/ + {len(MAVEN_JARS)} maven jars> {MAIN_CLASS}", flush=True)
     os.execve(java, cmd, env)  # replace this process so signals reach the JVM

@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="845" viewBox="0 0 2000 845">
+<rect x="0" y="0" width="2000" height="845" fill="#FFFFFF"/>
+<rect x="12" y="12" width="1487" height="110" rx="10" fill="#FFFFFF" stroke="#DCDCDC" stroke-width="2"/>
+<text x="46" y="62" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="22" font-weight="700" fill="#FF3621">RUN CQL WHERE</text>
+<text x="46" y="88" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="22" font-weight="700" fill="#FF3621">YOU RUN SQL</text>
+<rect x="383" y="31" width="352" height="72" rx="12" fill="#1B3139"/>
+<text x="559" y="77" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#FFFFFF" text-anchor="middle">Notebooks</text>
+<rect x="752" y="31" width="352" height="72" rx="12" fill="#1B3139"/>
+<text x="928" y="77" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#FFFFFF" text-anchor="middle">Lakeflow Jobs</text>
+<rect x="1121" y="31" width="352" height="72" rx="12" fill="#1B3139"/>
+<text x="1297" y="77" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#FFFFFF" text-anchor="middle">Genie Apps</text>
+<line x1="948" y1="124" x2="948.0" y2="140.8" stroke="#FF3621" stroke-width="3" stroke-linecap="butt"/>
+<path d="M-12.0,-8 L0,0 L-12.0,8 Z" fill="#FF3621" transform="translate(948,152) rotate(90.0)"/>
+<rect x="12" y="155" width="328" height="303" rx="16" fill="#FFFFFF" stroke="#DCDCDC" stroke-width="2"/>
+<circle cx="60" cy="199" r="21" fill="#FF3621"/>
+<text x="60" y="207" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="22" font-weight="700" fill="#FFFFFF" text-anchor="middle">1</text>
+<text x="38" y="262" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="30" font-weight="700" fill="#1B3139">Your Lakehouse</text>
+<text x="38" y="308" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="23" fill="#1B3139">Your own canonical</text>
+<text x="38" y="338" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="23" fill="#1B3139">model, as it is today</text>
+<rect x="38" y="400" width="277" height="36" rx="18" fill="#EEEDE9"/>
+<text x="176.5" y="425" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#1B3139" text-anchor="middle">claims · labs · meds</text>
+<rect x="398" y="155" width="328" height="303" rx="16" fill="#FFFFFF" stroke="#DCDCDC" stroke-width="2"/>
+<circle cx="446" cy="199" r="21" fill="#FF3621"/>
+<text x="446" y="207" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="22" font-weight="700" fill="#FFFFFF" text-anchor="middle">2</text>
+<text x="424" y="262" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="30" font-weight="700" fill="#1B3139">Transformation</text>
+<text x="424" y="308" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="23" fill="#1B3139">Maps your model to each</text>
+<text x="424" y="338" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="23" fill="#1B3139">measure's data</text>
+<text x="424" y="368" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="23" fill="#1B3139">requirements</text>
+<rect x="424" y="400" width="130" height="36" rx="18" fill="#1B3139"/>
+<text x="489.0" y="425" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#FFFFFF" text-anchor="middle">Views</text>
+<rect x="571" y="400" width="130" height="36" rx="18" fill="#1B3139"/>
+<text x="636.0" y="425" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#FFFFFF" text-anchor="middle">Pipeline</text>
+<rect x="785" y="155" width="328" height="303" rx="16" fill="#FF3621"/>
+<circle cx="833" cy="199" r="21" fill="#1B3139"/>
+<text x="833" y="207" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="22" font-weight="700" fill="#FFFFFF" text-anchor="middle">3</text>
+<text x="811" y="262" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="30" font-weight="700" fill="#FFFFFF">CQL engine</text>
+<text x="811" y="308" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="23" fill="#FFFFFF">CQL → ELM → IR → Spark,</text>
+<text x="811" y="338" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="23" fill="#FFFFFF">for the whole population</text>
+<text x="811" y="368" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="23" fill="#FFFFFF">at once</text>
+<rect x="810" y="400" width="277" height="36" rx="18" fill="#FFFFFF"/>
+<text x="948.5" y="425" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#FF3621" text-anchor="middle">serverless · warehouse</text>
+<rect x="1171" y="155" width="328" height="303" rx="16" fill="#1B5162"/>
+<circle cx="1219" cy="199" r="21" fill="#1B3139"/>
+<text x="1219" y="207" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="22" font-weight="700" fill="#FFFFFF" text-anchor="middle">4</text>
+<text x="1197" y="262" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="30" font-weight="700" fill="#FFFFFF">Governed results</text>
+<text x="1197" y="308" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="23" fill="#FFFFFF">Delta tables in Unity</text>
+<text x="1197" y="338" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="23" fill="#FFFFFF">Catalog: per-patient</text>
+<text x="1197" y="368" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="23" fill="#FFFFFF">defines and rates</text>
+<rect x="1197" y="400" width="276" height="36" rx="18" fill="#FFFFFF"/>
+<text x="1335.0" y="425" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#1B5162" text-anchor="middle">Unity Catalog grants</text>
+<line x1="345" y1="307" x2="380.8" y2="307.0" stroke="#FF3621" stroke-width="3" stroke-linecap="butt"/>
+<path d="M-12.0,-8 L0,0 L-12.0,8 Z" fill="#FF3621" transform="translate(392,307) rotate(0.0)"/>
+<line x1="731" y1="307" x2="766.8" y2="307.0" stroke="#FF3621" stroke-width="3" stroke-linecap="butt"/>
+<path d="M-12.0,-8 L0,0 L-12.0,8 Z" fill="#FF3621" transform="translate(778,307) rotate(0.0)"/>
+<line x1="1117" y1="307" x2="1152.8" y2="307.0" stroke="#FF3621" stroke-width="3" stroke-linecap="butt"/>
+<path d="M-12.0,-8 L0,0 L-12.0,8 Z" fill="#FF3621" transform="translate(1164,307) rotate(0.0)"/>
+<polygon points="1503,297 1521,307 1503,317" fill="#8A9BA1"/>
+<polygon points="1519,297 1537,307 1519,317" fill="#8A9BA1"/>
+<rect x="12" y="484" width="1487" height="108" rx="22" fill="#FFF1EE" stroke="#FF5F46" stroke-width="2.5"/>
+<text x="46" y="547" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="22" font-weight="700" fill="#FF3621">DATA QUALITY</text>
+<rect x="367" y="500" width="357" height="75" rx="10" fill="#FFFFFF"/>
+<text x="383" y="524" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="26" font-weight="700" fill="#FF5F46">Conformance</text>
+<text x="383" y="550" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" fill="#1B3139">data matches the FHIR shape each</text>
+<text x="383" y="574" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" fill="#1B3139">measure expects</text>
+<rect x="741" y="500" width="357" height="75" rx="10" fill="#FFFFFF"/>
+<text x="757" y="524" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="26" font-weight="700" fill="#FF5F46">Completeness</text>
+<text x="757" y="550" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" fill="#1B3139">what each measure needs is</text>
+<text x="757" y="574" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" fill="#1B3139">present</text>
+<rect x="1116" y="500" width="357" height="75" rx="10" fill="#FFFFFF"/>
+<text x="1132" y="536" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="26" font-weight="700" fill="#FF5F46">Plausibility</text>
+<text x="1132" y="562" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" fill="#1B3139">values make clinical sense</text>
+<rect x="12" y="618" width="1487" height="177" rx="10" fill="#FFFFFF" stroke="#DCDCDC" stroke-width="2"/>
+<line x1="856" y1="640" x2="856" y2="594" stroke="#FF3621" stroke-width="3" stroke-linecap="butt"/>
+<line x1="856" y1="482" x2="856.0" y2="473.2" stroke="#FF3621" stroke-width="3" stroke-linecap="butt"/>
+<path d="M-12.0,-8 L0,0 L-12.0,8 Z" fill="#FF3621" transform="translate(856,462) rotate(-90.0)"/>
+<line x1="1029" y1="640" x2="1029" y2="594" stroke="#FF3621" stroke-width="3" stroke-linecap="butt"/>
+<line x1="1029" y1="482" x2="1029.0" y2="473.2" stroke="#FF3621" stroke-width="3" stroke-linecap="butt"/>
+<path d="M-12.0,-8 L0,0 L-12.0,8 Z" fill="#FF3621" transform="translate(1029,462) rotate(-90.0)"/>
+<line x1="1361" y1="460" x2="1361" y2="484" stroke="#1B5162" stroke-width="3" stroke-linecap="butt"/>
+<line x1="1361" y1="594" x2="1361.0" y2="625.8" stroke="#1B5162" stroke-width="3" stroke-linecap="butt"/>
+<path d="M-12.0,-8 L0,0 L-12.0,8 Z" fill="#1B5162" transform="translate(1361,637) rotate(90.0)"/>
+<text x="46" y="683" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="22" font-weight="700" fill="#FF3621">OPENSHARING</text>
+<text x="46" y="716" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="24" fill="#1B3139">Publish and subscribe across</text>
+<text x="46" y="745" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="24" fill="#1B3139">organizations</text>
+<rect x="650" y="640" width="277" height="133" rx="14" fill="#1B5162"/>
+<text x="788.5" y="691" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="26" font-weight="700" fill="#FFFFFF" text-anchor="middle">CQL libraries</text>
+<text x="788.5" y="719" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" fill="#C9D3D6" text-anchor="middle">Published logic: measures,</text>
+<text x="788.5" y="743" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" fill="#C9D3D6" text-anchor="middle">guidelines, rules</text>
+<rect x="945" y="640" width="277" height="133" rx="14" fill="#1B5162"/>
+<text x="1083.5" y="691" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="26" font-weight="700" fill="#FFFFFF" text-anchor="middle">Value sets</text>
+<text x="1083.5" y="719" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" fill="#C9D3D6" text-anchor="middle">Versioned code lists, e.g.</text>
+<text x="1083.5" y="743" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" fill="#C9D3D6" text-anchor="middle">from VSAC</text>
+<rect x="1240" y="640" width="244" height="133" rx="14" fill="#1B5162"/>
+<text x="1362.0" y="691" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="26" font-weight="700" fill="#FFFFFF" text-anchor="middle">Measure reports</text>
+<text x="1362.0" y="719" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" fill="#C9D3D6" text-anchor="middle">QRDA I / III · FHIR</text>
+<text x="1362.0" y="743" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" fill="#C9D3D6" text-anchor="middle">MeasureReport</text>
+<text x="12" y="826" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="22" fill="#5A6F77" xml:space="preserve"><tspan font-weight="700" fill="#1B5162">Provenance:</tspan><tspan font-style="italic"> any result traces back to its define, value sets, and source rows</tspan></text>
+<rect x="1541" y="12" width="446" height="825" rx="24" fill="#1B3139"/>
+<text x="1575" y="60" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="22" font-weight="700" fill="#FF3621">AGENTS</text>
+<rect x="1575" y="88" width="180" height="100" rx="12" fill="#1B5162"/>
+<text x="1665" y="135" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#FFFFFF" text-anchor="middle">Genie</text>
+<text x="1665" y="163" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" fill="#C9D3D6" text-anchor="middle">and Genie One</text>
+<rect x="1773" y="88" width="180" height="100" rx="12" fill="#1B5162"/>
+<text x="1863" y="135" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#FFFFFF" text-anchor="middle">Custom</text>
+<text x="1863" y="163" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" fill="#C9D3D6" text-anchor="middle">agents</text>
+<rect x="1575" y="206" width="378" height="117" rx="14" fill="#1B3139" stroke="#FF3621" stroke-width="3"/>
+<text x="1764" y="258" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#FFFFFF" text-anchor="middle">Tools &amp; skills (MCP)</text>
+<text x="1764" y="291" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" fill="#C9D3D6" text-anchor="middle">run CQL · explain · query results</text>
+<rect x="1575" y="349" width="378" height="327" rx="22" fill="#FFFFFF"/>
+<text x="1600" y="394" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#FF3621">SEMANTIC LAYER</text>
+<text x="1600" y="433" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="32" font-weight="700" fill="#1B3139">Genie Ontology</text>
+<text x="1600" y="470" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="22" fill="#1B3139">Clinical concepts defined once</text>
+<text x="1600" y="498" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="22" fill="#1B3139">in CQL, so Genie answers with</text>
+<text x="1600" y="526" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="22" fill="#1B3139">the measure's own logic</text>
+<rect x="1600" y="560" width="155" height="36" rx="18" fill="#EEEDE9"/>
+<text x="1677.5" y="585" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#1B3139" text-anchor="middle">Pages</text>
+<rect x="1773" y="560" width="155" height="36" rx="18" fill="#EEEDE9"/>
+<text x="1850.5" y="585" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#1B3139" text-anchor="middle">Domains</text>
+<rect x="1600" y="606" width="155" height="36" rx="18" fill="#EEEDE9"/>
+<text x="1677.5" y="631" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#1B3139" text-anchor="middle">Tagging</text>
+<rect x="1773" y="606" width="155" height="36" rx="18" fill="#EEEDE9"/>
+<text x="1850.5" y="631" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#1B3139" text-anchor="middle">Metric views</text>
+</svg>

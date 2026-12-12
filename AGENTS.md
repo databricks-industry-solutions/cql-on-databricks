@@ -2,6 +2,8 @@
 
 Instructions for any AI coding agent working in this repository.
 
+To install the product for a user rather than change it, follow [INSTALL.md](INSTALL.md).
+
 ## How to communicate
 
 - Be concise. Speak plainly and simply. Short sentences, no filler.

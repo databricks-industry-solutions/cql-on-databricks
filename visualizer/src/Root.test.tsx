@@ -1,17 +1,15 @@
-// APP-TOUR / APP-URL-ROUTING (PROC-TDD) — the app frame's navigation invariants: switching module
-// moves the app AND takes the first-run tour overlay down with it.
+// APP-WELCOME / APP-URL-ROUTING (PROC-TDD) — the app frame's navigation invariants: the welcome page shows on
+// first run and at /welcome, and every way out of it takes it down and marks it seen.
 //
-// The overlay is `position: fixed; inset: 0` at `z-index: 200`, which makes "did we navigate?" and "can
-// the reader see it?" two different questions — and only the first was ever asserted. The tour's own
-// "Take me there →" (the features whose destination is a MODULE rather than an example) switched module
-// underneath the overlay, so the button read as dead: the URL and the breadcrumb both said Data
-// Readiness while the tour was still the only thing on screen. Both halves are pinned here.
+// The page is `position: fixed; inset: 0` at `z-index: 200`, which makes "did we navigate?" and "can the reader
+// see it?" two different questions. An action that moved the app underneath the page would read as a dead
+// button, so both halves are pinned here.
 
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { Root } from "./Root.tsx";
-import { MW_MODULES, TOUR_FEATURES } from "./measures/model.ts";
+import { Root, WELCOME_SEEN_KEY } from "./Root.tsx";
+import { MW_MODULES } from "./measures/model.ts";
 
 // The frame fetches the catalog on mount; the navigation under test does not depend on it, and a real
 // fetch in jsdom is an unhandled rejection rather than a test.
@@ -20,17 +18,16 @@ vi.mock("./library-client.ts", () => ({
   fetchLibrarySource: async () => "",
 }));
 
-// Same reasoning for the tour's workspace read (APP-TOUR): the overlay asks the BFF which workspace
-// to link its notebooks into, and the navigation under test does not depend on the answer.
+// Same reasoning for the welcome page's workspace read (APP-WELCOME): it asks the BFF which workspace to link
+// its notebooks into, and the navigation under test does not depend on the answer.
 vi.mock("./workspace-client.ts", () => ({
   fetchWorkspaceHost: async () => "https://acme.cloud.databricks.com",
 }));
 
-const TOUR_SEEN_KEY = "dha.tourSeen";
 
 // This jsdom setup ships `localStorage` as a bare `{}` with no Storage API (see `model.test.tsx`), so
 // every read in `Root` throws and is swallowed — which means the first-run branch can never be exercised
-// without a store. A real Map, not a mock: whether the tour is shown IS the thing under test.
+// without a store. A real Map, not a mock: whether the welcome page is shown IS the thing under test.
 let store: Map<string, string>;
 beforeEach(() => {
   store = new Map();
@@ -52,7 +49,7 @@ function onWorkspace(container: HTMLElement): boolean {
 }
 
 describe("Root — one module (VISUALIZER-ONE-MODULE)", () => {
-  beforeEach(() => { store.set(TOUR_SEEN_KEY, "1"); });
+  beforeEach(() => { store.set(WELCOME_SEEN_KEY, "1"); });
 
   it("has exactly one module, with no module label, no switcher and no Settings", () => {
     expect(MW_MODULES.map((m) => m.id)).toEqual(["measures"]);
@@ -72,29 +69,40 @@ describe("Root — one module (VISUALIZER-ONE-MODULE)", () => {
   );
 });
 
-describe("Root — the tour overlay (APP-TOUR)", () => {
-  beforeEach(() => { store.delete(TOUR_SEEN_KEY); });
+describe("Root — the welcome page (APP-WELCOME)", () => {
+  beforeEach(() => { store.delete(WELCOME_SEEN_KEY); });
 
-  it("shows the tour on first run", () => {
+  it("shows the welcome page on first run", () => {
     renderApp();
-    expect(screen.getByRole("dialog", { name: "Product tour" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Welcome" })).toBeTruthy();
   });
 
-  it("tour features do not point at modules (VISUALIZER-ONE-MODULE)", () => {
-    expect(TOUR_FEATURES.filter((f) => f.module)).toEqual([]);
+  it("does not show it once seen, except at /welcome, where an install links (DEPLOY-FIRST-RUN)", () => {
+    store.set(WELCOME_SEEN_KEY, "1");
+    const { unmount } = renderApp();
+    expect(screen.queryByRole("dialog", { name: "Welcome" })).toBeNull();
+    unmount();
+    renderApp("/welcome");
+    expect(screen.getByRole("dialog", { name: "Welcome" })).toBeTruthy();
   });
 
-  it("dismisses the overlay when a feature opens the example", () => {
-    // The path that always worked — pinned so the two ways out of the tour cannot drift apart again.
+  it("takes the page down when an Explore now opens the example", () => {
     renderApp();
-    const tour = screen.getByRole("dialog", { name: "Product tour" });
-    fireEvent.click(within(tour).getAllByRole("button", { name: /Show me/ })[0]!);
-    expect(screen.queryByRole("dialog", { name: "Product tour" })).toBeNull();
+    const welcome = screen.getByRole("dialog", { name: "Welcome" });
+    fireEvent.click(within(welcome).getByRole("button", { name: /Read the example measure/ }));
+    expect(screen.queryByRole("dialog", { name: "Welcome" })).toBeNull();
   });
 
-  it("marks the tour seen, so a dismissal survives a remount", () => {
+  it("marks the page seen, so a dismissal survives a remount", () => {
     renderApp();
-    fireEvent.click(screen.getByRole("button", { name: "Close tour" }));
-    expect(store.get(TOUR_SEEN_KEY)).toBe("1");
+    fireEvent.click(screen.getByRole("button", { name: "Close welcome" }));
+    expect(store.get(WELCOME_SEEN_KEY)).toBe("1");
+  });
+
+  it("reopens from the bar's welcome button", () => {
+    store.set(WELCOME_SEEN_KEY, "1");
+    renderApp();
+    fireEvent.click(screen.getByRole("button", { name: "Welcome" }));
+    expect(screen.getByRole("dialog", { name: "Welcome" })).toBeTruthy();
   });
 });

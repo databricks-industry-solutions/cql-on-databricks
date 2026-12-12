@@ -3,7 +3,7 @@
 The ``draft`` wire field is a presentation/cache label. The resultSet JSON body carries calculation
 request context for recompilation and tag discovery. DOC-ENVIRONMENT-PICKER, RUN-CLIENT-DRAFT-RESULTS: every run is
 in the environment the Visualizer has picked (None is the default), reads its data and terminology with the open
-folder's libraries over its knowledge, and writes its ``draft_results`` as the user. It reuses the caller's own results
+folder's libraries over its knowledge, and writes its draft schema as the user. It reuses the caller's own results
 there, then the environment's official ones in its ``results``, never another user's (`RUN-CLIENT-RESULT-OWNERSHIP`).
 APP-COMPUTE-TARGET: every request may name the SQL warehouse it runs on; none means the deployment's.
 APP-RUN-LOG: every Refresh and Automatic run, completed or failed, is handed to the background run log
@@ -28,7 +28,7 @@ from fastapi import APIRouter, Header
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from cql_databricks.resolvers.environment import DATA, Environment, EnvironmentLookupError, EnvironmentResolver
+from cql_databricks.resolvers.environment import Environment, EnvironmentLookupError, EnvironmentResolver, quoted
 from cql_databricks.resolvers.interfaces import Resolvers
 from cql_databricks.compiler.libraries import LibraryFiles
 from cql_databricks.compiler.resolve import ResolutionError
@@ -210,14 +210,19 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
 
         def resolvers(self, *, capacity: int | None = None) -> Resolvers:
             """CLIENT-RESOLVERS, RUN-CLIENT-DRAFT-RESULTS — the environment's data and terminology, and a store that
-            finds the user's own results, then the official ones, and writes into its ``draft_results``."""
+            finds the user's own results, then the official ones, and writes into its draft schema."""
             return self.environments.resolvers(self.environment,
                                                self.environments.draft_store(self.environment, capacity=capacity))
 
         @property
         def patient(self) -> str:
-            """BIND-PUBLISHED-VIEW — the environment's Patient view, which the demographics and totals read."""
-            return f"{self.environment.schema(DATA)}.patient"
+            """BIND-PUBLISHED-VIEW — the environment's ``patient`` data table, which the demographics and totals read.
+            An environment with none fails, naming it."""
+            table = dict(self.environment.data).get("patient")
+            if table is None:
+                raise EnvironmentLookupError(f"environment {self.environment.name!r} has no data table patient "
+                                             f"(DATA-ENVIRONMENT-LAYOUT)")
+            return quoted(*table)
 
     def acting(warehouse: str | None, environment: str | None,
                observer: StatementObserver | None = None) -> Acting:
@@ -264,7 +269,7 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
         session = _session(instance, prepared.library, prepared.version, prepared.population, period, req.location)
         yield {"stage": "executing", "status": "running", "message": "Computing or reusing completed results"}
         # RUN-CLIENT-DRAFT-RESULTS: a Visualizer run reuses the user's own and the official results, and writes the
-        # rest to the environment's draft_results, as the user.
+        # rest to the environment's draft schema, as the user.
         results = materialize(prepared, *prepared.targets, results=resolvers.results, run=a.run, session_id=session,
                               mode="recompute" if req.recompute else "skip_if_computed",
                               computed_since=req.computed_since, on_plan=progress.planned, on_start=progress.started,
@@ -396,7 +401,7 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
     def reopen(req: ReopenRequest, x_visualizer_instance: str | None = Header(default=None)):
         """RUN-CLIENT-REQUEST-REOPEN — the caller's own results for exactly this calculation, read-only.
 
-        Never computes. It reads the caller's own results in the environment's ``draft_results``, then the official
+        Never computes. It reads the caller's own results in the environment's draft schema, then the official
         ones in its ``results`` (`RUN-CLIENT-RESULT-OWNERSHIP`); never another user's. A miss is an answer
         (``found: false``), not an error.
         """

@@ -6,7 +6,9 @@ from dataclasses import replace
 
 import pytest
 
-from cql_databricks.resolvers.environment import Environment, EnvironmentResolver
+from cql_databricks.resolvers.environment import EnvironmentResolver
+
+from cql_databricks.resolvers.environment_rows import standard_environment
 from cql_databricks.compiler.providers import PipelinePlan
 from cql_databricks.resolvers.interfaces import ValueSetRef
 from cql_databricks.data_bindings import Corpus, Library, TaggedSchema
@@ -33,7 +35,7 @@ class Content:
         return "synthetic.knowledge"
 
 
-ENVIRONMENT = Environment(name="synthetic-population", catalog="synthetic", version="3")
+ENVIRONMENT = standard_environment("synthetic-population", "synthetic")
 
 
 class Compiler:

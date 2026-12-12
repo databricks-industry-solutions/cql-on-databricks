@@ -6,16 +6,13 @@ from types import SimpleNamespace
 
 import pytest
 
+from cql_databricks.resolvers.environment_rows import environment_rows
 from cql_databricks.agent.server import wiring
 from agent.service.tests.durable_fixture import RESULT_SET, reference
 
 
 #: CLIENT-ENVIRONMENT — the catalog tags the caller can see: a default environment and one other.
-TAGS = [{"catalog": "synthetic", "tag": "cql_databricks_environment", "value": "synthetic", "comment": None},
-        {"catalog": "synthetic", "tag": "cql_databricks_environment_version", "value": "3", "comment": None},
-        {"catalog": "synthetic", "tag": "cql_databricks_environment_default", "value": "true", "comment": None},
-        {"catalog": "other_cat", "tag": "cql_databricks_environment", "value": "other", "comment": None},
-        {"catalog": "other_cat", "tag": "cql_databricks_environment_version", "value": "3", "comment": None}]
+TAGS = environment_rows("synthetic", "synthetic", default=True) + environment_rows("other", "other_cat")
 
 
 class Runner:

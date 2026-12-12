@@ -5,7 +5,8 @@ APP-COMPUTE-TARGET — a request may name the SQL warehouse to run on. None mean
 on the default.
 
 APP-RUN-LOG — the run log is written by the App's service principal (``app_sql_runner``), never the user,
-on one background writer per process.
+on one background writer per process, in a shared deploy only. A sandbox keeps no run log (`DEPLOY-SANDBOX`), and
+``/api/health`` says so.
 
 RUN-CLIENT-SESSION-REUSE — every calculation and result read runs on the signed-in user's held warehouse
 session (``cql_databricks_common.warehouse``), so the runtime functions' sandbox starts once per user.
@@ -19,7 +20,7 @@ from cql_databricks_common.workspace import forwarded_identity, user_client
 
 from .data_bindings import app_sql_runner
 from .routes.runs import CalculationEnv, CalculationSettings
-from .run_log import RunContext, RunLog
+from .run_log import RunContext, RunLog, RunLogEntry
 
 
 def _warehouse() -> str:
@@ -73,9 +74,13 @@ def _run_context(warehouse: str | None) -> RunContext:
                       app_version=config.app_version())
 
 
+def _no_run_log(entry: RunLogEntry) -> None:
+    """APP-RUN-LOG, DEPLOY-SANDBOX — a sandbox keeps no run log: its ``visualizer`` schema stays empty."""
+
+
 def calculation_env() -> CalculationEnv:
-    """RUN-CLIENT-DRAFT-RESULTS — deployment config only; results go to the picked environment's ``draft_results``."""
-    run_log = RunLog(app_sql_runner, config.visualizer_catalog)
+    """RUN-CLIENT-DRAFT-RESULTS — deployment config only; results go to the picked environment's draft schema."""
+    submit = RunLog(app_sql_runner, config.visualizer_catalog).submit if config.run_log_on() else _no_run_log
     return CalculationEnv(user_session=lambda warehouse=None: user_session(_chosen(warehouse)),
                           settings=_settings, warehouses=_warehouses,
-                          run_context=_run_context, run_log=run_log.submit, environments=user_environments)
+                          run_context=_run_context, run_log=submit, environments=user_environments)

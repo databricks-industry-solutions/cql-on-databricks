@@ -6,10 +6,10 @@
 #
 # JAVA-IN-APP hosting (SVC-PACKAGING): an App runs Python (not Java) and its source is Workspace files
 # (10 MB/file). Our jars are all < 10 MB, so they ship as normal app source (lib/); the ONLY oversized
-# artifacts are a JRE + 3 PUBLIC Maven jars. bootstrap.py pulls those from the runtime UC Volume
-# (CQL_DATABRICKS_ARTIFACT_VOLUME, authorized by the App's uc_securable READ_VOLUME grant), falling back to the
-# public URLs (CQL_DATABRICKS_JRE_URL / CQL_DATABRICKS_MAVEN_URL) if the volume read fails, then execs the JVM. Spark-free
-# (EXEC-SQL-BACKEND). requirements.txt brings the databricks-sdk used for the volume read.
+# artifacts are 3 PUBLIC Maven jars. bootstrap.py reads those from the runtime UC Volume
+# (CQL_DATABRICKS_ARTIFACT_VOLUME, authorized by the App's uc_securable READ_VOLUME grant); a failed read stops the
+# boot. Java is the jdk4py package that requirements.txt pins, with the databricks-sdk for the volume read. Then it
+# execs the JVM. Spark-free (EXEC-SQL-BACKEND).
 
 command:
   - "python"
@@ -39,7 +39,7 @@ env:
   - name: "CQL_DATABRICKS_ARTIFACT_VOLUME"
     value: "__CQL_DATABRICKS_ARTIFACT_VOLUME__"
 
-  # Optional overrides (defaults in bootstrap.py): CQL_DATABRICKS_JRE_URL (JRE tarball), CQL_DATABRICKS_MAVEN_URL (the
-  # base for the 3 oversized public jars). These are the FALLBACK source when the volume read fails.
+  # Optional override (default in bootstrap.py): CQL_DATABRICKS_MAVEN_URL, the base for the 3 oversized public jars
+  # when no volume is configured (a local run).
   # NOTE: no CQL_COMPILER_TOKEN — the Databricks App fronts the endpoint with platform OAuth; add a
   # bearer/OAuth check (SVC-COMPILE-ENDPOINT) when wiring serverless->App token-exchange.

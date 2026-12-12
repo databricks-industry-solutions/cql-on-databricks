@@ -79,31 +79,33 @@ cql('define "Two": 3').exec("Two")             # replaces Two; Four is now 6
 
 ## Environments
 
-Every run is in one environment (`CLIENT-ENVIRONMENT`). An environment is a Unity Catalog catalog tagged
-`cql_databricks_environment = <name>`, with standard schemas (`DATA-ENVIRONMENT-LAYOUT`):
+Every run is in one environment (`CLIENT-ENVIRONMENT`). An environment is the Unity Catalog objects tagged
+`cql_databricks_environment = <name>`, on a catalog or a schema and inherited below it. Each member carries a
+`cql_databricks_role`, on a schema or a table, the nearest tag winning (`DATA-ENVIRONMENT-LAYOUT`):
 
-| Schema | Holds |
+| Role | Holds |
 |---|---|
 | `data` | One table or view per FHIR type, named for the type in lower case (`condition`), returning the resource as a `resource` struct and optionally `patient_id`, `min_date` and `max_date` (`BIND-CONTRACT`), and optionally `change_log` |
 | `knowledge` | The tables `library`, `measure` and `valueset(valueset_id, system, code, version)` |
-| `results` | Published results |
-| `draft_results` | Each user's own results |
+| `official` | Published results, in one schema |
+| `draft` | Each user's own results, in one schema |
 
-The deploy builds the default environment in `uc_catalog` and tags it `cql_databricks_environment_default =
-true` (`DEPLOY-DEFAULT-ENVIRONMENT`). A run with nothing named uses it. Name another one:
+The deploy builds the default environment in `uc_catalog`, as the schemas `data`, `knowledge`, `results` and
+`draft_results`, and tags it `cql_databricks_environment_default = true` (`DEPLOY-DEFAULT-ENVIRONMENT`). A run with
+nothing named uses it. Name another one:
 
 ```python
 client = connect(spark, environment="synthetic-population-large")
 ```
 
-Or set `CQL_DATABRICKS_ENVIRONMENT`. Environments are found with one query of
-`system.information_schema.catalog_tags`, as you, so you see only catalogs you can read. Two defaults, no
-default, a name that isn't there, or a layout version the client doesn't read each fail, naming what was found
+Or set `CQL_DATABRICKS_ENVIRONMENT`. Environments are found with one statement over the catalog, schema and table
+tags in `system.information_schema`, as you, so you see only what you can read. Two defaults, no default, a name
+that isn't there, or an environment whose tags break a rule each fail, naming what was found
 (`CLIENT-ENVIRONMENT-RESOLVER`).
 
-A run binds the environment's views by name, in one compiler call, and reads no other catalog metadata
-(`BIND-PUBLISHED-VIEW`). A view that is missing fails in the warehouse, naming it. CQL that retrieves nothing
-reads no data.
+A run binds the environment's tables and views by name (`BIND-PUBLISHED-VIEW`). When its data is one schema, that
+is one compiler call. Data spread over schemas binds per table, which costs a second compiler call. A table that
+is missing fails in the warehouse, naming it. CQL that retrieves nothing reads no data.
 
 ## Your own data, value sets and libraries
 
@@ -159,13 +161,13 @@ use_resolvers(data=VolumeDataResolver("/Volumes/acme/dev/tests/fhir"),
 ## Publish data into an environment
 
 `publish_data_source()` writes an environment's data views over your tables (`BIND-PUBLISH`): one
-`CREATE OR REPLACE VIEW <catalog>.data.<type>` per type, with the reshape of the table as its body. It writes
+`CREATE OR REPLACE VIEW <catalog>.<schema>.<type>` per type, in a data schema you name, with the reshape of the table as its body. It writes
 no data and tags nothing. Nothing runs until `run()`.
 
 ```python
 from cql_databricks.compiler import publish_data_source
 
-plan = publish_data_source(spark, "acme_env",
+plan = publish_data_source(spark, "acme_env.data",
                            fhir={"Patient": "acme.silver.patient", "Observation": "acme.silver.observation"})
 print(plan.sql)       # review
 plan.issues           # every finding against the model, any severity
@@ -222,20 +224,20 @@ results.read("Initial Population").display()
   publishers write it with `environments.official_store(env)`, which takes only a library from the environment's
   own knowledge over its own data and terminology. CQL text, a folder library, a volume, a DataFrame or a custom
   resolver is refused before it computes (`RUN-CLIENT-DRAFT-RESULTS`).
-- `environments.draft_store(env)` is the same overlay over the environment's shared `draft_results`, as the
+- `environments.draft_store(env)` is the same overlay over the environment's shared draft schema, as the
   Visualizer's runs use. It needs `CREATE TABLE` on that schema. `environments.results(env)` reads both layers and
   writes nothing.
 - `SessionResultStore(spark=spark)` (or `run=`) keeps results for the session only, as temporary tables
   (`CLIENT-SESSION-RESULTS`). Nothing outside the session sees them, and they go when it ends.
 
 Pick what a run reuses and keeps by layering them. `official` is
-`SchemaResultResolver(env.address("results"), spark=spark, reuse=OFFICIAL)`, `own` is
-`SchemaResultResolver(env.address("draft_results"), spark=spark)`, and `session` is
+`SchemaResultResolver(env.official, spark=spark, reuse=OFFICIAL)`, `own` is
+`SchemaResultResolver(env.draft, spark=spark)`, and `session` is
 `SessionResultStore(spark=spark)`:
 
 | Reuse | Keep what is computed | `results=` |
 |---|---|---|
-| Your own, then official | in `draft_results` | `environments.draft_store(env)` |
+| Your own, then official | in the draft schema | `environments.draft_store(env)` |
 | Official only | nothing: read only, so `resolve_results`, inline runs and `cql()` | `official` |
 | Official, then this session's | for the session | `Overlay(session, official)` |
 | This session's only | for the session | `session` |

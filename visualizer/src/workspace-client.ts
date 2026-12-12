@@ -1,4 +1,4 @@
-// APP-TOUR — the SPA's one read of the DEPLOYMENT's environment: which Databricks workspace this
+// APP-WELCOME — the SPA's one read of the DEPLOYMENT's environment: which Databricks workspace this
 // App belongs to, so the product can link to objects that live there (the published example notebooks,
 // SVC-EXAMPLE-NOTEBOOKS). A Databricks App is served from `*.databricksapps.com` — a different origin
 // from the workspace — so the browser cannot work this out and the BFF has to say it.

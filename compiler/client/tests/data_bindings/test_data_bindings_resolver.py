@@ -193,7 +193,7 @@ def test_corpus_sql_is_portable():
 # --- ContentResolver ------------------------------------------------------------------------------
 
 def test_resolver_builds_its_runner_lazily_and_caches_until_reload():
-    """CLIENT-ENVIRONMENT — one environment's knowledge view, read by its standard name with no tag search."""
+    """CLIENT-ENVIRONMENT — one environment's knowledge tables, read where discovery found them, with no tag search."""
     built = []
     runner = _knowledge_runner()
 
@@ -201,7 +201,8 @@ def test_resolver_builds_its_runner_lazily_and_caches_until_reload():
         built.append(1)
         return runner
 
-    content = ContentResolver(factory, "main", "example")
+    content = ContentResolver(factory, TaggedSchema(tag=KNOWLEDGE_TAG, name="example", catalog="main",
+                                                    schema="knowledge"))
     assert built == []
     first = content.corpus()
     assert content.corpus() is first and built == [1]

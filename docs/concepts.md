@@ -6,8 +6,8 @@ before you map your own data or set up environments for other people. To start u
 
 ## The short version
 
-- Every run is in one **environment**: a Unity Catalog catalog that holds a run's data, value sets, libraries and
-  results (`CLIENT-ENVIRONMENT`).
+- Every run is in one **environment**: the Unity Catalog schemas and tables tagged with its name, which hold a run's
+  data, value sets, libraries and results (`CLIENT-ENVIRONMENT`).
 - A person who names nothing runs in the **default environment**. Nobody is asked to choose a data source.
 - **Resolvers** decide where each part of a run comes from. The environment gives one resolver per role. An
   engineer can replace any of them with their own.
@@ -16,25 +16,33 @@ before you map your own data or set up environments for other people. To start u
 
 ## Environments
 
-An environment is a catalog with three tags and four standard schemas (`CLIENT-ENVIRONMENT`,
+An environment is the objects tagged with its name. Each member has a role (`CLIENT-ENVIRONMENT`,
 `DATA-ENVIRONMENT-LAYOUT`).
 
-| Tag | Holds |
-|---|---|
-| `cql_databricks_environment` | The environment's name, such as `prod`, `uat` or `demo` |
-| `cql_databricks_environment_version` | The layout version. The client refuses a layout it can't read |
-| `cql_databricks_environment_default` | `true` on the default environment |
+| Tag | Goes on | Holds |
+|---|---|---|
+| `cql_databricks_environment` | A catalog or a schema | The environment's name, such as `prod`, `uat` or `demo`. Everything under it inherits it |
+| `cql_databricks_role` | A schema or a table | `data`, `knowledge`, `draft` or `official`. A table's own role overrides its schema's |
+| `cql_databricks_environment_default` | A catalog or a schema in the environment | `true` on the default environment |
 
-| Schema | Holds | Who writes it |
+| Role | Holds | Who writes it |
 |---|---|---|
 | `data` | One table or view per FHIR type, named for the type in lower case (`patient`, `condition`) | The implementer |
-| `knowledge` | `library`, `measure` and `valueset` | The deploy for the default environment; otherwise whoever the implementer grants |
-| `results` | Official results, reused by everyone | Whoever the implementer grants, usually a scheduled Job |
-| `draft_results` | Each user's own results | Each user, through the Visualizer and the agent's tools. Users can't read each other's tables |
+| `knowledge` | `library`, `measure` and `valueset` | The deploy for the default environment. Otherwise whoever the implementer grants |
+| `official` | Official results, reused by everyone. One schema | Whoever the implementer grants, usually a scheduled Job |
+| `draft` | Each user's own results. One schema | Each user, through the Visualizer and the agent's tools. Users can't read each other's tables |
 
-The deploy builds the default environment in the catalog you configure, with the example measures and synthetic
-patients (`DEPLOY-DEFAULT-ENVIRONMENT`). The three tags are governed tags, so only the project's admins can make a
-catalog an environment or the default (`DEPLOY-ENVIRONMENT-TAG-POLICIES`).
+An object with no role is not part of the environment, so a table a user creates beside your data is ignored. A
+table a user creates in the draft schema is a draft result and can't take another role. An environment's members
+may sit in different catalogs. An environment that breaks a rule, such as two official schemas or one FHIR type
+found twice, fails when a run uses it, and the failure names each problem.
+
+The deploy builds the default environment in the catalog you configure, as four schemas, `data`, `knowledge`,
+`results` (official) and `draft_results` (draft), with the example measures and synthetic patients
+(`DEPLOY-DEFAULT-ENVIRONMENT`). In a shared deploy the three tags are governed tags, so only the project's admins
+can make an object part of an environment, give it a role or make an environment the default
+(`DEPLOY-ENVIRONMENT-TAG-POLICIES`). A sandbox, a deploy for one person, uses plain tags and prefixes its schemas
+with its name (`DEPLOY-SANDBOX`).
 
 ### Who uses which environment
 
@@ -45,23 +53,27 @@ catalog an environment or the default (`DEPLOY-ENVIRONMENT-TAG-POLICIES`).
 | Analysts and measure authors | The Visualizer | The default is preselected; they can pick any environment they can see (`DOC-ENVIRONMENT-PICKER`) |
 | Engineers and data scientists | Notebooks and Jobs | Any environment by name, or their own resolvers |
 
-Environments are found as the caller, through Unity Catalog (`CLIENT-ENVIRONMENT-RESOLVER`). A user who has no
-grants on a catalog doesn't see it as an environment. If a user can see two default environments, or none, their
-runs fail and name what was found.
+Environments are found as the caller, through Unity Catalog (`CLIENT-ENVIRONMENT-RESOLVER`). A user sees only the
+members they hold a privilege on. If a user can see two default environments, or none, their runs fail and name what
+was found.
 
-Some organizations have one environment. Others have formal ones, such as `prod`, `uat` and `demo`. Each is a
-catalog. An admin tags the one most people should use as the default.
+Some organizations have one environment. Others have formal ones, such as `prod`, `uat` and `demo`. Each may be a
+catalog tagged with its name, or schemas in shared catalogs. An admin tags the one most people should use as the
+default.
 
-### Why an environment is a catalog
+### Why environments are found by tags
 
-- **Results need room.** Every kept result is a table, one per define, period, data change and user. One schema
-  holds at most 10,000 tables, so results get schemas of their own, in a catalog of their own.
+- **Your data stays where it is.** A role on a table lets you tag the FHIR tables in a schema you already have, and
+  leave the rest out. Nothing is copied or wrapped.
 - **A schema is the grant boundary.** Patient data, knowledge, official results and each user's own results need
-  different grants. Each gets its own schema.
-- **Results must match their inputs.** Official results come only from runs over the environment's own data, value
-  sets and libraries, so anyone can trust and reuse them (`RUN-CLIENT-DRAFT-RESULTS`).
-- **Fixed names keep runs cheap.** A run binds `<catalog>.data.<type>` by name, in one compiler call, and reads no
-  other catalog metadata beyond the data's shape (`BIND-PUBLISHED-VIEW`).
+  different grants, so draft and official results each get a schema of their own.
+- **Results need room.** Every kept result is a table, one per define, period, data change and user. One schema
+  holds at most 10,000 tables, so the draft schema holds only results.
+- **Roles are trusted.** In a shared deploy only the project's admins assign the tags. Every user may create tables
+  in the draft schema, and none of them can become data, knowledge or an official result
+  (`RUN-CLIENT-DRAFT-RESULTS`).
+- **Fixed names keep runs cheap.** A run binds each type's table by name. When an environment's data is one schema,
+  it binds `<catalog>.<schema>.<type>` in one compiler call (`BIND-PUBLISHED-VIEW`).
 
 The rationale is in [decisions/environments.md](decisions/environments.md).
 
@@ -76,7 +88,7 @@ work, the client ships these:
 
 | Role | Resolver | Reads | Runs on |
 |---|---|---|---|
-| Data | `SchemaDataResolver` | `<schema>.<type>` in any `catalog.schema`. An environment's `data` is one | Warehouse and Spark |
+| Data | `SchemaDataResolver` | `<schema>.<type>` in any `catalog.schema`. An environment's data schema is one | Warehouse and Spark |
 | Data | `TableDataResolver` | A table or view you name per type | Warehouse and Spark |
 | Data | `VolumeDataResolver` | A volume folder of `<Type>.ndjson` files or FHIR Bundles | Warehouse and Spark |
 | Data | `DataFrameDataResolver` | A DataFrame per type, for developing a mapping. Never kept or reused | Spark only |

@@ -1,0 +1,58 @@
+/* APP-WELCOME / APP-DESIGN-SYSTEM — the welcome page, in the app's own tokens (the .mw scope): serif display
+   headings, oat ground, lava held in reserve for the accent, DM Sans / DM Mono. Scoped under .mw-welcome. */
+
+.mw-welcome { position: fixed; inset: 0; z-index: 200; background: var(--canvas); color: var(--tink); }
+.mw-welcome-scroll { height: 100%; overflow-y: auto; }
+.mw-welcome-page { max-width: 1120px; margin: 0 auto; padding: 0 32px; }
+
+.mw-welcome-hero { padding: 48px 32px 20px; }
+.mw-welcome-wordmark { font-family: var(--f-serif-display); font-size: 19px; font-weight: 700; letter-spacing: -.02em; }
+.mw-welcome-wordmark .dot { color: var(--tacc); }
+.mw-welcome-hero h1 { font-family: var(--f-serif-display); font-weight: 400; font-size: clamp(32px, 4.6vw, 52px);
+  line-height: 1.04; letter-spacing: -.03em; margin: 18px 0 14px; }
+.mw-welcome-lede { color: var(--tink-2); font-size: 16px; line-height: 1.55; max-width: 66ch; margin: 0; }
+
+/* The steps read as one row of tabs, numbered so the reader knows how far there is to go. */
+.mw-welcome-tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--tline); padding-top: 12px; }
+.mw .mw-welcome-tab { display: inline-flex; align-items: center; gap: 8px; font-family: var(--f-ui); font-size: 14px;
+  font-weight: 600; color: var(--tink-2); padding: 10px 14px; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.mw .mw-welcome-tab:hover { color: var(--tink); }
+.mw .mw-welcome-tab.on { color: var(--tink); border-bottom-color: var(--tacc); }
+.mw .mw-welcome-tab .n { font-family: var(--f-mono); font-size: 11px; color: var(--tink-3); }
+
+.mw-welcome-step { display: grid; grid-template-columns: .9fr 1.1fr; gap: 36px; align-items: center; padding-top: 36px;
+  padding-bottom: 28px; }
+@media (max-width: 860px) { .mw-welcome-step { grid-template-columns: 1fr; } }
+.mw-welcome-eyebrow { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; font-weight: 700; color: var(--tacc); }
+.mw-welcome-copy h2 { font-family: var(--f-serif-display); font-weight: 400; font-size: clamp(24px, 3vw, 32px);
+  line-height: 1.12; letter-spacing: -.02em; margin: 12px 0; }
+.mw-welcome-dek { color: var(--tink-2); font-size: 15px; line-height: 1.6; max-width: 58ch; }
+.mw-welcome-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 20px; }
+
+/* The blog's figures are drawn on white, so they sit on a white card in either theme. */
+.mw-welcome-figure { margin: 0; background: #fff; border: 1px solid var(--tline); border-radius: 14px; padding: 14px;
+  box-shadow: var(--tshadow); }
+.mw-welcome-figure img { display: block; width: 100%; height: auto; }
+.mw-welcome-figure figcaption { font-size: 12px; color: #5A6F77; margin-top: 10px; font-style: italic; }
+
+/* A workspace path is machine data, so it is mono. It stands in for a notebook link until the host is known. */
+.mw-welcome-path { font-family: var(--f-mono); font-size: 11px; color: var(--tink-3); margin: 6px 0; }
+
+.mw-welcome-foot { display: flex; align-items: center; gap: 16px; padding-top: 18px; padding-bottom: 40px;
+  border-top: 1px solid var(--tline); }
+.mw-welcome-count { flex: 1; text-align: center; font-size: 12px; color: var(--tink-3); }
+
+/* EVERY BUTTON RULE HERE IS `.mw`-QUALIFIED. `measures.css` resets `.mw button` at (0,1,1), so a bare class at
+   (0,1,0) would lose its fill and border (design-system.md section 6). welcomeButtonStyle.test.tsx pins it. */
+.mw .mw-welcome-primary { display: inline-flex; align-items: center; gap: 7px; background: var(--tacc); color: #fff;
+  font-family: var(--f-ui); font-size: 14px; font-weight: 600; padding: 10px 18px; border-radius: 9px; white-space: nowrap; }
+.mw a.mw-welcome-primary { color: #fff; text-decoration: none; }
+.mw .mw-welcome-primary:hover { background: var(--tacc-h); }
+.mw .mw-welcome-ghost { display: inline-flex; align-items: center; font-family: var(--f-ui); font-size: 14px; font-weight: 600;
+  color: var(--tink-2); padding: 10px 16px; border-radius: 9px; border: 1px solid var(--tline); }
+.mw a.mw-welcome-ghost { text-decoration: none; }
+.mw .mw-welcome-ghost:hover { color: var(--tink); border-color: var(--tink-3); }
+.mw .mw-welcome-ghost:disabled { opacity: .4; cursor: default; }
+.mw .mw-welcome-close { position: fixed; top: 16px; right: 20px; z-index: 210; display: grid; place-items: center;
+  width: 36px; height: 36px; border-radius: 10px; color: var(--tink-2); background: var(--panel); border: 1px solid var(--tline); }
+.mw .mw-welcome-close:hover { color: var(--tink); }

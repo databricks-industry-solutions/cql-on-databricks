@@ -168,7 +168,7 @@ def user_client() -> WorkspaceClient:
 
 
 def workspace_url() -> str:
-    """The browser URL of the Databricks workspace this deployment belongs to (`APP-TOUR`).
+    """The browser URL of the Databricks workspace this deployment belongs to (`APP-WELCOME`).
 
     A Databricks App is served from `*.databricksapps.com`, a different origin from the workspace it
     was deployed into, so the SPA cannot derive this and it cannot be a relative link. It is read from

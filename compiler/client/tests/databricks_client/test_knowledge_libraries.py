@@ -47,6 +47,9 @@ class _Content:
 
     catalog = "acme_shared"
 
+    def identity(self):
+        return "acme_shared.knowledge"
+
     def __init__(self, libraries=LIBRARIES):
         self._corpus = Corpus(lambda *a: [], [DEV, SHARED], libraries)
 

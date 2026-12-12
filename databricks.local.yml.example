@@ -13,6 +13,9 @@
 #   1. cp databricks.local.yml.example databricks.local.yml
 #   2. Fill in your workspace host, profile + variable overrides below.
 #   3. Deploy: scripts/deploy/deploy.sh -t default [-p <profile>]
+#
+# To try it on your own, run scripts/install.sh instead: it asks a few questions and writes a sandbox's
+# databricks.local.yml (DEPLOY-INSTALLER, DEPLOY-SANDBOX). This template is the shared deploy.
 
 targets:
   default:
@@ -22,28 +25,31 @@ targets:
       host: https://<your-workspace>.cloud.databricks.com
       profile: <profile-name>
     variables:
+      # DEPLOY-SANDBOX — shared: the groups below use the deploy, and you deploy as a workspace admin. sandbox: you
+      # alone, with no group set here at all, and a sandbox_name (scripts/install.sh writes one). Shared by default.
+      # A shared deploy sets no sandbox_name or schema_prefix, so its schemas keep their names.
+      audience: "shared"
       # SVC-CATALOG-LAYOUT, DEPLOY-DEFAULT-ENVIRONMENT — must exist. The deploy creates the `runtime` schema and
-      # Volume in it and builds the default environment there (its schemas, the example measures and patients, its
-      # tags), and the deployer must own the catalog or hold MANAGE on it. Required: there is no default.
+      # Volume in it and builds the default environment there (its schemas, the example measures and patients, and
+      # each schema's environment tags), and the deployer must own the catalog or hold MANAGE on it. The catalog
+      # itself must carry no cql_databricks_environment tag. Required: there is no default.
       uc_catalog: "<catalog>"
       # SVC-RUNTIME-UDF-UC — a SERVERLESS SQL warehouse. Required by scripts/deploy/deploy.sh.
       warehouse_id: "<serverless-warehouse-id>"
       # APP-PER-FEATURE, DEPLOY-DEFAULT-ENVIRONMENT — account group granted CAN_USE on the Apps, and read access to
-      # the default environment with CREATE TABLE on its draft_results.
+      # the default environment with CREATE TABLE on its draft schema, draft_results.
       # Required by scripts/deploy/deploy.sh; local runs do not read it.
       app_users_group: "<account-group>"
       # DEPLOY-AGENT-SKILLS — the WORKSPACE group that reads the workspace skills folder (e.g. the workspace's `users`).
       workspace_users_group: "<workspace-group>"
       # DEPLOY-PROJECT-ADMINS — optional: the project's admins besides the deployer (emails, service principal
-      # application IDs or groups). Every deploy makes them workspace admins; they may tag environments.
+      # application IDs or groups). Every deploy makes them workspace admins; they may assign the environment tags.
       # admins: ["<admin-email>"]
-      # DEPLOY-ENVIRONMENT-TAG-POLICIES — optional, true by default: false leaves the environment tags ungoverned, for an
-      # account with no room for three more tag policies.
-      # govern_environment_tags: false
       # DEPLOY-BASE-ENVIRONMENT — optional, false by default: true makes the "CQL on Databricks" base environment, which
       # carries the client wheel, the workspace default for new serverless notebooks. Workspace-wide, for every user.
       # default_base_environment: true
-      # APP-RUN-LOG — the catalog of the shared `visualizer` schema (the run log). Defaults to uc_catalog.
+      # APP-RUN-LOG — the catalog of the `visualizer` schema (the run log), which the deploy makes. Defaults to
+      # uc_catalog.
       # visualizer_catalog: "<catalog>"
       # APP-RUN-LOG — the account group that may read the run log. Required by scripts/deploy/deploy.sh.
       run_log_readers_group: "<operators-group>"

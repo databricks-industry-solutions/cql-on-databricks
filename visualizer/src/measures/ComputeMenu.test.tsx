@@ -203,22 +203,30 @@ describe("the Automatic item (APP-UPDATE-MODE)", () => {
   });
 });
 
-// DOC-ENVIRONMENT-PICKER — an environment row's subtitle says whether it is the default and what the catalog's own
-// comment says it holds. Nothing else is printed there: the catalog name describes the record, not the data.
+// DOC-ENVIRONMENT-PICKER — an environment row's subtitle says whether it is the default and which rules its tags
+// break. Nothing else is printed there: the catalog names describe the record, not the data.
 function environment(over: Partial<EnvironmentRecord> = {}): EnvironmentRecord {
-  return { name: "example", catalog: "acme_example", version: "1", default: false, ...over };
+  return { name: "example", default: false, catalogs: ["acme_example"], ...over };
 }
 
 describe("DOC-ENVIRONMENT-PICKER environment subtitles", () => {
-  it("prints the default mark and the description under the environment's name", () => {
-    renderPill({ environments: [environment({ default: true, description: "Synthetic patients." })] });
+  it("prints the default mark under the environment's name", () => {
+    renderPill({ environments: [environment({ default: true })] });
     fireEvent.click(trigger());
     fireEvent.click(screen.getByRole("button", { name: /^Environment:/ }));
     const row = screen.getByRole("option", { name: /example/ });
-    expect(row).toHaveTextContent("Default · Synthetic patients.");
+    expect(row).toHaveTextContent("Default");
   });
 
-  it("says nothing rather than describing the catalog when no description was written", () => {
+  it("says which rules an environment breaks (CLIENT-ENVIRONMENT)", () => {
+    renderPill({ environments: [environment({ problems: ["no data table", "no schema has cql_databricks_role = draft"] })] });
+    fireEvent.click(trigger());
+    fireEvent.click(screen.getByRole("button", { name: /^Environment:/ }));
+    const row = screen.getByRole("option", { name: /example/ });
+    expect(row).toHaveTextContent("Cannot be used: no data table; no schema has cql_databricks_role = draft");
+  });
+
+  it("says nothing rather than describing the catalogs when there is nothing to say", () => {
     renderPill({ environments: [environment()] });
     fireEvent.click(trigger());
     fireEvent.click(screen.getByRole("button", { name: /^Environment:/ }));

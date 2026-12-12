@@ -264,20 +264,23 @@ def _existing(spark: SparkSession, fqtn: str, column: str) -> set[str]:
 
 
 def load_knowledge(spark: SparkSession, resources, *, catalog: str, source: str, codes=(),
-                   lineage: str = "example") -> dict[str, int]:
-    """DEPLOY-DEFAULT-ENVIRONMENT — check ``resources`` and ``codes`` as the import does, against what
-    ``<catalog>.knowledge`` already holds, then write them into its ``library``, ``measure`` and ``valueset``
-    tables. Returns rows written by table."""
+                   lineage: str = "example", prefix: str = "") -> dict[str, int]:
+    """DEPLOY-DEFAULT-ENVIRONMENT — check ``resources`` and ``codes`` as the import does, against what the knowledge
+    schema ``<catalog>.<prefix>knowledge`` already holds, then write them into its ``library``, ``measure`` and
+    ``valueset`` tables. Returns rows written by table."""
     from cql_databricks.data_bindings.measure_import import check_import
     from cql_databricks.resolvers.environment import KNOWLEDGE
 
+    from .environment import schema_name
+
     if not catalog:
         raise ValueError("no catalog: the deploy writes an environment's knowledge, which is in its catalog")
-    where = f"{catalog}.{KNOWLEDGE}"
+    schema = schema_name(KNOWLEDGE, prefix)
+    where = f"{catalog}.{schema}"
     checked = check_import(resources, codes=codes, source=source, lineage=lineage, where=where,
-                           known_libraries=_existing(spark, _qualify(catalog, KNOWLEDGE, "library"), "url"),
-                           known_valuesets=_existing(spark, _qualify(catalog, KNOWLEDGE, "valueset"), "valueset_id"))
-    rows = load(spark, checked.content, catalog=catalog, authority_schema=KNOWLEDGE, valueset_schema=KNOWLEDGE)
-    ensure_valueset_table(spark, catalog=catalog, valueset_schema=KNOWLEDGE)
+                           known_libraries=_existing(spark, _qualify(catalog, schema, "library"), "url"),
+                           known_valuesets=_existing(spark, _qualify(catalog, schema, "valueset"), "valueset_id"))
+    rows = load(spark, checked.content, catalog=catalog, authority_schema=schema, valueset_schema=schema)
+    ensure_valueset_table(spark, catalog=catalog, valueset_schema=schema)
     log.info("loaded into %s: %s", where, ", ".join(f"{k}={v}" for k, v in sorted(rows.items())))
     return rows

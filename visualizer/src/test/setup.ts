@@ -24,7 +24,7 @@ if (!Element.prototype.scrollIntoView) {
 }
 
 // Same reasoning, same rule: jsdom ships no `matchMedia`, so a component that asks whether the reader
-// prefers reduced motion (the Product Tour's reveal-on-scroll) throws on mount — a test about navigation
+// prefers reduced motion (a reveal-on-scroll) throws on mount — a test about navigation
 // failing on an absent media-query API. Reports "no preference", the browser default: the reveal
 // animation is then the path under test, which is the one a reader gets.
 if (!window.matchMedia) {

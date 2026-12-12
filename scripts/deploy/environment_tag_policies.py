@@ -1,10 +1,13 @@
-"""DEPLOY-ENVIRONMENT-TAG-POLICIES — make the environment tags governed, so only the project's admins can tag a catalog.
+"""DEPLOY-ENVIRONMENT-TAG-POLICIES — make the environment tags governed, so only the project's admins can make an
+object a member of an environment.
 
-`scripts/deploy/environment-tag-policies.sh` runs this before the deploy tags any catalog (``deploy.sh`` step [7.9],
-or ``databricks bundle run environment_tag_policies``). For each of the three environment tags
-(`CLIENT-ENVIRONMENT`) it makes the tag policy that governs the key, with its allowed values, and gives the deployer
-and each of ``admins`` the assigner role on it. Without the assigner role, owning a catalog is not enough to tag it an
-environment or the default.
+`scripts/deploy/environment-tag-policies.sh` runs this in a shared deploy before the deploy tags any schema
+(``deploy.sh`` step [7.9], or ``databricks bundle run environment_tag_policies``). A sandbox makes no policy
+(`DEPLOY-SANDBOX`). For each of the three environment tags (`CLIENT-ENVIRONMENT`) it makes the tag policy that governs
+the key, with its allowed values, and gives the deployer and each of ``admins`` the assigner role on it. Without the
+assigner role, owning a schema or a table is not enough to give it an environment, a role or the default. The policy
+of ``cql_databricks_environment_version``, which an earlier release made, is left in place: another deploy in the
+account may still use it.
 
 Idempotent: a policy is created once and its values set when they differ; roles are added to a policy's rule set,
 keeping every other rule. Any failure exits non-zero, which fails the deploy. Creating a policy needs the create
@@ -16,19 +19,20 @@ import json
 import sys
 from collections.abc import Sequence
 
-from cql_databricks.resolvers.environment import DEFAULT_TAG, NAME_TAG, SUPPORTED_LAYOUTS, VERSION_TAG
+from cql_databricks.resolvers.environment import DEFAULT_TAG, NAME_TAG, ROLE_TAG, ROLES
 
 #: DEPLOY-ENVIRONMENT-TAG-POLICIES — each governed key and its allowed values; none allows any value.
 POLICIES: dict[str, tuple[str, ...]] = {
     NAME_TAG: (),
-    VERSION_TAG: tuple(SUPPORTED_LAYOUTS),
+    ROLE_TAG: tuple(ROLES),
     DEFAULT_TAG: ("true",),
 }
 
 DESCRIPTIONS = {
-    NAME_TAG: "CQL on Databricks: the catalog is the environment of this name (CLIENT-ENVIRONMENT).",
-    VERSION_TAG: "CQL on Databricks: the environment's layout version (CLIENT-ENVIRONMENT).",
-    DEFAULT_TAG: "CQL on Databricks: the catalog is the default environment (CLIENT-ENVIRONMENT).",
+    NAME_TAG: "CQL on Databricks: the catalog or schema, and everything under it, is in the environment of this name "
+              "(CLIENT-ENVIRONMENT).",
+    ROLE_TAG: "CQL on Databricks: the schema's or table's role in its environment (CLIENT-ENVIRONMENT).",
+    DEFAULT_TAG: "CQL on Databricks: the environment is the default (CLIENT-ENVIRONMENT).",
 }
 
 #: The account role that may assign a governed tag.

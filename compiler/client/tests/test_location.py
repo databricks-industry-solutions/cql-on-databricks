@@ -49,6 +49,9 @@ def _library(name, version, source, store):
 class _Content:
     catalog = "k"
 
+    def identity(self):
+        return "k.knowledge"
+
     def __init__(self, libraries, stores):
         self._corpus = Corpus(lambda *a: [], list(stores), libraries)
 

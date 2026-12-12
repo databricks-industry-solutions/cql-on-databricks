@@ -18,13 +18,13 @@ and imports measures into an environment. It is the `cql_databricks.data_binding
 
 ## Environment layout
 
-An environment is a catalog (`CLIENT-ENVIRONMENT`). Its knowledge is the published views `knowledge.library` and
-`knowledge.measure`, each with `url`, `version` and `resource` (`DATA-ENVIRONMENT-LAYOUT`). Its value sets are the
-published view `knowledge.valueset(valueset_id, system, code, version)`. Value sets arrive already expanded.
-Nothing here computes an expansion. Tables may have more columns than these.
+An environment's knowledge is its tables `library` and `measure`, each with `url`, `version` and `resource`, found by
+their role tag (`CLIENT-ENVIRONMENT`, `DATA-ENVIRONMENT-LAYOUT`). Its value sets are its table
+`valueset(valueset_id, system, code, version)`. Value sets arrive already expanded. Nothing here computes an
+expansion. Tables may have more columns than these.
 
-No schema is searched for and no tag is read. `ContentResolver` names the environment's `knowledge` schema and
-reads it. It does not check the layout at run time: a missing view fails the read that needs it, and the
+Nothing here searches for a schema or reads a tag. `ContentResolver` takes where `EnvironmentResolver` found the
+`library` and `measure` tables, which may sit in different schemas, and reads them. It does not check the layout at run time: a missing view fails the read that needs it, and the
 warehouse names it (`BIND-PUBLISHED-VIEW`). `load_corpus` checks the layout when asked (`check=True`, the default).
 
 ## Reading knowledge

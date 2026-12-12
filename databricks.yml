@@ -39,9 +39,10 @@ sync:
 
 # DEPLOY-APP-GRANTS — the App service-principal grants, as part of the bundle.
 #
-# The Visualizer has no Lakebase. The Apps' SCHEMA grants are bundle resources (the
-# environment schemas under `resources.schemas`, naming each App's service principal). Their CATALOG grant, USE CATALOG,
-# cannot be: an App `uc_securable` resource covers only CONNECTION/FUNCTION/TABLE/VOLUME, and the only declarative
+# The Visualizer has no Lakebase. No App principal is granted anything in the default environment: the Visualizer
+# and the agent read it as the signed-in user (KNOWLEDGE-LAKE-DIRECT, SEC-OBO). In a shared deploy the Visualizer's
+# principal writes the run log, whose schema and grants are bundle resources (APP-RUN-LOG). Its CATALOG
+# grant, USE CATALOG, cannot be a bundle resource: an App `uc_securable` resource covers only CONNECTION/FUNCTION/TABLE/VOLUME, and the only declarative
 # route would be `resources.catalogs`, which would put the product's data catalog under bundle management — and
 # therefore under `bundle destroy` — for a catalog this bundle does not create.
 #
@@ -68,9 +69,9 @@ scripts:
   # type for a skill or a workspace folder. `scripts/deploy/deploy.sh` (step 7.5) also calls it directly.
   publish_skills:
     content: ./scripts/deploy/publish-skills.sh
-  # DEPLOY-ENVIRONMENT-TAG-POLICIES — govern the environment tags, so only the deployer and `admins` can tag a catalog
-  # an environment or the default. A script because a bundle has no tag-policy resource. deploy.sh (step 7.9) also
-  # calls it directly, before step 8 tags the default environment.
+  # DEPLOY-ENVIRONMENT-TAG-POLICIES — govern the environment tags, so only the deployer and `admins` can make an
+  # object a member of an environment or the default. A script because a bundle has no tag-policy resource. deploy.sh
+  # (step 7.9) also calls it directly in a shared deploy, before step 8 tags the default environment.
   environment_tag_policies:
     content: bash ./scripts/deploy/environment-tag-policies.sh
   # DEPLOY-BASE-ENVIRONMENT — publish the workspace base environment that carries the client wheel, and make it the
@@ -92,14 +93,35 @@ variables:
   # and the compiler App's JRE + 3
   # oversized public jars (the App reads them via its `uc_securable` grant instead of the public internet).
   # Path convention: /Volumes/<uc_catalog>/<uc_schema>/<runtime_volume>, e.g. /Volumes/<uc_catalog>/runtime/artifacts.
+  # DEPLOY-SANDBOX — who the deploy is for. scripts/install.sh writes sandbox; a databricks.local.yml without it is a
+  # shared deploy, as every deploy was before the audience existed.
+  audience:
+    description: >-
+      DEPLOY-SANDBOX — sandbox: the deployer alone, to try the product; nothing in it is official. It takes no group,
+      grants nobody else, makes no run log and no tag policy, and skips every step that needs a workspace or account
+      admin. shared: the groups below use it, and the deployer is a workspace admin.
+    default: "shared"
+  sandbox_name:
+    description: >-
+      DEPLOY-SANDBOX — a sandbox's name: lower-case letters, digits and underscores, starting with a letter. It names
+      the sandbox's default environment (<sandbox_name>-synthetic-population-small) and, through schema_prefix,
+      every schema the deploy makes. scripts/install.sh suggests the deployer's user name. Required in a sandbox and
+      refused in a shared deploy.
+    default: ""
+  schema_prefix:
+    description: >-
+      DEPLOY-SANDBOX — what every schema the deploy makes in uc_catalog starts with: <sandbox_name>_ in a sandbox,
+      empty in a shared deploy, so a shared deploy keeps its schema names and the results kept in them. Derived from
+      sandbox_name: scripts/install.sh writes it, and scripts/deploy/deploy.sh refuses one that does not match.
+    default: ""
   uc_catalog:
     description: >-
       UC catalog = the product (SVC-CATALOG-LAYOUT); deployer needs CREATE SCHEMA/VOLUME on it. Required:
       set it in databricks.local.yml; scripts/deploy/deploy.sh refuses to deploy while it is empty.
     default: ""
   uc_schema:
-    description: The runtime LAYER schema under uc_catalog (SVC-CATALOG-LAYOUT) — holds the cql_* UC UDF catalog + the artifact volume. Bundle-created (resources.schemas.cql_databricks_runtime).
-    default: "runtime"
+    description: The runtime LAYER schema under uc_catalog (SVC-CATALOG-LAYOUT) — holds the cql_* UC UDF catalog + the artifact volume. Bundle-created (resources.schemas.cql_databricks_runtime). After schema_prefix in a sandbox (DEPLOY-SANDBOX).
+    default: "${var.schema_prefix}runtime"
   runtime_volume:
     description: Managed volume the bundle creates under uc_catalog.uc_schema (<uc_catalog>.runtime) for the runtime artifacts — a mixed store (jre/ + udf/ jars + wheels/). Named `artifacts` (not `runtime`, which would stutter as runtime.runtime; SVC-CATALOG-LAYOUT).
     default: "artifacts"
@@ -119,9 +141,9 @@ variables:
     default: false
   visualizer_catalog:
     description: >-
-      APP-RUN-LOG, DEC-RUN-LOG-LOCATION — the catalog of the shared, bundle-created `visualizer` schema, which
-      holds the Visualizer run log (`visualizer.runs`, `visualizer.run_steps`) and later Visualizer-owned shared
-      tables. The deployer needs CREATE SCHEMA on it.
+      APP-RUN-LOG, DEC-RUN-LOG-LOCATION — the catalog of the `visualizer` schema, which holds the Visualizer run log
+      (`visualizer.runs`, `visualizer.run_steps`). The bundle makes the schema, after schema_prefix. A sandbox leaves
+      it empty: it keeps no run log (DEPLOY-SANDBOX). The deployer needs CREATE SCHEMA on it.
     default: "${var.uc_catalog}"
   run_log_readers_group:
     description: >-
@@ -136,20 +158,27 @@ variables:
       Set it in databricks.local.yml; scripts/deploy/deploy.sh refuses to deploy while it is empty. Empty by
       default so local runs, which read the bundle, do not need it.
     default: ""
+  # DEPLOY-SANDBOX — the principals the Unity Catalog grants name. A grant needs a principal, while an App permission
+  # with an empty group is dropped, so the grants take their own variables: the groups in a shared deploy, the
+  # deployer in a sandbox, which scripts/install.sh writes into databricks.local.yml.
+  environment_readers:
+    description: >-
+      DEPLOY-SANDBOX, DEPLOY-DEFAULT-ENVIRONMENT — the principal granted read on the default environment's schemas and
+      volumes, and CREATE TABLE on its draft schema. app_users_group by default; the deployer in a sandbox.
+    default: "${var.app_users_group}"
+  run_log_readers:
+    description: >-
+      DEPLOY-SANDBOX, APP-RUN-LOG — the principal granted SELECT on the Visualizer's run-log schema.
+      run_log_readers_group by default; the deployer in a sandbox.
+    default: "${var.run_log_readers_group}"
   admins:
     description: >-
       DEPLOY-PROJECT-ADMINS, DEPLOY-ENVIRONMENT-TAG-POLICIES — the project's admins besides the deployer: users (by
       email), service principals (by application ID) or groups. Every deploy adds each to the workspace and its admins
-      group, and lets each tag a catalog an environment or the default. Set it in databricks.local.yml. Empty by
-      default: the deployer alone.
+      group, and lets each assign the environment tags (DEPLOY-ENVIRONMENT-TAG-POLICIES). Set it in
+      databricks.local.yml. Empty by default: the deployer alone.
     type: complex
     default: []
-  govern_environment_tags:
-    description: >-
-      DEPLOY-ENVIRONMENT-TAG-POLICIES — true makes the three environment tags governed tags, so only the deployer and
-      admins can tag a catalog an environment or the default. false skips it, for an account with no room for three
-      more tag policies (1,000 per account), and the deploy warns that the tags are not governed.
-    default: true
   default_base_environment:
     description: >-
       DEPLOY-BASE-ENVIRONMENT — true makes the "CQL on Databricks" base environment the workspace default for new
@@ -208,6 +237,16 @@ variables:
       Job runs as. scripts/deploy/deploy.sh creates the principal (scripts/deploy/grant-maintenance-access.sh) and
       passes its ID here; there is nothing to set by hand.
     default: ""
+  # DEPLOY-SANDBOX — the Jobs API refuses an empty run-as, and a run-as names a service principal or a user by
+  # different keys, so the whole object is one variable: the maintenance principal in a shared deploy, the deployer
+  # in a sandbox, which scripts/install.sh writes into databricks.local.yml.
+  maintenance_run_as:
+    description: >-
+      RUN-CLIENT-MAINTENANCE, DEPLOY-SANDBOX — who the cql-databricks-visualizer-maintenance Job runs as. The
+      maintenance principal by default; {user_name: <the deployer>} in a sandbox.
+    type: complex
+    default:
+      service_principal_name: ${var.maintenance_principal}
   client_wheel_version:
     description: >-
       SVC-WHEEL-VERSION — the cql-databricks wheel version this deploy builds and uploads to the runtime volume,
@@ -371,7 +410,7 @@ resources:
           group_name: ${var.app_users_group}
       resources:
         # DEPLOY-APP-GRANTS: this App has its own service principal, created BY this deploy. It needs NO
-        # Lakebase (environments are tagged catalogs, `CLIENT-ENVIRONMENT`). It calls the compiler to translate and
+        # Lakebase (environments are tagged schemas, `CLIENT-ENVIRONMENT`). It calls the compiler to translate and
         # compile the CQL its tools run, so it holds CAN_USE on the compiler App below.
         # SEC-APP-TO-APP — CAN_USE on the compiler App for this App's service principal, or every call to it
         # is answered by the platform OAuth gate with a redirect to the sign-in page. Declared as an `app`
@@ -416,7 +455,7 @@ resources:
       volume_type: MANAGED
       comment: "The environment's data as files: fhir/<Type>.ndjson, one resource per line"
       grants:
-        - principal: ${var.app_users_group}
+        - principal: ${var.environment_readers}
           privileges: [READ_VOLUME]
     environment_knowledge_files:
       catalog_name: ${var.uc_catalog}
@@ -425,7 +464,7 @@ resources:
       volume_type: MANAGED
       comment: "The environment's knowledge as files: valuesets/<name>.json (FHIR ValueSet) and libraries/<Library>.cql"
       grants:
-        - principal: ${var.app_users_group}
+        - principal: ${var.environment_readers}
           privileges: [READ_VOLUME]
 
   schemas:
@@ -436,50 +475,49 @@ resources:
       catalog_name: ${var.uc_catalog}
       name: ${var.uc_schema}
       comment: "CQL on Databricks runtime layer (SVC-CATALOG-LAYOUT): cql_* UC Scala UDF catalog + the artifact volume."
-    # APP-RUN-LOG, DEC-RUN-LOG-LOCATION — the Visualizer's shared schema: the run log, and later other Visualizer-owned
-    # shared tables. Bundle-created so it is deploy-owned; its tables are created as the deployer by
-    # scripts/deploy/provision-run-log.py (deploy.sh), never by the App. Its grants are the schema's whole grant list:
-    # the Visualizer App inserts the run log, and the readers group reads every table in the schema.
+    # APP-RUN-LOG, DEC-RUN-LOG-LOCATION — the Visualizer's run-log schema, after schema_prefix. Bundle-created so it is
+    # deploy-owned, in both kinds of deploy: a bundle resource cannot depend on the audience, and a sandbox leaves it
+    # empty (DEPLOY-SANDBOX). Its tables are created as the deployer by scripts/deploy/provision-run-log.py in a shared
+    # deploy, never by the App. Its grants are the schema's whole grant list: the Visualizer App inserts the run log,
+    # and the readers read every table in the schema.
     # Keyed `_shared`: `cql_databricks_visualizer` is the Visualizer App's key, and bundle keys are unique across types.
     cql_databricks_visualizer_shared:
       catalog_name: ${var.visualizer_catalog}
-      name: visualizer
+      name: ${var.schema_prefix}visualizer
       comment: "CQL on Databricks Visualizer shared schema (APP-RUN-LOG): the run log, runs and run_steps."
       grants:
         - principal: ${resources.apps.cql_databricks_visualizer.service_principal_client_id}
           privileges: [USE_SCHEMA, MODIFY]
-        - principal: ${var.run_log_readers_group}
+        - principal: ${var.run_log_readers}
           privileges: [USE_SCHEMA, SELECT]
 
-    # DEPLOY-DEFAULT-ENVIRONMENT, DATA-ENVIRONMENT-LAYOUT — the default environment's schemas in uc_catalog, and every
-    # schema grant the deploy makes on them. Bundle grants are the schema's whole grant list: a grant made on these
-    # schemas by hand is revoked by the next deploy. The comments are shipped_sources.environment.SCHEMAS
-    # (test_deploy_requirements checks they match). scripts/deploy/provision-examples.py then fills them: the data
-    # and knowledge tables, and the catalog tags. Readers get SELECT on every schema but draft_results.
+    # DEPLOY-DEFAULT-ENVIRONMENT, DATA-ENVIRONMENT-LAYOUT — the default environment's schemas in uc_catalog, after
+    # schema_prefix (DEPLOY-SANDBOX), and every schema grant the deploy makes on them. Bundle grants are the schema's
+    # whole grant list: a grant made on these schemas by hand is revoked by the next deploy. The comments are
+    # shipped_sources.environment.SCHEMAS (test_deploy_requirements checks they match).
+    # scripts/deploy/provision-examples.py then fills them: the data and knowledge tables, and each schema's name and
+    # role tags. Readers get SELECT on every schema but the draft one. No App principal is granted: the Apps read as
+    # the signed-in user.
     environment_data:
       catalog_name: ${var.uc_catalog}
-      name: data
+      name: ${var.schema_prefix}data
       comment: "Data: one table per FHIR type holding resource and patient_id (BIND-CONTRACT), and change_log"
       grants:
-        - principal: ${var.app_users_group}
+        - principal: ${var.environment_readers}
           privileges: [USE_SCHEMA, SELECT]
     environment_knowledge:
       catalog_name: ${var.uc_catalog}
-      name: knowledge
+      name: ${var.schema_prefix}knowledge
       comment: "Knowledge: the library, measure and valueset tables"
       grants:
-        - principal: ${var.app_users_group}
-          privileges: [USE_SCHEMA, SELECT]
-        # KNOWLEDGE-LAKE-DIRECT — the Visualizer App's principal reads the knowledge and value sets it holds in memory,
-        # and nothing else: never data or a result.
-        - principal: ${resources.apps.cql_databricks_visualizer.service_principal_client_id}
+        - principal: ${var.environment_readers}
           privileges: [USE_SCHEMA, SELECT]
     environment_results:
       catalog_name: ${var.uc_catalog}
-      name: results
+      name: ${var.schema_prefix}results
       comment: "Published results, written by their publishers"
       grants:
-        - principal: ${var.app_users_group}
+        - principal: ${var.environment_readers}
           privileges: [USE_SCHEMA, SELECT]
     # RUN-CLIENT-DRAFT-RESULTS — users create their own tables and read only what they own: no SELECT or MODIFY on
     # the schema. The maintenance principal's MANAGE, to expire them (RUN-CLIENT-MAINTENANCE), is not here: the
@@ -487,26 +525,25 @@ resources:
     # grant needs a principal. provision-examples.py grants it.
     environment_draft_results:
       catalog_name: ${var.uc_catalog}
-      name: draft_results
+      name: ${var.schema_prefix}draft_results
       comment: "Each user's own results, one table per result, owned by its writer"
       grants:
-        - principal: ${var.app_users_group}
+        - principal: ${var.environment_readers}
           privileges: [USE_SCHEMA, CREATE_TABLE]
 
   jobs:
 
     # --- RUN-CLIENT-MAINTENANCE: the daily expiry of draft results. It drops completed result tables older than the
-    # retention period, found by their UC tags, in the default environment's draft_results
+    # retention period, found by their UC tags, in the default environment's draft schema
     # (cql_databricks.result.maintenance, RUN-CLIENT-DRAFT-RESULTS). It runs as the deployment's dedicated
     # maintenance principal, which deploy.sh creates before this Job is deployed
-    # (scripts/deploy/grant-maintenance-access.sh) and grants MANAGE on draft_results once it exists
+    # (scripts/deploy/grant-maintenance-access.sh) and grants MANAGE on the draft schema once it exists
     # (DEPLOY-DEFAULT-ENVIRONMENT). The schedule deploys PAUSED: unpause it once one run has been checked on the
     # workspace, because MANAGE exposing every user's tables to the principal is not yet verified.
     cql_databricks_maintenance:
       name: cql-databricks-visualizer-maintenance
       description: "Deployment maintenance: expire completed draft results (RUN-CLIENT-MAINTENANCE)."
-      run_as:
-        service_principal_name: ${var.maintenance_principal}
+      run_as: ${var.maintenance_run_as}
       max_concurrent_runs: 1
       queue:
         enabled: false
@@ -531,8 +568,8 @@ resources:
           spark_python_task:
             python_file: ./scripts/jobs/maintenance.py
             parameters:
-              - --environment-catalog
-              - ${var.uc_catalog}
+              - --draft-schema
+              - ${var.uc_catalog}.${var.schema_prefix}draft_results
               - --warehouse
               - ${var.warehouse_id}
               - --retention-days

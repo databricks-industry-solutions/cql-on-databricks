@@ -24,23 +24,33 @@ from cql_databricks_common.workspace import forwarded_identity
 log = logging.getLogger("cql_databricks_visualizer")
 
 
+def _run_log() -> dict[str, Any]:
+    """APP-RUN-LOG — on in a shared deploy; off in a sandbox, saying why."""
+    if config.run_log_on():
+        return {"on": True}
+    return {"on": False, "reason": "a sandbox deploy keeps no run log (APP-RUN-LOG, DEPLOY-SANDBOX)"}
+
+
 def router(*, compiler: CompilerClient) -> APIRouter:
 
     router = APIRouter()
 
     @router.get("/api/health")
     def health() -> dict[str, Any]:
+        """The App's state. ``deployment`` is the deploy's kind and ``runLog`` whether it keeps the run log, with the
+        reason when it does not (`DEPLOY-SANDBOX`, `APP-RUN-LOG`)."""
+        deploy = {"deployment": config.deployment(), "runLog": _run_log()}
         try:
             caps = compiler.capabilities()
         except CompilerError as e:
-            return {"status": "degraded", "target": config.target(), "compiler": None, "error": str(e)}
-        return {"status": "ok", "target": config.target(), "compiler": caps}
+            return {"status": "degraded", "target": config.target(), "compiler": None, "error": str(e), **deploy}
+        return {"status": "ok", "target": config.target(), "compiler": caps, **deploy}
 
     @router.get("/api/workspace-host")
     def workspace_host() -> Any:
-        """APP-TOUR — the workspace URL the SPA links workspace objects against.
+        """APP-WELCOME — the workspace URL the SPA links workspace objects against.
 
-        Its one consumer is the Product Tour's link to the published example notebooks
+        Its one consumer is the welcome page's links to the published example notebooks
         (`SVC-EXAMPLE-NOTEBOOKS`). Deliberately NOT in the cacheable allowlist (`PERF-CACHE-REVISION`):
         it is a fact about the deployment's environment, not about stored content the stamp tracks.
         """

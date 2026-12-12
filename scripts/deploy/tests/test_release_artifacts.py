@@ -1,0 +1,258 @@
+"""DEPLOY-RELEASE-ARTIFACTS, SVC-PACKAGING — the release layout, its manifest, the fetch, the pinned Maven jars, and a
+deploy that reads the release and builds nothing."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import importlib.util
+import io
+import json
+import sys
+import tarfile
+from pathlib import Path
+from types import SimpleNamespace as NS
+
+import pytest
+
+_ROOT = Path(__file__).resolve().parents[3]
+
+
+def _load(name: str, path: str):
+    spec = importlib.util.spec_from_file_location(name, _ROOT / path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module  # dataclasses look their module up by name
+    spec.loader.exec_module(module)
+    return module
+
+
+manifest = _load("manifest", "scripts/release/manifest.py")
+fetch_mod = _load("fetch", "scripts/release/fetch.py")
+maven = _load("maven_jars", "scripts/deploy/maven_jars.py")
+bootstrap = _load("bootstrap", "compiler/server/deploy/bootstrap.py")
+
+
+def _layout(root: Path, maven_dir: Path) -> None:
+    """A release folder with one file per part, and the Maven jars bootstrap.py names in ``maven_dir``."""
+    for rel in ("compiler-app/lib/compiler.jar", "runtime/cql-databricks-runtime-udf-1.jar",
+                "wheels/cql_databricks-1.0-py3-none-any.whl", "visualizer-dist/index.html"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_bytes(rel.encode())
+    maven_dir.mkdir(parents=True, exist_ok=True)
+    for _, artifact, version in manifest.maven_jars():
+        (maven_dir / f"{artifact}-{version}.jar").write_bytes(f"{artifact} {version}".encode())
+
+
+@pytest.fixture
+def release(tmp_path):
+    root, maven_dir = tmp_path / "release", tmp_path / "maven-src"
+    _layout(root, maven_dir)
+    manifest.write(root, version="1.0", source="tag v1.0", compiler_version="1.0", maven_dir=maven_dir)
+    return root, maven_dir
+
+
+# ------------------------------------------------------------------ the manifest
+
+
+def test_a_written_release_verifies_and_pins_each_maven_jar(release):
+    root, maven_dir = release
+    body = manifest.verify(root, version="1.0")
+    assert set(body["files"]) == {"compiler-app/lib/compiler.jar", "runtime/cql-databricks-runtime-udf-1.jar",
+                                  "wheels/cql_databricks-1.0-py3-none-any.whl", "visualizer-dist/index.html"}
+    assert [m["artifact"] for m in body["maven"]] == [a for _, a, _ in manifest.maven_jars()]
+    jar = body["maven"][0]
+    assert jar["sha256"] == manifest.sha256(maven_dir / Path(jar["path"]).name)
+
+
+@pytest.mark.parametrize("damage, message", [
+    (lambda r: (r / "runtime/cql-databricks-runtime-udf-1.jar").write_bytes(b"other"), "changed runtime/"),
+    (lambda r: (r / "visualizer-dist/index.html").unlink(), "missing visualizer-dist/index.html"),
+    (lambda r: (r / "wheels/extra.whl").write_bytes(b"x"), "not in the manifest: wheels/extra.whl"),
+])
+def test_a_changed_missing_or_extra_file_fails(release, damage, message):
+    root, _ = release
+    damage(root)
+    with pytest.raises(manifest.ReleaseError, match=message):
+        manifest.verify(root)
+
+
+def test_a_release_only_deploys_with_the_version_it_was_built_for(release):
+    root, _ = release
+    with pytest.raises(manifest.ReleaseError, match="version 1.0, and this checkout is 1.1"):
+        manifest.verify(root, version="1.1")
+
+
+def test_no_manifest_says_how_to_make_one(tmp_path):
+    with pytest.raises(manifest.ReleaseError, match="scripts/release/build.sh"):
+        manifest.verify(tmp_path)
+
+
+def test_a_build_that_did_not_finish_writes_no_manifest(tmp_path):
+    (tmp_path / "release" / "runtime").mkdir(parents=True)
+    with pytest.raises(manifest.ReleaseError, match="did not finish"):
+        manifest.write(tmp_path / "release", version="1", source="s", compiler_version="1", maven_dir=tmp_path)
+
+
+# ------------------------------------------------------------------ the fetch
+
+
+def _publish(release_root: Path, mirror: Path, tag: str, *, tamper: bool = False) -> None:
+    """Lay out a GitHub-style release under ``mirror``: <tag>/<archive> and <tag>/SHA256SUMS."""
+    folder = mirror / tag
+    folder.mkdir(parents=True)
+    name = fetch_mod.archive_name(tag[1:])
+    with tarfile.open(folder / name, "w:gz") as archive:
+        archive.add(release_root, arcname="release")
+    digest = hashlib.sha256((folder / name).read_bytes()).hexdigest()
+    (folder / "SHA256SUMS").write_text(f"{'0' * 64 if tamper else digest}  {name}\n")
+
+
+def test_a_published_release_is_fetched_and_checked(release, tmp_path):
+    root, _ = release
+    _publish(root, tmp_path / "mirror", "v1.0")
+    body = fetch_mod.fetch("v1.0", tmp_path / "out", base=(tmp_path / "mirror").as_uri())
+    assert body["version"] == "1.0"
+    manifest.verify(tmp_path / "out", version="1.0")
+
+
+def test_an_archive_that_differs_from_its_checksum_is_refused_and_nothing_changes(release, tmp_path):
+    root, _ = release
+    _publish(root, tmp_path / "mirror", "v1.0", tamper=True)
+    (tmp_path / "out").mkdir()
+    (tmp_path / "out" / "kept").write_text("earlier release")
+    with pytest.raises(manifest.ReleaseError, match="not the release"):
+        fetch_mod.fetch("v1.0", tmp_path / "out", base=(tmp_path / "mirror").as_uri())
+    assert (tmp_path / "out" / "kept").read_text() == "earlier release"
+
+
+def test_a_tag_that_is_not_a_release_tag_is_refused():
+    with pytest.raises(manifest.ReleaseError, match="v<version>"):
+        fetch_mod.version_of("1.0")
+
+
+def test_a_download_that_fails_names_the_url_and_the_mirror_setting(tmp_path):
+    with pytest.raises(manifest.ReleaseError, match="CQL_DATABRICKS_RELEASE_URL"):
+        fetch_mod.fetch("v9.9", tmp_path / "out", base=(tmp_path / "nowhere").as_uri())
+
+
+# ------------------------------------------------------------------ the Maven jars
+
+
+class _Secrets:
+    def __init__(self, value=None, error=None):
+        self.value, self.error = value, error
+
+    def get_secret(self, scope, key):
+        assert (scope, key) == (maven.PACKAGE_SCOPE, maven.MAVEN_KEY)
+        if self.error:
+            raise self.error
+        return NS(value=base64.b64encode(json.dumps(self.value).encode()).decode())
+
+
+def _workspace(**kw):
+    return NS(secrets=_Secrets(**kw))
+
+
+def test_an_explicit_mirror_wins_over_the_workspace():
+    repo = maven.repository(_workspace(value={"primary_repository": {"url": "https://ws"}}),
+                            {"CQL_DATABRICKS_MAVEN_URL": "https://mine/"})
+    assert (repo.url, repo.origin) == ("https://mine", "CQL_DATABRICKS_MAVEN_URL")
+
+
+def test_the_workspaces_default_maven_repository_is_used_with_its_credentials():
+    repo = maven.repository(_workspace(value={"primary_repository": {"url": "https://ws/maven/", "username": "u",
+                                                                     "password": "p"}}), {})
+    assert (repo.url, repo.username, repo.password) == ("https://ws/maven", "u", "p")
+
+
+def test_no_workspace_repository_means_maven_central():
+    from databricks.sdk.errors import NotFound
+    assert maven.repository(_workspace(error=NotFound("no scope")), {}).url == maven.MAVEN_CENTRAL
+
+
+def test_a_workspace_repository_the_deployer_cant_read_stops_the_deploy():
+    from databricks.sdk.errors import PermissionDenied
+    with pytest.raises(maven.ReleaseError, match="READ on that secret scope"):
+        maven.repository(_workspace(error=PermissionDenied("no READ")), {})
+
+
+def _mirror_with(tmp_path: Path, jar: dict, payload: bytes) -> maven.Repository:
+    path = tmp_path / "repo" / jar["group_path"] / jar["artifact"] / jar["version"] / Path(jar["path"]).name
+    path.parent.mkdir(parents=True)
+    path.write_bytes(payload)
+    return maven.Repository((tmp_path / "repo").as_uri(), "a test mirror")
+
+
+def test_a_jar_matching_its_pin_is_fetched_and_reused(release, tmp_path):
+    jar = manifest.read(release[0])["maven"][0]
+    repo = _mirror_with(tmp_path, jar, f"{jar['artifact']} {jar['version']}".encode())
+    [got], downloaded = maven.fetch([jar], tmp_path / "cache", repo)
+    assert manifest.sha256(got) == jar["sha256"] and downloaded == 1
+    gone = maven.Repository((tmp_path / "gone").as_uri(), "nowhere")
+    assert maven.fetch([jar], tmp_path / "cache", gone) == ([got], 0)  # a matching copy needs no download
+
+
+def test_a_jar_that_differs_from_its_pin_is_refused_and_removed(release, tmp_path):
+    jar = manifest.read(release[0])["maven"][0]
+    repo = _mirror_with(tmp_path, jar, b"a different jar")
+    with pytest.raises(maven.ReleaseError, match="not the jar this release was built and tested with"):
+        maven.fetch([jar], tmp_path / "cache", repo)
+    assert not (tmp_path / "cache" / Path(jar["path"]).name).exists()
+
+
+# ------------------------------------------------------------------ the JRE comes from pip
+
+
+def test_the_compiler_app_takes_java_from_jdk4py(monkeypatch, tmp_path):
+    java = tmp_path / "java-runtime" / "bin" / "java"
+    java.parent.mkdir(parents=True)
+    java.write_text("")
+    monkeypatch.setitem(sys.modules, "jdk4py", NS(JAVA=java, JAVA_HOME=tmp_path / "java-runtime",
+                                                  JAVA_VERSION=(21, 0, 13)))
+    assert bootstrap.java_home() == str(tmp_path / "java-runtime")
+
+
+def test_jdk4py_is_pinned_and_no_jre_is_downloaded_or_staged():
+    requirements = (_ROOT / "compiler/server/deploy/requirements.txt").read_text()
+    assert "jdk4py==21.0.13.1" in requirements
+    assert all(rel.startswith("maven/") for _, rel in bootstrap.artifact_manifest())
+    source = (_ROOT / "compiler/server/deploy/bootstrap.py").read_text()
+    assert "CQL_DATABRICKS_JRE_URL" not in source and "temurin" not in source.lower()
+
+
+# ------------------------------------------------------------------ the deploy builds nothing
+
+
+@pytest.mark.parametrize("script", ["scripts/deploy/stage-compiler.sh", "scripts/deploy/stage-app.sh",
+                                    "scripts/deploy/deploy-runtime-artifacts.sh"])
+def test_the_staging_scripts_read_the_release_and_build_nothing(script):
+    lines = [l for l in (_ROOT / script).read_text().splitlines() if not l.lstrip().startswith("#")]
+    body = "\n".join(lines)
+    assert 'release="$here/build/release"' in body and "manifest.py\" verify" in body
+    for tool in ("gradlew", "npm ", "python3.11", "pip wheel", "curl "):
+        assert tool not in body, f"{script} runs {tool}"
+
+
+def test_the_deploy_prepares_the_release_before_it_stages():
+    deploy = (_ROOT / "scripts/deploy/deploy.sh").read_text()
+    assert deploy.index("scripts/release/prepare.sh") < deploy.index("stage-compiler.sh\"")
+
+
+def test_a_release_tag_fetches_and_any_other_checkout_builds():
+    prepare = (_ROOT / "scripts/release/prepare.sh").read_text()
+    assert "git -C \"$here\" describe --tags --exact-match HEAD" in prepare
+    assert "--untracked-files=no" in prepare
+    assert prepare.index('"$here/scripts/release/fetch.py"') < prepare.index('"$here/scripts/release/build.sh"')
+
+
+def test_a_source_build_leaves_the_maven_jars_in_the_deploys_cache_not_the_release():
+    """DEPLOY-RELEASE-ARTIFACTS — the deploy reuses them by sha256, so a source build needs no second download."""
+    build = (_ROOT / "scripts/release/build.sh").read_text()
+    runtime = (_ROOT / "scripts/deploy/deploy-runtime-artifacts.sh").read_text()
+    assert 'cache="$here/compiler/server/build/runtime-artifacts/maven"' in build and 'mv "$out/compiler-app/lib/$jar" "$cache/$jar"' in build
+    assert 'cache="$svc/build/runtime-artifacts"' in runtime and '--dest "$cache/maven"' in runtime
+
+
+def test_the_release_build_checks_the_sources_under_python_311():
+    """SVC-PY311-SYNTAX — moved from staging into the one release build."""
+    build = (_ROOT / "scripts/release/build.sh").read_text()
+    assert 'python3.11 -m compileall -q "$here/compiler/client/src/cql_databricks"' in build

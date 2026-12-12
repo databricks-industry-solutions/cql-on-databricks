@@ -1,6 +1,6 @@
 // VISUALIZER-TOP-BAR — ONE bar, three zones. These pin the parts of that promise a refactor could quietly
 // undo: one bar (no second strip, no wordmark, no module label, no File menu), the artifact selector leads
-// on the left, execution context sits in the CENTRE, and tour / appearance are two buttons at the right end
+// on the left, execution context sits in the CENTRE, and welcome / appearance are two buttons at the right end
 // which SHOW their state (never rows behind an avatar). There is no Settings control.
 
 import { render, screen, fireEvent } from "@testing-library/react";
@@ -12,8 +12,8 @@ import { TopBar, type TopBarChrome } from "./TopBar.tsx";
 
 function chrome(over: Partial<TopBarChrome> = {}): TopBarChrome {
   return {
-    onToggleTour: vi.fn(),
-    tourOpen: false,
+    onToggleWelcome: vi.fn(),
+    welcomeOpen: false,
     theme: "system",
     onThemeChange: vi.fn(),
     ...over,
@@ -29,7 +29,7 @@ describe("the module slot (APP-GENIE-PANEL)", () => {
     const genie = screen.getByLabelText("Genie");
     expect(genie).toBeInTheDocument();
     expect(genie.closest(".mw-bar-tools")).toBeNull();
-    expect(screen.getByLabelText("Product tour").closest(".mw-bar-tools")).not.toBeNull();
+    expect(screen.getByLabelText("Welcome").closest(".mw-bar-tools")).not.toBeNull();
   });
 });
 
@@ -69,18 +69,18 @@ describe("TopBar (VISUALIZER-TOP-BAR)", () => {
     expect(screen.queryByTitle("Switch module")).toBeNull();
   });
 
-  it("puts the tour and appearance in the bar, one press each, and no Settings", () => {
+  it("puts the welcome page and appearance in the bar, one press each, and no Settings", () => {
     const { container, chrome: c } = renderBar();
     expect(container.querySelectorAll(".mw-bar-tools .mw-icon-btn")).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "Settings" })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Product tour" }));
-    expect(c.onToggleTour).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Welcome" }));
+    expect(c.onToggleWelcome).toHaveBeenCalled();
   });
 
-  it("shows the tour toggle's state, which is what a menu could not do", () => {
-    renderBar({}, { tourOpen: true });
-    expect(screen.getByRole("button", { name: "Product tour" }).getAttribute("aria-pressed")).toBe("true");
+  it("shows the welcome toggle's state, which is what a menu could not do", () => {
+    renderBar({}, { welcomeOpen: true });
+    expect(screen.getByRole("button", { name: "Welcome" }).getAttribute("aria-pressed")).toBe("true");
   });
 
   it("cycles appearance System → Light → Dark → System, so 'follow the OS' stays reachable", () => {

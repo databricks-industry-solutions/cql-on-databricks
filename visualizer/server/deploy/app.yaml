@@ -39,6 +39,14 @@ env:
   - name: "CQL_RUNTIME_CATALOG"
     value: "__CQL_RUNTIME_CATALOG__"
 
+  # SVC-CATALOG-LAYOUT, DEPLOY-SANDBOX — the runtime functions' schema (uc_schema), prefixed in a sandbox.
+  - name: "CQL_RUNTIME_SCHEMA"
+    value: "__CQL_RUNTIME_SCHEMA__"
+
+  # DEPLOY-SANDBOX — the deploy kind, sandbox or shared, which the Apps read as config.deployment().
+  - name: "CQL_DATABRICKS_DEPLOYMENT"
+    value: "__CQL_DATABRICKS_DEPLOYMENT__"
+
   # APP-RUN-LOG, DEC-RUN-LOG-LOCATION — the catalog of the shared `visualizer` schema the run log is written to.
   - name: "CQL_VISUALIZER_CATALOG"
     value: "__CQL_VISUALIZER_CATALOG__"

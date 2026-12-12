@@ -8,7 +8,7 @@ row), and this module:
 - reshapes each to the data contract ``(resource, patient_id)`` through the client's reshape
   (``BIND-RESHAPE``), with the ``resource`` struct taken from this package's ``resource-schemas.json``, the
   same static model the compiler's ``/resource-schema`` serves (``SVC-RESOURCE-SCHEMA``);
-- lands every bound type as a table ``<catalog>.data.<type>`` (``BIND-PUBLISHED-VIEW``), EMPTY when the population
+- lands every bound type as a table ``<catalog>.<prefix>data.<type>`` (``BIND-PUBLISHED-VIEW``), EMPTY when the population
   has no rows of that type, so a retrieve of any bound type reads a table that exists and returns no rows rather than
   failing;
 - logs the reload in the change log (``DATA-CHANGE-LOG-PERIODS``).
@@ -45,9 +45,11 @@ def resource_ddl(fhir_type: str) -> str:
     return ddl if ddl.strip().upper().startswith("STRUCT<") else f"STRUCT<{ddl}>"
 
 
-def land(spark, *, catalog: str, raw_by_type: dict, valid_from: str, valid_to: str) -> dict[str, int]:
+def land(spark, *, catalog: str, raw_by_type: dict, valid_from: str, valid_to: str,
+         prefix: str = "") -> dict[str, int]:
     """Land ``raw_by_type`` (FHIR type -> raw NDJSON text frame with a ``value`` column) as the data of the
-    environment in ``catalog``, whose schemas exist (``environment.build``). Every bound type gets a table, empty when
+    environment in ``catalog``, whose schemas, named after ``prefix``, exist (``environment.build``). Every bound
+    type gets a table, empty when
     the type is absent from ``raw_by_type``. Returns per-type row counts.
     ``valid_from``/``valid_to`` are the period the population's data covers (`DATA-CONTRACT`)."""
     from cql_databricks.compiler.reshape import json_frame, schema_from_ddl
@@ -69,7 +71,7 @@ def land(spark, *, catalog: str, raw_by_type: dict, valid_from: str, valid_to: s
             raw = spark.createDataFrame([], "value STRING")
         schema = schema_from_ddl(fhir_type, ddl, patient_context=fhir_type != "Patient")
         frame = json_frame(spark, raw, schema, column="value")
-        table = data_table(catalog, fhir_type)
+        table = data_table(catalog, fhir_type, prefix)
         # DEPLOY-DEFAULT-ENVIRONMENT (idempotent) — a load replaces the table whole, its schema too, so a
         # redeploy whose resource model changed lands rather than failing on the table an earlier deploy wrote. The
         # table is dropped first: properties the platform sets on it (predictive optimization's workload-based
@@ -85,6 +87,6 @@ def land(spark, *, catalog: str, raw_by_type: dict, valid_from: str, valid_to: s
 
     # DATA-CHANGE-LOG-PERIODS — a load rebuilds every table, so every open evaluation set changed: one row with an
     # empty map, after the tables, so a refresh that reads it sees the new data.
-    spark.sql(change_log_statement(catalog))
-    spark.sql(change_log_all_statement(catalog))
+    spark.sql(change_log_statement(catalog, prefix))
+    spark.sql(change_log_all_statement(catalog, prefix))
     return counts

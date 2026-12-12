@@ -2,7 +2,43 @@
 
 Everything deploys as one Asset Bundle, `databricks.yml`, with one command, `scripts/deploy/deploy.sh`.
 
-## Before you start
+A deploy is one of two kinds, the `audience` setting (`DEPLOY-SANDBOX`):
+
+| Kind | For | Needs |
+|---|---|---|
+| `sandbox` | You alone, to try it. Nothing in it is official | A catalog you own or hold `MANAGE` on, a name for the sandbox, and a serverless SQL warehouse. No admin and no groups |
+| `shared` (the default) | The groups you name | A workspace admin, the groups, and an account admin to connect Genie One |
+
+## Try it on your own
+
+```bash
+databricks auth login --host <workspace-url> --profile <name>   # once
+scripts/install.sh
+```
+
+The installer (`DEPLOY-INSTALLER`) asks for four answers: the CLI profile, the catalog, the sandbox's name and the
+warehouse. Each one can be an argument: `--profile`, `--catalog`, `--sandbox-name`, `--warehouse`. It suggests your
+user name as the sandbox's name, and you confirm it together with the catalog. It checks the workspace first
+(`DEPLOY-PREFLIGHT`). If Apps or user authorization for Apps is off, you own no catalog, or an environment key is a
+governed tag you can't assign, it stops and says what to ask your workspace admin for. It then writes a sandbox
+`databricks.local.yml` and runs the deploy. `--plan` prints what the deploy
+will do and changes nothing.
+
+An agent runs `scripts/install.sh --yes --json`. It asks nothing. A missing answer exits 3 with the choices, so the
+agent asks you and runs it again.
+
+A sandbox grants nobody else anything: its Unity Catalog grants name you. It creates no service principal, so the
+maintenance Job runs as you, and no tag policy and no Genie One connection. It keeps no Visualizer run log, so its
+`visualizer` schema stays empty. Its environment
+tags are plain tags, and its Apps warn about that. It publishes the skills to your own Genie Code skills folder.
+Every schema it makes is named after the sandbox, `<sandbox_name>_data` and so on, and so is its environment,
+`<sandbox_name>-synthetic-population-small`, so sandboxes from different workspaces can share one catalog. One
+workspace holds one deploy, because App names are unique in a workspace: if the workspace already has CQL on
+Databricks, the check says so.
+
+To share it later, set `audience: shared` and the group settings below, and deploy again as a workspace admin.
+
+## Before you start a shared deploy
 
 In the workspace:
 
@@ -24,8 +60,9 @@ In the workspace:
 On the machine you deploy from:
 
 - The Databricks CLI, signed in with OAuth: `databricks auth login --profile <profile>`.
-- The root venv from `scripts/setup.sh` (Python 3.12), `python3.11`, JDK 17 and Node 22 or later. The
-  deploy builds the Apps from this repository.
+- The Databricks CLI and the root venv from `scripts/setup.sh` (Python 3.12). A clean checkout of a release tag
+  deploys that tag's published release (`DEPLOY-RELEASE-ARTIFACTS`). Any other checkout builds the release from
+  source first, which also needs `python3.11`, JDK 17 and Node 22 or later.
 - Internet access to Maven Central, GitHub, npm and PyPI for the build. The Apps install their Python
   packages from PyPI when they start.
   Behind a proxy or a mirror, see [Proxies and mirrors](#proxies-and-mirrors).
@@ -40,16 +77,18 @@ cp databricks.local.yml.example databricks.local.yml
 
 | Setting | What it is |
 |---|---|
+| `audience` | `sandbox` or `shared`, `shared` by default (`DEPLOY-SANDBOX`). A sandbox refuses every group setting below and `admins`, and needs none of them. The deploy writes it into each App as `CQL_DATABRICKS_DEPLOYMENT`, and a shared deploy's Apps refuse environments while the environment tags are not governed |
+| `sandbox_name`, `schema_prefix` | A sandbox's name, a lower-case identifier, and `<sandbox_name>_`, the prefix of every schema it makes. The installer writes both, and the deploy refuses them when they differ. Empty in a shared deploy (`DEPLOY-SANDBOX`) |
+| `environment_readers`, `run_log_readers` | The principals the default environment's and the run log's Unity Catalog grants name. They default to `app_users_group` and `run_log_readers_group`. A sandbox sets both to you, and the installer writes them (`DEPLOY-SANDBOX`) |
 | `workspace.host`, `workspace.profile` | Your workspace and CLI profile. Scripts read the profile from here |
 | `uc_catalog` | The catalog for the runtime schema and the Volume. The deploy builds the default environment in it: its schemas, the example measures and patients, its tags (`DEPLOY-DEFAULT-ENVIRONMENT`). Required |
 | `warehouse_id` | The serverless SQL warehouse. The deploy registers the runtime functions with it, and the Apps run on it. Required |
-| `app_users_group` | The account group allowed to use the Apps. It gets read access to the default environment and `CREATE TABLE` on its `draft_results`. Unity Catalog grants take account groups only, so a workspace-local group such as `users` fails the deploy. Required |
-| `admins` | Optional. The project's admins besides you: users by email, service principals by application ID, or groups, as a list. Every deploy adds each to the workspace and its `admins` group (`DEPLOY-PROJECT-ADMINS`), and lets each tag a catalog an environment or the default (`DEPLOY-ENVIRONMENT-TAG-POLICIES`). Empty by default |
-| `govern_environment_tags` | Optional, `true` by default: the deploy makes the environment tags governed tags (`DEPLOY-ENVIRONMENT-TAG-POLICIES`). An account holds at most 1,000 governed tags; if yours has no room for three more, set `false`, and the deploy warns that anyone who can tag a catalog can make it an environment |
+| `app_users_group` | The account group allowed to use the Apps. It gets read access to the default environment and `CREATE TABLE` on its draft schema, `draft_results`. Unity Catalog grants take account groups only, so a workspace-local group such as `users` fails the deploy. Required |
+| `admins` | Optional. The project's admins besides you: users by email, service principals by application ID, or groups, as a list. Every deploy adds each to the workspace and its `admins` group (`DEPLOY-PROJECT-ADMINS`), and lets each assign the environment tags (`DEPLOY-ENVIRONMENT-TAG-POLICIES`). Empty by default |
 | `default_base_environment` | Optional, `false` by default: `true` makes the "CQL on Databricks" base environment the workspace default for new serverless notebooks (`DEPLOY-BASE-ENVIRONMENT`). It is workspace-wide, for every user. `false` leaves the default as it is; users then pick the base environment in a notebook's Environment pane |
 | `workspace_users_group` | The workspace group that may read the workspace skills folder Genie Code loads, such as the workspace's `users`. A workspace folder takes workspace groups; Unity Catalog takes account groups only, so the other groups can't serve. Required |
 | `run_log_readers_group` | The group allowed to read the Visualizer run log. Required |
-| `visualizer_catalog` | Optional. The catalog of the Visualizer's shared `visualizer` schema. Defaults to `uc_catalog` |
+| `visualizer_catalog` | Optional. The catalog of the Visualizer's `visualizer` schema, which holds the run log (`APP-RUN-LOG`). Defaults to `uc_catalog` |
 | `genie_panel` | Optional, `false` by default: `true` sets up the Visualizer's Genie panel, which hosts Genie One's own View as the signed-in user (`APP-GENIE-PANEL`). The deploy first checks that you can open an MCP Apps session with Genie One, and stops if you can't. `false` leaves the panel off, and the Visualizer says so in the panel (`DEPLOY-WITHOUT-ADMIN`) |
 | `agent_skills_schema` | The `catalog.schema` the agent's skills and its MCP Service are in. Created if missing. Required |
 | `agent_users_group` | The account group that may use the agent from Genie One. Unity Catalog grants take account groups only, so `app_users_group` may not do. Required |
@@ -66,9 +105,14 @@ The deploy builds the default environment in `uc_catalog` and loads the example 
 `scripts/deploy/shipped_sources`); there is nothing to import first. To import other measures, ask Genie Code or
 Genie One: the deploy publishes the agent's `import-quality-measures` skill (step 10 below, `CONTENT-IMPORT-SKILL`).
 
-An environment is a catalog (`CLIENT-ENVIRONMENT`, [client README](../compiler/client/README.md#environments)). The
-deploy tags `uc_catalog` as the default environment only if no catalog the deployer can see is the default already.
-To add an environment over your own data, create a catalog with the same schemas and views, and tag it.
+An environment is the schemas and tables tagged with its name, each with a role (`CLIENT-ENVIRONMENT`,
+[client README](../compiler/client/README.md#environments)). The deploy tags the default environment's four schemas,
+and makes it the default only if no other environment the deployer can see is the default already. To add an
+environment over your own data, tag your data tables or a schema of views `cql_databricks_role = data`, a schema
+of knowledge tables `knowledge`, and one schema each `draft` and `official`, all with one
+`cql_databricks_environment` name. In a shared deploy only you and `admins` can assign these tags. An earlier
+release tagged `uc_catalog` itself. The deploy tags the schemas first, then removes those catalog tags, and keeps
+the schema names, so results kept before stay reusable.
 
 ## Deploy
 
@@ -87,21 +131,26 @@ The script, in order:
    `cql-databricks-visualizer-maintenance` Job's run-as. The deployer gets the Service Principal: User role on it,
    which a Job's run-as needs.
 3. Builds and stages each App.
-4. Runs `databricks bundle deploy`, which creates the runtime schema and Volume, the Visualizer's shared
-   schema, the default environment's schemas and their schema grants (`DEPLOY-DEFAULT-ENVIRONMENT`,
-   `DEPLOY-APP-GRANTS`), the Apps and their permissions, and the `cql-databricks-visualizer-maintenance` Job.
-   `app_users_group` gets `USE SCHEMA` and `SELECT` on `data`, `knowledge` and `results`, and
-   `USE SCHEMA` and `CREATE TABLE` on `draft_results`; the Visualizer's service principal gets `USE SCHEMA` and
-   `SELECT` on `knowledge`. The Job's daily schedule deploys paused: unpause it after one run has
+4. Runs `databricks bundle deploy`, which creates the runtime schema and Volume, the Visualizer's `visualizer`
+   schema, the default environment's schemas and their schema grants (`DEPLOY-DEFAULT-ENVIRONMENT`, `APP-RUN-LOG`),
+   the Apps and their permissions, and the `cql-databricks-visualizer-maintenance` Job. `environment_readers` gets
+   `USE SCHEMA` and `SELECT` on `data`, `knowledge` and `results`, and `USE SCHEMA` and `CREATE TABLE` on
+   `draft_results`. No App's service principal is granted on them: the Apps read as the signed-in user
+   (`DEPLOY-APP-GRANTS`). On `visualizer`, the Visualizer's principal gets `USE SCHEMA` and `MODIFY`, and
+   `run_log_readers` `USE SCHEMA` and `SELECT`. The Job's daily schedule deploys
+   paused: unpause it after one run has
    been checked on the workspace.
 5. Uploads the compiler's JRE and jars, the runtime function jar, and the client and agent wheels to the Volume.
    Then publishes the "CQL on Databricks" base environment over the client wheel and waits for Databricks to build
    it (`scripts/deploy/base-environment.sh`, `DEPLOY-BASE-ENVIRONMENT`). With `default_base_environment` true it
    becomes the workspace default for new serverless notebooks.
 6. Registers the `cql_*` runtime functions in Unity Catalog (`scripts/deploy/register-uc-udfs.sh`).
-7. Grants each App's service principal `USE CATALOG` on `uc_catalog`, and revokes the catalog-wide `USE SCHEMA` and
-   `SELECT` an earlier deploy granted (`scripts/deploy/grant-app-access.sh`).
-8. Creates the Visualizer run log tables, whose schema grants the bundle makes (`scripts/deploy/provision-run-log.py`).
+7. Grants the Visualizer's and the agent's service principals `USE CATALOG` on `uc_catalog`, which the Apps
+   platform needs to install the client wheel from the Volume, and the Visualizer's on `visualizer_catalog` too in
+   a shared deploy. Revokes the catalog-wide `USE SCHEMA` and `SELECT` an earlier deploy granted
+   (`scripts/deploy/grant-app-access.sh`, `DEPLOY-APP-GRANTS`).
+8. Creates the Visualizer run log tables in the `visualizer` schema, and grants `run_log_readers_group`
+   `USE CATALOG` on `visualizer_catalog` (`scripts/deploy/provision-run-log.py`, `APP-RUN-LOG`).
 9. Publishes the example notebooks to a shared workspace folder (`scripts/deploy/publish-examples.sh`).
 10. Starts every App.
 11. Publishes every skill from one definition (`scripts/deploy/publish-skills.sh`, `DEPLOY-AGENT-SKILLS`): as Unity
@@ -111,14 +160,22 @@ The script, in order:
     won't load them from there. It then registers the agent under Unity Gateway (`scripts/deploy/register_agent_mcp.py`,
     `DEPLOY-AGENT-REGISTRATION`). See [The agent in Genie One](#the-agent-in-genie-one).
 12. Makes the three environment tags governed tags (`scripts/deploy/environment-tag-policies.sh`,
-    `DEPLOY-ENVIRONMENT-TAG-POLICIES`), so only you and `admins` can tag a catalog an environment or the default.
+    `DEPLOY-ENVIRONMENT-TAG-POLICIES`), so only you and `admins` can make an object part of an environment, give it
+    a role, or make an environment the default.
     Creating a tag policy needs a workspace admin, unless an account admin changed who may.
 13. Fills the default environment's schemas (`scripts/deploy/provision-examples.py`, `DEPLOY-DEFAULT-ENVIRONMENT`):
     the same examples as files in the `files` volumes of `data` and `knowledge`; the example measures and value
-    sets as tables in `knowledge`, through the import; the synthetic small population as tables in `data`; and
-    the catalog tags. Then the two grants the
-    bundle can't make: `USE CATALOG` on `uc_catalog` to `app_users_group`, and `USE SCHEMA` and `MANAGE` on
-    `draft_results` to the maintenance principal.
+    sets as tables in `knowledge`, through the import, and the synthetic small population as tables in `data`.
+    Then the schema tags, the name, the roles and the default, and last it removes any catalog tags an earlier
+    release set. Then the two grants the bundle can't make: `USE CATALOG` on `uc_catalog` to `app_users_group`,
+    and `USE SCHEMA` and `MANAGE` on `draft_results` to the maintenance principal.
+
+After the Apps start, the deploy checks that each App acts as the signed-in user (`DEPLOY-APP-USER-AUTHORIZATION`).
+It ends by running the example measure `HypertensionBPControl` as you, and prints its counts, the time it took and
+the link to the Visualizer's welcome page (`DEPLOY-FIRST-RUN`, `APP-WELCOME`).
+
+A sandbox skips steps 1, 2, 8, 11's Unity Catalog skills and agent registration, and 12, and makes neither of
+step 13's two grants (`DEPLOY-SANDBOX`).
 
 Every step can be run again. If a step fails, fix the cause and run the whole script again.
 
@@ -126,11 +183,25 @@ To check the deploy, open the Visualizer App, or run `scripts/test.sh integratio
 runs the compiler smoke and every example notebook against the workspace `databricks.local.yml` names,
 as one-time serverless runs. `deploy.sh` never runs it.
 
+## Uninstall
+
+```bash
+scripts/deploy/uninstall.sh          # prints what it removes, and changes nothing
+scripts/deploy/uninstall.sh --yes    # removes it
+```
+
+It removes any environment tags an earlier release put on `uc_catalog`, the published skills and notebooks, the base
+environment, and every bundle resource: the Apps, the Job, the Volumes, and the schemas with their tags and every
+table in them, the run log and kept results included (`DEPLOY-UNINSTALL`). It
+keeps `uc_catalog`. A shared deploy also made objects it leaves in place, and it names them: the Unity Catalog skills
+and MCP Service, the agent's connection and account OAuth integration, the maintenance service principal, and the tag
+policies, including `cql_databricks_environment_version` from an earlier release.
+
 ## Load synthetic data
 
 Optional. The deploy loads the synthetic population small, about 1,000 patients per example measure, as the
 default environment (`synthetic-population-small`). A large synthesized population with expected results per patient
-is an environment of its own, in its own catalog, never `uc_catalog` (`DATA-SYNTH-LARGE`). It is generated outside
+is an environment of its own, as schemas prefixed `large_` in a catalog its builder names (`DATA-SYNTH-LARGE`). It is generated outside
 this repository and landed through the shipped sources' population lander.
 
 ## Proxies and mirrors
@@ -139,9 +210,11 @@ Set these on the machine you deploy from. None of them goes in `databricks.local
 
 | What | Fetched from | To use a mirror or proxy |
 |---|---|---|
-| JVM build dependencies, and the Compiler App's three large jars | Maven Central | Set `mavenRepoUrl=<url>` in `~/.gradle/gradle.properties`, or pass `-PmavenRepoUrl=<url>`. A mirror that needs auth reads `MAVEN_REPO_USER` and `MAVEN_REPO_TOKEN`. A proxy goes in the same file: `systemProp.https.proxyHost` and `systemProp.https.proxyPort`. The deploy copies the large jars from this build (`SVC-STAGE-LOCAL-JARS`) |
-| The Compiler App's JRE | GitHub (Eclipse Temurin) | Set `HTTPS_PROXY`, or set `CQL_DATABRICKS_JRE_URL` to a mirror's copy. Keep the file name: the App looks the file up in the Volume by name |
-| Visualizer packages | npm | npm's own `registry` and `https-proxy` settings |
+| The release, for a checkout of a release tag | GitHub Releases | Set `HTTPS_PROXY`, or set `CQL_DATABRICKS_RELEASE_URL` to a mirror that keeps GitHub's `<base>/<tag>/<file>` layout. Every file is checked against the release's checksums (`DEPLOY-RELEASE-ARTIFACTS`) |
+| The Compiler App's three large jars | `CQL_DATABRICKS_MAVEN_URL`, else the workspace's default Maven repository, else Maven Central | Set `CQL_DATABRICKS_MAVEN_URL`, or have a workspace admin set a default Maven repository (Settings, Compute, Default package repositories). Each jar must match the sha256 the release pins |
+| The Compiler App's Java runtime | pip, in the App | The `jdk4py` package. The App installs it through the workspace's default Python package repository when an admin configured one (`SVC-PACKAGING`) |
+| Building a release from source: JVM dependencies | Maven Central | Set `mavenRepoUrl=<url>` in `~/.gradle/gradle.properties`, or pass `-PmavenRepoUrl=<url>`. A mirror that needs auth reads `MAVEN_REPO_USER` and `MAVEN_REPO_TOKEN`. A proxy goes in the same file: `systemProp.https.proxyHost` and `systemProp.https.proxyPort` |
+| Building a release from source: Visualizer packages | npm | npm's own `registry` and `https-proxy` settings |
 | Python packages | PyPI | Set `HTTPS_PROXY`. For a PyPI mirror, set pip's `PIP_INDEX_URL` before `scripts/setup.sh` |
 
 If an artifact can't be fetched or uploaded, the deploy stops.
@@ -280,15 +353,13 @@ user consents again, calls that need the new scope fail. Restarting the App does
 
 ## App service principals
 
-Each App has its own service principal. Everything the Apps read about a user's data and results, they read as the
-user. The Visualizer's principal reads only the environments' knowledge it holds in memory (`KNOWLEDGE-LAKE-DIRECT`).
-The deploy grants both principals `USE CATALOG` on `uc_catalog`, and the bundle grants the Visualizer's `SELECT` on its
-`knowledge` (`DEPLOY-APP-GRANTS`), and never a catalog-wide `SELECT`, which `draft_results` would inherit. It doesn't
-grant them:
-
-- `CAN_USE` on the SQL warehouse. Grant it, unless the warehouse already allows `users`.
-- Anything in another environment's catalog. Grant the Visualizer's principal `USE CATALOG` there and `SELECT` on
-  `knowledge`, or the Visualizer can't show that environment's libraries.
+Each App has its own service principal. Everything the Apps read, data, knowledge and results, they read as the
+signed-in user (`SEC-OBO`, `KNOWLEDGE-LAKE-DIRECT`). No App's principal is granted on an environment. The deploy
+grants the Visualizer's and the agent's principals `USE CATALOG` on `uc_catalog`, because the Apps platform installs
+the client wheel from the Volume as them. The bundle grants the Visualizer's `USE SCHEMA` and `MODIFY` on the
+`visualizer` schema, where it writes the run log in a shared deploy (`DEPLOY-APP-GRANTS`, `APP-RUN-LOG`). The deploy never grants a catalog-wide `SELECT`, which the draft schema would
+inherit, and revokes one an earlier deploy granted. It doesn't grant them `CAN_USE` on the SQL warehouse. Grant it,
+unless the warehouse already allows `users`.
 
 `databricks apps get <app> -o json` shows an App's `service_principal_client_id`.
 

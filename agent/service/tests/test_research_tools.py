@@ -12,7 +12,8 @@ import sqlite3
 import pytest
 
 from cql_databricks.agent.service import definitions, experiments
-from cql_databricks.resolvers.environment import Environment, EnvironmentResolver
+from cql_databricks.resolvers.environment import EnvironmentResolver
+from cql_databricks.resolvers.environment_rows import standard_environment
 from cql_databricks.compiler.providers import DefineShape, SqlCompileResult, SqlStatement
 from cql_databricks.data_bindings import Corpus, Library, TaggedSchema
 from cql_databricks.result import run_inline
@@ -61,7 +62,7 @@ class Content:
 
 
 #: AGENT-DEFAULT-ENVIRONMENT: the environment the experiments run in.
-ENVIRONMENT = Environment(name="synthetic-population", catalog="synthetic", version="3")
+ENVIRONMENT = standard_environment("synthetic-population", "synthetic")
 
 
 class Compiler:

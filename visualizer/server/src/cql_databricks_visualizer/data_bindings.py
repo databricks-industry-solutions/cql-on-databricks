@@ -1,10 +1,10 @@
-"""DOC-ENVIRONMENT-PICKER, KNOWLEDGE-LAKE-DIRECT — the environments' content an App process holds.
+"""DOC-ENVIRONMENT-PICKER, KNOWLEDGE-LAKE-DIRECT, SEC-OBO — the environments' content an App process holds, per user.
 
-One :class:`~cql_databricks.data_bindings.ContentResolver` per environment, read as the App's service principal and
-shared by every request: each environment's corpus is loaded once and held in memory, so it is read with the App's own
-identity rather than any one user's. The environments it holds content for are found once, as the same principal
-(`CLIENT-ENVIRONMENT-RESOLVER`), and found again on ``reload()``. The SQL warehouse is the App's configured warehouse;
-a read with none configured fails loud, naming it.
+Knowledge is read as the signed-in user, never as the App's service principal, so a user sees only the libraries and
+measures Unity Catalog shows them. One :class:`~cql_databricks.data_bindings.ContentResolver` per user and
+environment holds that user's corpus in memory once loaded. The environments are the user's, from the process's
+cache (`CLIENT-ENVIRONMENT-CACHE`). The SQL warehouse is the App's configured warehouse; a read with none configured
+fails loud, naming it.
 """
 from __future__ import annotations
 
@@ -19,7 +19,8 @@ from cql_databricks_common import config
 
 
 def app_sql_runner() -> SqlRunner:
-    """The App's held session on its warehouse, as its service principal. Opened on first use, not at startup.
+    """The App's held session on its warehouse, as its service principal, for the run log only (`APP-RUN-LOG`).
+    Opened on first use, not at startup.
 
     RUN-CLIENT-SESSION-REUSE — one session for the process, closed at shutdown (``cql_databricks_common.warehouse``).
     """
@@ -27,54 +28,87 @@ def app_sql_runner() -> SqlRunner:
     return service_principal_session(config.warehouse_id() or "")
 
 
+def user_sql_runner() -> SqlRunner:
+    """SEC-OBO — the signed-in user's held session on the App's warehouse (`RUN-CLIENT-SESSION-REUSE`)."""
+    from cql_databricks_common.warehouse import user_session
+    warehouse = config.warehouse_id()
+    if not warehouse:
+        raise RuntimeError("WAREHOUSE_ID is not set: knowledge is read on a SQL warehouse")
+    return user_session(warehouse)
+
+
+def _signed_in_user() -> str:
+    """The forwarded email, the key the user's environments and content are held under; locally (one person,
+    `SEC-LOCAL-IDENTITY`) nothing is forwarded, so one entry."""
+    from cql_databricks_common.workspace import forwarded_identity
+    identity = forwarded_identity()
+    return identity[1] if identity else ""
+
+
+def _user_environments(run) -> EnvironmentResolver:
+    from cql_databricks_common.environments import user_environments
+    return user_environments(run)
+
+
 class EnvironmentContents:
-    """KNOWLEDGE-LAKE-DIRECT — each environment's content, held for the process; nothing is read until first asked.
+    """KNOWLEDGE-LAKE-DIRECT — each user's environments' content, held for the process; nothing is read until first
+    asked.
 
-    ``get(None)`` is the default environment's (`CLIENT-ENVIRONMENT`)."""
+    A user's content for an environment is held under the user and the environment's name, and found again when the
+    environment's knowledge tables move, on :meth:`reload`, or on a restart. ``get(None)`` is the default
+    environment's (`CLIENT-ENVIRONMENT`). Every call runs on the request's thread, which carries the user."""
 
-    def __init__(self, runner: Callable[[], SqlRunner]) -> None:
+    def __init__(self, runner: Callable[[], SqlRunner], *, caller: Callable[[], str] = _signed_in_user,
+                 environments: Callable[[SqlRunner], EnvironmentResolver] = _user_environments,
+                 reload_environments: Callable[[str], None] | None = None) -> None:
         self._runner = runner
+        self._caller = caller
+        self._environments = environments
+        self._reload_environments = reload_environments
         self._lock = threading.Lock()
-        self._environments: EnvironmentResolver | None = None
-        self._held: dict[str, ContentResolver] = {}
+        self._held: dict[tuple[str, str], tuple[tuple, ContentResolver]] = {}
         self._generation = 0
 
     @property
     def generation(self) -> tuple:
-        """Changes on every reload and with every held environment's corpus; a cache key that never forces a load."""
+        """The signed-in user's stamp: changes on every reload and with each of their held corpora; a cache key that
+        never forces a load."""
+        caller = self._caller()
         with self._lock:
-            return (self._generation, *sorted((catalog, content.generation) for catalog, content in self._held.items()))
+            mine = sorted((name, held.generation) for (who, name), (_, held) in self._held.items() if who == caller)
+            return (self._generation, *mine)
 
     def environment(self, name: str | None) -> Environment:
-        """The environment ``name`` as the App's principal sees it; None is the default."""
-        with self._lock:
-            if self._environments is None:
-                run = self._runner()
-                self._environments = EnvironmentResolver(run)
-            environments = self._environments
-        return environments.resolve(name)
+        """The environment ``name`` as the signed-in user sees it; None is the default."""
+        return self._environments(self._runner()).resolve(name)
 
     def get(self, name: str | None) -> ContentResolver:
-        """The held content of the environment ``name``; None is the default's."""
-        environment = self.environment(name)
+        """The signed-in user's held content of the environment ``name``; None is the default's."""
+        caller = self._caller()
+        resolver = self._environments(self._runner())
+        environment = resolver.resolve(name)
+        key, where = (caller, environment.name), environment.knowledge
         with self._lock:
-            held = self._held.get(environment.catalog)
-            if held is None:
-                held = ContentResolver(self._runner, environment.catalog, environment.name)
-                self._held[environment.catalog] = held
-            return held
+            held = self._held.get(key)
+            if held is None or held[0] != where:
+                held = (where, resolver.content(environment, self._runner))
+                self._held[key] = held
+            return held[1]
 
     def reload(self) -> None:
-        """Forget every environment and every corpus; the next read finds and loads them again."""
+        """Forget the signed-in user's environments and corpora; the next read finds and loads them again."""
+        caller = self._caller()
         with self._lock:
-            self._environments = None
-            self._held = {}
+            self._held = {key: held for key, held in self._held.items() if key[0] != caller}
             self._generation += 1
+        if self._reload_environments is not None:
+            self._reload_environments(caller)
 
 
 def app_contents() -> EnvironmentContents:
-    """The one :class:`EnvironmentContents` of an App process."""
-    return EnvironmentContents(app_sql_runner)
+    """The one :class:`EnvironmentContents` of an App process, read as each signed-in user."""
+    from cql_databricks_common.environments import process_environments
+    return EnvironmentContents(user_sql_runner, reload_environments=lambda caller: process_environments().drop(caller))
 
 
 def user_workspace_files() -> LibraryFiles:

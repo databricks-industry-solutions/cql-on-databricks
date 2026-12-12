@@ -45,6 +45,8 @@ BUNDLE_OWNED: dict[str, tuple[str, ...]] = {
     "CQL_VISUALIZER_CATALOG": ("variables", "visualizer_catalog", "value"),
     "WAREHOUSE_ID": ("variables", "warehouse_id", "value"),
     "CQL_GENIE_PANEL": ("variables", "genie_panel", "value"),
+    "CQL_DATABRICKS_DEPLOYMENT": ("variables", "audience", "value"),
+    "CQL_RUNTIME_SCHEMA": ("variables", "uc_schema", "value"),
 }
 
 # Set once the environment is loaded, so a child process (run-app.sh -> the backend) does not

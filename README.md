@@ -94,6 +94,9 @@ populations of more than a million patients and completed in minutes.
 
 ## Get started
 
+To try it on your own, follow [INSTALL.md](INSTALL.md): one command, no admin rights. A coding agent can
+run it for you.
+
 After the bundle is deployed ([deploy guide](docs/deploy.md)), open a serverless notebook and pick the
 **CQL on Databricks** base environment in its Environment pane. The client is in it, so there is nothing to
 install. With nothing named, CQL runs in the default environment: its data, value sets and libraries.

@@ -1,5 +1,5 @@
-"""CLIENT-ENVIRONMENT, BIND-PUBLISHED-VIEW — what a long-running caller (an App) holds for one environment: its
-knowledge schema, by its standard name, and the knowledge corpus, cached.
+"""CLIENT-ENVIRONMENT, BIND-PUBLISHED-VIEW — what a long-running caller (an App) holds for one environment: where its
+knowledge tables are, and the knowledge corpus, cached.
 
 Loading the corpus takes seconds, so it happens once and is reused until ``reload()``. The runner is a factory, so
 constructing this touches no workspace; the first read does. Nothing is searched for by tag and no layout is checked:
@@ -12,24 +12,25 @@ from typing import Callable
 
 from .corpus import Corpus, load_corpus
 from .runner import SqlRunner
-from .tags import KNOWLEDGE_TAG, TaggedSchema
+from .tags import TaggedSchema
 
 
 class ContentResolver:
-    def __init__(self, runner: Callable[[], SqlRunner], catalog: str, name: str) -> None:
-        """The content of the environment ``name``, whose catalog is ``catalog`` (`DATA-ENVIRONMENT-LAYOUT`)."""
+    def __init__(self, runner: Callable[[], SqlRunner], knowledge: TaggedSchema) -> None:
+        """The content of the environment ``knowledge.name``, whose knowledge tables ``knowledge`` names
+        (`DATA-ENVIRONMENT-LAYOUT`)."""
         self._runner = runner
-        self.catalog, self.name = catalog, name
-        self._knowledge = TaggedSchema(tag=KNOWLEDGE_TAG, name=name, catalog=catalog, schema="knowledge")
+        self.catalog, self.schema, self.name = knowledge.catalog, knowledge.schema, knowledge.name
+        self._knowledge = knowledge
         self._lock = threading.Lock()
         self._run: SqlRunner | None = None
         self._corpus: Corpus | None = None
         self._generation = 0
 
     def identity(self) -> str:
-        """``<catalog>.knowledge``: what a library read by name from this content comes from
+        """``<catalog>.<schema>`` of the ``library`` table: what a library read by name from this content comes from
         (`CLIENT-RESOLVER-IDENTITY`)."""
-        return f"{self.catalog}.knowledge"
+        return f"{self.catalog}.{self.schema}"
 
     @property
     def generation(self) -> int:

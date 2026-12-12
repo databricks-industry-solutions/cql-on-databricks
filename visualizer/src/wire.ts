@@ -98,18 +98,17 @@ export interface WarehouseList {
 }
 
 /** DOC-ENVIRONMENT-PICKER — an environment the picker offers (`GET /api/environments`). Hand-mirrors
- *  `routes/environments.py`'s record. An environment is a Unity Catalog catalog tagged
- *  `cql_databricks_environment = <name>` (`CLIENT-ENVIRONMENT`); read-only here, declared by tagging the catalog.
- *  `name` is the tag's value and the environment's identifier on every request. */
+ *  `routes/environments.py`'s record. An environment is the catalogs, schemas and tables tagged
+ *  `cql_databricks_environment = <name>`, each with its `cql_databricks_role` (`CLIENT-ENVIRONMENT`); read-only here,
+ *  declared by tagging. `name` is the tag's value and the environment's identifier on every request. */
 export interface EnvironmentRecord {
   name: string;
-  catalog: string;
-  /** The layout version the catalog says it follows. */
-  version: string;
   /** True on the one environment a run with nothing picked uses. */
   default: boolean;
-  /** One sentence about the environment: the catalog's comment. Absent when it has none. */
-  description?: string;
+  /** The catalogs its members sit in. */
+  catalogs: string[];
+  /** Every rule its tags break. A run in it fails, naming them. Absent when it has none. */
+  problems?: string[];
 }
 
 /** RUN-PROGRESS-TASKS — one definition of the run's closure, as `/api/run-stream` reports it.

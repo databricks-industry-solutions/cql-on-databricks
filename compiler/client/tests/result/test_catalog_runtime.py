@@ -22,9 +22,9 @@ DESTINATION = ("synthetic_catalog", "results")
 OWNER = "synthetic-user"
 WRITER = writer_digest(OWNER)
 #: RUN-CLIENT-DRAFT-RESULTS — the synthetic environment the public calls run in, and where a private run writes.
-from cql_databricks.resolvers.environment import Environment  # noqa: E402
+from cql_databricks.resolvers.environment_rows import standard_environment
 
-ENVIRONMENT = Environment(name="synthetic", catalog="synthetic_catalog", version="3")
+ENVIRONMENT = standard_environment("synthetic", "synthetic_catalog")
 DRAFT = ("synthetic_catalog", "draft_results")
 
 

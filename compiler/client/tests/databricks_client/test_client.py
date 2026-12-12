@@ -158,10 +158,8 @@ class _KnowledgeSpark:
     def sql(self, statement, args=None):
         self.statements.append(statement)
         if "information_schema.catalog_tags" in statement:
-            return _Rows([{"catalog": "k", "tag": tag, "value": value, "comment": None}
-                          for tag, value in (("cql_databricks_environment", "env"),
-                                             ("cql_databricks_environment_version", "3"),
-                                             ("cql_databricks_environment_default", "true"))])
+            from cql_databricks.resolvers.environment_rows import environment_rows
+            return _Rows(environment_rows("env", "k", default=True))
         if "measure_url" in statement:
             assert "`k`.`knowledge`.`measure`" in statement
             return _Rows([])
@@ -184,13 +182,13 @@ class ResolveLibrariesTest(unittest.TestCase):
     STATUS = "library StatusHelpers version '1.0'\n"
 
     def test_resolves_closure_sources_from_the_environments_knowledge_in_this_session(self):
-        """CLIENT-ENVIRONMENT, BIND-PUBLISHED-VIEW: the default environment, found by its catalog tags; its knowledge
-        views read with no layout check."""
+        """CLIENT-ENVIRONMENT, BIND-PUBLISHED-VIEW: the default environment, found by its tags; its knowledge tables
+        read with no layout check."""
         spark = _KnowledgeSpark([("Exclusions", "6.18", self.EXCLUSIONS), ("StatusHelpers", "1.0", self.STATUS)])
         sources = resolve_libraries('include "Exclusions" version \'6.18\'', spark=spark)
         self.assertEqual(sources, [self.STATUS, self.EXCLUSIONS])   # dependencies first
         self.assertTrue(any("catalog_tags" in s for s in spark.statements))
-        self.assertFalse(any("schema_tags" in s or "information_schema.columns" in s for s in spark.statements))
+        self.assertFalse(any("information_schema.columns" in s for s in spark.statements))
 
     def test_unresolved_include_is_loud(self):
         spark = _KnowledgeSpark([("StatusHelpers", "1.0", self.STATUS)])

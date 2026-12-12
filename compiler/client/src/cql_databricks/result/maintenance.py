@@ -1,5 +1,5 @@
-"""RUN-CLIENT-MAINTENANCE — expire completed draft results across users, in an environment's ``draft_results``,
-using UC tags (`RUN-CLIENT-DRAFT-RESULTS`).
+"""RUN-CLIENT-MAINTENANCE — expire completed draft results across users, in an environment's draft schema (the
+schema tagged ``cql_databricks_role = draft``), using UC tags (`RUN-CLIENT-DRAFT-RESULTS`).
 
 The deploy owns the daily Job that calls this (`databricks.yml`, `scripts/jobs/maintenance.py`) and the
 principal it runs as (`scripts/deploy/maintenance_principal.py`).
@@ -22,10 +22,6 @@ from ._durable_delta import table_sql
 from ._durable import _text
 from .store import current_principal
 
-#: RUN-CLIENT-DRAFT-RESULTS — the one schema maintenance expires in.
-DRAFT_SCHEMA = "draft_results"
-
-
 log = logging.getLogger(__name__)
 
 
@@ -34,6 +30,7 @@ class MaintenanceReport:
     """RUN-CLIENT-MAINTENANCE — report exact candidates and completed deletions, without data reads."""
 
     catalog: str
+    schema: str
     cutoff: datetime
     candidates: tuple[Completion, ...]
     deleted: tuple[tuple[str, str, str], ...] = ()
@@ -42,31 +39,32 @@ class MaintenanceReport:
     dry_run: bool = True
 
 
-def _scope(run: SqlRunner, catalog: str) -> None:
-    """RUN-CLIENT-MAINTENANCE — only the environment's ``draft_results``, where the maintenance principal must hold
+def _scope(run: SqlRunner, catalog: str, schema: str) -> None:
+    """RUN-CLIENT-MAINTENANCE — only the environment's draft schema, where the maintenance principal must hold
     ``MANAGE`` (or own the schema) to drop every user's tables; never the catalog's other schemas."""
-    _text(catalog, "environment catalog")
+    _text(catalog, "draft schema catalog")
+    _text(schema, "draft schema")
     principal = current_principal(run)
     rows = run(f"SELECT schema_owner FROM {table_sql((catalog, 'information_schema', 'schemata'))} "
-               "WHERE schema_name = :schema", {"schema": DRAFT_SCHEMA})
+               "WHERE schema_name = :schema", {"schema": schema})
     if len(rows) != 1:
-        raise PermissionError(f"{catalog}.{DRAFT_SCHEMA} is missing or not visible to the maintenance principal")
+        raise PermissionError(f"{catalog}.{schema} is missing or not visible to the maintenance principal")
     if rows[0].get("schema_owner") == principal:
         return
     rows = run(f"SELECT privilege_type FROM {table_sql((catalog, 'information_schema', 'schema_privileges'))} "
                "WHERE schema_name = :schema AND grantee = :principal AND privilege_type = 'MANAGE'",
-               {"schema": DRAFT_SCHEMA, "principal": principal})
+               {"schema": schema, "principal": principal})
     if not rows:
-        raise PermissionError(f"the maintenance principal needs MANAGE on {catalog}.{DRAFT_SCHEMA} to expire every "
+        raise PermissionError(f"the maintenance principal needs MANAGE on {catalog}.{schema} to expire every "
                               "user's results (RUN-CLIENT-MAINTENANCE)")
 
 
-def _expired(run: SqlRunner, catalog: str, cutoff: datetime, limit: int,
+def _expired(run: SqlRunner, catalog: str, schema: str, cutoff: datetime, limit: int,
              selected: tuple[Completion, ...] | None = None) -> tuple[Completion, ...]:
     """RUN-CLIENT-MAINTENANCE — one bounded catalog query, including ownership and completion tags."""
     tags = table_sql((catalog, "information_schema", "table_tags"))
     tables = table_sql((catalog, "information_schema", "tables"))
-    params = {"catalog": catalog, "schema": DRAFT_SCHEMA, "format": FORMAT,
+    params = {"catalog": catalog, "schema": schema, "format": FORMAT,
               "cutoff": cutoff.isoformat(timespec="microseconds")}
     selection = ""
     if selected is not None:
@@ -94,7 +92,7 @@ def _expired(run: SqlRunner, catalog: str, cutoff: datetime, limit: int,
     requested = {item.table for item in selected} if selected is not None else None
     for row in rows:
         table = (row["table_catalog"], row["table_schema"], row["table_name"])
-        if (table[:2] != (catalog, DRAFT_SCHEMA)
+        if (table[:2] != (catalog, schema)
                 or table in seen or (requested is not None and table not in requested)):
             raise PermissionError("maintenance discovery returned duplicate or out-of-scope tables")
         item = Completion.from_tags(table, json.loads(row["tags_json"]))
@@ -105,11 +103,11 @@ def _expired(run: SqlRunner, catalog: str, cutoff: datetime, limit: int,
     return tuple(found)
 
 
-def maintain_draft_results(*, run: SqlRunner, catalog: str, retention_days: int = 7, limit: int = 1000, dry_run: bool = True,
+def maintain_draft_results(*, run: SqlRunner, catalog: str, schema: str, retention_days: int = 7, limit: int = 1000, dry_run: bool = True,
                              now: datetime | None = None) -> MaintenanceReport:
     """RUN-CLIENT-MAINTENANCE — seven-day computation-age expiry, configurable by deployment.
 
-    Only successfully completed managed Delta results in ``catalog``'s ``draft_results`` qualify, whoever owns them.
+    Only successfully completed managed Delta results in the draft schema ``catalog.schema`` qualify, whoever owns them.
     Pending/untagged writes, foreign objects and published results are excluded. Reopening a result does not extend
     its retention. No VACUUM, reference index, DESCRIBE, row count or ownership/grant change.
 
@@ -124,18 +122,18 @@ def maintain_draft_results(*, run: SqlRunner, catalog: str, retention_days: int 
     if type(dry_run) is not bool:
         raise ValueError("dry_run must be a boolean")
     cutoff = _utc(now or datetime.now(timezone.utc), "maintenance time") - timedelta(days=retention_days)
-    _scope(run, catalog)
-    found = _expired(run, catalog, cutoff, limit + 1)
+    _scope(run, catalog, schema)
+    found = _expired(run, catalog, schema, cutoff, limit + 1)
     candidates, deleted, changed = found[:limit], [], []
     if not dry_run and candidates:
-        _scope(run, catalog)
+        _scope(run, catalog, schema)
         for item in candidates:
-            if _expired(run, catalog, cutoff, 1, (item,)) != (item,):
+            if _expired(run, catalog, schema, cutoff, 1, (item,)) != (item,):
                 changed.append(item.table)
                 continue
             run(f"DROP TABLE IF EXISTS {table_sql(item.table)}")
             deleted.append(item.table)
             log.info("Expired draft result %s fingerprint=%s computed_at=%s",
                      table_sql(item.table), item.fingerprint, item.computed_at.isoformat())
-    return MaintenanceReport(catalog, cutoff, candidates, tuple(deleted), tuple(changed),
+    return MaintenanceReport(catalog, schema, cutoff, candidates, tuple(deleted), tuple(changed),
                              len(found) > limit, dry_run)
