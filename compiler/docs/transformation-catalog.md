@@ -70,7 +70,10 @@ through every stage, see [pipeline-walkthrough.md](pipeline-walkthrough.md).
 27. Conditional as union over relations (`ARCH-COND-UNION`): a list-valued conditional with
     relation-valued branches lowers to `UNION ALL` of filtered branches, with no boxing.
 28. Value-set membership (`LANG-TERMINOLOGY`, `DATA-ENVIRONMENT-LAYOUT`): `in ValueSet(…)` is a semi-join
-    against the value-set table.
+    against the value-set table. A list in a value set (ELM `AnyInValueSet`) is true when any element is. A list
+    property returned as itself (`Encounter.type in "VS"`) is one membership test over the property. Any other list
+    (a define, a query with a `where`, a query that returns another value) loads as `exists (codes X where X in
+    "VS")`, so its `where` and `return` apply (`ElmCodec`).
 29. System.Code (`LANG-TERMINOLOGY`): one struct, `{system, version, code, display, userSelected}`, for a declared
     code, a `Code { … }` instance, `ToCode` of a FHIR Coding and each of a Concept's `codes`. `ToCode` leaves
     `userSelected` null, as FHIRHelpers does. `~` and `in ValueSet` read it as a Concept of its one coding

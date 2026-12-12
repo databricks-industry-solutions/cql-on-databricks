@@ -527,16 +527,18 @@ object ElmCodec {
         InValueSet(field(v, "code").map(loadExpr).getOrElse(NullExpr()), vs)
 
       case "AnyInValueSet" =>
-        // List-valued value-set membership: the QI-Core `<listProp> in "VS"` shape over a
-        // `List<CodeableConcept>` (e.g. `HighInterventionsOrdered.reasonCode in "Overweight or
-        // Obese"`). The translator wraps the list property in a `Query{ source: <listProp>,
-        // return: FHIRHelpers.ToConcept($this) }` and tests whether ANY element is in the set.
-        // Desugar to a list-valued [[InValueSet]] over the underlying property: the retrieve
-        // membership lowering already explodes a list-valued code path (`FhirModel.isListElement`),
-        // reading `.coding` off each CodeableConcept, so "any coding in the set" holds identically —
-        // reusing the whole terminology-pushdown path (LANG-TERMINOLOGY). Only the recognized
-        // single-source, no-`where` codes shape is supported; any other is rejected loudly
-        // (UnknownExpr → Lower-time failure, CORE-NO-SILENT-MISLOWER).
+        // List-valued value-set membership (LANG-TERMINOLOGY): true when ANY element of `codes` is in the set. HL7 CQL
+        // 1.5.3 Reference, Clinical Operators, In (Valueset): a list of codes or concepts is in the value set when any
+        // of its elements is.
+        //
+        // The QI-Core `<listProp> in "VS"` shape over a `List<CodeableConcept>` (`Encounter.type in "VS"`) arrives as
+        // `Query{ source: <listProp> $this, return: FHIRHelpers.ToConcept($this) }`. That one shape, whose return is
+        // the source element itself, loads as a list-valued [[InValueSet]] over the property: the membership lowering
+        // explodes a list-valued code path (`FhirModel.isListElement`), reading `.coding` off each CodeableConcept.
+        //
+        // Every other shape (a define or a list of codes, a query with a `where`, a query whose return projects
+        // another value, such as `[Condition] C return C.code`) loads as `exists (codes X where X in "VS")` over the
+        // whole `codes` expression, so its `where` and `return` apply.
         val vs = field(v, "valuesetExpression").map(loadExpr)
           .orElse(field(v, "valueset").map {
             case s: ujson.Str                  => ValueSetRef(s.value, None)
@@ -544,11 +546,23 @@ object ElmCodec {
             case o                             => ValueSetRef(str(o, "name").getOrElse(""), str(o, "libraryName"))
           })
           .getOrElse(ValueSetRef("", None))
-        val codes = field(v, "codes").getOrElse(ujson.Null)
+        val codes = field(v, "codes").getOrElse(throw ElmLoadError("'AnyInValueSet' missing 'codes'"))
         val srcs  = arrField(codes, "source")
-        if (str(codes, "type").contains("Query") && srcs.size == 1 && field(codes, "where").isEmpty)
+        val alias = srcs.headOption.flatMap(str(_, "alias"))
+        // The return is the source element itself: absent, the alias, or FHIRHelpers.ToConcept of the alias.
+        val returnsElement = field(codes, "return").flatMap(field(_, "expression")).forall { r =>
+          val isAlias = (x: ujson.Value) => str(x, "type").contains("AliasRef") && str(x, "name") == alias
+          isAlias(r) || (str(r, "type").contains("FunctionRef") && str(r, "name").contains("ToConcept") &&
+            str(r, "libraryName").contains("FHIRHelpers") && arrField(r, "operand").toSeq.map(isAlias) == Seq(true))
+        }
+        val bareQuery = Seq("where", "aggregate").forall(k => field(codes, k).isEmpty) &&
+          Seq("let", "relationship").forall(k => arrField(codes, k).isEmpty) &&
+          field(codes, "sort").isEmpty
+        if (str(codes, "type").contains("Query") && srcs.size == 1 && bareQuery && returnsElement)
           InValueSet(field(srcs.head, "expression").map(loadExpr).getOrElse(NullExpr()), vs, anyOf = true)
-        else UnknownExpr("AnyInValueSet", ujson.write(v))
+        else
+          Exists(Query(Seq(QuerySource("__anyInVs", loadExpr(codes))),
+            where = Some(InValueSet(AliasRef("__anyInVs"), vs)), returnExpr = None))
 
       case "Retrieve" =>
         // `datePointConverter` is a pushdown artifact (set by Optimize), never present in source ELM.

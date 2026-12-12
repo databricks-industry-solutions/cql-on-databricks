@@ -190,4 +190,46 @@ class ElmCodecSpec extends AnyFunSuite {
     assert(q.lets.map(_.identifier) == Seq("doubled", "plusOne"))
     assert(ElmCodec.loadString(ElmCodec.emitString(ir1)) == ir1)
   }
+
+  /** The ELM of `<codes> in "VS"` for a list `codes`, with the value set by name. */
+  private def anyInValueSet(codes: String): Expr = {
+    val elm =
+      s"""{"library":{"identifier":{"id":"A","version":"1"},
+         | "statements":{"def":[
+         |   {"type":"ExpressionDef","name":"E","context":"Patient",
+         |    "expression":{"type":"AnyInValueSet","valueset":{"name":"VS"},"codes":$codes}}
+         | ]}}}""".stripMargin
+    ElmCodec.loadString(elm).statements.collectFirst { case e: ExpressionDef => e.expression }.get
+  }
+
+  test("AnyInValueSet over a list property returned as itself is a list-valued InValueSet (LANG-TERMINOLOGY)") {
+    val e = anyInValueSet(
+      """{"type":"Query","source":[{"alias":"$this","expression":{"type":"Property","path":"type","scope":"E"}}],
+        | "return":{"expression":{"type":"FunctionRef","name":"ToConcept","libraryName":"FHIRHelpers",
+        |   "operand":[{"type":"AliasRef","name":"$this"}]}}}""".stripMargin)
+    assert(e == InValueSet(Property(None, Some("E"), "type"), ValueSetRef("VS", None), anyOf = true))
+  }
+
+  test("AnyInValueSet whose query returns another value tests that value, not the source (LANG-TERMINOLOGY)") {
+    // `([Condition] C return C.code) in "VS"`: the source is the retrieve, the codes are the returned `C.code`.
+    val codes =
+      """{"type":"Query","source":[{"alias":"C","expression":{"type":"ExpressionRef","name":"Conditions"}}],
+        | "return":{"expression":{"type":"Property","path":"code","scope":"C"}}}""".stripMargin
+    val e = anyInValueSet(codes)
+    val inner = Query(Seq(QuerySource("C", ExpressionRef("Conditions", None))), None, Some(Property(None, Some("C"), "code")),
+      returnDistinct = true)
+    assert(e == Exists(Query(Seq(QuerySource("__anyInVs", inner)),
+      where = Some(InValueSet(AliasRef("__anyInVs"), ValueSetRef("VS", None))), returnExpr = None)))
+  }
+
+  test("AnyInValueSet over a define or a filtered query tests each element (LANG-TERMINOLOGY)") {
+    val ref = anyInValueSet("""{"type":"ExpressionRef","name":"Codes"}""")
+    assert(ref == Exists(Query(Seq(QuerySource("__anyInVs", ExpressionRef("Codes", None))),
+      where = Some(InValueSet(AliasRef("__anyInVs"), ValueSetRef("VS", None))), returnExpr = None)))
+    val filtered = anyInValueSet(
+      """{"type":"Query","source":[{"alias":"K","expression":{"type":"ExpressionRef","name":"Codes"}}],
+        | "where":{"type":"Not","operand":{"type":"IsNull","operand":{"type":"Property","path":"display","scope":"K"}}}}"""
+        .stripMargin)
+    assert(filtered.isInstanceOf[Exists])
+  }
 }
