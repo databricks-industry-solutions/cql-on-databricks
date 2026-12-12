@@ -1032,6 +1032,13 @@ object SqlColumnLowering {
       case Coalesce(os)       => Call("coalesce", os.map(go))
       case Convert(o, toType) => castScalar(go(o), toType)
 
+      // LANG-TERMINOLOGY: a declared code as a value, the System.Code struct the reference returns (its code, its
+      // code system's url and version, its display).
+      case CodeValue(system, code, display, version) =>
+        def opt(s: Option[String]): SqlExpr = s.map(str).getOrElse(Cast(Null, "STRING"))
+        Struct(Seq("system" -> str(system), "version" -> opt(version), "code" -> str(code), "display" -> opt(display),
+          "userSelected" -> Cast(Null, "BOOLEAN")))
+
       // --- Choice / FHIR value[x] / As-Is (order mirrors ColumnLowering). ---
       case As(o, _, _, cts) if cts.nonEmpty =>
         val members = cts.map(CqlType.parse)

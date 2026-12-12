@@ -125,7 +125,7 @@ object ElmCodec {
     ValueSetDef(str(d, "name").getOrElse(""), str(d, "id").getOrElse(""), str(d, "version"))
   private def loadCode(d: ujson.Value): CodeDef =
     CodeDef(str(d, "name").getOrElse(""), str(d, "id").getOrElse(""),
-      field(d, "codeSystem").flatMap(cs => str(cs, "name")))
+      field(d, "codeSystem").flatMap(cs => str(cs, "name")), str(d, "display"))
   private def loadConcept(d: ujson.Value): ConceptDef =
     ConceptDef(str(d, "name").getOrElse(""),
       arrField(d, "code").flatMap(c => str(c, "name")), str(d, "display"))
@@ -628,6 +628,7 @@ object ElmCodec {
     val o = scala.collection.mutable.LinkedHashMap[String, ujson.Value](
       "name" -> ujson.Str(c.name), "id" -> ujson.Str(c.id))
     c.codeSystem.foreach(cs => o("codeSystem") = ujson.Obj("name" -> ujson.Str(cs)))
+    c.display.foreach(d => o("display") = ujson.Str(d))
     ujson.Obj.from(o)
   }
   private def emitConcept(c: ConceptDef): ujson.Value = {
@@ -715,7 +716,6 @@ object ElmCodec {
         "type" -> ujson.Str("IncludedIn"), "operand" -> ujson.Arr(emitExpr(left), emitExpr(right)))
       precision.foreach(p => o("precision") = ujson.Str(p))
       ujson.Obj.from(o)
-    case b @ (Before(_, _, _) | After(_, _, _) | SameOrBefore(_, _, _) | SameOrAfter(_, _, _) | Includes(_, _, _) |
     // LANG-INTERVAL-PRECISION: emitted as the ELM `In` it loaded from; an interval the ELM typed keeps that type, so a
     // reload decides alike.
     case InAtPrecision(element, container, precision, typedInterval) =>
@@ -724,6 +724,7 @@ object ElmCodec {
         c.obj("resultTypeSpecifier") = ujson.Obj("type" -> ujson.Str("IntervalTypeSpecifier"))
       ujson.Obj("type" -> ujson.Str("In"), "operand" -> ujson.Arr(emitExpr(element), c),
         "precision" -> ujson.Str(precision))
+    case b @ (Before(_, _, _) | After(_, _, _) | SameOrBefore(_, _, _) | SameOrAfter(_, _, _) | Includes(_, _, _) |
               Starts(_, _, _) | Ends(_, _, _)) =>
       val precision = b match {
         case Before(_, _, p) => p; case After(_, _, p) => p; case SameOrBefore(_, _, p) => p
@@ -943,6 +944,13 @@ object ElmCodec {
       ujson.Obj("type" -> ujson.Str("ConceptValue"),
         "codes" -> ujson.Arr(codes.map { case (sys, code) =>
           ujson.Obj("system" -> ujson.Str(sys), "code" -> ujson.Str(code)): ujson.Value }: _*))
+    // Synthesized at Normalize (ConceptResolver) like ConceptValue, emitted only for post-normalize IR dumps.
+    case CodeValue(system, code, display, version) =>
+      val o = scala.collection.mutable.LinkedHashMap[String, ujson.Value](
+        "type" -> ujson.Str("CodeValue"), "system" -> ujson.Str(system), "code" -> ujson.Str(code))
+      display.foreach(d => o("display") = ujson.Str(d))
+      version.foreach(v => o("version") = ujson.Str(v))
+      ujson.Obj.from(o)
 
     case UnknownExpr(_, rawJson) => ujson.read(rawJson)
   }

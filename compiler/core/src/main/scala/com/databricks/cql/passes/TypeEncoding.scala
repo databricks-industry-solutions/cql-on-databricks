@@ -106,7 +106,7 @@ object TypeEncoding {
       case _: OperandRef          => AnyType            // bound only inside an un-inlined function body
       case _: ValueSetRef         => NamedType("ValueSet")
       case _: CodeSystemRef       => NamedType("CodeSystem")
-      case _: CodeRef             => NamedType("Code")
+      case _: CodeRef | _: CodeValue => NamedType("Code")
       case _: ConceptRef          => NamedType("Concept")
 
       // -- Boolean-valued operators --

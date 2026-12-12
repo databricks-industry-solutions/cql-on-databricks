@@ -181,6 +181,13 @@ final case class ToConcept(operand: Expr) extends UnaryExpr {
 final case class ConceptValue(codes: Seq[(String, String)]) extends LeafExpr {
   val elmType = "ConceptValue"
 }
+/** A `code` declaration used as a value (LANG-TERMINOLOGY): the System.Code it declares, with its code, its code
+  * system's url and version, and its display (HL7 CQL 1.5.3 Author's Guide, Terminology, Codes). Resolved from a
+  * `CodeRef` by [[com.databricks.cql.passes.ConceptResolver]]. */
+final case class CodeValue(system: String, code: String, display: Option[String], version: Option[String])
+    extends LeafExpr {
+  val elmType = "Code"
+}
 
 // ---------------------------------------------------------------------------
 // Logical (LANG-3VL) — these MUST lower through the library's 3VL primitives,
@@ -522,13 +529,6 @@ final case class In(element: Expr, list: Expr) extends BinaryExpr {
   val elmType = "In"; def left = element; def right = list
   protected def rebuild(l: Expr, r: Expr) = In(l, r)
 }
-
-/** ELM `Distinct` — `distinct X`, the STANDALONE list operator. Eliminates duplicates using EQUALITY
-  * semantics, keeping the first occurrence (LANG-EQUIV); `return distinct` is the query-clause form of
-  * the same rule. NOT equivalence — see `language-semantics.md` section 1.1. */
-final case class Distinct(operand: Expr) extends UnaryExpr {
-  val elmType = "Distinct"; protected def rebuild(o: Expr) = Distinct(o)
-}
 /** ELM `In` (or `Contains`) with a named `precision` (LANG-INTERVAL-PRECISION), as loaded, before its container's type
   * decides what it means. `containerIsInterval` is true when the ELM itself types the container as an interval. The
   * Normalize step [[com.databricks.cql.passes.PrecisionInResolver]] rewrites it over an interval container and fails
@@ -537,6 +537,13 @@ final case class InAtPrecision(element: Expr, container: Expr, precision: String
     extends BinaryExpr {
   val elmType = "In"; def left = element; def right = container
   protected def rebuild(l: Expr, r: Expr) = InAtPrecision(l, r, precision, containerIsInterval)
+}
+
+/** ELM `Distinct` — `distinct X`, the STANDALONE list operator. Eliminates duplicates using EQUALITY
+  * semantics, keeping the first occurrence (LANG-EQUIV); `return distinct` is the query-clause form of
+  * the same rule. NOT equivalence — see `language-semantics.md` section 1.1. */
+final case class Distinct(operand: Expr) extends UnaryExpr {
+  val elmType = "Distinct"; protected def rebuild(o: Expr) = Distinct(o)
 }
 
 /** ELM `Flatten` (LANG-LIST; CQL Reference, List Operators, Flatten): a list of lists becomes one list of their
@@ -876,7 +883,7 @@ final case class ValueSetDef(name: String, id: String, version: Option[String])
   def children: Seq[IrNode] = Nil
   def withNewChildren(n: Seq[IrNode]): IrNode = this
 }
-final case class CodeDef(name: String, id: String, codeSystem: Option[String])
+final case class CodeDef(name: String, id: String, codeSystem: Option[String], display: Option[String] = None)
     extends Definition {
   def children: Seq[IrNode] = Nil
   def withNewChildren(n: Seq[IrNode]): IrNode = this

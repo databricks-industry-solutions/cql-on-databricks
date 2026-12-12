@@ -342,6 +342,7 @@ object Corpus {
     fhir("FhirSingleValueSource", withTerminology = false, "FhirSingleValueSource: a query over First or Last of a retrieve, with and without a relationship, diff clean (LANG-QUERY)"),
     fhir("FhirNestedOuterAlias", withTerminology = false, "FhirNestedOuterAlias: an outer alias read two query levels down diff clean (LANG-QUERY)"),
     fhir("FhirInAtPrecisionFunction", withTerminology = false, "FhirInAtPrecisionFunction: a point during day of an interval a function returns diff clean (LANG-INTERVAL-PRECISION)"),
+    fhir("FhirCodeAsValue", withTerminology = false, "FhirCodeAsValue: a code declaration returned as a value diff clean (LANG-TERMINOLOGY)"),
     fhir("FhirTemporalDynamic", withTerminology = false, "FhirTemporalDynamic: TWO runtime operands (Condition.recordedDate during Encounter.period) — precision-aware comparison with no static bound diffs clean vs the Java reference (LANG-INTERVAL)"),
     // --- QICore (`data/qicore/`) ---
     qicore("FhirProfileOnlyRetrieve", "FhirProfileOnlyRetrieve: a profile-only retrieve keeps the resources that claim the profile or claim none, and drops one that claims only another (LANG-RETRIEVE-PROFILE)"),
