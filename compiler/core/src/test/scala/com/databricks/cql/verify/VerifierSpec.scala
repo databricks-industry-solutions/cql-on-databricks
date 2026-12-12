@@ -22,6 +22,22 @@ class VerifierSpec extends AnyFunSuite {
     assert(ex.getMessage.contains("ToDecimal"))
   }
 
+  test("Normalize rejects unmodeled ELM right after Load, with verifiers off (CONF-VERIFIER, CORE-NO-SILENT-MISLOWER)") {
+    val l = lib(edef("A", UnknownExpr("TimezoneOffsetFrom", "{\"type\":\"TimezoneOffsetFrom\"}")))
+    val off = com.databricks.cql.env.Config.defaults.copy(verifiersEnabled = false)
+    val ex = intercept[VerifierError](com.databricks.cql.passes.Pipeline(off).normalize(l))
+    assert(ex.getMessage.contains("Load") && ex.getMessage.contains("TimezoneOffsetFrom"))
+  }
+
+  test("an unmodeled node a Normalize pass would type is named, not reported as a type error (CORE-NO-SILENT-MISLOWER)") {
+    // PrecisionInResolver types the container of a precision `in`. Before the check after Load it reached the unknown
+    // node first and failed with a TypeError that did not name the construct.
+    val unknown = UnknownExpr("Expand", "{\"type\":\"Expand\"}")
+    val l = lib(edef("A", InAtPrecision(int("1"), unknown, "Day", containerIsInterval = false)))
+    val ex = intercept[VerifierError](com.databricks.cql.passes.Pipeline().normalize(l))
+    assert(ex.getMessage.contains("UnknownExpr(Expand)"))
+  }
+
   test("WellTyped passes on a well-formed kernel library") {
     val l = lib(edef("A", And(bool(true), bool(false))), edef("B", If(ref("A"), int("1"), int("2"))))
     Verifier.WellTyped.verify(l) // does not throw

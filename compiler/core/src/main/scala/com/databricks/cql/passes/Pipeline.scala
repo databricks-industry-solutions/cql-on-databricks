@@ -70,6 +70,8 @@ final class Pipeline(config: Config) {
     * [[com.databricks.cql.passes.LibraryLinker]] flattens a multi-library measure into one
     * self-contained library (CONF-GATE-MEASURE). Same verifier checkpoints as the ELM-string entry. */
   def normalize(loaded: Library): Library = {
+    // CORE-NO-SILENT-MISLOWER: reject unmodeled ELM before any pass reads the tree, in every build.
+    Verifier.OnlyKernelNodes.verify(loaded)
     if (config.verifiersEnabled) Verifier.runAll(loaded, Seq(Verifier.WellFormedLibrary))
 
     val resolved = resolve(loaded)
@@ -77,9 +79,9 @@ final class Pipeline(config: Config) {
 
     // Type/Encoding is a recomputable attribute (TypeEncoding.typeOf), so its checkpoint runs
     // here on the kernel Lower consumes; it moves ahead of Normalize with type-directed
-    // desugaring (Phase 4). OnlyKernelNodes runs first so unmodeled nodes trip that gate.
+    // desugaring (Phase 4).
     if (config.verifiersEnabled)
-      Verifier.runAll(normalized, Seq(Verifier.OnlyKernelNodes, Verifier.WellTyped))
+      Verifier.runAll(normalized, Seq(Verifier.WellTyped))
     normalized
   }
 

@@ -24,11 +24,12 @@ object Verifier {
   def runAll(node: IrNode, verifiers: Seq[Verifier]): Unit =
     verifiers.foreach(_.verify(node))
 
-  /** Post-Normalize (ARCH-PIPELINE / CONF-VERIFIER): only kernel nodes remain — no
-    * unmodeled ELM lingering as `UnknownExpr`/`UnknownStatement`. This is the loud gate
-    * that prevents an unsupported construct reaching Lower (CORE-NO-SILENT-MISLOWER). */
+  /** Post-Load (CONF-VERIFIER, CORE-NO-SILENT-MISLOWER): no unmodeled ELM, as `UnknownExpr` or `UnknownStatement`, in
+    * the library Normalize receives. It runs in every build, before any Normalize pass: a pass that types the tree
+    * (`PrecisionInResolver`, `LetQueryInliner`) would otherwise reach the unknown node first and fail with a type error
+    * that does not name the construct. No pass makes an unknown node, so none can appear later. */
   object OnlyKernelNodes extends Verifier {
-    val pass = "Normalize"
+    val pass = "Load"
     def verify(node: IrNode): Unit = {
       val offenders = node.collect {
         case u: UnknownExpr      => s"UnknownExpr(${u.elmType})"
@@ -36,7 +37,7 @@ object Verifier {
       }
       if (offenders.nonEmpty)
         throw VerifierError(pass,
-          s"non-kernel nodes still present after Normalize: ${offenders.distinct.mkString(", ")}")
+          s"unmodeled ELM after Load: ${offenders.distinct.mkString(", ")}")
     }
   }
 
@@ -45,8 +46,8 @@ object Verifier {
     * [[com.databricks.cql.passes.TypeEncoding]]), so this asserts the invariant on the
     * kernel that Lower consumes; it moves ahead of Normalize once type-directed desugaring
     * (Phase 4) begins consuming types. A genuinely untypeable node surfaces as a `TypeError`,
-    * re-raised here as a `VerifierError` pointing at the offending define. Runs after
-    * [[OnlyKernelNodes]], so unmodeled constructs trip that gate first. */
+    * re-raised here as a `VerifierError` pointing at the offending define. [[OnlyKernelNodes]] has already
+    * rejected an unmodeled construct after Load. */
   object WellTyped extends Verifier {
     val pass = "Type/Encoding"
     def verify(node: IrNode): Unit = node match {

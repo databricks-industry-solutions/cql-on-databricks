@@ -74,8 +74,7 @@ object FunctionInliner {
   }
 
   /** Inline functions across a whole library and DROP the now-eliminated `FunctionDef`s
-    * (they are not kernel nodes; the Normalize verifier `OnlyKernelNodes` would reject a
-    * residual `FunctionRef`). `ExpressionDef`s keep their order. */
+    * (they are not kernel nodes). `ExpressionDef`s keep their order. */
   def normalize(lib: Library): Library = {
     val functions = lib.statements.collect { case f: FunctionDef => f }.groupBy(_.name)
     if (functions.isEmpty) lib

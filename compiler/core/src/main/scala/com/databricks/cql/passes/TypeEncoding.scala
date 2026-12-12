@@ -47,8 +47,8 @@ object TypeEncoding {
   }
 
   /** The result type of an expression under a typing context. Total over the kernel:
-    * throws [[TypeError]] only for an unmodeled node (which the OnlyKernelNodes verifier
-    * should already have rejected). */
+    * throws [[TypeError]] only for an unmodeled node (which the OnlyKernelNodes check after Load
+    * has already rejected). */
   def typeOf(expr: Expr, ctx: TypeCtx): CqlType = infer(expr, ctx, Set.empty)
 
   /** The physical encoding implied by a type (DATA-LIST-ENCODING): **`Relation` is the default for
@@ -317,7 +317,7 @@ object TypeEncoding {
       case u: UnknownExpr =>
         throw TypeError(
           s"cannot type unmodeled node '${u.elmType}' " +
-            "(should have been rejected by the OnlyKernelNodes verifier)")
+            "(the OnlyKernelNodes check after Load rejects it)")
     }
   }
 
