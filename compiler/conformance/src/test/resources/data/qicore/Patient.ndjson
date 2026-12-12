@@ -24,3 +24,6 @@
 {"resourceType":"Patient","id":"fl1","gender":"female","birthDate":"1970-03-04"}
 {"resourceType":"Patient","id":"fl2","gender":"male","birthDate":"1971-05-06"}
 {"resourceType":"Patient","id":"fl3","gender":"female","birthDate":"1972-07-08"}
+{"resourceType":"Patient","id":"cm1","gender":"female","birthDate":"1973-01-02"}
+{"resourceType":"Patient","id":"cm2","gender":"male","birthDate":"1974-03-04"}
+{"resourceType":"Patient","id":"cm3","gender":"female","birthDate":"1975-05-06"}

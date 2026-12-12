@@ -51,7 +51,7 @@ class SqlColumnLoweringSpec extends AnyFunSuite {
   test("list membership uses EQUALITY, not equivalence (LANG-EQUIV)") {
     val in = In(lit("String", "condition"), ListExpr(Seq(lit("String", "Condition"))))
     val out = sql(in, { case _: ListExpr => ListType(StringType); case _ => StringType })
-    assert(out == "array_contains(array('Condition'), 'condition')")
+    assert(out == "coalesce(exists(CAST(array('Condition') AS array<string>), __in -> (__in <=> CAST('condition' AS string))), false)")
     assert(!out.contains("regexp_replace") && !out.contains("lower("))
   }
 

@@ -307,6 +307,8 @@ object TypeEncoding {
       // A FHIR Coding converts to a System.Code (LANG-TERMINOLOGY), so a membership test knows to read it as a
       // Concept of its one coding.
       case FunctionRef("ToCode", Some("FHIRHelpers"), _, _)     => NamedType("Code")
+      // A FHIR CodeableConcept converts to a System.Concept, so its `codes` read as System.Code values.
+      case FunctionRef("ToConcept", Some("FHIRHelpers"), _, _)  => NamedType("Concept")
       // -- Other user functions are inlined in Normalize; cross-library (FHIRHelpers) calls reaching
       //    here are conservatively `AnyType` until structural converters are typed. --
       case _: FunctionRef         => AnyType

@@ -160,6 +160,7 @@ object SqlColumnLowering {
     }
     def isInterval(e: Expr): Boolean = typeOf(e) match { case _: IntervalType => true; case _ => false }
     def isRatio(e: Expr): Boolean = typeOf(e) == RatioType
+    def isCode(e: Expr): Boolean = typeOf(e) == NamedType("Code")
     def isChoice(e: Expr): Boolean = typeOf(e) match { case _: ChoiceType => true; case _ => false }
     def isList(e: Expr): Boolean = typeOf(e) match { case _: ListType => true; case _ => false }
     def elementOfList(e: Expr): CqlType = typeOf(e) match { case ListType(t) => t; case _ => AnyType }
@@ -859,6 +860,10 @@ object SqlColumnLowering {
       case NotEqual(a, b)   if isRatio(a) || isRatio(b) => go(a) =!= go(b)
       case Equivalent(a, b) if isRatio(a) || isRatio(b) => go(a) <=> go(b)
 
+      // --- System.Code equality (LANG-TERMINOLOGY): element by element, three-valued ([[codeEq]]). ---
+      case Equal(a, b)    if isCode(a) || isCode(b) => codeEq(go(a), go(b))
+      case NotEqual(a, b) if isCode(a) || isCode(b) => !codeEq(go(a), go(b))
+
       // --- CQL duration-unit comparison (LANG-QUANTITY). ---
       case Equal(a, b)      if isDurationCmp(a, b) => durationEq(a, b, eq = true)
       case NotEqual(a, b)   if isDurationCmp(a, b) => durationEq(a, b, eq = false)
@@ -913,6 +918,10 @@ object SqlColumnLowering {
       // ELM Instance (LANG-INSTANCE): a typed constructor → the canonical struct of its named element
       // slots. A Quantity/Ratio's value fields cast to the canonical DECIMAL(28,8) so downstream
       // quantity ops read the same schema a `Quantity` literal produces.
+      // A System.Code instance builds the struct a declared code lowers to ([[CodeValue]]), its absent elements null.
+      case InstanceExpr(classType, elements) if CqlType.parse(classType) == NamedType("Code") =>
+        val named = elements.map(e => e.name -> go(e.value)).toMap
+        Struct(codeFields.map { case (n, t) => n -> named.getOrElse(n, Cast(Null, t.toUpperCase)) })
       case InstanceExpr(classType, elements) =>
         val isQty = CqlType.parse(classType).isInstanceOf[QuantityType]
         val decimalFields = if (isQty) Set("value") else Set("numerator", "denominator")
@@ -1109,6 +1118,11 @@ object SqlColumnLowering {
       // `.value` on a System.Quantity reads the numeric FIELD (a Quantity is a struct with `value`), not
       // the FHIR-primitive `.value` unwrap that `navigate` applies (which returns the whole struct).
       case Property(Some(src), _, "value") if isQuantityLikeType(typeOf(src)) => go(src).getField("value")
+      // A Concept is kept as the FHIR CodeableConcept it came from (FHIRHelpers.ToConcept lowers as itself), so its
+      // `codes` are its codings, each as a System.Code. FHIRHelpers 4.0.1, ToConcept: `codes: concept.coding C return
+      // ToCode(C)` (LANG-TERMINOLOGY).
+      case Property(Some(src), _, "codes") if typeOf(src) == NamedType("Concept") =>
+        Call("transform", Seq(go(src).getField("coding"), Lambda(Seq("__coding"), codeOfCoding(Col("__coding")))))
       case Property(Some(src), _, path)  => navigate(go(src), path.split("\\.").toList)
       case FunctionRef("ToDateTime", Some("FHIRHelpers"), Seq(arg), _) => fhirTemporal(go(arg), DateTimePrecision.Millisecond.rank, hoist)
       case FunctionRef("ToDate", Some("FHIRHelpers"), Seq(arg), _)     => fhirTemporal(go(arg), DateTimePrecision.Day.rank, hoist)
@@ -1131,12 +1145,9 @@ object SqlColumnLowering {
         ifc(q.isNull, Null,
           Struct(Seq("value" -> q.getField("value").cast("decimal(28,8)"), "unit" -> fhirQuantityUnit(q))))
       case FunctionRef("ToConcept", Some("FHIRHelpers"), Seq(arg), _) => go(arg)
-      // FHIRHelpers.ToCode: the System.Code of a FHIR Coding, the same struct a declared code lowers to ([[CodeValue]]),
-      // and null for a null Coding (LANG-TERMINOLOGY). A membership test reads it as a Concept ([[asConcept]]).
-      case FunctionRef("ToCode", Some("FHIRHelpers"), Seq(arg), _) =>
-        val c = hoist(go(arg))
-        ifc(c.isNull, Null, Struct(Seq("system" -> c.getField("system"), "version" -> c.getField("version"),
-          "code" -> c.getField("code"), "display" -> c.getField("display"), "userSelected" -> c.getField("userSelected"))))
+      // FHIRHelpers.ToCode: the System.Code of a FHIR Coding ([[codeOfCoding]]). A membership test reads it as a Concept
+      // ([[asConcept]]).
+      case FunctionRef("ToCode", Some("FHIRHelpers"), Seq(arg), _) => codeOfCoding(hoist(go(arg)))
       // ToValue on a NON-choice FHIR primitive is an identity unwrap in the bare-primitive model (as the
       // other FHIRHelpers primitive conversions are). The value[x] CHOICE forms are resolved upstream:
       // alias-rooted by `SqlQueryLowering.rewriteChoiceValueXStatic` (relation and Array query paths), and
@@ -1208,10 +1219,21 @@ object SqlColumnLowering {
         val (il, ih) = if (dayPoint) (truncBndDay(il0), truncBndDay(ih0)) else (il0, ih0)
         cmpPoints(il.col, il.const, pc, pcc, dm)(Le, il.inf, None) &&
           cmpPoints(pc, pcc, ih.col, ih.const, dm)(Le, None, ih.inf)
-      // List membership uses EQUALITY, not equivalence (LANG-EQUIV) — "the in operator for lists
-      // returns true if the given element is in the given list using equality semantics" — so
-      // `'diabetes' in { 'Diabetes' }` is FALSE. `array_contains` is exactly that.
-      case In(elem, list)   => Call("array_contains", Seq(go(list), go(elem)))
+      // List membership uses EQUALITY, not equivalence (LANG-EQUIV), so `'diabetes' in { 'Diabetes' }` is FALSE. HL7
+      // CQL 1.5.3 Reference, List Operators, In: "true if the given element is in the given list using equality
+      // semantics, with the exception that null elements are considered equal. If the first argument is null, the
+      // result is true if the list contains any null elements, and false otherwise. If the second argument is null,
+      // the result is false." Contains loads as In reversed. Spark `<=>` is that equality on a primitive; `array_contains`
+      // is not, as it answers null for a null element or a list holding a null. A Code compares by [[codeEq]].
+      case In(elem, list) if isCode(elem) || elementOfList(list) == NamedType("Code") =>
+        val e = Cast(go(elem), codeSparkType)
+        listHas(Cast(go(list), s"array<$codeSparkType>"),
+          x => (x.isNull && e.isNull) || Call("coalesce", Seq(codeEq(x, e), bool(false))))
+      case In(elem, list)   =>
+        // A null list or element literal lowers untyped (`NULL`), so type it when the element type is primitive.
+        val t = primitiveSparkType(elementOfList(list))
+        val e = t.fold(go(elem))(Cast(go(elem), _))
+        listHas(t.fold(go(list))(t => Cast(go(list), s"array<$t>")), _ <=> e)
       // ELM `Distinct` — `distinct X`, likewise EQUALITY-based ("duplicates eliminated using equality
       // semantics"), so Spark's `array_distinct` is the faithful lowering. This node previously did not
       // decode at all and failed the Normalize verifier as `UnknownExpr(Distinct)`.
@@ -1750,6 +1772,39 @@ object SqlColumnLowering {
     CqlType.DateTimePrecision.ordered.find(_.toString == name).map(_.rank).getOrElse(
       throw UnsupportedNode("SameAs", s"unsupported temporal precision '$name'"))
 
+  /** The fields of a System.Code struct, in the order [[CodeValue]] and FHIRHelpers.ToCode build them. */
+  private val codeFields: Seq[(String, String)] =
+    Seq("system" -> "string", "version" -> "string", "code" -> "string", "display" -> "string", "userSelected" -> "boolean")
+  private val codeSparkType: String = codeFields.map { case (n, t) => s"$n:$t" }.mkString("struct<", ",", ">")
+
+  /** The System.Code of a FHIR Coding `c`, the struct a declared code lowers to ([[CodeValue]]), and null for a null
+    * Coding (LANG-TERMINOLOGY). FHIRHelpers 4.0.1, ToCode keeps the code, system, version and display, so
+    * `userSelected` is null, as the Java CQF reference returns it. */
+  private def codeOfCoding(c: SqlExpr): SqlExpr =
+    ifc(c.isNull, Null, Struct(codeFields.map {
+      case ("userSelected", t) => "userSelected" -> Cast(Null, t.toUpperCase)
+      case (n, _)              => n -> c.getField(n)
+    }))
+
+  /** CQL equality of two System.Code structs (LANG-TERMINOLOGY). HL7 CQL 1.5.3 Reference, Comparison Operators, Equal:
+    * null if either argument is null, else true when "the values for all elements that have values, by name, are
+    * equal". The code, system, version and display are compared. An element null on both sides is equal. An element
+    * null on one side only makes the result null, as the Java CQF reference answers, even when another element
+    * differs. */
+  private def codeEq(a: SqlExpr, b: SqlExpr): SqlExpr = {
+    val fields = Seq("code", "system", "version", "display")
+    val oneSidedNull = fields.map { f =>
+      val (x, y) = (a.getField(f), b.getField(f))
+      (x.isNull && y.isNotNull) || (x.isNotNull && y.isNull)
+    }.reduce(_ || _)
+    ifc(a.isNull || b.isNull || oneSidedNull, Null, fields.map(f => a.getField(f) <=> b.getField(f)).reduce(_ && _))
+  }
+
+  /** True when some element of `list` satisfies `test`, false for a null or empty list (List Operators, In). `test`
+    * must not answer null. */
+  private def listHas(list: SqlExpr, test: SqlExpr => SqlExpr): SqlExpr =
+    Call("coalesce", Seq(Call("exists", Seq(list, Lambda(Seq("__in"), test(Col("__in"))))), bool(false)))
+
   private def sparkType(t: CqlType): String = t match {
     case CqlType.IntegerType => "int"
     case CqlType.LongType    => "long"
@@ -1759,6 +1814,7 @@ object SqlColumnLowering {
     case _: CqlType.DateType | _: CqlType.DateTimeType | _: CqlType.TimeType => "string"
     case _: CqlType.QuantityType => "struct<value:decimal(28,8),unit:string>"
     case CqlType.IntervalType(p) => s"struct<low:${sparkType(p)},high:${sparkType(p)}>"
+    case NamedType("Code")   => codeSparkType
     case _                   => "string"
   }
 

@@ -72,7 +72,10 @@ through every stage, see [pipeline-walkthrough.md](pipeline-walkthrough.md).
 28. Value-set membership (`LANG-TERMINOLOGY`, `DATA-ENVIRONMENT-LAYOUT`): `in ValueSet(…)` is a semi-join
     against the value-set table.
 29. System.Code (`LANG-TERMINOLOGY`): one struct, `{system, version, code, display, userSelected}`, for a declared
-    code and for `ToCode` of a FHIR Coding. `~` and `in` read it as a Concept of its one coding (`asConcept`).
+    code, a `Code { … }` instance, `ToCode` of a FHIR Coding and each of a Concept's `codes`. `ToCode` leaves
+    `userSelected` null, as FHIRHelpers does. `~` and `in ValueSet` read it as a Concept of its one coding
+    (`asConcept`). `=` compares the code, system, version and display: null on both sides is equal, null on one
+    side makes the answer null (`codeEq`).
 30. `with` and `without` (`LANG-QUERY-WITH`): a semi-join or anti-join filtered by `cqlTrue(such that)`. On the
     Array path (a query over one value, or a list held in a row) each is `exists` or `not exists` of the related
     query filtered by `such that`.
@@ -95,6 +98,9 @@ through every stage, see [pipeline-walkthrough.md](pipeline-walkthrough.md).
     small (`SqlHoist`).
 40. Context frame projection (`ARCH-GRAIN`): a define that reads the context resource projects only the
     fields it needs.
+41. List membership (`LANG-LIST`): `in` and `contains` on a list are `exists` over it, with `<=>` for a primitive
+    element and `codeEq` for a Code. A null element is in a list that holds a null, a null list holds nothing, and
+    an element whose equality is null is not a match (CQL Reference, List Operators, In).
 
 ## Schedule
 

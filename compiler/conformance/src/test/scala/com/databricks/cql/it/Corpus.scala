@@ -207,6 +207,7 @@ object Corpus {
     scalar("TrivialBoolean", "TrivialBoolean: scalar define DAG (ExpressionRef) diffs clean end-to-end"),
     scalar("Parameters", "Parameters: defaulted parameters bind as broadcast scalars and diff clean (LANG-PARAMETER)"),
     scalar("Lists", "Lists: ordered list operators diff clean (LANG-LIST)"),
+    scalar("CodeEquality", "CodeEquality: equality, contains and in on System.Code values that differ in display or version, and list membership with nulls, diff clean (LANG-TERMINOLOGY/LANG-LIST)"),
     scalar("Strings", "Strings: Upper, Lower, Length, StartsWith and EndsWith on ordinary input, the empty string, null and Unicode edge cases diff clean (LANG-STRING)"),
     scalar("Queries", "Queries: single-source where/return queries diff clean (LANG-QUERY)"),
     scalar("LetQueryInline", "LetQueryInline: correlated singleton-source let-query inlines (body[a:=e]) in Normalize (LANG-QUERY/ARCH-TYPE-ATTR)"),
@@ -399,9 +400,9 @@ object Corpus {
       }),
     qicore("FhirChoiceArgumentWide", "FhirChoiceArgumentWide: a choice element passed to a function whose parameter is a choice of date-times and quantities, tested with is, as and is null, passed on and returned whole, diff clean (LANG-CHOICE)",
       deviations = Seq("Onset Spans", "Onset Spans Passed On").map(d => Differential.ValueFor(d, "a5", noBirthDateSpan)) ++
-        // CONF-REF-DEVIATION: ab2 to ab4 have no onset. The CQL spec says `null is T` is false (Types Operators, Is);
-        // the reference answers null.
-        Seq("ab2", "ab3", "ab4").map(s => Differential.ValueFor("Onset Returned Whole Is Quantity", s,
+        // CONF-REF-DEVIATION: ab2 to ab4 and cm1 to cm3 have no onset. The CQL spec says `null is T` is false (Types
+        // Operators, Is); the reference answers null.
+        Seq("ab2", "ab3", "ab4", "cm1", "cm2", "cm3").map(s => Differential.ValueFor("Onset Returned Whole Is Quantity", s,
           "CQF 4.8.0 answers null for `is` on a null value; the CQL spec says false (Types Operators, Is)")) ++
         // CONF-REF-DEVIATION: an Age returned as a value keeps its UCUM code `a`; FHIRHelpers.ToQuantity maps it to the
         // calendar unit `year`, which the reference returns (compiler/docs/known-limitations.md).
@@ -412,6 +413,7 @@ object Corpus {
     qicore("FhirPartialBirthDate", "FhirPartialBirthDate: an age and a duration from a birth date known to the year or month diff clean (LANG-INTERVAL-UNCERTAINTY)"),
     qicore("FhirRaceEthnicity","FhirRaceEthnicity: QI-Core race and ethnicity read their sub-extensions' typed values diff clean (DATA-MODEL-SCHEMA, BUILD-MODEL-EXTENSIONS)"),
     qicore("FhirValueSetInRelationship","FhirValueSetInRelationship: value-set membership on a with or without source, for a coded value and an extension-backed element, diff clean (LANG-TERMINOLOGY)"),
+    qicore("FhirCodingMembership", "FhirCodingMembership: a declared code tested with contains, in, = and ~ against the System.Code values of FHIR codings, one user-selected and one with no display, diff clean (LANG-TERMINOLOGY)"),
     qicore("FhirFlattenLocations", "FhirFlattenLocations: flatten over the locations of each encounter, projected, filtered, counted and tested with exists, diff clean (LANG-LIST)"))
 
   /** Every differential fixture the executing suites iterate (SqlDifferentialSpec, the primary gate): the

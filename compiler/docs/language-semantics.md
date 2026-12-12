@@ -46,6 +46,9 @@ CQL lists are ordered and allow duplicates.
   every relation-encoded list carries `__ordinal`, kept by every operator that makes or reads a list.
 - Some constructs force the array encoding ([data-format.md](data-format.md) section 3). The encoding is
   tracked and converted at boundaries with `explode` and `collect_list`.
+- `in` and `contains` test membership with equality, and two nulls are equal. A null element is in a list that
+  holds a null. A null list holds nothing, so the answer is false. An element whose equality with the given one
+  is null is not a match (CQL Reference, List Operators, In).
 
 ### 2.1 Null list and empty list — `LANG-LIST-NULL`, `LANG-LIST-NULL-STATE`
 
