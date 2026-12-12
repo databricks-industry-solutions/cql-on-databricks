@@ -339,8 +339,10 @@ object Corpus {
     fhir("FhirPartialPrecision", withTerminology = false, "FhirPartialPrecision: a PARTIAL FHIR date compares at its own per-row precision; year vs day dates flip membership by the window's precision (LANG-INTERVAL)"),
     fhir("FhirFluentOverloads", withTerminology = false, "FhirFluentOverloads: fluent overloads by operand type, one calling another of the same name and arity, resolve by signature diff clean (LANG-FUNCTION)"),
     fhir("FhirLetInAggregate", withTerminology = false, "FhirLetInAggregate: a let in a query over a retrieve inside an aggregate diff clean (LANG-QUERY-LET)"),
+    fhir("FhirRetrieveInRelationship", withTerminology = false, "FhirRetrieveInRelationship: a fluent function whose body runs a retrieve, called in a such that, diff clean (LANG-QUERY)"),
     fhir("FhirSingleValueSource", withTerminology = false, "FhirSingleValueSource: a query over First or Last of a retrieve, with and without a relationship, diff clean (LANG-QUERY)"),
     fhir("FhirNestedOuterAlias", withTerminology = false, "FhirNestedOuterAlias: an outer alias read two query levels down diff clean (LANG-QUERY)"),
+    fhir("FhirSortKeyFunctionReadsPatient", withTerminology = false, "FhirSortKeyFunctionReadsPatient: a sort key calling a fluent function that reads Patient diff clean (LANG-QUERY-SORT)"),
     fhir("FhirInAtPrecisionFunction", withTerminology = false, "FhirInAtPrecisionFunction: a point during day of an interval a function returns diff clean (LANG-INTERVAL-PRECISION)"),
     fhir("FhirCodeAsValue", withTerminology = false, "FhirCodeAsValue: a code declaration returned as a value diff clean (LANG-TERMINOLOGY)"),
     fhir("FhirTemporalDynamic", withTerminology = false, "FhirTemporalDynamic: TWO runtime operands (Condition.recordedDate during Encounter.period) — precision-aware comparison with no static bound diffs clean vs the Java reference (LANG-INTERVAL)"),
@@ -397,7 +399,8 @@ object Corpus {
         Seq("a1", "a2", "a3", "a5").map(s => Differential.ValueFor("Onset Returned Whole", s,
           "a FHIR Quantity's UCUM calendar code is returned as is (`a`), not as the calendar unit (`year`) (LANG-QUANTITY)"))),
     qicore("FhirChoiceCaseDispatch", "FhirChoiceCaseDispatch: a case dispatch on a choice parameter reads low and high off the uncast choice, and a singleton query binds its interval, diff clean (LANG-CHOICE)",
-      deviations = Seq(Differential.ValueFor("Onset Spans", "a5", noBirthDateSpan))))
+      deviations = Seq(Differential.ValueFor("Onset Spans", "a5", noBirthDateSpan))),
+    qicore("FhirValueSetInRelationship", "FhirValueSetInRelationship: value-set membership on a with or without source, for a coded value and an extension-backed element, diff clean (LANG-TERMINOLOGY)"))
 
   /** Every differential fixture the executing suites iterate (SqlDifferentialSpec, the primary gate): the
     * fixtures above, then every discovered measure ([[measureDefs]]).
