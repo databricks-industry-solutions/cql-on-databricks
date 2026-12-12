@@ -27,7 +27,7 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 | `LANG-DATETIME-COMPONENT` | `year from` and the other component extractors return one component of a date, time or date-time, null when less precise. | `language-semantics.md` |
 | `LANG-DATETIME-OFFSET` | A reader of a define's result reads each millisecond-precision date-time in it with the evaluation request's offset, as the reference renders it, through the read each define shape publishes (`valueRead`). Stored results and define-to-define reads keep the plain value. | `language-semantics.md` |
 | `LANG-PARAM-INSTANT` | A parameter override binds at the precision its declared type calls for. | `language-semantics.md` |
-| `LANG-PARAMETER` | CQL parameters bind to declared defaults or explicit overrides; the compiler inlines bound values as literals. | `language-semantics.md` |
+| `LANG-PARAMETER` | CQL parameters bind to declared defaults or explicit overrides; the compiler inlines bound values as literals. An override may name any parameter of the linked library before it is pruned to the targets, and naming any other fails the compile. | `language-semantics.md` |
 | `LANG-QUANTITY` | Quantities are `(value, unit)` structs; arithmetic/comparison require UCUM conversion. | `language-semantics.md` |
 | `LANG-INSTANCE` | ELM `Instance` types as their declared `classType` lowered to matching canonical structs. | `language-semantics.md` |
 | `LANG-TERMINOLOGY` | Value-set membership is a broadcast/bloom semi-join over pre-expanded tables; expansion is external. | `language-semantics.md` |

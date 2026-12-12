@@ -324,6 +324,35 @@ class CompileServiceSqlSpec extends AnyFunSuite {
     assert(res.defines.contains("Supplemental Sex"))
   }
 
+  /** [[multiLibCql]] with a Measurement Period that only "Initial Population" reads. */
+  private val multiLibPeriodCql =
+    """library MeasPeriod version '1.0.0'
+      |using FHIR version '4.0.1'
+      |include SdeHelper version '1.0.0' called SDE
+      |parameter "Measurement Period" Interval<DateTime>
+      |context Patient
+      |define "Initial Population": exists [Encounter] and start of "Measurement Period" < @2030-01-01T00:00:00.000
+      |define "Supplemental Sex": SDE."Supplemental Sex"
+      |""".stripMargin
+
+  test("an override of a parameter the target's slice does not read is accepted (BUILD-CLIENT-SESSION)") {
+    // Pruning to "Supplemental Sex" drops the Measurement Period, which the caller's library still declares.
+    val res = CompileService.compileSql(
+      CompileRequest(data = TestBindings.Data, terminology = TestBindings.Terminology,
+        elmJson = translate(multiLibPeriodCql, Seq(sdeHelperCql)), deps = Seq(translate(sdeHelperCql)),
+        target = Some("Supplemental Sex"),
+        parameters = Map("Measurement Period" -> "Interval[@2026-01-01T00:00:00.000, @2027-01-01T00:00:00.000)")))
+    assert(res.defines.contains("Supplemental Sex"))
+  }
+
+  test("an override of a parameter the library does not declare is still refused (BUILD-CLIENT-SESSION)") {
+    val ex = intercept[IllegalArgumentException](CompileService.compileSql(
+      CompileRequest(data = TestBindings.Data, terminology = TestBindings.Terminology,
+        elmJson = translate(multiLibPeriodCql, Seq(sdeHelperCql)), deps = Seq(translate(sdeHelperCql)),
+        target = Some("Supplemental Sex"), parameters = Map("Reporting Year" -> "2026"))))
+    assert(ex.getMessage.contains("Reporting Year"))
+  }
+
   test("the same measure fed WITHOUT its deps fails loudly, never StackOverflows (ARCH-SCHEDULE-ACYCLIC)") {
     // The un-linked root still carries the qualified same-named re-export. Before the fix this overflowed the
     // scheduler; it must now degrade to a loud compile error (CORE-NO-SILENT-MISLOWER) instead.
