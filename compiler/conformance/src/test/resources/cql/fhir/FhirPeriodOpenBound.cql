@@ -6,16 +6,19 @@ library FhirPeriodOpenBound version '1.0.0'
 // an ongoing period compares after every date-time. A resource with no period has a null interval: every value and
 // comparison is null.
 //
-// DATA (`data/qicore/`): pb1 has three coverages, one with only an end, one with only a start, one with no period.
+// DATA (`data/qicore/`): pb1 has three coverages, one with only an end, one with only a start, one with no period. Each
+// define selects its coverage by the bounds its period holds (the interval's `low` and `high`, which are null where
+// the Period has no value), not by id, so a replicated copy of the data selects the same. Every other coverage has
+// both bounds.
 using QICore version '6.0.0'
 
 include FHIRHelpers version '4.0.1' called FHIRHelpers
 
 context Patient
 
-define "Only End": singleton from ([Coverage] C where C.id = 'pb1-only-end')
-define "Only Start": singleton from ([Coverage] C where C.id = 'pb1-only-start')
-define "No Period": singleton from ([Coverage] C where C.id = 'pb1-no-period')
+define "Only End": singleton from ([Coverage] C where C.period is not null and C.period.low is null and C.period.high is not null)
+define "Only Start": singleton from ([Coverage] C where C.period is not null and C.period.low is not null and C.period.high is null)
+define "No Period": singleton from ([Coverage] C where C.period is null)
 
 define "Only End Start": start of "Only End".period                                  // null
 define "Only End End": end of "Only End".period

@@ -478,6 +478,14 @@ object SqlDifferential {
     if (dumpDir(c).isDefined)
       Timing.recordReference(timingTag, (System.nanoTime() - refT0) / 1e6)
 
+    compare(c, names, ours, reference)
+  }
+
+  /** Diff `ours` against `reference` per (subject, define) over `names`, honoring `c`'s declared deviations
+    * (`CONF-GATE-MEASURE`, `CONF-REF-DEVIATION`). Shared by this gate and the fixture scale harness
+    * (`CONF-SCALE-FIXTURE-DATA`), so both accept exactly the same differences. */
+  def compare(c: Differential.Case, names: Seq[String], ours: Map[String, Map[String, ujson.Value]],
+              reference: Map[String, Map[String, ujson.Value]]): Unit = {
     // Diff over every subject the engine returned. The reference was given the same subjects and evaluated each
     // of them, or it failed the run (CONF-REF-EVERY-SUBJECT).
     // Report EVERY per-(subject, define) mismatch (not fail-fast on the first): a measure regression is

@@ -233,6 +233,7 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 | `CONF-RUN-CLEANUP` | A differential run removes every view and cached table it creates, whether it passes or fails, and the test JVM releases its Connect session when it exits. | `testing-and-conformance.md` |
 | `CONF-SPARK-CONNECT` | Tests and production drive Spark through Spark Connect client. | `testing-and-conformance.md` |
 | `CONF-SCALE-REMOTE` | Same Connect client targets always-on/serverless Databricks endpoint for warm loop and L4 scale. | `testing-and-conformance.md` |
+| `CONF-SCALE-FIXTURE-DATA` | The fixture scale harness runs each fixture over its own data, replicated with new ids. It keeps everything else the corpus gives the fixture: its terminology, its data views' shapes and root columns, and its declared deviations (`CONF-REF-DEVIATION`), each given to every replica of its subject. A fixture at scale differs from its differential run only in the number of patients. | `testing-and-conformance.md` |
 | `CONF-TEST-ARTIFACTS` | Per-operator test cases capture inspectable artifacts under `build/test-artifacts/`. | `testing-and-conformance.md` |
 
 ## BIND — data binding / adapter layer

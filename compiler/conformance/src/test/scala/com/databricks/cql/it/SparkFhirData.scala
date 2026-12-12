@@ -6,6 +6,13 @@ import com.databricks.cql.spark.SystemColumns
 import org.apache.spark.sql.types.StructType
 import org.apache.spark.sql.{Column, DataFrame, SparkSession, functions => F}
 
+/** CONF-SCALE-FIXTURE-DATA: sample data read from one directory of `<Type>.ndjson` files. [[over]] gives the same
+  * provider, with the same view shapes and root columns, over another directory, such as a replicated copy. */
+trait DirectoryFhirData extends DataProvider with FhirColumns {
+  def directory: java.io.File
+  def over(dir: java.io.File): DirectoryFhirData
+}
+
 /** A [[DataProvider]] backed by the hand-authored FHIR NDJSON sample data, read through Spark
   * Connect (CONF-TESTDATA, DATA-RETRIEVER). It attaches the `__subject_id` context key the
   * engine's Patient-context lowering groups on: the resource id for `Patient`, the `subject`
@@ -15,7 +22,11 @@ import org.apache.spark.sql.{Column, DataFrame, SparkSession, functions => F}
   * The subject-reference id (DATA-SUBJECT-KEY) is promoted with `substring_index` — the segment
   * after the last `/` of `"Patient/<id>"` — a cheap top-level projection rather than a per-row
   * `regexp_extract` in the hot path. (The production ingest-time/partitioned key is deferred.) */
-final class SparkFhirData(spark: SparkSession, dataDir: String) extends DataProvider with FhirColumns {
+final class SparkFhirData(spark: SparkSession, dataDir: String) extends DirectoryFhirData {
+
+  def directory: java.io.File = new java.io.File(dataDir)
+
+  def over(dir: java.io.File): SparkFhirData = new SparkFhirData(spark, dir.getAbsolutePath)
 
   /** BIND-CONTRACT: the resources of `fhirType` as a stock data view returns them, the `resource` struct read with
     * the model's schema (narrowed to the projection hint, as [[retrieve]] is). */
