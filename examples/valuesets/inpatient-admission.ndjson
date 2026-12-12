@@ -1,0 +1,3 @@
+{"valueset_id": "http://example.org/fhir/ValueSet/inpatient-admission", "system": "http://snomed.info/sct", "code": "32485007", "display": "Hospital admission"}
+{"valueset_id": "http://example.org/fhir/ValueSet/inpatient-admission", "system": "http://snomed.info/sct", "code": "183452005", "display": "Emergency hospital admission"}
+{"valueset_id": "http://example.org/fhir/ValueSet/inpatient-admission", "system": "http://snomed.info/sct", "code": "8715000", "display": "Hospital admission, elective"}

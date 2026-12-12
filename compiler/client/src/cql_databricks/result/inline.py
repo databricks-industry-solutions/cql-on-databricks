@@ -1,8 +1,8 @@
 """CLIENT-INLINE-WAREHOUSE — run CQL on a SQL warehouse session and keep nothing.
 
 The inline path ``cql(...).exec()`` takes for a Spark session, over a warehouse runner instead: create the library's
-temporary views in the caller's session, count what is asked, then drop the views. No table is written and nothing is
-tagged.
+temporary views and temporary tables in the caller's session, count what is asked, then drop them. No table outlives
+the session and nothing is tagged.
 
 **REUSE, READ-ONLY.** Given a result resolver, and binding only reusable resolvers, a run compiles the durable plan,
 finds every define's kept result in one lookup (the caller's own, then the environment's official ones,
@@ -15,9 +15,9 @@ it compiles the whole library through ``/compile-sql``. A kept result is as fres
 (`RUN-CLIENT-SESSION-REUSE`), so two runs by one user share a temporary namespace. Each run compiles
 under its own prefix, so neither replaces the other's views.
 
-**BARRIERS MUST BE VIEWS.** A warehouse rejects ``CACHE TABLE ... AS SELECT``. Compile through
-``CqlDatabricksCompileProvider`` (`SVC-RUN-SERVERLESS-BARRIER`); a ``cache_table`` statement here
-raises rather than being rewritten a second time.
+**BARRIERS ARE TEMPORARY TABLES** (`DATA-MATERIALIZE-STORAGE`, the default ``materialize.as = temp_table``), which a
+warehouse session keeps until the run drops them. Any statement kind but a view or a temporary table is refused before
+anything runs.
 """
 from __future__ import annotations
 
@@ -47,7 +47,8 @@ class InlineRun:
 
     ``cql`` is the exact root CQL that ran (`AGENT-CQL-REVIEW`). ``defines`` are the root library's
     defines, in compiler order. ``reused`` maps each root define read from a kept result to its table
-    (`CLIENT-RESULT-RESOLVER`). Use it as a context manager so the views are dropped; kept results are never dropped."""
+    (`CLIENT-RESULT-RESOLVER`). Use it as a context manager so its views and temporary tables are dropped; kept results
+    are never dropped."""
 
     library: str
     version: str
@@ -56,7 +57,7 @@ class InlineRun:
     cql: str
     defines: tuple[str, ...]
     _relations: dict[str, str]
-    _objects: tuple[str, ...]
+    _objects: tuple[tuple[str, str], ...]
     _run: object = field(repr=False)
     reused: dict[str, str] = field(default_factory=dict)
     _columns: dict[str, dict[str, str]] = field(default_factory=dict, repr=False)
@@ -103,9 +104,9 @@ class InlineRun:
                              subjects={d: self.subjects(d) for d in present}, execute=self._run.rows)
 
     def close(self) -> None:
-        """Drop every view this run created, last first."""
-        for name in reversed(self._objects):
-            self._run(f"DROP VIEW IF EXISTS {quote(name)}")
+        """Drop every view and temporary table this run created, last first."""
+        for name, kind in reversed(self._objects):
+            self._run(f"DROP {'TABLE' if kind == 'temp_table' else 'VIEW'} IF EXISTS {quote(name)}")
         self._objects = ()
 
     def __enter__(self) -> InlineRun:
@@ -143,11 +144,11 @@ def run_inline(*, content, run, compiler, resolvers: Resolvers, cql: str, runtim
         statements = _reusing(inline, request, prefix, compiler=compiler, resolvers=resolvers, run=run)
     else:
         statements = _compiled(inline, request, compiler=compiler, resolvers=resolvers, run=run)
-    objects: list[str] = []
+    objects: list[tuple[str, str]] = []
     try:
-        for name, sql in statements:
+        for name, sql, kind in statements:
             run(sql)
-            objects.append(name)
+            objects.append((name, kind))
     except BaseException:
         inline._objects = tuple(objects)
         inline.close()
@@ -157,21 +158,21 @@ def run_inline(*, content, run, compiler, resolvers: Resolvers, cql: str, runtim
 
 
 def _compiled(inline: InlineRun, request: CompileRequest, *, compiler, resolvers: Resolvers,
-              run) -> list[tuple[str, str]]:
-    """The whole library through ``/compile-sql``: one view per statement."""
+              run) -> list[tuple[str, str, str]]:
+    """The whole library through ``/compile-sql``: a view or a temporary table per statement."""
     compiled: SqlCompileResult = compiler.compile_sql(
         bind_resolvers(request, compiler=compiler, resolvers=resolvers, run=run)[0])
-    barriers = [s.name for s in compiled.statements if s.kind != "view"]
-    if barriers:
-        raise ValueError(f"inline runs create views only; the compiler returned {barriers}. Compile through "
-                         "CqlDatabricksCompileProvider (SVC-RUN-SERVERLESS-BARRIER)")
+    other = [f"{s.name} ({s.kind})" for s in compiled.statements if s.kind not in ("view", "temp_table")]
+    if other:
+        raise ValueError(f"inline runs create views and temporary tables only; the compiler returned {other}. "
+                         "Compile with materialize.as = temp_table (DATA-MATERIALIZE-STORAGE)")
     inline.defines = tuple(compiled.defines)
     inline._relations = dict(_relations(compiled))
-    return [(s.name, s.sql) for s in compiled.statements]
+    return [(s.name, s.sql, s.kind) for s in compiled.statements]
 
 
 def _reusing(inline: InlineRun, request: CompileRequest, prefix: str, *, compiler, resolvers: Resolvers,
-             run) -> list[tuple[str, str]]:
+             run) -> list[tuple[str, str, str]]:
     """CLIENT-RESULT-RESOLVER — the durable plan, every define's kept result found in one lookup, and one view per
     define not found (:func:`reuse_plan`)."""
     # RUN-CLIENT-RESULT-IDENTITY: no object prefix, which would change the emitted SQL and so every fingerprint; this
@@ -185,7 +186,7 @@ def _reusing(inline: InlineRun, request: CompileRequest, prefix: str, *, compile
         inline._relations[define] = reuse.relations[define]
         if define in reuse.reused:
             inline.reused[define] = reuse.relations[define]
-    return list(reuse.statements)
+    return [(name, sql, "view") for name, sql in reuse.statements]
 
 
 @dataclass(frozen=True)

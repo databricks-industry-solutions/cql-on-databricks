@@ -33,7 +33,7 @@ from cql_databricks.compiler.libraries import resolve_library_provider
 from cql_databricks.resolvers.knowledge import library_provider
 from .resolver_binder import ResolverBinder
 from ._udfs import register_runtime_udfs
-from .compile_shim import CqlDatabricksCompileProvider, discover_udf_schema
+from .compile_shim import discover_udf_schema
 from .provider import CONF_APP_NAME, make_provider
 from .session_libraries import session_provider
 from .session_scope import SessionScope
@@ -58,9 +58,9 @@ def connect(spark=None, *, app_name: Optional[str] = None, udf_schema: Optional[
     the run ask ``describe`` first (`BIND-CALL-SITE`). ``results`` replaces the environment's result resolver, through
     which ``exec()`` reads kept results in place of computing them (`CLIENT-QUERY-REUSE`).
 
-    Emitted ``cql_*`` calls are schema-qualified through the OSS ``.udf_schema()`` knob (`EMIT-UDF-QUALIFY`) and the
-    provider is wrapped in :class:`~.compile_shim.CqlDatabricksCompileProvider` so materialization barriers are
-    serverless-safe (`SVC-NOTEBOOK-RUNTIME-BIND`).
+    Emitted ``cql_*`` calls are schema-qualified through the OSS ``.udf_schema()`` knob (`EMIT-UDF-QUALIFY`,
+    `SVC-NOTEBOOK-RUNTIME-BIND`). Materialization barriers are temporary tables, which serverless runs
+    (`DATA-MATERIALIZE-STORAGE`).
 
     ``library_path`` mounts one or more directories of CQL as the session's library source
     (`SVC-NOTEBOOK-LIBRARY-FOLDER`), typically a Databricks **Git Folder** under ``/Workspace``, or a UC Volume. Roots
@@ -82,7 +82,7 @@ def connect(spark=None, *, app_name: Optional[str] = None, udf_schema: Optional[
         if session is not None and any(role is None for role in (data, terminology, knowledge, results)):
             env.prefetch(discovery, session)
         udf_found = None if udf_schema else discovery.submit(copy_context().run, discover_udf_schema, session)
-        provider = CqlDatabricksCompileProvider(make_provider(conf))
+        provider = make_provider(conf)
         udf = udf_schema or udf_found.result()
     finally:
         discovery.shutdown(wait=False)

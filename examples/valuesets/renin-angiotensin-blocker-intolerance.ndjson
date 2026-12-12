@@ -1,0 +1,3 @@
+{"valueset_id": "http://example.org/fhir/ValueSet/renin-angiotensin-blocker-intolerance", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "T78.3XXA", "display": "Angioneurotic edema, initial encounter"}
+{"valueset_id": "http://example.org/fhir/ValueSet/renin-angiotensin-blocker-intolerance", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "T46.4X5A", "display": "Adverse effect of angiotensin-converting-enzyme inhibitors, initial encounter"}
+{"valueset_id": "http://example.org/fhir/ValueSet/renin-angiotensin-blocker-intolerance", "system": "http://snomed.info/sct", "code": "41291007", "display": "Angioedema"}

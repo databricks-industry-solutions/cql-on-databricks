@@ -43,8 +43,8 @@ final class FixtureScaleSpec extends AnyFunSuite {
   test("fixtures at scale: Spark engine vs Java CQF reference (opt-in, -Dcqldatabricks.scale=true)") {
     assume(enabled, "opt-in scale harness — set -Dcqldatabricks.scale=true (skips by default; see docs/deploy.md)")
     val spark = SparkConnect.session()
-    val saved = Seq("cqldatabricks.maxRuntimeMs", "cqldatabricks.maxClientMs").map(k => k -> sys.props.get(k))
-    Seq("cqldatabricks.maxRuntimeMs", "cqldatabricks.maxClientMs").foreach(System.setProperty(_, "3600000"))
+    val saved = Seq("cqldatabricks.maxRuntimeMs", "cqldatabricks.maxClientMs", "cqldatabricks.maxStatementMs").map(k => k -> sys.props.get(k))
+    Seq("cqldatabricks.maxRuntimeMs", "cqldatabricks.maxClientMs", "cqldatabricks.maxStatementMs").foreach(System.setProperty(_, "3600000"))
     try measure(spark) finally saved.foreach { case (k, v) => v match {
       case Some(x) => System.setProperty(k, x); case None => System.clearProperty(k) } }
   }

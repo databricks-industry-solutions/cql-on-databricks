@@ -150,9 +150,14 @@ object Differential {
     * restructuring — the object holds exactly the rows the inlined form produced — so a full-corpus run
     * under `all` must diff CLEAN against the reference, exactly as the optimized-vs-unoptimized self-diff
     * does. That run is the correctness gate for the feature; the compiler-level
-    * specs only prove the emit SHAPE. Defaults to the production `none`, so an ordinary run is unchanged. */
+    * specs only prove the emit SHAPE. Defaults to the production `none`, so an ordinary run is unchanged.
+    *
+    * DATA-MATERIALIZE-STORAGE: barriers are tables in this JVM's own schema ([[SparkConnect.barrierSchema]]), as OSS
+    * Spark has no temporary tables. */
   def withMaterialize(config: Config): Config =
     config.copy(
+      materializeAs = Config.MaterializeAs.Table,
+      materializeSchema = Some(SparkConnect.barrierSchema),
       materializeMode = sys.props.get("cqldatabricks.materialize.mode")
         .flatMap(Config.MaterializeMode.fromKey).getOrElse(Config.MaterializeMode.All),
       materializeCostThreshold = sys.props.get("cqldatabricks.materialize.cost_threshold")

@@ -169,14 +169,27 @@ object TypeEncoding {
       case ToList(o)              => ListType(go(o)) // singleton → list (null → empty list)
       case Indexer(list, _)       => elementOf(go(list))
       case Distinct(o)            => go(o)   // dedupe preserves the list type (LANG-EQUIV)
+      // collapse keeps the list's type (LANG-INTERVAL); the ELM's point type when the operand's is unknown.
+      case Collapse(o, _, pt)     => go(o) match {
+        case l @ ListType(IntervalType(p)) if p != AnyType => l
+        case other => pt.map(n => ListType(IntervalType(CqlType.parse(n)))).getOrElse(other)
+      }
+      // List<List<T>> -> List<T> (LANG-LIST); the ELM's element type when the operand's is unknown.
+      case Flatten(o, et)         => elementOf(go(o)) match {
+        case l @ ListType(t) if t != AnyType => l
+        case other => et.map(n => ListType(CqlType.parse(n))).getOrElse(other)
+      }
       case Count(_)               => IntegerType
       case AggregateFunction(op, src) => aggregateType(op, elementOf(go(src)))
       case _: Split              => ListType(StringType) // split a string -> List<String>
       // Upper and Lower return a String, and Length an Integer (LANG-STRING).
-      case _: Upper | _: Lower    => StringType
+      case _: Upper | _: Lower | _: Concatenate => StringType
       case _: Length              => IntegerType
       // List set operators yield a list whose element type unifies the two operands' elements.
       case Union(a, b)            => ListType(CqlType.join(elementOf(go(a)), elementOf(go(b))))
+      // Interval intersect is an interval of the joined point type (LANG-INTERVAL); list intersect a list.
+      case Intersect(a, b) if go(a).isInstanceOf[IntervalType] || go(b).isInstanceOf[IntervalType] =>
+        IntervalType(CqlType.join(intervalPointOf(go(a)), intervalPointOf(go(b))))
       case Intersect(a, b)        => ListType(CqlType.join(elementOf(go(a)), elementOf(go(b))))
       case Except(a, b)           => ListType(CqlType.join(elementOf(go(a)), elementOf(go(b))))
       case IntervalExpr(low, high, _, _) =>
@@ -192,6 +205,7 @@ object TypeEncoding {
       case _: ToDateTimeExpr      => DateTimeType()
       case Message(o)             => go(o)
       case _: CalculateAgeAt      => IntegerType
+      case _: DurationBetween     => IntegerType // whole periods of the unit (LANG-INTERVAL)
       // Code->Concept promotion and its resolved literal (LANG-TERMINOLOGY).
       case _: ToConcept | _: ConceptValue => NamedType("Concept")
 
@@ -244,8 +258,19 @@ object TypeEncoding {
       // -- Query: bind each source alias to its element type, then type the result shape. An
       //    `aggregate` yields the accumulator type (scalar); otherwise a list of the return shape. --
       case q: Query =>
-        val boundSrc = q.sources.foldLeft(ctx) { (c, s) =>
-          c.withAlias(s.alias, elementOf(infer(s.expr, c, visiting)))
+        // A source alias binds a list source's ELEMENT, and a single-value source's value itself (CQL Author's Guide,
+        // Queries: a query over a single value iterates that one value), as `LetQueryInliner.aliasType` does.
+        def aliasType(t: CqlType): CqlType = t match { case ListType(e) => e; case other => other }
+        // Each source is typed in the scope of the earlier ones.
+        val (boundSrc, srcTypesRev) = q.sources.foldLeft((ctx, List.empty[CqlType])) { case ((c, ts), s) =>
+          val t = infer(s.expr, c, visiting); (c.withAlias(s.alias, aliasType(t)), t :: ts)
+        }
+        val srcTypes = srcTypesRev.reverse
+        // A query whose one source is a single value returns a single value, not a list (CQL Author's Guide,
+        // Queries), matching the Array lowering of a single-value source (`SqlQueryLowering.sourceIsOneValue`).
+        val singleValue = srcTypes match {
+          case Seq(t) => !t.isInstanceOf[ListType] && t != AnyType
+          case _      => false
         }
         // `let` bindings are query-iteration-scoped VALUES (not list elements): each sees the source
         // aliases + earlier lets, so type them in order into the scope (LANG-QUERY-LET).
@@ -259,24 +284,24 @@ object TypeEncoding {
           case None =>
             val elemT = q.returnExpr match {
               case Some(r)                     => infer(r, bound, visiting)
-              case None if q.sources.size == 1 => elementOf(infer(q.sources.head.expr, ctx, visiting))
+              case None if q.sources.size == 1 => aliasType(srcTypes.head)
               case None                        => AnyType // multi-source implicit tuple
             }
-            ListType(elemT)
+            if (singleValue) elemT else ListType(elemT)
         }
 
       // -- FHIRHelpers temporal converters carry a CQL temporal type so the interval/precision
       //    machinery engages over FHIR retrieve dates (LANG-INTERVAL); the nominal precision is
       //    DateTime=finest, Date=day (per-row precision from partial FHIR dates is deferred). --
-      case FunctionRef("ToDateTime", Some("FHIRHelpers"), _) => DateTimeType()
-      case FunctionRef("ToDate", Some("FHIRHelpers"), _)     => DateType(Some(DateTimePrecision.Day))
+      case FunctionRef("ToDateTime", Some("FHIRHelpers"), _, _) => DateTimeType()
+      case FunctionRef("ToDate", Some("FHIRHelpers"), _, _)     => DateType(Some(DateTimePrecision.Day))
       // A FHIR Period converts to an Interval<DateTime> (its start/end are dateTimes), so the
       // Allen-relation algebra engages over a Period-typed `where` (LANG-INTERVAL).
-      case FunctionRef("ToInterval", Some("FHIRHelpers"), _) => IntervalType(DateTimeType())
+      case FunctionRef("ToInterval", Some("FHIRHelpers"), _, _) => IntervalType(DateTimeType())
       // A FHIR Quantity/Age/SimpleQuantity converts to a System Quantity (a Range's low/high bounds,
       // for the value[x] `Interval<Quantity>` branch of `toInterval`); typed so the enclosing interval
       // is `Interval<Quantity>` (LANG-QUANTITY).
-      case FunctionRef("ToQuantity", Some("FHIRHelpers"), _) => QuantityType(None)
+      case FunctionRef("ToQuantity", Some("FHIRHelpers"), _, _) => QuantityType(None)
       // -- Other user functions are inlined in Normalize; cross-library (FHIRHelpers) calls reaching
       //    here are conservatively `AnyType` until structural converters are typed. --
       case _: FunctionRef         => AnyType

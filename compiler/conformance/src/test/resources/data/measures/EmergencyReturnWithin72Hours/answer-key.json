@@ -1,0 +1,117 @@
+{
+  "measure": "EmergencyReturnWithin72Hours",
+  "version": "1.0.0",
+  "measurementPeriod": "Interval[@2026-01-01T00:00:00.000, @2026-12-31T23:59:59.999]",
+  "populations": {
+    "Initial Population": "initial-population",
+    "Denominator": "denominator",
+    "Denominator Exclusions": "denominator-exclusion",
+    "Numerator": "numerator",
+    "Numerator Exclusions": "numerator-exclusion"
+  },
+  "supplemental": [
+    "Return Pairs",
+    "Returns Admitted",
+    "Stratum Age 18 To 64",
+    "Stratum Age 65 And Older"
+  ],
+  "about": "Written for this repository. For each example patient, the value of each population define (1 true or a non-empty list, 0 false, null or empty) over the measurement period, and why. These are the defines' own values: a patient can be in the numerator define and also excluded.",
+  "patients": {
+    "erv-01": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "numerator-exclusion": 0,
+      "why": "Home from the emergency department April 1 at 14:00, back April 3 at 9:00: 43 hours."
+    },
+    "erv-02": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "numerator-exclusion": 0,
+      "why": "One visit, no return."
+    },
+    "erv-03": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "numerator-exclusion": 0,
+      "why": "Back 81 hours later: outside 72."
+    },
+    "erv-04": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "numerator-exclusion": 0,
+      "why": "Admitted directly 30 hours after going home: a return."
+    },
+    "erv-05": {
+      "initial-population": 0,
+      "denominator": 0,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "numerator-exclusion": 0,
+      "why": "Admitted half an hour after the visit: the visit did not end at home, so it is no index visit."
+    },
+    "erv-06": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 1,
+      "numerator": 0,
+      "numerator-exclusion": 0,
+      "why": "A recheck was ordered at the first visit, so it is excluded; the second visit is an index visit with no return after it."
+    },
+    "erv-07": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "numerator-exclusion": 1,
+      "why": "Back in 43 hours with a concussion: a return, set apart as an injury."
+    },
+    "erv-08": {
+      "initial-population": 0,
+      "denominator": 0,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "numerator-exclusion": 0,
+      "why": "Seventeen: under 18."
+    },
+    "erv-09": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "numerator-exclusion": 0,
+      "why": "Left against advice, back 20 hours later."
+    },
+    "erv-10": {
+      "initial-population": 0,
+      "denominator": 0,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "numerator-exclusion": 0,
+      "why": "Died in the department: no index visit."
+    },
+    "erv-11": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 1,
+      "numerator": 0,
+      "numerator-exclusion": 0,
+      "why": "Hospice care in July excludes every visit, so no return is counted."
+    },
+    "erv-12": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "numerator-exclusion": 0,
+      "why": "A visit ending in 2025, then one on January 2: the 2026 visit is an index visit with no return after it."
+    }
+  }
+}

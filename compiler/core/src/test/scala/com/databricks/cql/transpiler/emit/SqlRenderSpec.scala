@@ -63,7 +63,7 @@ class SqlRenderSpec extends AnyFunSuite {
     assert(SqlRender.expr(q) == "named_struct('value', CAST(5.0 AS DECIMAL(38,8)), 'unit', 'mg')")
   }
 
-  test("a barrier define becomes CACHE TABLE; a lateral posexplode renders grain-first rows") {
+  test("a barrier define becomes a temporary table; a lateral posexplode renders grain-first rows") {
     val rel = LateralView(
       input = TableRef("AllEncounters"),
       generator = call("posexplode", col("__val")),
@@ -71,9 +71,16 @@ class SqlRenderSpec extends AnyFunSuite {
       columnAliases = Seq("__ordinal", "__item"),
       outer = true
     )
-    val out = SqlRender.render(SqlStmt.CacheTable("Numerator", Select(Seq(Proj.star), rel)))
-    assert(out.startsWith("CACHE TABLE Numerator AS"))
+    val out = SqlRender.render(SqlStmt.TempTable("Numerator", Select(Seq(Proj.star), rel)))
+    assert(out.startsWith("CREATE OR REPLACE TEMPORARY TABLE Numerator AS"))
     assert(out.contains("FROM AllEncounters LATERAL VIEW OUTER posexplode(__val) p AS __ordinal, __item"))
+  }
+
+  test("a table barrier renders qualified, after a drop of the same name (DATA-MATERIALIZE-STORAGE)") {
+    assert(SqlRender.render(SqlStmt.DropTable("my catalog.runs.Numerator")) ==
+      "DROP TABLE IF EXISTS `my catalog`.runs.Numerator")
+    assert(SqlRender.render(SqlStmt.Table("runs.Numerator", Select(Seq(Proj.star), TableRef("Base"))))
+      .startsWith("CREATE TABLE runs.Numerator AS"))
   }
 
   test("window over renders with partition and order") {

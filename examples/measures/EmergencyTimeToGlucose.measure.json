@@ -1,0 +1,154 @@
+{
+  "resourceType": "Measure",
+  "id": "EmergencyTimeToGlucose",
+  "url": "http://example.org/fhir/Measure/EmergencyTimeToGlucose",
+  "version": "1.0.0",
+  "name": "EmergencyTimeToGlucose",
+  "title": "Minutes to first glucose for altered mental status in the emergency department",
+  "status": "active",
+  "experimental": true,
+  "publisher": "CQL on Databricks examples",
+  "description": "For adults who arrive at the emergency department confused or unresponsive, the minutes from arrival to the first blood glucose result, as a median over their visits. An example measure, written for this repository; not a published measure.",
+  "rationale": "Low blood sugar is a common, quickly reversible cause of confusion or unresponsiveness. Measuring it early lets treatment start without delay.",
+  "guidance": "Each visit contributes one observation, the minutes from arrival to the first glucose collection. Visits with a glucose measured in the hour before arrival, with no glucose before departure, or where the patient left against advice or died within 30 minutes of arrival, are excluded. Lower is better.",
+  "library": [
+    "http://example.org/fhir/Library/EmergencyTimeToGlucose"
+  ],
+  "scoring": {
+    "coding": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/measure-scoring",
+        "code": "continuous-variable"
+      }
+    ]
+  },
+  "type": [
+    {
+      "coding": [
+        {
+          "system": "http://terminology.hl7.org/CodeSystem/measure-type",
+          "code": "process"
+        }
+      ]
+    }
+  ],
+  "improvementNotation": {
+    "coding": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/measure-improvement-notation",
+        "code": "decrease"
+      }
+    ]
+  },
+  "group": [
+    {
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/us/cqfmeasures/StructureDefinition/cqfm-populationBasis",
+          "valueCode": "Encounter"
+        }
+      ],
+      "population": [
+        {
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "initial-population"
+              }
+            ]
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Initial Population"
+          },
+          "id": "initial-population"
+        },
+        {
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "measure-population"
+              }
+            ]
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Measure Population"
+          },
+          "id": "measure-population"
+        },
+        {
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "measure-population-exclusion"
+              }
+            ]
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Measure Population Exclusions"
+          },
+          "id": "measure-population-exclusion"
+        },
+        {
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "measure-observation"
+              }
+            ]
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Minutes To First Glucose"
+          },
+          "id": "measure-observation",
+          "extension": [
+            {
+              "url": "http://hl7.org/fhir/us/cqfmeasures/StructureDefinition/cqfm-aggregateMethod",
+              "valueCode": "median"
+            },
+            {
+              "url": "http://hl7.org/fhir/us/cqfmeasures/StructureDefinition/cqfm-criteriaReference",
+              "valueString": "measure-population"
+            }
+          ]
+        }
+      ],
+      "stratifier": [
+        {
+          "code": {
+            "text": "Age 18 to 64"
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Stratum Age 18 To 64"
+          }
+        },
+        {
+          "code": {
+            "text": "Age 65 and older"
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Stratum Age 65 And Older"
+          }
+        },
+        {
+          "code": {
+            "text": "Known diabetes"
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Stratum Known Diabetes"
+          }
+        }
+      ]
+    }
+  ]
+}

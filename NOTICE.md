@@ -150,3 +150,23 @@ This Software contains code from the following open source projects, licensed un
 Package: ICU4J (icu4j)  
 Project URL: https://github.com/unicode-org/icu  
 Copyright: Copyright ICU4J Authors.
+
+## Clinical terminologies
+
+The example value sets (`examples/valuesets/`) and the conformance corpus's synthetic test data contain codes and
+displays from the following terminologies.
+
+Terminology: LOINC  
+Project URL: https://loinc.org  
+Notice: This material contains content from LOINC (https://loinc.org). LOINC is copyright © 1995-2026,
+Regenstrief Institute, Inc. and the Logical Observation Identifiers Names and Codes (LOINC) Committee and is
+available at no cost under the license at https://loinc.org/license. LOINC® is a registered United States trademark
+of Regenstrief Institute, Inc.
+
+Terminology: SNOMED CT  
+Project URL: https://www.snomed.org  
+Notice: This material includes SNOMED Clinical Terms® (SNOMED CT®), which is used by permission of SNOMED
+International. All rights reserved. SNOMED CT® was originally created by the College of American Pathologists.
+"SNOMED" and "SNOMED CT" are registered trademarks of SNOMED International. Use of SNOMED CT is free in SNOMED
+International member countries, including the United States through the National Library of Medicine; use
+elsewhere may need a license from SNOMED International.

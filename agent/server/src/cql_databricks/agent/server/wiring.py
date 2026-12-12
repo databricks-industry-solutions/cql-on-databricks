@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from fastmcp import FastMCP
 
-from cql_databricks.compiler.compile_shim import CqlDatabricksCompileProvider
 from cql_databricks.resolvers.environment import Environment, EnvironmentResolver
 from cql_databricks.resolvers.interfaces import Resolvers
 from cql_databricks.compiler.location import Location
@@ -134,7 +133,7 @@ def research(runner) -> Research:
         # AGENT-INLINE-EXPERIMENTS, CLIENT-RESULT-RESOLVER: reuses the user's own and the official results, keeps
         # nothing.
         return run_inline(content=environments.content(environment), run=run,
-                          compiler=CqlDatabricksCompileProvider(compiler()),
+                          compiler=compiler(),
                           resolvers=environments.resolvers(environment, environments.results(environment)), cql=cql,
                           runtime_catalog=catalog, runtime_schema=schema, period=period, location=location,
                           files=user_files() if location else None)

@@ -63,7 +63,7 @@ final class OssCompileHost(service: CompileService, port: Int = 0) {
   def endpoint: String = s"http://127.0.0.1:$boundPort"
 
   /** POST /compile-sql → the compiled SQL SCRIPT (EMIT-SQL-EXECUTE): `{statements:[{name,kind,sql}],
-    * target, defines, shapes:[{define,object,kind,valueColumn}]}`. The client runs each statement via
+    * target, defines, shapes:[{define,object,kind,valueColumn,valueRead}]}`. The client runs each statement via
     * `spark.sql` in order and `SELECT`s `target`; `shapes` is the per-define read contract
     * (`EMIT-SQL-VALUE-COLUMN`) so a consumer never re-derives a column name or probes a schema.
     * A compile failure (unsupported node, bad ELM) is a loud 400 (CORE-NO-SILENT-MISLOWER). */
@@ -80,7 +80,7 @@ final class OssCompileHost(service: CompileService, port: Int = 0) {
           "defines" -> ujson.Arr.from(res.defines),
           "shapes"  -> ujson.Arr.from(res.shapes.map(s =>
             ujson.Obj("define" -> s.define, "object" -> s.obj,
-                      "kind" -> s.kind, "valueColumn" -> s.valueColumn))))
+                      "kind" -> s.kind, "valueColumn" -> s.valueColumn, "valueRead" -> s.valueRead))))
         respond(ex, 200, ujson.write(out))
       }
     } catch {

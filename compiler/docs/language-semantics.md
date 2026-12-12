@@ -93,12 +93,18 @@ Not built: `DateTimeComponentFrom` fails at Normalize (`UnknownExpr`), loudly.
 
 ### 3.3 Date-time offsets — `LANG-DATETIME-OFFSET`
 
-A date-time with no offset takes the offset of the evaluation request (CQL Reference, Types, DateTime). A
-date-time the compiler returns must carry that offset, as the reference does.
+A date-time with no offset takes the offset of the evaluation request (CQL Reference, Types, DateTime). The
+compiler stores a date-time with no offset. A define that reads another reads that plain value, and so does a
+stored result, which is an input to later runs.
 
-Not built: a date-time computed from an offset-less parameter, such as `start of "Measurement Period" - 5
-months`, is returned with no offset, while the reference returns `+00:00`. Comparisons agree because both run in
-UTC; the returned value differs.
+A reader of a define's result reads its value through a read projection (`SqlValueRead`). Each define shape
+publishes it as `valueRead`: a SQL expression over `__val`. It appends the evaluation offset to each
+millisecond-precision date-time the value's type reaches: the value itself, an interval's bounds, a list's
+elements and a tuple's elements. The offset is the session time zone's offset at run time, as `+hh:mm`. A coarser
+date-time keeps no offset, as the reference renders it. The client's `exec()` frames and the conformance harness
+read through it. `DateTimeOffsetReturned` checks it.
+
+A date-time inside a Choice value reads with no offset ([known-limitations.md](known-limitations.md)).
 
 ## 4. Quantities and units — `LANG-QUANTITY`
 

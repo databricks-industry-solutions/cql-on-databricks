@@ -1,0 +1,12 @@
+{"resourceType":"Patient","id":"etg-01","meta":{"profile":["http://hl7.org/fhir/us/qicore/StructureDefinition/qicore-patient"]},"gender":"female","birthDate":"1976-03-01"}
+{"resourceType":"Patient","id":"etg-02","meta":{"profile":["http://hl7.org/fhir/us/qicore/StructureDefinition/qicore-patient"]},"gender":"female","birthDate":"1975-04-02"}
+{"resourceType":"Patient","id":"etg-03","meta":{"profile":["http://hl7.org/fhir/us/qicore/StructureDefinition/qicore-patient"]},"gender":"female","birthDate":"1974-05-03"}
+{"resourceType":"Patient","id":"etg-04","meta":{"profile":["http://hl7.org/fhir/us/qicore/StructureDefinition/qicore-patient"]},"gender":"female","birthDate":"1973-06-04"}
+{"resourceType":"Patient","id":"etg-05","meta":{"profile":["http://hl7.org/fhir/us/qicore/StructureDefinition/qicore-patient"]},"gender":"female","birthDate":"1972-07-05"}
+{"resourceType":"Patient","id":"etg-06","meta":{"profile":["http://hl7.org/fhir/us/qicore/StructureDefinition/qicore-patient"]},"gender":"female","birthDate":"1971-08-06"}
+{"resourceType":"Patient","id":"etg-07","meta":{"profile":["http://hl7.org/fhir/us/qicore/StructureDefinition/qicore-patient"]},"gender":"female","birthDate":"2009-01-01"}
+{"resourceType":"Patient","id":"etg-08","meta":{"profile":["http://hl7.org/fhir/us/qicore/StructureDefinition/qicore-patient"]},"gender":"female","birthDate":"1970-09-07"}
+{"resourceType":"Patient","id":"etg-09","meta":{"profile":["http://hl7.org/fhir/us/qicore/StructureDefinition/qicore-patient"]},"gender":"female","birthDate":"1969-10-08"}
+{"resourceType":"Patient","id":"etg-10","meta":{"profile":["http://hl7.org/fhir/us/qicore/StructureDefinition/qicore-patient"]},"gender":"female","birthDate":"1968-11-09"}
+{"resourceType":"Patient","id":"etg-11","meta":{"profile":["http://hl7.org/fhir/us/qicore/StructureDefinition/qicore-patient"]},"gender":"female","birthDate":"1967-12-10"}
+{"resourceType":"Patient","id":"etg-12","meta":{"profile":["http://hl7.org/fhir/us/qicore/StructureDefinition/qicore-patient"]},"gender":"female","birthDate":"1966-01-11"}

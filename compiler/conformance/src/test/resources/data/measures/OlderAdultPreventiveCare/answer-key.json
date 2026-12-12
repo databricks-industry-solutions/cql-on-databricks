@@ -1,0 +1,184 @@
+{
+  "measure": "OlderAdultPreventiveCare",
+  "version": "1.0.0",
+  "measurementPeriod": "Interval[@2026-01-01T00:00:00.000, @2026-12-31T23:59:59.999]",
+  "populations": {
+    "Initial Population": "initial-population",
+    "Denominator": "denominator",
+    "Denominator Exclusions": "denominator-exclusion",
+    "Numerator": "numerator"
+  },
+  "supplemental": [
+    "Immunizations Up To Date",
+    "Cognition Addressed",
+    "Depression Addressed",
+    "Stratum Age 65 To 74",
+    "Stratum Age 75 To 84",
+    "Stratum Age 85 And Older",
+    "Payer Category"
+  ],
+  "about": "Written for this repository. For each example patient, the value of each population define (1 true or a non-empty list, 0 false, null or empty) over the measurement period, and why. These are the defines' own values: a patient can be in the numerator define and also excluded.",
+  "patients": {
+    "oap-01": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "why": "72; PCV20 at 68, two zoster doses 92 days apart, flu in October 2025, Tdap in 2019, MoCA and a negative PHQ-2 in May."
+    },
+    "oap-02": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "why": "One zoster dose only."
+    },
+    "oap-03": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "why": "Two zoster doses 20 days apart: under 28."
+    },
+    "oap-04": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "why": "Zoster vaccine declined by the patient in May: that part is met."
+    },
+    "oap-05": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "why": "No conjugate vaccine, but PPSV23 at 67."
+    },
+    "oap-06": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "why": "PPSV23 only at 60: under 65."
+    },
+    "oap-07": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "why": "No influenza vaccine."
+    },
+    "oap-08": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "why": "Last tetanus vaccine in 2014: more than ten years before the end of the period."
+    },
+    "oap-09": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "why": "No cognitive assessment, but dementia known since 2024."
+    },
+    "oap-10": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "why": "No cognitive assessment and no dementia."
+    },
+    "oap-11": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "why": "PHQ-9 of 14 in June, referred to psychiatry nine days later."
+    },
+    "oap-12": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "why": "PHQ-9 of 12 in June; sertraline 44 days later, outside 30."
+    },
+    "oap-13": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "why": "PHQ-9 of 12 in June; sertraline 19 days later."
+    },
+    "oap-14": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "why": "No depression screen."
+    },
+    "oap-15": {
+      "initial-population": 0,
+      "denominator": 0,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "why": "64 at the end of the period. Everything else done, so the numerator define is true."
+    },
+    "oap-16": {
+      "initial-population": 0,
+      "denominator": 0,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "why": "Only visit was in 2025. Everything else done, so the numerator define is true."
+    },
+    "oap-17": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 1,
+      "numerator": 1,
+      "why": "Referred to hospice in March: excluded."
+    },
+    "oap-18": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 1,
+      "numerator": 1,
+      "why": "80, age-related debility, and a stay for cancer spread to bone in 2025: frailty with advanced illness."
+    },
+    "oap-19": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "why": "Both zoster doses were entered in error."
+    },
+    "oap-20": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "why": "The MoCA is only preliminary."
+    },
+    "oap-21": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "why": "Covered by Medicare; everything done."
+    },
+    "oap-22": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "why": "70 with a cane but no advanced illness: not excluded."
+    },
+    "oap-23": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 1,
+      "numerator": 1,
+      "why": "Palliative care in July: excluded."
+    }
+  }
+}

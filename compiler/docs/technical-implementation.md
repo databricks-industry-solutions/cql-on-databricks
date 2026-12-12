@@ -79,6 +79,8 @@ safe to run concurrently.
 | `materialize.skip_unfiltered_retrieves` | `true` | Treat bare retrieves as views |
 | `materialize.retrieves` | `none` | Shared filtered reads as their own datasets: `none`, `costly`, `all` (`PIPE-READ-DATASET`) |
 | `materialize.retrieve_min_reuse` | `2` | Call sites a read needs under `costly` |
+| `materialize.as` | `temp_table` | `temp_table` (Databricks) or `table` (any Spark) ([data-format.md](data-format.md) section 6.0) |
+| `materialize.schema` | none | The `schema` or `catalog.schema` of `table` barriers; required with `table` |
 | `materialize.boundaries` | cost-chosen | An explicit set of defines to materialize |
 | `emit.object_prefix` | empty | Prefix for emitted session object names (`EMIT-SQL-OBJECT-PREFIX`) |
 | `lower.grain_first` | `false` | Keep list defines at relation grain |

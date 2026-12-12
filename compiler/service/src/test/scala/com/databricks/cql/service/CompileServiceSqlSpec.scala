@@ -55,6 +55,27 @@ class CompileServiceSqlSpec extends AnyFunSuite {
     assert(res.defines.contains("AllEncounters") && res.defines.contains("HasEncounter"))
   }
 
+  /** LANG-DATETIME-OFFSET: each shape carries the read of its value column. A date-time value reads with the evaluation
+    * offset appended at millisecond precision; a value with no date-time reads as the plain column. */
+  test("compileSql publishes each define's value read, with the evaluation offset on a date-time") {
+    val elm = CqlToElmCli.translateText(
+      """library Offsets version '1.0.0'
+        |using FHIR version '4.0.1'
+        |context Patient
+        |define "Start": @2026-01-01T00:00:00.000
+        |define "Window": Interval[@2026-01-01T00:00:00.000, @2026-12-31T23:59:59.999]
+        |define "Count": 1
+        |""".stripMargin).elmJson.getOrElse(fail("no ELM"))
+    val res = CompileService.compileSql(
+      CompileRequest(data = TestBindings.Data, terminology = TestBindings.Terminology, elmJson = elm, context = Some("Patient")))
+    def read(d: String) = res.shapes.find(_.define == d).getOrElse(fail(s"no $d shape")).valueRead
+    assert(read("Count") == "__val")
+    assert(read("Start") ==
+      "CASE WHEN (length(__val) = 23) THEN concat(__val, date_format(current_timestamp(), 'xxx')) ELSE __val END")
+    assert(read("Window").startsWith("CASE WHEN __val IS NULL THEN NULL ELSE named_struct('low', CASE WHEN (length(__val.low) = 23)"))
+    assert(read("Window").contains("'high', CASE WHEN (length(__val.high) = 23)"))
+  }
+
   /** EMIT-SQL-VALUE-COLUMN: the per-define READ CONTRACT. A consumer must be able to read any result without
     * re-deriving `SqlNames.sanitize` for a column name or probing the produced schema to learn the row shape
     * (`ARCH-NO-RUNTIME-SCHEMA`) — so both travel as metadata, and the value column is the SAME for both kinds. */

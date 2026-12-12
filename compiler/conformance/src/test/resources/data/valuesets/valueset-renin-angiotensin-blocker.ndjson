@@ -1,0 +1,13 @@
+{"valueset_id": "http://example.org/fhir/ValueSet/renin-angiotensin-blocker", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "197884", "display": "lisinopril 40 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/renin-angiotensin-blocker", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "314076", "display": "lisinopril 10 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/renin-angiotensin-blocker", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "314077", "display": "lisinopril 20 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/renin-angiotensin-blocker", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "858810", "display": "enalapril maleate 20 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/renin-angiotensin-blocker", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "858817", "display": "enalapril maleate 10 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/renin-angiotensin-blocker", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "198189", "display": "ramipril 5 MG Oral Capsule"}
+{"valueset_id": "http://example.org/fhir/ValueSet/renin-angiotensin-blocker", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "261962", "display": "ramipril 10 MG Oral Capsule"}
+{"valueset_id": "http://example.org/fhir/ValueSet/renin-angiotensin-blocker", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "979480", "display": "losartan potassium 100 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/renin-angiotensin-blocker", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "979492", "display": "losartan potassium 50 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/renin-angiotensin-blocker", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "349199", "display": "valsartan 80 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/renin-angiotensin-blocker", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "349201", "display": "valsartan 160 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/renin-angiotensin-blocker", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "200095", "display": "irbesartan 150 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/renin-angiotensin-blocker", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "200096", "display": "irbesartan 300 MG Oral Tablet"}

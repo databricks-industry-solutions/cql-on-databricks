@@ -8,8 +8,8 @@ library FhirSubjectReferenceFields version '1.0.0'
 // "Coverage Types" returns the plans' `type` concepts, so the comparison also covers how both engines
 // render a list of Concepts.
 //
-// DATA (`data/qicore/`): c1 has one coverage, c2 one immunization, c3 two coverages and an immunization.
-// Every other patient has neither.
+// DATA (`data/qicore/`): c1 has one coverage, c2 one immunization, c3 two coverages and an immunization, pb1 three
+// coverages (FhirPeriodOpenBound). Every other patient has neither.
 using QICore version '6.0.0'
 
 include FHIRHelpers version '4.0.1' called FHIRHelpers

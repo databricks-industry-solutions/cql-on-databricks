@@ -1,0 +1,9 @@
+{"valueset_id": "http://example.org/fhir/ValueSet/frailty-device", "system": "https://www.cms.gov/Medicare/Coding/HCPCSReleaseCodeSets", "code": "E0100", "display": "Cane adjust/fixed with tip"}
+{"valueset_id": "http://example.org/fhir/ValueSet/frailty-device", "system": "https://www.cms.gov/Medicare/Coding/HCPCSReleaseCodeSets", "code": "E0105", "display": "Cane adjust/fixed quad/3 pro"}
+{"valueset_id": "http://example.org/fhir/ValueSet/frailty-device", "system": "https://www.cms.gov/Medicare/Coding/HCPCSReleaseCodeSets", "code": "E0130", "display": "Walker rigid adjust/fixed ht"}
+{"valueset_id": "http://example.org/fhir/ValueSet/frailty-device", "system": "https://www.cms.gov/Medicare/Coding/HCPCSReleaseCodeSets", "code": "E0135", "display": "Walker folding adjust/fixed"}
+{"valueset_id": "http://example.org/fhir/ValueSet/frailty-device", "system": "https://www.cms.gov/Medicare/Coding/HCPCSReleaseCodeSets", "code": "E0143", "display": "Walker folding wheeled w/o s"}
+{"valueset_id": "http://example.org/fhir/ValueSet/frailty-device", "system": "https://www.cms.gov/Medicare/Coding/HCPCSReleaseCodeSets", "code": "E0250", "display": "Hosp bed fixed ht w/ mattres"}
+{"valueset_id": "http://example.org/fhir/ValueSet/frailty-device", "system": "https://www.cms.gov/Medicare/Coding/HCPCSReleaseCodeSets", "code": "E0260", "display": "Hosp bed semi-electr w/ matt"}
+{"valueset_id": "http://example.org/fhir/ValueSet/frailty-device", "system": "https://www.cms.gov/Medicare/Coding/HCPCSReleaseCodeSets", "code": "E1130", "display": "Whlchr stand fxd arm ft rest"}
+{"valueset_id": "http://example.org/fhir/ValueSet/frailty-device", "system": "https://www.cms.gov/Medicare/Coding/HCPCSReleaseCodeSets", "code": "E1390", "display": "Oxygen concentrator"}

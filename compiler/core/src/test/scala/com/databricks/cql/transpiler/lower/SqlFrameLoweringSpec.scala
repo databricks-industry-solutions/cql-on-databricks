@@ -11,7 +11,7 @@ import org.scalatestplus.junit.JUnitRunner
 
 /** Phase 3b tests for `SqlFrameLowering` (EMIT-SQL-EXECUTE): a whole library lowered to an ordered SQL
   * script — one named view per define (the DAG the proto could not express), grain-first Relation views
-  * for list defines, and statement KIND (view vs a `CACHE TABLE` barrier) chosen by the policy. Server-free,
+  * for list defines, and statement KIND (view vs a stored barrier) chosen by the policy. Server-free,
   * no Spark; correctness vs the Java reference is the Phase-5 gate. */
 @RunWith(classOf[JUnitRunner])
 class SqlFrameLoweringSpec extends AnyFunSuite {
@@ -87,19 +87,45 @@ class SqlFrameLoweringSpec extends AnyFunSuite {
     assert(out.contains("coalesce(") && out.contains("0)"))
   }
 
-  test("the semantic classifier stages a FILTERED query as a CACHE TABLE barrier; a bare retrieve stays a view") {
+  test("the semantic classifier stages a FILTERED query as a barrier; a bare retrieve stays a view") {
     // A query with its OWN filter (`where E.status = …`) applies a filter → materialize (reason `filter`).
     // A bare `[Encounter]` retrieve applies none → passthru → a logical view (DATA-SKIP-UNFILTERED). The
-    // barrier is a `CACHE TABLE` (EMIT-SQL-EXECUTE localCheckpoint replacement), identical local + deploy.
+    // barrier is stored as a temporary table by default (DATA-MATERIALIZE-STORAGE).
     val filtered = Query(
       sources = Seq(QuerySource("E", retrieve(Encounter))),
       where = Some(Equal(Property(None, Some("E"), "status"), lit("String", "finished"))),
       returnExpr = None)
     val lib = library(define("AllEncounters", retrieve(Encounter)), define("Finished", filtered))
     val out = SqlRender.render(SqlFrameLowering.lower(lib, env()).script)
-    assert(out.contains("CACHE TABLE Finished AS"))                        // own filter → barrier
+    assert(out.contains("CREATE OR REPLACE TEMPORARY TABLE Finished AS"))  // own filter → barrier
     assert(out.contains("CREATE OR REPLACE TEMP VIEW AllEncounters AS"))   // bare retrieve → view
-    assert(!out.contains("CACHE TABLE AllEncounters"))
+    assert(!out.contains("TABLE AllEncounters"))
+  }
+
+  private val finished = Query(
+    sources = Seq(QuerySource("E", retrieve(Encounter))),
+    where = Some(Equal(Property(None, Some("E"), "status"), lit("String", "finished"))),
+    returnExpr = None)
+  private val readsBarrier = library(
+    define("Finished", finished),
+    define("HasFinished", Exists(ExpressionRef("Finished", None))))
+
+  test("table storage: a barrier is dropped then created in materialize.schema, and its readers read that table (DATA-MATERIALIZE-STORAGE)") {
+    val cfg = Config.defaults.copy(materializeAs = Config.MaterializeAs.Table, materializeSchema = Some("runs"))
+    val lowered = SqlFrameLowering.lower(readsBarrier, env(cfg))
+    val out = SqlRender.render(lowered.script)
+    assert(out.contains("DROP TABLE IF EXISTS runs.Finished;"))
+    assert(out.indexOf("DROP TABLE IF EXISTS runs.Finished") < out.indexOf("CREATE TABLE runs.Finished AS"))
+    assert(!out.contains("TEMPORARY TABLE"))
+    assert(out.contains("FROM runs.Finished"), out)                       // the reader scans the stored table
+    assert(lowered.located("Finished") == "runs.Finished")
+    assert(lowered.located("AllEncounters") == "AllEncounters")           // a view keeps its name
+  }
+
+  test("table storage without materialize.schema fails, naming the setting (DATA-MATERIALIZE-STORAGE)") {
+    val cfg = Config.defaults.copy(materializeAs = Config.MaterializeAs.Table)
+    val e = intercept[com.databricks.cql.error.ConfigError](SqlFrameLowering.lower(readsBarrier, env(cfg)))
+    assert(e.key == "materialize.schema")
   }
 
   test("DATA-MODEL-SUBSET: choice dispatch reads only the slots the bound shapes hold") {
@@ -194,7 +220,7 @@ class SqlFrameLoweringSpec extends AnyFunSuite {
       define("AllEncounters", retrieve(Encounter)),
       define("Numerator", Exists(ExpressionRef("AllEncounters", None))))
     val out = SqlRender.render(SqlFrameLowering.lower(lib, env()).script)
-    assert(out.contains("CACHE TABLE Numerator AS"))   // population → materialize (a scalar exists define)
+    assert(out.contains("CREATE OR REPLACE TEMPORARY TABLE Numerator AS"))   // population → materialize
   }
 
   test("the target defaults to the last scheduled define") {

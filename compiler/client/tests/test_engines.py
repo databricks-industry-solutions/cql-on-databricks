@@ -8,7 +8,7 @@ from unittest import mock
 from cql_databricks.compiler import CqlClient, config
 from cql_databricks.compiler.engines import (EngineNotInstalled, EngineRequest, engine_for, parse_flag,
                                              parse_period)
-from cql_databricks.compiler.providers import CompileRequest
+from cql_databricks.compiler.providers import CompileRequest, DefineShape
 
 from cql_databricks.compiler.providers import CompileProvider, LibraryGraph, SqlCompileResult, SqlStatement
 
@@ -29,7 +29,7 @@ class _FakeProvider(CompileProvider):
         self.seen = request
         name = request.target or "Numerator"
         return SqlCompileResult(statements=[SqlStatement(name, "view", f"CREATE OR REPLACE TEMP VIEW `{name}` AS SELECT 1")],
-                                target=name, defines=[name])
+                                target=name, defines=[name], shapes=[DefineShape(name, name, "scalar")])
 
     def describe(self, request: CompileRequest) -> LibraryGraph:
         return LibraryGraph(defines=["Numerator", "Denominator"], dependencies={}, boundaries=[],

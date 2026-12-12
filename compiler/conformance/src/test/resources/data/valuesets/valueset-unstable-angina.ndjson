@@ -1,0 +1,2 @@
+{"valueset_id": "http://example.org/fhir/ValueSet/unstable-angina", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "I20.0", "display": "Unstable angina"}
+{"valueset_id": "http://example.org/fhir/ValueSet/unstable-angina", "system": "http://snomed.info/sct", "code": "4557003", "display": "Preinfarction syndrome"}

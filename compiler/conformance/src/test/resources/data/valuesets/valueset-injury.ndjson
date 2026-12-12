@@ -1,0 +1,5 @@
+{"valueset_id": "http://example.org/fhir/ValueSet/injury", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "S06.0X0A", "display": "Concussion without loss of consciousness, initial encounter"}
+{"valueset_id": "http://example.org/fhir/ValueSet/injury", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "S01.01XA", "display": "Laceration without foreign body of scalp, initial encounter"}
+{"valueset_id": "http://example.org/fhir/ValueSet/injury", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "S93.401A", "display": "Sprain of unspecified ligament of right ankle, initial encounter"}
+{"valueset_id": "http://example.org/fhir/ValueSet/injury", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "S52.501A", "display": "Unspecified fracture of the lower end of right radius, initial encounter for closed fracture"}
+{"valueset_id": "http://example.org/fhir/ValueSet/injury", "system": "http://snomed.info/sct", "code": "125605004", "display": "Fracture of bone"}

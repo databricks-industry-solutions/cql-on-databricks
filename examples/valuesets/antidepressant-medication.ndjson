@@ -1,0 +1,7 @@
+{"valueset_id": "http://example.org/fhir/ValueSet/antidepressant-medication", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "312938", "display": "sertraline 100 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/antidepressant-medication", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "312941", "display": "sertraline 50 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/antidepressant-medication", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "349332", "display": "escitalopram 10 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/antidepressant-medication", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "351250", "display": "escitalopram 20 MG Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/antidepressant-medication", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "310385", "display": "fluoxetine 20 MG Oral Capsule"}
+{"valueset_id": "http://example.org/fhir/ValueSet/antidepressant-medication", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "283406", "display": "mirtazapine 15 MG Disintegrating Oral Tablet"}
+{"valueset_id": "http://example.org/fhir/ValueSet/antidepressant-medication", "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "311725", "display": "mirtazapine 15 MG Oral Tablet"}

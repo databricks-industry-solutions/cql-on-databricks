@@ -9,6 +9,7 @@ import unittest
 from cql_databricks.compiler.providers import (
     CompileProvider,
     CompileRequest,
+    DefineShape,
     SqlCompileResult,
     SqlStatement,
 )
@@ -60,6 +61,7 @@ def _result():
         ],
         target="Numerator",
         defines=["AllEncounters", "Numerator"],
+        shapes=[DefineShape("AllEncounters", "AllEncounters", "relation"), DefineShape("Numerator", "Numerator", "scalar")],
     )
 
 
@@ -67,7 +69,7 @@ class SqlRunTests(unittest.TestCase):
     def test_run_statements_executes_in_order_then_select_reads_target(self):
         spark = _FakeSpark()
         _run_statements(spark, _result())
-        df = _select(spark, _result().target)
+        df = _select(spark, _result().target, None, _result().shape("Numerator"))
         # Every statement ran, in order, then a final SELECT over the (quoted) target.
         self.assertEqual(spark.calls[:3], [s.sql for s in _result().statements])
         self.assertEqual(spark.calls[-1], "SELECT * FROM `Numerator`")
@@ -75,7 +77,7 @@ class SqlRunTests(unittest.TestCase):
 
     def test_select_identifier_is_backtick_quoted(self):
         spark = _FakeSpark()
-        _select(spark, "Initial Population")
+        _select(spark, "Initial Population", None, DefineShape("Initial Population", "Initial Population", "scalar"))
         self.assertEqual(spark.calls[-1], "SELECT * FROM `Initial Population`")
 
     def test_exec_single_target_compiles_and_selects(self):

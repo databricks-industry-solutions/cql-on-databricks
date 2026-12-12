@@ -68,7 +68,23 @@ object SqlFrameLowering {
                                        * `shapesOf`, the pipeline recipe cut — must use the same namespace
                                        * the script actually used; re-deriving it from a config the
                                        * consumer may not hold is how the two drift apart. */
-                                     objectPrefix: String = "")
+                                     objectPrefix: String = "",
+                                     /** DATA-MATERIALIZE-STORAGE: each object stored as a `table` barrier in
+                                       * `materialize.schema`, by its one-part object name, to the qualified name
+                                       * it is stored under. Empty for `temp_table` storage and on the pipeline
+                                       * cut. */
+                                     storedObjects: Map[String, String] = Map.empty,
+                                     /** LANG-DATETIME-OFFSET: each define's CQL value type, per row: a relation
+                                       * define's element type, any other define's whole type. */
+                                     valueTypes: Map[String, CqlType] = Map.empty) {
+    /** DATA-MATERIALIZE-STORAGE: the relation a reader reads object `obj` from: its stored table, or `obj`. */
+    def located(obj: String): String = storedObjects.getOrElse(obj, obj)
+
+    /** LANG-DATETIME-OFFSET: how a reader of define `name`'s result reads its value column, with the evaluation
+      * offset on each date-time ([[SqlValueRead]]). A define that reads another reads the plain column. */
+    def readValue(name: String): SqlExpr =
+      SqlValueRead.of(valueTypes.getOrElse(name, CqlType.AnyType), Col(ValueCol))
+  }
 
   /** Lower `lib` to a SQL script. `target` names the define the script produces (defaults to the last
     * scheduled define); the runtime `SELECT`s it after running the statements. */
@@ -128,8 +144,8 @@ object SqlFrameLowering {
     reads.foreach { s =>
       val rel = SqlQueryLowering.filteredRetrieveInline(
         s.nodes.head, s.coords.resourceType, env, lib, typeOf)
-      val (stmt, kind) = SqlMaterialization.statement(s.obj, rel, materialize = true)
-      stmts += stmt
+      val (out, kind) = SqlMaterialization.statements(s.obj, rel, materialize = true, env)
+      stmts ++= out
       decisions += SqlMaterialization.Decision(s.obj, kind, readReason(s))
     }
 
@@ -139,7 +155,7 @@ object SqlFrameLowering {
     // prunes nothing (bare passthru, pushdown-fed, plain scalar) stays a logical view. Records the
     // single-term decision for the report.
     // DATA-MATERIALIZE-POLICY: honor the materialize MODE the SQL path had ignored. `all` forces EVERY
-    // define to a cache_table barrier (no logical views) — the diagnostic that rules out cross-view
+    // define to a barrier (no logical views) — the diagnostic that rules out cross-view
     // Catalyst re-analysis as a hang/perf cause by materializing each step before the next reads it;
     // `none` forces all views. `costly` (default) keeps the structural [[classify]] decision.
     def withMode(c: (Boolean, String)): (Boolean, String) = env.config.materializeMode.key match {
@@ -150,8 +166,8 @@ object SqlFrameLowering {
     def emit(name: String, rel: SqlRel, expr: Expr): Unit = {
       val (mat0, term0) = withMode(classify(name, expr, relDefs.toSet))
       val (mat, term) = sizeGate(rel, mat0, term0)
-      val (stmt, kind) = SqlMaterialization.statement(relName(name, env.config.objectPrefix), rel, mat)
-      stmts += stmt; decisions += SqlMaterialization.Decision(relName(name, env.config.objectPrefix), kind, term)
+      val (out, kind) = SqlMaterialization.statements(relName(name, env.config.objectPrefix), rel, mat, env)
+      stmts ++= out; decisions += SqlMaterialization.Decision(relName(name, env.config.objectPrefix), kind, term)
       if (mat) matDefs += name
     }
 
@@ -168,7 +184,12 @@ object SqlFrameLowering {
         // LANG-QUERY-WHERE over a define DAG: the scalar defines lowered so far (grown in dependency order,
         // like `matDefs`), so a relation query in THIS define can resolve a scalar-sibling reference by
         // LEFT-joining its per-subject view ([[SqlQueryLowering.combined]]).
-        scalarDefs = scalarDefs)
+        scalarDefs = scalarDefs,
+        // DATA-MATERIALIZE-STORAGE: a reference to a define stored as a `table` reads `<schema>.<object>`.
+        tableDefs = if (env.qualifiesTables) matDefs else Set.empty,
+        // EMIT-SQL-CORRELATED-ARRAY: the distinct relation defines lowered so far, so a per-subject array of one
+        // dedups as its consumers' counts do.
+        distinctDefs = listMeta.collect { case (n, true) => n }.toSet)
       // Attribute a rejected node to the OWNING define (a bare UnsupportedNode names only the node family,
       // which is ambiguous in a 40-define measure); this is the single diagnostic that turns "some
       // InValueSet somewhere" into "define X's InValueSet" while porting the Phase-3 cut-points.
@@ -178,6 +199,21 @@ object SqlFrameLowering {
         case r: Retrieve =>
           emit(d.name, SqlQueryLowering.retrieveRelationFrame(r, e, lib, typeOf), d.expression)
           relDefs += d.name; listMeta += (d.name -> false)
+
+        // ARCH-GRAIN: a define that is a reference to a relation define (`define "Denominator": "Initial Population"`)
+        // is that relation, a view over its rows, so its consumers stay at the element grain instead of reading a
+        // per-subject array. It keeps the source's distinctness and, when the source has one, its nullity sidecar.
+        case ExpressionRef(n, None) if relDefs.contains(n) =>
+          emit(d.name, SqlRel.Select(
+            Seq(SqlRel.Proj(Col(SubjectId)), SqlRel.Proj(Col("__ordinal")), SqlRel.Proj(Col(ValueCol))),
+            from = asFrom(e.relRef(n), "__ref")), d.expression)
+          relDefs += d.name; listMeta += (d.name -> listMeta.getOrElse(n, false))
+          if (nullDefs.contains(n)) {
+            stmts += SqlStmt.CreateView(nullName(d.name, env.config.objectPrefix),
+              SqlRel.Select(Seq(SqlRel.Proj.star), from = SqlRel.TableRef(nullName(n, env.config.objectPrefix))))
+            decisions += SqlMaterialization.Decision(nullName(d.name, env.config.objectPrefix), "view", "null_sidecar")
+            nullDefs += d.name
+          }
 
         // List-valued Relation query define → a grain-first Relation view (plain `return all`, or a
         // single-key `sort` via a window re-ordinal). Aggregate / multi-key sort fold on the eager box
@@ -201,8 +237,8 @@ object SqlFrameLowering {
             from = asFrom(agg, "__agg"))
           val (mat0, term0) = withMode(classify(d.name, q, relDefs.toSet))
           val (mat, term) = sizeGate(rel, mat0, term0)
-          val (stmt, kind) = SqlMaterialization.statement(defName(d.name, env.config.objectPrefix), rel, mat)
-          stmts += stmt; decisions += SqlMaterialization.Decision(defName(d.name, env.config.objectPrefix), kind, term)
+          val (out, kind) = SqlMaterialization.statements(defName(d.name, env.config.objectPrefix), rel, mat, env)
+          stmts ++= out; decisions += SqlMaterialization.Decision(defName(d.name, env.config.objectPrefix), kind, term)
           if (mat) matDefs += d.name
           scalarDefs += d.name
 
@@ -256,8 +292,8 @@ object SqlFrameLowering {
           val rel = scalarRel(d.name, scalar, e, lib, typeOf, scalarDefs.toSet, relDefs.toSet, listMeta.toMap, nullDefs.toSet)
           val (mat0, term0) = withMode(classify(d.name, scalar, relDefs.toSet))
           val (mat, term) = sizeGate(rel, mat0, term0)
-          val (stmt, kind) = SqlMaterialization.statement(defName(d.name, env.config.objectPrefix), rel, mat)
-          stmts += stmt; decisions += SqlMaterialization.Decision(defName(d.name, env.config.objectPrefix), kind, term)
+          val (out, kind) = SqlMaterialization.statements(defName(d.name, env.config.objectPrefix), rel, mat, env)
+          stmts ++= out; decisions += SqlMaterialization.Decision(defName(d.name, env.config.objectPrefix), kind, term)
           if (mat) matDefs += d.name
           scalarDefs += d.name
       }
@@ -284,10 +320,19 @@ object SqlFrameLowering {
     val tgt = target.orElse(defines.lastOption.map(_.name))
       .map(n => if (relDefs.contains(n)) relName(n, env.config.objectPrefix) else defName(n, env.config.objectPrefix))
       .getOrElse(baseView(env.config.objectPrefix))
-    val script  = SqlScript(stmts.toSeq, tgt)
+    val stored = stmts.collect {
+      case SqlStmt.Table(n, _) if env.qualifiesTables => n.substring(n.lastIndexOf('.') + 1) -> n
+    }.toMap
+    val script  = SqlScript(stmts.toSeq, stored.getOrElse(tgt, tgt))
     SqlLoweredLibrary(script, defines.map(_.name), relDefs.toSet, listMeta.toMap,
       nullDefines = nullDefs.toSet, decisions = decisions.toSeq, materializedDefines = matDefs.toSet,
-      materializedReads = reads, objectPrefix = env.config.objectPrefix)
+      materializedReads = reads, objectPrefix = env.config.objectPrefix, storedObjects = stored,
+      valueTypes = defines.map { d =>
+        d.name -> (typeOf(d.expression) match {
+          case CqlType.ListType(e) if relDefs.contains(d.name) => e
+          case t                                               => t
+        })
+      }.toMap)
   }
 
   /** The single-term diagnostics REASON for a materialized read (`DATA-RETRIEVE-BARRIER-OPT`), in the same
@@ -308,6 +353,7 @@ object SqlFrameLowering {
     val ctxName    = env.context.name
     val san        = name.replaceAll("[^A-Za-z0-9]", "_")
     val joins      = mutable.ArrayBuffer.empty[SqlRel]      // relations to LEFT JOIN USING(__subject_id)
+    val crossJoins = mutable.ArrayBuffer.empty[SqlRel]      // one-row constant relations to CROSS JOIN (value-set keys)
     val resolveEx  = mutable.LinkedHashMap.empty[String, SqlExpr] // synthetic col -> resolved (coalesced) expr
     var k = 0
     def fresh(kind: String): String = { val c = s"__${kind}_${san}_$k"; k += 1; c }
@@ -354,37 +400,28 @@ object SqlFrameLowering {
     def boxRel(key: String, source: SqlRel, distinct: Boolean, boxType: CqlType = CqlType.AnyType): Expr = {
       val nm = memo.getOrElseUpdate(key, {
         val c = fresh("box")
-        val ordStruct = Struct(Seq("o" -> Col("__ordinal"), "v" -> Col(ValueCol)))
-        val cmp = Lambda(Seq("__l", "__r"), SqlExpr.Case(Seq(
-          Infix("<", Field(Col("__l"), "o"), Field(Col("__r"), "o")) -> int(-1),
-          Infix(">", Field(Col("__l"), "o"), Field(Col("__r"), "o")) -> int(1)), Some(int(0))))
-        val arr0 = Call("transform", Seq(
-          Call("array_sort", Seq(Call("collect_list", Seq(ordStruct)), cmp)),
-          Lambda(Seq("__e"), Field(Col("__e"), "v"))))
-        val arr = if (distinct) Call("array_distinct", Seq(arr0)) else arr0
-        joins += SqlRel.AliasRel(
-          SqlRel.Select(Seq(SqlRel.Proj(Col(SubjectId)), SqlRel.Proj(arr, c)),
-            from = asFrom(source, fresh("__boxsrc")), groupBy = Seq(Col(SubjectId))),
-          s"__j${joins.size}")
+        joins += SqlRel.AliasRel(SqlQueryLowering.perSubjectArray(source, distinct, c, fresh("__boxsrc")), s"__j${joins.size}")
         resolveEx(c) = Call("coalesce", Seq(Col(c), Call("array", Nil)))
         c
       })
-      if (boxType != CqlType.AnyType) boxTypes(nm) = boxType
+      // A box is a per-subject array, so it is a list even when its element type is unknown (LANG-QUERY).
+      boxTypes(nm) = boxType match { case l: CqlType.ListType => l; case other => CqlType.ListType(other) }
       ExpressionRef(nm, None)
     }
 
+    // Typed as the define's list, so a query over the box knows its source is a list (LANG-QUERY).
     def boxedListRef(defn: String): Expr =
-      boxRel(s"box:$defn", env.relRef(defn), listMeta.getOrElse(defn, false))
+      boxRel(s"box:$defn", env.relRef(defn), listMeta.getOrElse(defn, false), typeOf(ExpressionRef(defn, None)))
 
     // An INLINE relation query nested in a scalar expression (a retrieve/relation source query used as an
     // operand — e.g. `Last( [Observation] X where … sort by … )`): lower it to a grain-first relation and
     // box it to a per-subject array, so the enclosing First/Last/singleton-source query flows through the
-    // Array path. Single-key sort re-ordinals via a window; aggregate / multi-key sort are not yet boxed.
+    // Array path. Single-key sort re-ordinals via a window. A query with an aggregate or several sort keys is not
+    // boxed here: `rw` descends it to the Array path instead.
     def boxedInlineQuery(q: Query): Expr = {
       val rel =
-        if (q.aggregate.isEmpty && q.sort.isEmpty) SqlQueryLowering.relationFrameDirect(q, env, lib, typeOf, relDefs)
-        else if (q.aggregate.isEmpty && q.sort.sizeIs == 1) SqlQueryLowering.relationFrameSortedDirect(q, env, lib, typeOf, relDefs)
-        else throw UnsupportedNode("Query", "inline relation query with aggregate / multi-key sort in scalar position is not yet boxed")
+        if (q.sort.isEmpty) SqlQueryLowering.relationFrameDirect(q, env, lib, typeOf, relDefs)
+        else SqlQueryLowering.relationFrameSortedDirect(q, env, lib, typeOf, relDefs)
       // Carry the query's LIST type so a `Last(box)`/singleton-source over the box resolves the element
       // FHIR type for value[x] dispatch (LANG-CHOICE-MODEL).
       boxRel(s"boxq:${q.toString}", rel, q.returnDistinct, typeOf(q))
@@ -406,13 +443,24 @@ object SqlFrameLowering {
         c
       }), None)
 
-    // Rewrite the reductions over relation defines to references to their (joined) columns.
-    val rewritten = Expr.coerce(body.transformDown {
+    // Rewrite the reductions over relation defines to references to their (joined) columns, top-down. `scope` is the
+    // aliases of the Array-path queries enclosing a node. A subject-level reduction (an `exists` flag, an inline
+    // relation box) applies only to a query that reads none of them: one correlated with an enclosing alias, or one a
+    // relation frame cannot realize (an aggregate, a multi-key sort), is DESCENDED instead, its retrieves and
+    // relation defines boxed to per-subject arrays, so it lowers on the Array path as a higher-order function over
+    // them (EMIT-SQL-CORRELATED-ARRAY).
+    def readsScope(e: Expr, scope: Set[String]): Boolean = scope.nonEmpty && e.exists {
+      case AliasRef(a)             => scope.contains(a)
+      case Property(_, Some(a), _) => scope.contains(a)
+      case _                       => false
+    }
+    def boxable(q: Query): Boolean = q.aggregate.isEmpty && q.sort.sizeIs <= 1
+    def rw(e: Expr, scope: Set[String]): Expr = e match {
       case Exists(ExpressionRef(n, None)) if relDefs.contains(n) =>
         ExpressionRef(flagFrom(s"ref:$n", distinctSubjects(n)), None)
       case ex @ Exists(r: Retrieve) =>
         ExpressionRef(flagFrom(ex.toString, SqlQueryLowering.subjectsPresent(r, env, lib, typeOf)), None)
-      case ex @ Exists(q: Query) if isRelationQuery(q, relDefs) =>
+      case ex @ Exists(q: Query) if isRelationQuery(q, relDefs) && !readsScope(q, scope) =>
         ExpressionRef(flagFrom(ex.toString, SqlQueryLowering.relationExists(q, env, lib, typeOf, relDefs)), None)
       case Count(ExpressionRef(n, None)) if relDefs.contains(n) =>
         ExpressionRef(countFrom(n), None)
@@ -426,12 +474,38 @@ object SqlFrameLowering {
       // a list-valued arg): BOX it to a per-subject array (the reductions above matched first, top-down).
       case ExpressionRef(n, None) if relDefs.contains(n) =>
         boxedListRef(n)
+      // A value-set membership on the Array path: its value set as one constant column of `system|code` keys,
+      // cross-joined once (LANG-TERMINOLOGY, EMIT-SQL-CORRELATED-ARRAY).
+      case InValueSet(code, ValueSetRef(vs, _), anyOf) =>
+        val col = memo.getOrElseUpdate(s"vs:$vs", {
+          val c = fresh("vs")
+          crossJoins += SqlRel.AliasRel(SqlQueryLowering.valueSetKeys(vs, c, lib, env), s"__x${crossJoins.size}")
+          resolveEx(c) = Col(c)
+          c
+        })
+        InValueSet(rw(code, scope), ExpressionRef(col, None), anyOf)
+      // A retrieve read as a value inside an Array-path query: its per-subject array of resources.
+      case r: Retrieve =>
+        boxRel(s"boxr:${r.toString}", SqlQueryLowering.retrieveRelationFrame(r, env, lib, typeOf), distinct = false, typeOf(r))
       // An INLINE relation query in scalar position (not exists/count, which matched above) — e.g. the
       // source of `Last(…)` or a singleton-source outer query: box it to a per-subject array so the
       // enclosing First/Last/where flows through the Array path (LANG-QUERY / DATA-LIST-ENCODING).
-      case q: Query if isRelationQuery(q, relDefs) =>
+      case q: Query if isRelationQuery(q, relDefs) && !readsScope(q, scope) && boxable(q) =>
         boxedInlineQuery(q)
-    })
+      case q: Query =>
+        val inner = scope ++ q.sources.map(_.alias) ++ q.relationships.map(_.alias) ++ q.lets.map(_.identifier)
+        q.copy(
+          sources       = q.sources.map(s => s.copy(expr = rw(s.expr, scope))),
+          lets          = q.lets.map(l => l.copy(expr = rw(l.expr, inner))),
+          where         = q.where.map(rw(_, inner)),
+          returnExpr    = q.returnExpr.map(rw(_, inner)),
+          sort          = q.sort.map(si => si.copy(expr = si.expr.map(rw(_, inner)))),
+          aggregate     = q.aggregate.map(a => a.copy(starting = rw(a.starting, scope), body = rw(a.body, inner))),
+          relationships = q.relationships.map(r => r.copy(expr = rw(r.expr, scope), suchThat = rw(r.suchThat, inner))))
+      case other =>
+        other.withNewChildren(other.children.map { case c: Expr => rw(c, scope); case c => c }).asInstanceOf[Expr]
+    }
+    val rewritten = rw(body, Set.empty)
 
     // Scalar dependency defines the (rewritten) body references — joined by name so `resolveRef` reads
     // their column.
@@ -448,9 +522,10 @@ object SqlFrameLowering {
         else if (scalarDefs.contains(n)) Col(SqlNames.obj(n))
         else SqlColumnLowering.rejectRefs(n))
 
-    val from = joins.foldLeft(SqlRel.TableRef(baseView(env.config.objectPrefix)): SqlRel) { (acc, j) =>
+    val from0 = joins.foldLeft(SqlRel.TableRef(baseView(env.config.objectPrefix)): SqlRel) { (acc, j) =>
       SqlRel.Join(acc, j, SqlRel.JoinKind.LeftOuter, using = Seq(SubjectId))
     }
+    val from = crossJoins.foldLeft(from0)((acc, j) => SqlRel.Join(acc, j, SqlRel.JoinKind.Cross))
     // ARCH-SQL-CSE: hoist the body's duplication-prone temporal/interval operands to `__h<N>` columns over
     // the join frame, so the scalar expression references each ONCE by name rather than re-inlining the
     // tower (the within-define CTE CSE the emit-size gate flags when absent). `*` carries the subject +

@@ -9,6 +9,23 @@ Instructions for any AI coding agent working in this repository.
 - If something failed, show the error. Do not guess or round up.
 - If a request is unclear, ask one clear question instead of guessing.
 
+## How to write
+
+This applies to replies, docs, comments, requirements and commit messages.
+
+- One idea per sentence. Keep sentences to about 25 words.
+- Use the active voice and name who acts. Use simple tenses.
+- Use the plain word ("use", not "utilize"). Use one term for each thing.
+- In prose, use no dashes or semicolons. Use a period, comma, colon or parentheses.
+- No filler: no run-up, no closing line that repeats the point, no "not X but Y".
+- Keep every fact, number, ID and qualifier exact. Do not drop a "may" or a "must".
+
+Commit messages:
+
+- Subject: what changed, in about 12 words or fewer, with no period at the end.
+- Body: short sentences, one fact each. Use a list when there are several changes.
+- Last line before any trailers: `Requirements:` and the IDs, comma-separated.
+
 ## Git: always ask first
 
 - Never stage (`git add`), commit, create or switch branches, or push without approval in the current request.

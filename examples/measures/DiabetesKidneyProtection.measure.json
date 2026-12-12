@@ -1,0 +1,163 @@
+{
+  "resourceType": "Measure",
+  "id": "DiabetesKidneyProtection",
+  "url": "http://example.org/fhir/Measure/DiabetesKidneyProtection",
+  "version": "1.0.0",
+  "name": "DiabetesKidneyProtection",
+  "title": "Diabetes with kidney disease: kidney-protective therapy and monitoring",
+  "status": "active",
+  "experimental": true,
+  "publisher": "CQL on Databricks examples",
+  "description": "Adults 18 to 80 with diabetes and chronic kidney disease who, in the measurement period, were covered by a renin-angiotensin blocker for at least 180 days, were on an SGLT2 inhibitor, and had their kidney function, urine albumin and potassium checked. An example measure, written for this repository; not a published measure.",
+  "rationale": "In people with diabetes and kidney disease, renin-angiotensin blockers and SGLT2 inhibitors slow the loss of kidney function. Regular checks of kidney function, urine albumin and potassium show whether the treatment works and is safe.",
+  "guidance": "Chronic kidney disease is persistent albuminuria (two urine albumin-to-creatinine ratios of 30 mg/g or more at least 90 days apart in the two years to the end of the period), a stage 3 or 4 diagnosis, or a most recent eGFR below 60. Days of blocker supply are counted once where orders overlap. Patients in hospice or palliative care, with frailty and advanced illness from age 66, with end-stage kidney disease or an eGFR below 20, or pregnant are excluded. A high potassium, a recorded intolerance, or a blocker not ordered for a reason is an exception.",
+  "library": [
+    "http://example.org/fhir/Library/DiabetesKidneyProtection"
+  ],
+  "scoring": {
+    "coding": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/measure-scoring",
+        "code": "proportion"
+      }
+    ]
+  },
+  "type": [
+    {
+      "coding": [
+        {
+          "system": "http://terminology.hl7.org/CodeSystem/measure-type",
+          "code": "process"
+        }
+      ]
+    }
+  ],
+  "improvementNotation": {
+    "coding": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/measure-improvement-notation",
+        "code": "increase"
+      }
+    ]
+  },
+  "group": [
+    {
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/us/cqfmeasures/StructureDefinition/cqfm-populationBasis",
+          "valueCode": "boolean"
+        }
+      ],
+      "population": [
+        {
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "initial-population"
+              }
+            ]
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Initial Population"
+          }
+        },
+        {
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Denominator"
+          }
+        },
+        {
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator-exclusion"
+              }
+            ]
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Denominator Exclusions"
+          }
+        },
+        {
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "numerator"
+              }
+            ]
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Numerator"
+          }
+        },
+        {
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator-exception"
+              }
+            ]
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Denominator Exceptions"
+          }
+        }
+      ],
+      "stratifier": [
+        {
+          "code": {
+            "text": "Age 18 to 64"
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Stratum Age 18 To 64"
+          }
+        },
+        {
+          "code": {
+            "text": "Age 65 to 80"
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Stratum Age 65 To 80"
+          }
+        },
+        {
+          "code": {
+            "text": "Kidney function stage"
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Kidney Function Stage"
+          }
+        },
+        {
+          "code": {
+            "text": "Payer category"
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Payer Category"
+          }
+        }
+      ]
+    }
+  ]
+}

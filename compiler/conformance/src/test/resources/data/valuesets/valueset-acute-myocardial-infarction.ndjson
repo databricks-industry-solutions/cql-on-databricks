@@ -1,0 +1,7 @@
+{"valueset_id": "http://example.org/fhir/ValueSet/acute-myocardial-infarction", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "I21.09", "display": "ST elevation (STEMI) myocardial infarction involving other coronary artery of anterior wall"}
+{"valueset_id": "http://example.org/fhir/ValueSet/acute-myocardial-infarction", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "I21.19", "display": "ST elevation (STEMI) myocardial infarction involving other coronary artery of inferior wall"}
+{"valueset_id": "http://example.org/fhir/ValueSet/acute-myocardial-infarction", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "I21.29", "display": "ST elevation (STEMI) myocardial infarction involving other sites"}
+{"valueset_id": "http://example.org/fhir/ValueSet/acute-myocardial-infarction", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "I21.3", "display": "ST elevation (STEMI) myocardial infarction of unspecified site"}
+{"valueset_id": "http://example.org/fhir/ValueSet/acute-myocardial-infarction", "system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "I21.4", "display": "Non-ST elevation (NSTEMI) myocardial infarction"}
+{"valueset_id": "http://example.org/fhir/ValueSet/acute-myocardial-infarction", "system": "http://snomed.info/sct", "code": "401303003", "display": "Acute ST segment elevation myocardial infarction"}
+{"valueset_id": "http://example.org/fhir/ValueSet/acute-myocardial-infarction", "system": "http://snomed.info/sct", "code": "401314000", "display": "Acute non-ST segment elevation myocardial infarction"}

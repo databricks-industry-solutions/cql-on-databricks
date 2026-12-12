@@ -112,10 +112,16 @@ final class Pipeline(config: Config) {
     // enclosing query's source alias (LANG-QUERY-SORT) — before the kernel verifier, so no residual
     // IdentifierRef reaches Lower.
     val identifiersResolved = IdentifierRefResolver.normalize(letInlined)
+    // Fuse a query whose source is a correlated filter query into one query (LANG-QUERY), after inlining so a
+    // fluent function's filter query (`Visit.diagnoses()`) is already in place under the caller's alias.
+    val fused = CorrelatedSourceFusion.normalize(identifiersResolved)
+    // Drop the choice cast on an argument bound to a choice-typed parameter where the body tests or casts it to a
+    // member (LANG-CHOICE), after inlining puts the argument in the body.
+    val choiceArgs = ChoiceArgumentCast.normalize(fused)
     val executor = new RuleExecutor(
       batches = Seq(Batch("Normalize", Strategy.FixedPoint(maxIterations = 50) /* no rewrite rules yet */)),
       onRuleFired = (batch, rule, iter) => firedRules += s"$batch/$rule@$iter")
-    executor.execute(identifiersResolved).asInstanceOf[Library]
+    executor.execute(choiceArgs).asInstanceOf[Library]
   }
 
   /** The root build Environment with the frozen config (ARCH-ENV, TECH-CONFIG). Context is

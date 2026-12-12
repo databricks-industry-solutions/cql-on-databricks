@@ -58,7 +58,9 @@ class Compiler:
         for define, rows in ROWS.items():
             obj = f"{prefix}__{define.replace(' ', '_')}"
             values = " UNION ALL ".join(f"SELECT '{s}' AS __subject_id, {v} AS __val" for s, v in rows)
-            statements.append(SqlStatement(obj, self.kind, f"CREATE TEMP VIEW `{obj}` AS {values}"))
+            # A temporary table barrier (DATA-MATERIALIZE-STORAGE) in the sqlite spelling the fake warehouse runs.
+            create = "CREATE TEMP TABLE" if self.kind == "temp_table" else "CREATE TEMP VIEW"
+            statements.append(SqlStatement(obj, self.kind, f"{create} `{obj}` AS {values}"))
             shapes.append(DefineShape(define, obj, "scalar"))
         return SqlCompileResult(statements, statements[-1].name, list(ROWS), shapes)
 
@@ -92,6 +94,9 @@ class Warehouse:
 
     def views(self):
         return [r[0] for r in self.db.execute("SELECT name FROM sqlite_temp_master WHERE type = 'view'")]
+
+    def tables(self):
+        return [r[0] for r in self.db.execute("SELECT name FROM sqlite_temp_master WHERE type = 'table'")]
 
 
 def inline(compiler=None, warehouse=None, results=None):
@@ -140,11 +145,21 @@ def test_a_failed_statement_drops_the_views_already_created():
     assert warehouse.views() == []
 
 
-def test_a_cache_table_barrier_is_refused_before_anything_runs():
+def test_temporary_table_barriers_run_and_are_dropped_when_the_run_closes():
+    """CLIENT-INLINE-WAREHOUSE, DATA-MATERIALIZE-STORAGE — a barrier is a temporary table, dropped with the run."""
     warehouse = Warehouse()
-    with pytest.raises(ValueError, match="views only"):
-        inline(Compiler(kind="cache_table"), warehouse)
-    assert warehouse.views() == []
+    with inline(Compiler(kind="temp_table"), warehouse):
+        assert len(warehouse.tables()) == len(ROWS)
+    assert warehouse.tables() == []
+    assert warehouse.statements[-1].startswith("DROP TABLE IF EXISTS `inline_")
+
+
+def test_a_table_barrier_is_refused_before_anything_runs():
+    """CLIENT-INLINE-WAREHOUSE — an inline run keeps nothing, so a barrier stored as a table is refused."""
+    warehouse = Warehouse()
+    with pytest.raises(ValueError, match="views and temporary tables only"):
+        inline(Compiler(kind="table"), warehouse)
+    assert warehouse.views() == [] and warehouse.tables() == []
 
 
 KEPT = TableRef(catalog="synthetic", schema="results", table="synthetic_base_aaaaaaaaaaaaaaaa_0badcafe")

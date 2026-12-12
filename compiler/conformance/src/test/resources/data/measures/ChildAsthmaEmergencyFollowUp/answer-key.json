@@ -1,0 +1,173 @@
+{
+  "measure": "ChildAsthmaEmergencyFollowUp",
+  "version": "1.0.0",
+  "measurementPeriod": "Interval[@2026-01-01T00:00:00.000, @2026-12-31T23:59:59.999]",
+  "populations": {
+    "Initial Population": "initial-population",
+    "Denominator": "denominator",
+    "Denominator Exclusions": "denominator-exclusion",
+    "Numerator": "numerator",
+    "Denominator Exceptions": "denominator-exception"
+  },
+  "supplemental": [
+    "Visit Outcomes",
+    "Stratum Age 5 To 11",
+    "Stratum Age 12 To 17",
+    "Stratum Medicaid"
+  ],
+  "about": "Written for this repository. For each example patient, the value of each population define (1 true or a non-empty list, 0 false, null or empty) over the measurement period, and why. These are the defines' own values: a patient can be in the numerator define and also excluded.",
+  "patients": {
+    "cae-01": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "Nine, asthma visit March 10, went home; fluticasone prescribed at the visit, office follow-up a week later."
+    },
+    "cae-02": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 0,
+      "why": "No controller prescribed or supplied."
+    },
+    "cae-03": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 0,
+      "why": "Follow-up 20 days after the visit: outside 14."
+    },
+    "cae-04": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "Fluticasone written February 1 for 90 days already covered the visit day; follow-up a week later."
+    },
+    "cae-05": {
+      "initial-population": 0,
+      "denominator": 0,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 0,
+      "why": "Admitted half an hour after the visit ended: did not go home."
+    },
+    "cae-06": {
+      "initial-population": 0,
+      "denominator": 0,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 0,
+      "why": "Four at the visit: under five."
+    },
+    "cae-07": {
+      "initial-population": 0,
+      "denominator": 0,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 0,
+      "why": "Eighteen at the visit: over 17."
+    },
+    "cae-08": {
+      "initial-population": 0,
+      "denominator": 0,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 0,
+      "why": "The visit was for an ankle sprain, not asthma."
+    },
+    "cae-09": {
+      "initial-population": 0,
+      "denominator": 0,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 0,
+      "why": "Visit on December 25: its 14-day follow-up window runs past the period."
+    },
+    "cae-10": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 1,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "Cystic fibrosis: excluded. Controller and follow-up done."
+    },
+    "cae-11": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 1,
+      "why": "Fluticasone not prescribed for a medical precaution: an exception."
+    },
+    "cae-12": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "Two asthma visits: the March one has a controller and follow-up, the June one has neither. The patient is in the numerator through March."
+    },
+    "cae-13": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "Fluticasone the morning after the visit, telehealth follow-up three days later."
+    },
+    "cae-14": {
+      "initial-population": 0,
+      "denominator": 0,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 0,
+      "why": "Transferred to another facility: did not go home."
+    },
+    "cae-15": {
+      "initial-population": 0,
+      "denominator": 0,
+      "denominator-exclusion": 0,
+      "numerator": 0,
+      "denominator-exception": 0,
+      "why": "The visit is not finished."
+    },
+    "cae-16": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "Turned five on the visit day; arrived at 8:00. Controller and follow-up done."
+    },
+    "cae-17": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 1,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "Hospice care in August: excluded."
+    },
+    "cae-18": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 0,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "Covered by Medicaid; controller and follow-up done."
+    },
+    "cae-19": {
+      "initial-population": 1,
+      "denominator": 1,
+      "denominator-exclusion": 1,
+      "numerator": 1,
+      "denominator-exception": 0,
+      "why": "Referred to hospice in September: excluded."
+    }
+  }
+}

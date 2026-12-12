@@ -1,0 +1,1 @@
+{"resourceType":"ServiceRequest","id":"erv-06-sr-1","meta":{"profile":["http://hl7.org/fhir/us/qicore/StructureDefinition/qicore-servicerequest"]},"status":"active","intent":"order","code":{"coding":[{"system":"http://snomed.info/sct","code":"390906007","display":"Follow-up encounter"}]},"subject":{"reference":"Patient/erv-06"},"authoredOn":"2026-04-01T13:00:00+00:00"}

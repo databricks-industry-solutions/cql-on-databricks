@@ -47,6 +47,36 @@ object ElmCodec {
     case _ => str(sp, "name").getOrElse("") // NamedTypeSpecifier (or a ChoiceTypeSpecifier → "")
   }
 
+  /** An ELM type specifier as the IR's [[TypeSpecifier]] (LANG-FUNCTION). Fails loudly on a kind it does not
+    * know, so an overload is never chosen on a type it cannot read. */
+  private def loadTypeSpecifier(sp: ujson.Value): TypeSpecifier = {
+    def sub(k: String): TypeSpecifier =
+      field(sp, k).map(loadTypeSpecifier).getOrElse(throw ElmLoadError(s"type specifier missing '$k': ${ujson.write(sp)}"))
+    str(sp, "type") match {
+      case Some("NamedTypeSpecifier") =>
+        TypeSpecifier.Named(str(sp, "name").getOrElse(throw ElmLoadError(s"NamedTypeSpecifier missing 'name'")))
+      case Some("ListTypeSpecifier")     => TypeSpecifier.ListOf(sub("elementType"))
+      case Some("IntervalTypeSpecifier") => TypeSpecifier.IntervalOf(sub("pointType"))
+      case Some("ChoiceTypeSpecifier")   => TypeSpecifier.ChoiceOf(arrField(sp, "choice").map(loadTypeSpecifier))
+      case Some("TupleTypeSpecifier") =>
+        TypeSpecifier.TupleOf(arrField(sp, "element").map(e =>
+          str(e, "name").getOrElse("") -> field(e, "elementType").map(loadTypeSpecifier).getOrElse(
+            throw ElmLoadError(s"tuple element missing 'elementType': ${ujson.write(e)}"))))
+      case other => throw ElmLoadError(s"type specifier '${other.getOrElse("?")}' is not modeled")
+    }
+  }
+
+  private def emitTypeSpecifier(t: TypeSpecifier): ujson.Value = t match {
+    case TypeSpecifier.Named(n)      => ujson.Obj("type" -> ujson.Str("NamedTypeSpecifier"), "name" -> ujson.Str(n))
+    case TypeSpecifier.ListOf(e)     => ujson.Obj("type" -> ujson.Str("ListTypeSpecifier"), "elementType" -> emitTypeSpecifier(e))
+    case TypeSpecifier.IntervalOf(p) => ujson.Obj("type" -> ujson.Str("IntervalTypeSpecifier"), "pointType" -> emitTypeSpecifier(p))
+    case TypeSpecifier.ChoiceOf(ms)  =>
+      ujson.Obj("type" -> ujson.Str("ChoiceTypeSpecifier"), "choice" -> ujson.Arr(ms.map(emitTypeSpecifier): _*))
+    case TypeSpecifier.TupleOf(es)   =>
+      ujson.Obj("type" -> ujson.Str("TupleTypeSpecifier"), "element" -> ujson.Arr(es.map { case (n, et) =>
+        ujson.Obj("name" -> ujson.Str(n), "elementType" -> emitTypeSpecifier(et)) }: _*))
+  }
+
   // ============================ LOAD =========================================
 
   /** Lift a full ELM JSON document (`{ "library": { ... } }`) into a `Library` IR. */
@@ -109,7 +139,7 @@ object ElmCodec {
           context = str(d, "context"),
           operands = arrField(d, "operand").map(o =>
             OperandDef(str(o, "name").getOrElse(""),
-              field(o, "operandTypeSpecifier").flatMap(s => str(s, "name")))),
+              field(o, "operandTypeSpecifier").map(loadTypeSpecifier))),
           body = field(d, "expression").map(loadExpr).getOrElse(NullExpr()),
           fluent = boolField(d, "fluent", default = false),
           external = boolField(d, "external", default = false))
@@ -235,20 +265,28 @@ object ElmCodec {
       case "In" =>
         val ops = arrField(v, "operand")
         if (ops.size != 2) throw ElmLoadError(s"binary 'In' expects 2 operands, got ${ops.size}")
-        val (l, r) = (loadExpr(ops.head), loadExpr(ops(1)))
-        str(v, "precision") match {
-          case None => In(l, r)
-          case Some(p) if field(ops(1), "resultTypeSpecifier").flatMap(t => str(t, "type")).contains("IntervalTypeSpecifier") =>
-            If(IsNull(l), NullExpr(), IncludedIn(IntervalExpr(Some(l), Some(l), lowClosed = true, highClosed = true), r, Some(p)))
-          case Some(p) =>
-            throw ElmLoadError(s"'In' with precision '$p' over a non-interval operand is not modeled")
-        }
+        loadIn(ops.head, ops(1), str(v, "precision"))
+      // LANG-INTERVAL: `Contains` is `In` with its operands reversed. HL7 CQL 1.5.3 Reference, Interval Operators,
+      // Contains: true if the point equals the interval's start or end, or lies between them, which is `In` for a
+      // point and an interval; List Operators, Contains is likewise `In` for an element and a list. `includes` with
+      // a point operand translates to `Contains`. An optional precision means what it means on `In`.
+      case "Contains" =>
+        val ops = arrField(v, "operand")
+        if (ops.size != 2) throw ElmLoadError(s"binary 'Contains' expects 2 operands, got ${ops.size}")
+        loadIn(ops(1), ops.head, str(v, "precision"))
 
       // CalculateAgeAt: two `operand`s (birthDate, asOf) plus a calendar `precision` NAME. LANG-INTERVAL.
       case "CalculateAgeAt" =>
         val ops = arrField(v, "operand")
         if (ops.size != 2) throw ElmLoadError(s"'CalculateAgeAt' expects 2 operands, got ${ops.size}")
         CalculateAgeAt(loadExpr(ops.head), loadExpr(ops(1)), str(v, "precision"))
+
+      // DurationBetween: two `operand`s plus the unit's `precision` NAME, which CQL requires. LANG-INTERVAL.
+      case "DurationBetween" =>
+        val ops = arrField(v, "operand")
+        if (ops.size != 2) throw ElmLoadError(s"'DurationBetween' expects 2 operands, got ${ops.size}")
+        DurationBetween(loadExpr(ops.head), loadExpr(ops(1)),
+          str(v, "precision").getOrElse(throw ElmLoadError("'DurationBetween' missing 'precision'")))
 
       // Message: returns its `source`; condition/code/severity/message are logging-only (dropped).
       case "Message" =>
@@ -305,6 +343,18 @@ object ElmCodec {
 
       case "List"     => ListExpr(arrField(v, "element").map(loadExpr))
       case "Coalesce" => Coalesce(arrField(v, "operand").map(loadExpr))
+      case "Concatenate" => Concatenate(arrField(v, "operand").map(loadExpr))
+      // `collapse X [per Q]` (LANG-INTERVAL): the list, the `per` operand, and the point type the ELM result type names.
+      case "Collapse" =>
+        val ops = arrField(v, "operand")
+        if (ops.size != 2) throw ElmLoadError(s"'Collapse' expects 2 operands, got ${ops.size}")
+        Collapse(loadExpr(ops.head), loadExpr(ops(1)),
+          field(v, "resultTypeSpecifier").flatMap(t => field(t, "elementType")).flatMap(t => field(t, "pointType"))
+            .flatMap(t => str(t, "name")))
+      // `flatten X` (LANG-LIST): the operand, and the element type its ELM result type names.
+      case "Flatten" =>
+        Flatten(field(v, "operand").map(loadExpr).getOrElse(throw ElmLoadError("Flatten missing 'operand'")),
+          field(v, "resultTypeSpecifier").flatMap(t => field(t, "elementType")).flatMap(t => str(t, "name")))
       case "Interval" =>
         val iv = IntervalExpr(
           low = field(v, "low").map(loadExpr),
@@ -339,10 +389,12 @@ object ElmCodec {
           // CQL `return` defaults to DISTINCT (ELM ReturnClause.distinct defaults true when omitted);
           // `return all` sets it false. (Verified by the property gate — a plain return dedups.)
           returnDistinct = ret.exists(r => boolField(r, "distinct", default = true)),
-          // sort `by` items: ByDirection (element), ByColumn (a `path` field), ByExpression (a key).
+          // sort `by` items: ByDirection (element), ByColumn (a `path` field), ByExpression (a key). A ByColumn on
+          // `$this` is the element itself (LANG-QUERY-SORT; CQL Author's Guide, Queries, Sorting), so it loads as a
+          // sort by the element.
           sort = field(v, "sort").map(s => arrField(s, "by").map(b =>
             SortItem(str(b, "direction").getOrElse("asc"),
-              field(b, "expression").map(loadExpr), str(b, "path")))).getOrElse(Nil),
+              field(b, "expression").map(loadExpr), str(b, "path").filterNot(_ == "$this")))).getOrElse(Nil),
           aggregate = field(v, "aggregate").map(a => AggregateClause(
             identifier = str(a, "identifier").getOrElse("$this"),
             starting = field(a, "starting").map(loadExpr).getOrElse(NullExpr()),
@@ -372,7 +424,7 @@ object ElmCodec {
 
       case "FunctionRef" =>
         FunctionRef(str(v, "name").getOrElse(""), str(v, "libraryName"),
-          arrField(v, "operand").map(loadExpr))
+          arrField(v, "operand").map(loadExpr), arrField(v, "signature").map(loadTypeSpecifier))
 
       case "As" =>
         val spec = field(v, "asTypeSpecifier")
@@ -470,7 +522,7 @@ object ElmCodec {
         val codes = field(v, "codes").getOrElse(ujson.Null)
         val srcs  = arrField(codes, "source")
         if (str(codes, "type").contains("Query") && srcs.size == 1 && field(codes, "where").isEmpty)
-          InValueSet(field(srcs.head, "expression").map(loadExpr).getOrElse(NullExpr()), vs)
+          InValueSet(field(srcs.head, "expression").map(loadExpr).getOrElse(NullExpr()), vs, anyOf = true)
         else UnknownExpr("AnyInValueSet", ujson.write(v))
 
       case "Retrieve" =>
@@ -481,6 +533,22 @@ object ElmCodec {
 
       // Not yet modeled — preserved verbatim, rejected loudly at Lower-time.
       case other => UnknownExpr(other, ujson.write(v))
+    }
+  }
+
+  /** `element in container`, from ELM `In(element, container)` or `Contains(container, element)`. With a
+    * precision over an interval, the point's unit interval included in it at that precision, a null point kept
+    * null (CQL spec, Interval Operators: In). A precision over a list is not modeled and fails loudly. */
+  private def loadIn(element: ujson.Value, container: ujson.Value, precision: Option[String]): Expr = {
+    val (l, r) = (loadExpr(element), loadExpr(container))
+    precision match {
+      case None => In(l, r)
+      // An interval container: typed by its ELM result type, or an `Interval` selector, which carries none.
+      case Some(p) if field(container, "resultTypeSpecifier").flatMap(t => str(t, "type")).contains("IntervalTypeSpecifier") ||
+          str(container, "type").contains("Interval") =>
+        If(IsNull(l), NullExpr(), IncludedIn(IntervalExpr(Some(l), Some(l), lowClosed = true, highClosed = true), r, Some(p)))
+      case Some(p) =>
+        throw ElmLoadError(s"'In' with precision '$p' over a non-interval operand is not modeled")
     }
   }
 
@@ -574,8 +642,7 @@ object ElmCodec {
 
   private def emitOperand(op: OperandDef): ujson.Value = {
     val o = scala.collection.mutable.LinkedHashMap[String, ujson.Value]("name" -> ujson.Str(op.name))
-    op.operandTypeName.foreach(t =>
-      o("operandTypeSpecifier") = ujson.Obj("type" -> ujson.Str("NamedTypeSpecifier"), "name" -> ujson.Str(t)))
+    op.operandType.foreach(t => o("operandTypeSpecifier") = emitTypeSpecifier(t))
     ujson.Obj.from(o)
   }
 
@@ -641,6 +708,10 @@ object ElmCodec {
       precision.foreach(p => o("precision") = ujson.Str(p))
       ujson.Obj.from(o)
 
+    case DurationBetween(left, right, precision) =>
+      ujson.Obj("type" -> ujson.Str("DurationBetween"), "precision" -> ujson.Str(precision),
+        "operand" -> ujson.Arr(emitExpr(left), emitExpr(right)))
+
     // Message carries its value in `source` (not `operand`); emit before the generic unary case.
     case Message(source) =>
       ujson.Obj("type" -> ujson.Str("Message"), "source" -> emitExpr(source))
@@ -651,6 +722,23 @@ object ElmCodec {
       ujson.Obj("type" -> ujson.Str("Split"),
         "stringToSplit" -> emitExpr(stringToSplit), "separator" -> emitExpr(separator))
 
+    // Collapse carries its point type as an ELM result type; emit before the generic binary case.
+    case Collapse(list, per, pointType) =>
+      val o = scala.collection.mutable.LinkedHashMap[String, ujson.Value](
+        "type" -> ujson.Str("Collapse"), "operand" -> ujson.Arr(emitExpr(list), emitExpr(per)))
+      pointType.foreach(n => o("resultTypeSpecifier") = ujson.Obj("type" -> ujson.Str("ListTypeSpecifier"),
+        "elementType" -> ujson.Obj("type" -> ujson.Str("IntervalTypeSpecifier"),
+          "pointType" -> ujson.Obj("type" -> ujson.Str("NamedTypeSpecifier"), "name" -> ujson.Str(n)))))
+      ujson.Obj.from(o)
+
+    // Flatten carries its element type as an ELM result type; emit before the generic unary case.
+    case Flatten(operand, elementType) =>
+      val o = scala.collection.mutable.LinkedHashMap[String, ujson.Value](
+        "type" -> ujson.Str("Flatten"), "operand" -> emitExpr(operand))
+      elementType.foreach(n => o("resultTypeSpecifier") = ujson.Obj("type" -> ujson.Str("ListTypeSpecifier"),
+        "elementType" -> ujson.Obj("type" -> ujson.Str("NamedTypeSpecifier"), "name" -> ujson.Str(n))))
+      ujson.Obj.from(o)
+
     case u: UnaryExpr  => ujson.Obj("type" -> ujson.Str(u.elmType), "operand" -> emitExpr(u.operand))
     case b: BinaryExpr =>
       ujson.Obj("type" -> ujson.Str(b.elmType),
@@ -660,6 +748,8 @@ object ElmCodec {
       ujson.Obj("type" -> ujson.Str("List"), "element" -> ujson.Arr(elements.map(emitExpr): _*))
     case Coalesce(operands) =>
       ujson.Obj("type" -> ujson.Str("Coalesce"), "operand" -> ujson.Arr(operands.map(emitExpr): _*))
+    case Concatenate(operands) =>
+      ujson.Obj("type" -> ujson.Str("Concatenate"), "operand" -> ujson.Arr(operands.map(emitExpr): _*))
     case Round(operand, precision) =>
       val o = scala.collection.mutable.LinkedHashMap[String, ujson.Value](
         "type" -> ujson.Str("Round"), "operand" -> emitExpr(operand))
@@ -667,11 +757,12 @@ object ElmCodec {
       ujson.Obj.from(o)
     case MinValue(valueType) => ujson.Obj("type" -> ujson.Str("MinValue"), "valueType" -> ujson.Str(valueType))
     case MaxValue(valueType) => ujson.Obj("type" -> ujson.Str("MaxValue"), "valueType" -> ujson.Str(valueType))
-    case FunctionRef(name, libraryName, operands) =>
+    case FunctionRef(name, libraryName, operands, signature) =>
       val o = scala.collection.mutable.LinkedHashMap[String, ujson.Value](
         "type" -> ujson.Str("FunctionRef"), "name" -> ujson.Str(name))
       libraryName.foreach(l => o("libraryName") = ujson.Str(l))
       o("operand") = ujson.Arr(operands.map(emitExpr): _*)
+      if (signature.nonEmpty) o("signature") = ujson.Arr(signature.map(emitTypeSpecifier): _*)
       ujson.Obj.from(o)
 
     case NullExpr()              => ujson.Obj("type" -> ujson.Str("Null"))
@@ -793,7 +884,11 @@ object ElmCodec {
       source.foreach(s => o("source") = emitExpr(s))
       ujson.Obj.from(o)
 
-    case InValueSet(code, valueset) =>
+    case InValueSet(codes, valueset, true) =>
+      ujson.Obj("type" -> ujson.Str("AnyInValueSet"), "valuesetExpression" -> emitExpr(valueset),
+        "codes" -> ujson.Obj("type" -> ujson.Str("Query"),
+          "source" -> ujson.Arr(ujson.Obj("alias" -> ujson.Str("$this"), "expression" -> emitExpr(codes)))))
+    case InValueSet(code, valueset, false) =>
       ujson.Obj("type" -> ujson.Str("InValueSet"), "code" -> emitExpr(code), "valueset" -> emitExpr(valueset))
 
     case Retrieve(dataType, templateId, codeProperty, codes, dateProperty, dateRange, datePointConverter, _) =>

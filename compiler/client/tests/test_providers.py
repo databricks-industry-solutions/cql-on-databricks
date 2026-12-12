@@ -131,6 +131,28 @@ class RemoteProviderTests(unittest.TestCase):
         self.assertEqual(sent["context"], "Patient")
         self.assertEqual(sent["boundaries"], ["ctx_Patient", "rel_B"])  # sorted, deterministic
 
+    def test_compile_sql_parses_each_shapes_value_read(self):
+        """LANG-DATETIME-OFFSET — each define shape carries the compiler's read of its value column."""
+        read = "CASE WHEN (length(__val) = 23) THEN concat(__val, date_format(current_timestamp(), 'xxx')) " \
+               "ELSE __val END"
+        body = {"statements": [], "target": "Start", "defines": ["Start"],
+                "shapes": [{"define": "Start", "object": "Start", "kind": "scalar", "valueColumn": "__val",
+                            "valueRead": read}]}
+        provider = RemoteProvider("http://127.0.0.1:9999", StaticBearer("tok"))
+        with mock.patch("requests.post", return_value=_resp(json_body=body)):
+            res = provider.compile_sql(CompileRequest(elm="{...}"))
+        self.assertEqual(res.shape("Start").value_read, read)
+
+    def test_a_shape_without_a_value_read_is_refused_from_an_older_app(self):
+        """LANG-DATETIME-OFFSET, BUILD-CLIENT-COMPAT — a compiler App that sends no valueRead is older than this
+        client, so its result is refused, naming the define and the upgrade."""
+        body = {"statements": [], "target": "Start", "defines": ["Start"],
+                "shapes": [{"define": "Start", "object": "Start", "kind": "scalar", "valueColumn": "__val"}]}
+        provider = RemoteProvider("http://127.0.0.1:9999", StaticBearer("tok"))
+        with mock.patch("requests.post", return_value=_resp(json_body=body)):
+            with self.assertRaisesRegex(CompileError, "'Start' has no valueRead.*Upgrade the compiler App"):
+                provider.compile_sql(CompileRequest(elm="{...}"))
+
     def test_describe_posts_and_parses(self):
         body = {
             "defines": ["A", "B"],
@@ -160,8 +182,8 @@ class RemoteProviderTests(unittest.TestCase):
             {"name": "test_1_0_0__diabeteslist", "target": "DiabetesList", "reads": [],
              "query": "WITH DiabetesList AS (SELECT * FROM retrieve_Condition) SELECT * FROM DiabetesList",
              "sqlFile": "-- Library: Test v1.0.0 | Define: DiabetesList\nCREATE OR REFRESH MATERIALIZED VIEW test_1_0_0__diabeteslist\nAS\nWITH DiabetesList AS (SELECT * FROM retrieve_Condition) SELECT * FROM DiabetesList",
-             "statements": [{"name": "DiabetesList", "kind": "cache_table",
-                             "sql": "CACHE TABLE DiabetesList AS SELECT * FROM retrieve_Condition"}]},
+             "statements": [{"name": "DiabetesList", "kind": "temp_table",
+                             "sql": "CREATE OR REPLACE TEMPORARY TABLE DiabetesList AS SELECT * FROM retrieve_Condition"}]},
             {"name": "test_1_0_0__denominator", "target": "Denominator", "reads": ["test_1_0_0__diabeteslist"],
              "query": "WITH Denominator AS (SELECT * FROM test_1_0_0__diabeteslist) SELECT * FROM Denominator",
              "sqlFile": "-- Library: Test v1.0.0 | Define: Denominator\nCREATE OR REFRESH MATERIALIZED VIEW test_1_0_0__denominator\nAS\nWITH Denominator AS (SELECT * FROM test_1_0_0__diabeteslist) SELECT * FROM Denominator",

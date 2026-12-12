@@ -421,6 +421,13 @@ final case class CalculateAgeAt(left: Expr, right: Expr, precision: Option[Strin
   val elmType = "CalculateAgeAt"; protected def rebuild(l: Expr, r: Expr) = CalculateAgeAt(l, r, precision)
 }
 
+/** ELM `DurationBetween(a, b)` at a calendar `precision` (`Year`…`Millisecond`, or `Week`) — `days between a and b`,
+  * and `duration in days of X` over its start and end (LANG-INTERVAL; CQL Reference, Date and Time Operators,
+  * Duration): the whole periods of the unit from `a` to `b`, negative when `a` is later, null when either is null. */
+final case class DurationBetween(left: Expr, right: Expr, precision: String) extends BinaryExpr {
+  val elmType = "DurationBetween"; protected def rebuild(l: Expr, r: Expr) = DurationBetween(l, r, precision)
+}
+
 final case class Exists(operand: Expr) extends UnaryExpr {
   val elmType = "Exists"; protected def rebuild(o: Expr) = Exists(o)
 }
@@ -501,6 +508,12 @@ final case class StartsWith(left: Expr, right: Expr) extends BinaryExpr {
 final case class EndsWith(left: Expr, right: Expr) extends BinaryExpr {
   val elmType = "EndsWith"; protected def rebuild(l: Expr, r: Expr) = EndsWith(l, r)
 }
+/** ELM `Concatenate` (LANG-STRING; CQL Reference, String Operators, Concatenate): the strings joined in order, null
+  * when any operand is null. `+` on strings translates to it directly; `&` translates to it over operands the
+  * translator wraps in `Coalesce(x, '')`, so a null operand reads as the empty string there. */
+final case class Concatenate(operands: Seq[Expr]) extends NaryExpr {
+  val elmType = "Concatenate"; protected def rebuild(os: Seq[Expr]) = Concatenate(os)
+}
 /** ELM `In` — list membership `element in list` (3VL: null element -> null). */
 final case class In(element: Expr, list: Expr) extends BinaryExpr {
   val elmType = "In"; def left = element; def right = list
@@ -512,6 +525,23 @@ final case class In(element: Expr, list: Expr) extends BinaryExpr {
   * the same rule. NOT equivalence — see `language-semantics.md` section 1.1. */
 final case class Distinct(operand: Expr) extends UnaryExpr {
   val elmType = "Distinct"; protected def rebuild(o: Expr) = Distinct(o)
+}
+
+/** ELM `Flatten` (LANG-LIST; CQL Reference, List Operators, Flatten): a list of lists becomes one list of their
+  * elements, in order; null when the argument is null. `elementType` is the element type name the ELM result type
+  * records (`resultTypeSpecifier`), which types an operand that carries none, such as an empty list literal or a
+  * null cast to a list. A non-`Expr` attribute, preserved across `rebuild`. */
+final case class Flatten(operand: Expr, elementType: Option[String] = None) extends UnaryExpr {
+  val elmType = "Flatten"; protected def rebuild(o: Expr) = Flatten(o, elementType)
+}
+
+/** ELM `Collapse(list, per)` (LANG-INTERVAL; CQL Reference, Interval Operators, Collapse): the intervals of the
+  * list that overlap or meet, merged, in order of their starts; null elements dropped; null for a null list. `per`
+  * is the quantity that decides "meets", a typed `Null` when the CQL gives none. `pointType` is the point type name
+  * the ELM result type records, which types an operand that carries none, such as an empty list literal. A
+  * non-`Expr` attribute, preserved across `rebuild`. */
+final case class Collapse(left: Expr, right: Expr, pointType: Option[String] = None) extends BinaryExpr {
+  val elmType = "Collapse"; protected def rebuild(l: Expr, r: Expr) = Collapse(l, r, pointType)
 }
 
 // List set operators (LANG-LIST): combine two lists, eliminating duplicates by equality.
@@ -630,10 +660,25 @@ final case class Query(
 // Functions (LANG-FUNCTION) — inlined in Normalize (Phase 1); modeled here.
 // ---------------------------------------------------------------------------
 
+/** An ELM type specifier (LANG-FUNCTION): the declared type of a function operand, and each entry of a call's
+  * `signature`. Two specifiers name the same type exactly when they are equal, which is how a call selects one of
+  * several overloads with the same name and arity. */
+sealed trait TypeSpecifier
+object TypeSpecifier {
+  final case class Named(name: String) extends TypeSpecifier
+  final case class ListOf(element: TypeSpecifier) extends TypeSpecifier
+  final case class IntervalOf(point: TypeSpecifier) extends TypeSpecifier
+  final case class ChoiceOf(members: Seq[TypeSpecifier]) extends TypeSpecifier
+  final case class TupleOf(elements: Seq[(String, TypeSpecifier)]) extends TypeSpecifier
+}
+
+/** ELM `FunctionRef`. `signature` is the operand types of the overload the translator resolved the call to, which
+  * the ELM carries when the function is overloaded (LANG-FUNCTION; CQL Author's Guide, Libraries, Functions: a
+  * call resolves to the overload whose operand types match its arguments). Empty when the ELM carries none. */
 final case class FunctionRef(name: String, libraryName: Option[String],
-                             operands: Seq[Expr]) extends NaryExpr {
+                             operands: Seq[Expr], signature: Seq[TypeSpecifier] = Nil) extends NaryExpr {
   val elmType = "FunctionRef"
-  protected def rebuild(os: Seq[Expr]) = FunctionRef(name, libraryName, os)
+  protected def rebuild(os: Seq[Expr]) = FunctionRef(name, libraryName, os, signature)
 }
 
 // ---------------------------------------------------------------------------
@@ -706,11 +751,14 @@ final case class Property(source: Option[Expr], scope: Option[String], path: Str
 // Terminology membership (LANG-TERMINOLOGY) — lowered to a broadcast semi-join later.
 // ---------------------------------------------------------------------------
 
-final case class InValueSet(code: Expr, valueset: Expr) extends Expr {
+/** ELM `InValueSet`, or `AnyInValueSet` when `anyOf` (LANG-TERMINOLOGY; CQL Reference, Terminology Operators, In
+  * (Codes)): `code` is in the value set; with `anyOf`, `code` is a LIST of concepts and the test is whether any of
+  * them is. The flag keeps what the ELM states, so a lowering never has to infer the list from a type. */
+final case class InValueSet(code: Expr, valueset: Expr, anyOf: Boolean = false) extends Expr {
   val elmType = "InValueSet"
   def children: Seq[IrNode] = Seq(code, valueset)
   def withNewChildren(n: Seq[IrNode]): IrNode =
-    InValueSet(Expr.coerce(n(0)), Expr.coerce(n(1)))
+    InValueSet(Expr.coerce(n(0)), Expr.coerce(n(1)), anyOf)
 }
 
 // ---------------------------------------------------------------------------
@@ -840,7 +888,8 @@ final case class ExpressionDef(name: String, context: Option[String], expression
     ExpressionDef(name, context, Expr.coerce(n(0)))
 }
 
-final case class OperandDef(name: String, operandTypeName: Option[String])
+/** A function operand and its declared type (LANG-FUNCTION). */
+final case class OperandDef(name: String, operandType: Option[TypeSpecifier])
 
 /** A user-defined function. CQL forbids recursion (LANG-FUNCTION); these are inlined
   * in Normalize, never a runtime call mechanism. */

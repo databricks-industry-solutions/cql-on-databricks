@@ -1,0 +1,145 @@
+{
+  "resourceType": "Measure",
+  "id": "EmergencyReturnWithin72Hours",
+  "url": "http://example.org/fhir/Measure/EmergencyReturnWithin72Hours",
+  "version": "1.0.0",
+  "name": "EmergencyReturnWithin72Hours",
+  "title": "Unplanned returns within 72 hours of an emergency department visit",
+  "status": "active",
+  "experimental": true,
+  "publisher": "CQL on Databricks examples",
+  "description": "Unplanned returns to the emergency department, or admissions, within 72 hours after an adult's emergency department visit that ended with the patient going home, per emergency department visit. An example measure, written for this repository; not a published measure.",
+  "rationale": "An unplanned return soon after an emergency department visit can mean the first visit missed something, or the patient went home without what they needed.",
+  "guidance": "The denominator counts index visits; the numerator counts the return encounters that follow them. Visits where a return visit was ordered, and visits by patients in hospice, are excluded. Returns for an injury are numerator exclusions.",
+  "library": [
+    "http://example.org/fhir/Library/EmergencyReturnWithin72Hours"
+  ],
+  "scoring": {
+    "coding": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/measure-scoring",
+        "code": "ratio"
+      }
+    ]
+  },
+  "type": [
+    {
+      "coding": [
+        {
+          "system": "http://terminology.hl7.org/CodeSystem/measure-type",
+          "code": "outcome"
+        }
+      ]
+    }
+  ],
+  "improvementNotation": {
+    "coding": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/measure-improvement-notation",
+        "code": "decrease"
+      }
+    ]
+  },
+  "group": [
+    {
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/us/cqfmeasures/StructureDefinition/cqfm-populationBasis",
+          "valueCode": "Encounter"
+        }
+      ],
+      "population": [
+        {
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "initial-population"
+              }
+            ]
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Initial Population"
+          }
+        },
+        {
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Denominator"
+          }
+        },
+        {
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "denominator-exclusion"
+              }
+            ]
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Denominator Exclusions"
+          }
+        },
+        {
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "numerator"
+              }
+            ]
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Numerator"
+          }
+        },
+        {
+          "code": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                "code": "numerator-exclusion"
+              }
+            ]
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Numerator Exclusions"
+          }
+        }
+      ],
+      "stratifier": [
+        {
+          "code": {
+            "text": "Age 18 to 64"
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Stratum Age 18 To 64"
+          }
+        },
+        {
+          "code": {
+            "text": "Age 65 and older"
+          },
+          "criteria": {
+            "language": "text/cql-identifier",
+            "expression": "Stratum Age 65 And Older"
+          }
+        }
+      ]
+    }
+  ]
+}

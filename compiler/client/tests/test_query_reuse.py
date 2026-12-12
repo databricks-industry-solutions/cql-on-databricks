@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 
 from cql_databricks.compiler import CqlClient
 from cql_databricks.compiler.providers import (CompileProvider, CompileRequest, DatasetRecipe, DurableIdentity,
-                                               LibraryGraph, PipelinePlan, SqlCompileResult, SqlStatement)
+                                               DefineShape, LibraryGraph, PipelinePlan, SqlCompileResult, SqlStatement)
 from cql_databricks.compiler.resolver_binder import ResolverBinder
 from cql_databricks.resolvers.data import SchemaDataResolver
 from cql_databricks.resolvers.interfaces import KeptResult, ResultResolver, TableRef
@@ -48,7 +48,8 @@ class _Provider(CompileProvider):
     def compile_sql(self, request: CompileRequest) -> SqlCompileResult:
         self.compiled.append(request)
         return SqlCompileResult(statements=[SqlStatement("Output", "view", "CREATE TEMP VIEW `Output` AS SELECT 10")],
-                                target="Output", defines=["Base", "Output"])
+                                target="Output", defines=["Base", "Output"],
+                                shapes=[DefineShape("Base", "Base", "scalar"), DefineShape("Output", "Output", "scalar")])
 
     def describe(self, request: CompileRequest) -> LibraryGraph:
         return LibraryGraph(defines=["Base", "Output"], dependencies={}, boundaries=[], materialized_defines=[],
