@@ -182,8 +182,9 @@ object SqlColumnLowering {
       ifc(col.isNull || coding.isNull, bool(false), Call("coalesce", Seq(pred, bool(false))))
     }
 
-    def toInt32OrNull(c: SqlExpr): SqlExpr =
-      ifc((c > int(Int.MaxValue)) || (c < int(Int.MinValue)), Null, c.cast("int"))
+    // CQL Reference, Arithmetic Operators, Floor, Ceiling, Truncate: an Integer, null when the result does not fit one
+    // (LANG-RUNTIME-COND). `try_cast` reads its operand once, so a large operand is not copied into the SQL again.
+    def toInt32OrNull(c: SqlExpr): SqlExpr = TryCast(c, "INT")
     def step(o: Expr, minus: Boolean): SqlExpr = {
       val d = if (minus) -1 else 1
       // EXEC-SQL-DECIMAL-STEP: the ±1e-8 CQL decimal step lives in the 8th decimal place. Decimal
@@ -335,7 +336,7 @@ object SqlColumnLowering {
     // `during` in a denominator exclusion). A finite col substrs to day; a const string truncates; an open (inf) bound is
     // untouched. Truncating never flips a DECIDED (prefix-differing) compare — only resolves the tie.
     def truncBnd(b: Bnd, rank: Int): Bnd =
-      Bnd(if (b.col == Null) b.col else fhirTemporal(b.col, rank),
+      Bnd(if (b.col == Null) b.col else fhirTemporal(b.col, rank, hoist),
           b.const.map(_.take(lenOfRank(rank))), b.inf)
     def truncBndDay(b: Bnd): Bnd = truncBnd(b, DateTimePrecision.Day.rank)
     // LANG-INTERVAL-PRECISION: an Allen relation may NAME the precision it compares at (`X during day of
@@ -471,7 +472,7 @@ object SqlColumnLowering {
     }
 
     def dateArith(a: Expr, b: Expr, minus: Boolean): SqlExpr = {
-      val s = a match { case _: Property => fhirTemporal(go(a), DateTimePrecision.Day.rank); case _ => go(a) }
+      val s = a match { case _: Property => fhirTemporal(go(a), DateTimePrecision.Day.rank, hoist); case _ => go(a) }
       // The calendar unit is a RUNTIME value whenever the Quantity comes from DATA rather than a literal:
       // a FHIR `Age`/`Range` bound carries its UCUM code in `code`/`unit` (a helper's age arms —
       // `Patient.birthDate + (choice as Quantity)`), so the TYPE has no static unit. Baking the
@@ -983,7 +984,8 @@ object SqlColumnLowering {
       case Abs(o)         => Call("abs", Seq(go(o)))
       case Floor(o)       => toInt32OrNull(Call("floor", Seq(go(o))))
       case Ceiling(o)     => toInt32OrNull(Call("ceil", Seq(go(o))))
-      case Truncate(o)    => val x = go(o); toInt32OrNull(ifc(x < int(0), Call("ceil", Seq(x)), Call("floor", Seq(x))))
+      // A decimal cast to an integer truncates toward zero, which is Truncate: one read of the operand.
+      case Truncate(o)    => toInt32OrNull(go(o))
       case Round(o, prec) =>
         val scale = prec match {
           case None                      => 0
@@ -1053,7 +1055,9 @@ object SqlColumnLowering {
       case As(o, asType, _, _) if isChoice(o) =>
         val target = CqlType.parse(asType)
         if (choiceMembers(o).map(choiceTag).contains(choiceTag(target))) {
-          val c = go(o)
+          // ARCH-SQL-CSE: a choice is tested and cast at every use (`toInterval`'s `is`/`as` per member), so it is
+          // built once.
+          val c = hoist(go(o))
           ifc(c.getField("__choice") === str(choiceTag(target)), c.getField(choiceSlot(target)), Null)
         } else Null
       // `as Quantity` on an operand that is ALREADY a quantity-family struct (a resolved value[x] slot, a
@@ -1069,7 +1073,7 @@ object SqlColumnLowering {
         Cast(Null, primitiveSparkType(CqlType.parse(asType)).get)
       case As(o, asType, _, _) => castScalar(go(o), asType)
       case Is(o, isType) if isChoice(o) =>
-        Call("coalesce", Seq(go(o).getField("__choice") === str(choiceTag(CqlType.parse(isType))), bool(false)))
+        Call("coalesce", Seq(hoist(go(o)).getField("__choice") === str(choiceTag(CqlType.parse(isType))), bool(false)))
       case Is(o, isType) => bool(choiceTag(typeOf(o)) == choiceTag(CqlType.parse(isType)))
 
       // --- EXEC-OPAQUE-UDF: an opaque het-union-nav catalog call the rewrite tagged with the reserved
@@ -1091,8 +1095,8 @@ object SqlColumnLowering {
       // the FHIR-primitive `.value` unwrap that `navigate` applies (which returns the whole struct).
       case Property(Some(src), _, "value") if isQuantityLikeType(typeOf(src)) => go(src).getField("value")
       case Property(Some(src), _, path)  => navigate(go(src), path.split("\\.").toList)
-      case FunctionRef("ToDateTime", Some("FHIRHelpers"), Seq(arg), _) => fhirTemporal(go(arg), DateTimePrecision.Millisecond.rank)
-      case FunctionRef("ToDate", Some("FHIRHelpers"), Seq(arg), _)     => fhirTemporal(go(arg), DateTimePrecision.Day.rank)
+      case FunctionRef("ToDateTime", Some("FHIRHelpers"), Seq(arg), _) => fhirTemporal(go(arg), DateTimePrecision.Millisecond.rank, hoist)
+      case FunctionRef("ToDate", Some("FHIRHelpers"), Seq(arg), _)     => fhirTemporal(go(arg), DateTimePrecision.Day.rank, hoist)
       // FHIRHelpers.ToInterval: a null Period is a null interval (`if period is null then null`), so a resource with
       // no period compares to null, not as an interval unbounded at both ends (LANG-INTERVAL).
       case FunctionRef("ToInterval", Some("FHIRHelpers"), Seq(arg), _) =>
@@ -1102,8 +1106,8 @@ object SqlColumnLowering {
         val iv =
           if (temporalUdf) Call(SqlNames.ToInterval, Seq(period.getField("start"), period.getField("end")))
           else Struct(Seq(
-            "low"  -> fhirTemporal(period.getField("start"), DateTimePrecision.Millisecond.rank),
-            "high" -> fhirTemporal(period.getField("end"), DateTimePrecision.Millisecond.rank)))
+            "low"  -> fhirTemporal(period.getField("start"), DateTimePrecision.Millisecond.rank, hoist),
+            "high" -> fhirTemporal(period.getField("end"), DateTimePrecision.Millisecond.rank, hoist)))
         ifc(period.isNull, Null, iv)
       // FHIRHelpers.ToQuantity: a null FHIR Quantity is a null System.Quantity, not a quantity whose value is
       // null — so `(O.value as Quantity) is not null` is false when the slot is absent (LANG-QUANTITY).
@@ -1177,7 +1181,7 @@ object SqlColumnLowering {
         val (il0, ih0) = ivOperand(iv)
         val pcc = constTemporal(point)
         val dayPoint = dm && pcc.isEmpty && point.isInstanceOf[Property]
-        val pcRaw = if (dayPoint) fhirTemporal(go(point), DateTimePrecision.Day.rank) else go(point)
+        val pcRaw = if (dayPoint) fhirTemporal(go(point), DateTimePrecision.Day.rank, hoist) else go(point)
         val pc = if (dm && pcc.isEmpty) hoist(pcRaw) else pcRaw
         // Point truncated to day -> truncate the bounds to day too, so the compare is at ONE precision.
         val (il, ih) = if (dayPoint) (truncBndDay(il0), truncBndDay(ih0)) else (il0, ih0)
@@ -1222,7 +1226,8 @@ object SqlColumnLowering {
       case TupleExpr(elems) => Struct(elems.map(el => el.name -> go(el.value)))
 
       // Array-encoded query -> HOF SqlExpr (the Relation encoding is lowered at the frame level).
-      case q: Query => SqlQueryLowering.array(q, resolveRef, resolveAlias, typeOf, temporalUdf)
+      // ARCH-SQL-CSE: the query's operands of the enclosing rows go to this lowering's hoister.
+      case q: Query => SqlQueryLowering.array(q, resolveRef, resolveAlias, typeOf, temporalUdf, hoist)
 
       // --- Intervals (LANG-INTERVAL). ---
       case iv: IntervalExpr => intervalStruct(iv, go, typeOf, hoist, hoistT, temporalUdf)
@@ -1277,7 +1282,7 @@ object SqlColumnLowering {
         if (!prec.contains("Year"))
           throw UnsupportedNode("CalculateAgeAt", s"precision '${prec.getOrElse("?")}' not yet lowered (only Year)")
         def asTemporal(e0: Expr): SqlExpr = e0 match {
-          case _: Property => fhirTemporal(go(e0), DateTimePrecision.Day.rank)
+          case _: Property => fhirTemporal(go(e0), DateTimePrecision.Day.rank, hoist)
           case _           => go(e0)
         }
         // EMIT-SQL-TEMPORAL-UDF-OPAQUE (opaque): one call folds the tsOf/year/month/day age tower.
@@ -1580,11 +1585,13 @@ object SqlColumnLowering {
     * of the offset of a value with no milliseconds (`2026-03-10T23:00:00+00:`). The engine compares date-times as
     * offset-less local values (compiler/docs/known-limitations.md, returned date-time offset). The same rule as
     * `CqlOps.fhirMs` (EXEC-SELFDIFF). */
-  private def fhirTemporal(s: SqlExpr, nominalRank: Int): SqlExpr = {
+  private def fhirTemporal(s: SqlExpr, nominalRank: Int, hoist: Hoister): SqlExpr = {
+    // ARCH-SQL-CSE, EMIT-SQL-LAMBDA-CSE: the read of one FHIR value is bound once, so each use of it reads a column
+    // or a carrier field instead of rebuilding the pattern match.
     def ms = {
       val p = Call("regexp_extract", Seq(s, str(FhirDateTimePrefix), int(0)))
       val len = Call("length", Seq(p))
-      Call("rpad", Seq(p, ifc(len > int(19), int(23), len), str("0")))
+      hoist(Call("rpad", Seq(p, ifc(len > int(19), int(23), len), str("0"))))
     }
     if (nominalRank <= DateTimePrecision.Day.rank) Call("substr", Seq(s, int(1), int(lenOfRank(nominalRank))))
     else if (nominalRank >= DateTimePrecision.Millisecond.rank) ms

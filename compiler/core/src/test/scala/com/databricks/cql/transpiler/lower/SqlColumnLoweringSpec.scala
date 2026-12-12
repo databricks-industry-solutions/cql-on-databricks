@@ -175,6 +175,36 @@ class SqlColumnLoweringSpec extends AnyFunSuite {
     assert(out == "transform(filter(array(1, 2, 3), X_1 -> (X_1 > 1)), X_2 -> (X_2 * 10))")
   }
 
+  test("EMIT-SQL-LAMBDA-CSE: an interval built from the element and read twice in a lambda is built once there") {
+    // ({1,2,3}) X where Interval[X, X + 1] overlaps Interval[2, 3] and Interval[X, X + 1] overlaps Interval[0, 2]
+    val listSrc = ListExpr(Seq(lit("Integer", "1"), lit("Integer", "2"), lit("Integer", "3")))
+    val own = IntervalExpr(Some(AliasRef("X")), Some(Add(AliasRef("X"), lit("Integer", "1"))), true, true)
+    def iv(a: String, b: String) = IntervalExpr(Some(lit("Integer", a)), Some(lit("Integer", b)), true, true)
+    val q = Query(
+      sources = Seq(QuerySource("X", listSrc)),
+      where = Some(And(Overlaps(own, iv("2", "3")), Overlaps(own, iv("0", "2")))),
+      returnExpr = None, returnDistinct = false, sort = Nil, aggregate = None, relationships = Nil)
+    val out = sql(q, {
+      case `listSrc`        => ListType(IntegerType)
+      case _: IntervalExpr  => IntervalType(IntegerType)
+      case _                => IntegerType
+    })
+    // The element's interval is built once, as a carrier field, and both comparisons read that field. A later field
+    // reads an earlier one (`X_1 + 1` is bound first).
+    assert(out.startsWith("transform(filter(array(1, 2, 3), X_1 -> element_at(transform(transform(array("), out)
+    assert("named_struct\\('low', X_1".r.findAllMatchIn(out).size == 1, out)
+    assert(out.contains("'__c1', named_struct('low', X_1, 'high', __cse0.__c0)"), out)
+    assert("__cse0\\.__c1\\.low".r.findAllMatchIn(out).size >= 2, out)
+  }
+
+  test("EMIT-SQL-LAMBDA-CSE: a lambda body that binds nothing is unchanged") {
+    val listSrc = ListExpr(Seq(lit("Integer", "1")))
+    val q = Query(sources = Seq(QuerySource("X", listSrc)), where = Some(Greater(AliasRef("X"), lit("Integer", "0"))),
+      returnExpr = None, returnDistinct = false, sort = Nil, aggregate = None, relationships = Nil)
+    val out = sql(q, { case `listSrc` => ListType(IntegerType); case _ => IntegerType })
+    assert(!out.contains("__cse"), out)
+  }
+
   test("`return distinct` dedupes on EQUALITY, matching the standalone operator (LANG-EQUIV)") {
     val listSrc = ListExpr(Seq(lit("String", "Condition"), lit("String", "condition")))
     val q = Query(

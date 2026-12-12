@@ -134,6 +134,7 @@ object SqlRender {
       val el = orElse.map(e0 => s" ELSE ${expr(e0)}").getOrElse("")
       s"CASE $ws$el END"
     case SqlExpr.Cast(x, ty)       => s"CAST(${expr(x)} AS $ty)"
+    case SqlExpr.TryCast(x, ty)    => s"try_cast(${expr(x)} AS $ty)"
     case SqlExpr.Lambda(ps, body)  =>
       val hd = if (ps.size == 1) ps.head else ps.mkString("(", ", ", ")")
       s"$hd -> ${expr(body)}"
@@ -185,6 +186,7 @@ object SqlRender {
     case SqlExpr.Postfix(x, op)    => sizeOf(x) + op.length + 2L
     case SqlExpr.Case(ws, orElse)  => ws.map { case (c, v) => sizeOf(c) + sizeOf(v) + 12L }.sum + orElse.map(sizeOf).getOrElse(0L) + 10L
     case SqlExpr.Cast(x, ty)       => sizeOf(x) + ty.length + 10L
+    case SqlExpr.TryCast(x, ty)    => sizeOf(x) + ty.length + 14L
     case SqlExpr.Lambda(ps, body)  => ps.map(_.length + 2L).sum + sizeOf(body) + 6L
     case SqlExpr.Struct(fields)    => fields.map { case (n, v) => n.length + sizeOf(v) + 16L }.sum + 14L
     case SqlExpr.Over(fn, p, o)    => sizeOf(fn) + p.map(sizeOf).sum + o.map(k => sizeOf(k.expr) + 8L).sum + 20L

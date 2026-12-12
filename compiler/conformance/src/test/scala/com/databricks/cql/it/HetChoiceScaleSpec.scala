@@ -103,6 +103,7 @@ final class HetChoiceScaleSpec extends AnyFunSuite {
     case SqlExpr.Postfix(x, _)    => Seq(x)
     case SqlExpr.Case(ws, oe)     => ws.flatMap { case (c, v) => Seq(c, v) } ++ oe.toSeq
     case SqlExpr.Cast(x, _)       => Seq(x)
+    case SqlExpr.TryCast(x, _)    => Seq(x)
     case SqlExpr.Lambda(_, b)     => Seq(b)
     case SqlExpr.Struct(fs)       => fs.map(_._2)
     case SqlExpr.Over(fn, p, o)   => (fn +: p) ++ o.map(_.expr)

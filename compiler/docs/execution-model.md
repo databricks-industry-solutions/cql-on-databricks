@@ -104,6 +104,11 @@ needs the unit at compile time, which is a known gap.
   subject of each define or retrieve it reads, joined onto the outer rows, as higher-order functions whose
   lambdas read the outer alias. A query nested in it is a nested lambda. A single-source `exists` in a
   `where` stays a semi-join.
+- `EMIT-SQL-LAMBDA-CSE`: Spark does not eliminate common subexpressions inside a lambda. So an interval or
+  temporal operand that reads a lambda's own variable is built once at that lambda, as a field of a one-element
+  carrier array, and every use reads the field. An operand that reads only an enclosing lambda's variable is built
+  at that lambda, and one that reads none at the enclosing row. A column or field read is never bound.
+  `EmergencyTimeToGlucose`'s `Visit Observations` went from 382 KB of SQL to 21 KB.
 
 ## Known trade-offs
 

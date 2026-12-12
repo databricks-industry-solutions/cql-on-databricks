@@ -24,13 +24,29 @@ object SqlQueryLowering {
 
   private def hof(fn: String, args: SqlExpr*): SqlExpr = Call(fn, args)
 
+  /** EMIT-SQL-LAMBDA-CSE: numbers the carrier variables of one outermost array query and every query nested in it.
+    * A query's own `fresh` counter restarts in a nested query, so a carrier named by it could shadow an enclosing
+    * carrier of the same name. One counter per outermost query keeps the names unique and the SQL deterministic. */
+  private val carrierNames = new scala.util.DynamicVariable[Option[java.util.concurrent.atomic.AtomicInteger]](None)
+
   /** The `Array` realization: source(s) → `where` → (`aggregate` | `return [distinct]`) → `sort`, over
     * Spark higher-order functions. Mirrors `QueryLowering.array`. */
   def array(q0: Query,
             resolveRef: SqlColumnLowering.RefResolver,
             resolveAlias: SqlColumnLowering.RefResolver,
             typeOf: Expr => CqlType,
-            temporalUdf: Boolean = false): SqlExpr = {
+            temporalUdf: Boolean = false,
+            outerHoist: SqlColumnLowering.Hoister = SqlColumnLowering.noHoist): SqlExpr =
+    if (carrierNames.value.isDefined) arrayIn(q0, resolveRef, resolveAlias, typeOf, temporalUdf, outerHoist)
+    else carrierNames.withValue(Some(new java.util.concurrent.atomic.AtomicInteger(0)))(
+      arrayIn(q0, resolveRef, resolveAlias, typeOf, temporalUdf, outerHoist))
+
+  private def arrayIn(q0: Query,
+                      resolveRef: SqlColumnLowering.RefResolver,
+                      resolveAlias: SqlColumnLowering.RefResolver,
+                      typeOf: Expr => CqlType,
+                      temporalUdf: Boolean,
+                      outerHoist: SqlColumnLowering.Hoister): SqlExpr = {
     if (q0.relationships.nonEmpty)
       throw UnsupportedNode("Query", "with/without over Array-encoded lists is not realized (FHIR retrieve relationships only)")
     // Resolve FHIR value[x] navigations (As/Is/ToValue/ToQuantity/subfield on a `[x]` element) against
@@ -59,7 +75,54 @@ object SqlQueryLowering {
     // PARAMETER `$this_1 -> …`, which Spark cannot parse (a `$` is not a valid unquoted identifier and a
     // lambda param cannot be backtick-quoted) — so strip everything but word chars.
     var counter = 0
-    def fresh(base: String): String = { counter += 1; s"${base.replaceAll("[^A-Za-z0-9_]", "_")}_$counter" }
+    // Every lambda variable this query binds, so a hoist can tell an expression of the element from one of the
+    // enclosing rows (below). The sort comparator's fixed `__sl`/`__sr` count too.
+    val lambdaVars = scala.collection.mutable.Set("__sl", "__sr")
+    def fresh(base: String): String = {
+      counter += 1; val v = s"${base.replaceAll("[^A-Za-z0-9_]", "_")}_$counter"; lambdaVars += v; v
+    }
+
+    // ARCH-SQL-CSE: a duplication-prone operand (an interval or temporal build) that reads none of this query's lambda
+    // variables is a value of the ENCLOSING rows (`ToInterval(Visit.period)` inside a query correlated with `Visit`),
+    // so it goes to the enclosing hoister and is computed once per row as one column, instead of being rebuilt inside
+    // every lambda that reads it. One that reads a lambda variable stays inline.
+    val hoistOut: SqlColumnLowering.Hoister = e => if (readsAny(e, lambdaVars)) e else outerHoist(e)
+
+    // EMIT-SQL-LAMBDA-CSE (ARCH-SQL-CSE): a duplication-prone operand that reads a lambda's own variables is bound
+    // ONCE at that lambda instead of being rebuilt at every use in its body. Spark does not eliminate common
+    // subexpressions inside a lambda, so a fluent function read N times there (`Glucose.resultTime()`, a choice
+    // `effective` read through `toInterval` and `latest`) otherwise expands N copies. `carried` gives the body a
+    // hoister that binds each such operand once, by structure, as a field of a one-element carrier array, the
+    // `let` carrier's shape (EMIT-SQL-LET-CARRIER): `element_at(transform(<carrier>, p -> <body>), 1)`. A later
+    // operand may read an earlier one, so the carrier grows by one `transform` per operand, carrying the earlier
+    // fields forward. An operand that reads none of the lambda's variables goes to `parent`, the enclosing lambda's
+    // hoister or [[hoistOut]], so it is bound where its variables are. No operand leaves the body unchanged.
+    def carried(vars: Set[String], parent: SqlColumnLowering.Hoister)
+               (build: SqlColumnLowering.Hoister => SqlExpr): SqlExpr = {
+      // The carrier's variable is named on the first bind, so a body that binds nothing keeps its lambda names.
+      var carrierVar = Option.empty[String]
+      val cols   = scala.collection.mutable.ArrayBuffer.empty[(String, SqlExpr)]
+      val byExpr = scala.collection.mutable.HashMap.empty[SqlExpr, SqlExpr]
+      val h: SqlColumnLowering.Hoister = e =>
+        if (!readsAny(e, vars ++ carrierVar)) parent(e)
+        else if (isPath(e)) e
+        else byExpr.getOrElseUpdate(e, {
+          val p = carrierVar.getOrElse {
+            val v = s"__cse${carrierNames.value.get.getAndIncrement()}"; lambdaVars += v; carrierVar = Some(v); v
+          }
+          val n = s"__c${cols.size}"; cols += (n -> e); Field(Col(p), n)
+        })
+      val body = build(h)
+      if (cols.isEmpty) body
+      else {
+        val p = carrierVar.get
+        val carrier = cols.indices.tail.foldLeft(Call("array", Seq(Struct(Seq(cols.head)))): SqlExpr) { (arr, i) =>
+          val prior = cols.take(i).toSeq.map { case (n, _) => n -> (Field(Col(p), n): SqlExpr) }
+          hof("transform", arr, Lambda(Seq(p), Struct(prior :+ cols(i))))
+        }
+        Call("element_at", Seq(hof("transform", carrier, Lambda(Seq(p), body)), int(1)))
+      }
+    }
 
     // SCOPE-AWARE typing for the body (LANG-CHOICE-MODEL / LANG-QUERY-LET): the body references this
     // query's source aliases + `let`s (a medication-request period helper has ~15 interdependent lets), and the
@@ -72,16 +135,17 @@ object SqlQueryLowering {
     // Force temporalUdf = false: query bodies lower inside higher-order function lambdas
     // (transform/filter/aggregate), and Databricks forbids external catalog UDFs inside lambda
     // expressions. The native inline form (named_struct) works everywhere.
-    def lowerWith(body: Expr, binds: Map[String, SqlExpr]): SqlExpr =
+    def lowerWith(body: Expr, binds: Map[String, SqlExpr], h: SqlColumnLowering.Hoister = hoistOut): SqlExpr =
       SqlColumnLowering.lower(body, resolveRef, alias => binds.getOrElse(alias, resolveAlias(alias)), stypeOf,
-        temporalUdf = false)
-    def srcOf(s: QuerySource, binds: Map[String, SqlExpr]): SqlExpr =
+        hoist = h, hoistT = h, temporalUdf = false)
+    def srcOf(s: QuerySource, binds: Map[String, SqlExpr], h: SqlColumnLowering.Hoister = hoistOut): SqlExpr =
       SqlColumnLowering.lower(s.expr, resolveRef, alias => binds.getOrElse(alias, resolveAlias(alias)), typeOf,
-        temporalUdf = temporalUdf)
+        hoist = h, hoistT = h, temporalUdf = temporalUdf)
 
-    def projectElem(binds: Map[String, SqlExpr], aliases: Seq[String], ret: Option[Expr]): SqlExpr =
+    def projectElem(binds: Map[String, SqlExpr], aliases: Seq[String], ret: Option[Expr],
+                    h: SqlColumnLowering.Hoister = hoistOut): SqlExpr =
       ret match {
-        case Some(r)                   => lowerWith(r, binds)
+        case Some(r)                   => lowerWith(r, binds, h)
         case None if aliases.size == 1 => binds(aliases.head)
         case None                      => Struct(aliases.map(a => a -> binds(a)))
       }
@@ -91,8 +155,8 @@ object SqlQueryLowering {
     // later let / `where` / `return` / `sort` resolves it (via QueryLetRef -> resolveAlias). Applied at
     // the innermost source scope (all aliases bound). Inlined as a sub-expression — a let referenced N
     // times expands N copies (correct; SqlHoist/CSE dedups downstream).
-    def withLets(binds: Map[String, SqlExpr]): Map[String, SqlExpr] =
-      q.lets.foldLeft(binds) { (b, l) => b + (l.identifier -> lowerWith(l.expr, b)) }
+    def withLets(binds: Map[String, SqlExpr], h: SqlColumnLowering.Hoister = hoistOut): Map[String, SqlExpr] =
+      q.lets.foldLeft(binds) { (b, l) => b + (l.identifier -> lowerWith(l.expr, b, h)) }
 
     // EMIT-SQL-LET-CARRIER (ARCH-SQL-CSE / LANG-QUERY-LET) — bind `let`s ONCE instead of inlining each let's expression TREE at
     // every downstream use. `withLets` above substitutes a let's whole lowered subtree wherever the let is
@@ -144,18 +208,24 @@ object SqlQueryLowering {
 
     // The Cartesian product as one array of result elements — outer sources flatten(transform(...)),
     // the innermost filters by `where` then transforms to the result shape.
-    def combine(sources: List[QuerySource], binds: Map[String, SqlExpr], aliases: Seq[String]): SqlExpr =
+    // Each lambda's body lowers with its own [[carried]] hoister, `h` being the enclosing one.
+    def combine(sources: List[QuerySource], binds: Map[String, SqlExpr], aliases: Seq[String],
+                h: SqlColumnLowering.Hoister): SqlExpr =
       sources match {
         case s :: Nil =>
-          val src = srcOf(s, binds)
+          val src = srcOf(s, binds, h)
           val filtered = q.where.fold(src) { p =>
-            val v = fresh(s.alias); hof("filter", src, Lambda(Seq(v), lowerWith(p, withLets(binds + (s.alias -> Col(v))))))
+            val v = fresh(s.alias)
+            hof("filter", src, Lambda(Seq(v), carried(Set(v), h) { hv =>
+              lowerWith(p, withLets(binds + (s.alias -> Col(v)), hv), hv) }))
           }
           val v = fresh(s.alias)
-          hof("transform", filtered, Lambda(Seq(v), projectElem(withLets(binds + (s.alias -> Col(v))), aliases, q.returnExpr)))
+          hof("transform", filtered, Lambda(Seq(v), carried(Set(v), h) { hv =>
+            projectElem(withLets(binds + (s.alias -> Col(v)), hv), aliases, q.returnExpr, hv) }))
         case s :: rest =>
           val v = fresh(s.alias)
-          hof("flatten", hof("transform", srcOf(s, binds), Lambda(Seq(v), combine(rest, binds + (s.alias -> Col(v)), aliases))))
+          hof("flatten", hof("transform", srcOf(s, binds, h), Lambda(Seq(v), carried(Set(v), h) { hv =>
+            combine(rest, binds + (s.alias -> Col(v)), aliases, hv) })))
         case Nil => throw UnsupportedNode("Query", "a query must have at least one source")
       }
 
@@ -166,13 +236,16 @@ object SqlQueryLowering {
         val s = q.sources.head
         val src = srcOf(s, Map.empty)
         val filtered = q.where.fold(src) { p =>
-          val v = fresh(s.alias); hof("filter", src, Lambda(Seq(v), lowerWith(p, withLets(Map(s.alias -> Col(v))))))
+          val v = fresh(s.alias)
+          hof("filter", src, Lambda(Seq(v), carried(Set(v), hoistOut) { hv =>
+            lowerWith(p, withLets(Map(s.alias -> Col(v)), hv), hv) }))
         }
         val init = SqlColumnLowering.lower(a.starting, resolveRef, resolveAlias, typeOf, temporalUdf = temporalUdf)
         val acc = fresh(a.identifier); val x = fresh(s.alias)
         val fix = foldType(a.starting, typeOf)
         hof("aggregate", filtered, fix(init),
-          Lambda(Seq(acc, x), fix(lowerWith(a.body, withLets(Map(a.identifier -> Col(acc), s.alias -> Col(x)))))))
+          Lambda(Seq(acc, x), fix(carried(Set(acc, x), hoistOut) { hv =>
+            lowerWith(a.body, withLets(Map(a.identifier -> Col(acc), s.alias -> Col(x)), hv), hv) })))
       case None =>
         q.sources match {
           case Seq(s) if oneValueSource(s, stypeOf) =>
@@ -195,17 +268,57 @@ object SqlQueryLowering {
             }
           case _ =>
             val aliases = q.sources.map(_.alias)
-            val product = combine(q.sources.toList, Map.empty, aliases)
+            val product = combine(q.sources.toList, Map.empty, aliases, hoistOut)
             val distinct = if (q.returnDistinct) hof("array_distinct", product) else product
             // A sort key reads the (returned) element: one source alias names it, several name its tuple fields
             // (as `sortKeyExpr` reads it on the relation path).
-            sorted(distinct, q.sort, (item, elem) => item.path match {
+            def keyOf(item: SortItem, elem: SqlExpr, h: SqlColumnLowering.Hoister): SqlExpr = item.path match {
               case Some(p) => Field(elem, p)
               case None    => item.expr.map(k => lowerWith(bindScopes(k),
-                aliases.map(a => a -> (if (aliases.size == 1) elem else Field(elem, a))).toMap)).getOrElse(elem)
-            })
+                aliases.map(a => a -> (if (aliases.size == 1) elem else Field(elem, a))).toMap, h)).getOrElse(elem)
+            }
+            if (!q.sort.exists(_.expr.isDefined)) sorted(distinct, q.sort, (item, elem) => keyOf(item, elem, hoistOut))
+            else {
+              // EMIT-SQL-LAMBDA-CSE: an expression key is computed ONCE per element, in a `transform` whose lambda binds
+              // its repeated operands, instead of twice in every comparison the comparator makes. The comparator
+              // reads the keys as fields, and the sorted elements are read back out of them.
+              val v = s"__sk${carrierNames.value.get.getAndIncrement()}"; lambdaVars += v
+              val keyed = hof("transform", distinct, Lambda(Seq(v), carried(Set(v), hoistOut) { h =>
+                Struct(q.sort.zipWithIndex.map { case (item, i) => s"k$i" -> keyOf(item, Col(v), h) } :+ ("v" -> Col(v)))
+              }))
+              val byKey = q.sort.zipWithIndex.map { case (item, i) => SortItem(item.direction, None, Some(s"k$i")) }
+              val u = s"__sk${carrierNames.value.get.getAndIncrement()}"
+              hof("transform", sorted(keyed, byKey, (item, elem) => Field(elem, item.path.get)),
+                Lambda(Seq(u), Field(Col(u), "v")))
+            }
         }
     }
+  }
+
+  /** A column or a field path off one (`X_1.period.start`): cheaper to read again than to bind (EMIT-SQL-LAMBDA-CSE). */
+  private def isPath(e: SqlExpr): Boolean = e match {
+    case Col(_)      => true
+    case Field(b, _) => isPath(b)
+    case _           => false
+  }
+
+  /** Whether `e` reads any of the columns `names` (a lambda's variables), anywhere inside it. A window expression
+    * counts as reading them, so it is never moved out of a lambda. */
+  private def readsAny(e: SqlExpr, names: scala.collection.Set[String]): Boolean = e match {
+    case Col(n)             => names.contains(n)
+    case Field(b, _)        => readsAny(b, names)
+    case Lit(_)             => false
+    case Call(_, as)        => as.exists(readsAny(_, names))
+    case Infix(_, l, r)     => readsAny(l, names) || readsAny(r, names)
+    case Prefix(_, x)       => readsAny(x, names)
+    case Postfix(x, _)      => readsAny(x, names)
+    case SqlExpr.Case(ws, o) => ws.exists { case (c, v) => readsAny(c, names) || readsAny(v, names) } ||
+                                o.exists(readsAny(_, names))
+    case Cast(x, _)         => readsAny(x, names)
+    case TryCast(x, _)      => readsAny(x, names)
+    case Lambda(_, b)       => readsAny(b, names)
+    case Struct(fs)         => fs.exists { case (_, v) => readsAny(v, names) }
+    case _: Over            => true
   }
 
   /** LANG-QUERY (CQL Author's Guide, Queries: a query over a single value iterates that one value and returns one
@@ -1263,6 +1376,7 @@ object SqlQueryLowering {
     case Prefix(_, x)      => freeColRefs(x)
     case Postfix(x, _)     => freeColRefs(x)
     case Cast(x, _)        => freeColRefs(x)
+    case TryCast(x, _)     => freeColRefs(x)
     case SqlExpr.Case(ws, oe) => ws.iterator.flatMap { case (c, v) => freeColRefs(c) ++ freeColRefs(v) }.toSet ++ oe.map(freeColRefs).getOrElse(Set.empty)
     case Struct(fs)        => fs.iterator.flatMap { case (_, v) => freeColRefs(v) }.toSet
     case Lambda(ps, b)     => freeColRefs(b) -- ps.toSet
@@ -1287,6 +1401,7 @@ object SqlQueryLowering {
       case Prefix(op, x0)     => Prefix(op, go(x0))
       case Postfix(x0, op)    => Postfix(go(x0), op)
       case Cast(x0, ty)       => Cast(go(x0), ty)
+      case TryCast(x0, ty)    => TryCast(go(x0), ty)
       case SqlExpr.Case(ws, oe) => SqlExpr.Case(ws.map { case (c, v) => (go(c), go(v)) }, oe.map(go))
       case Struct(fs)         => Struct(fs.map { case (n, v) => (n, go(v)) })
       case Lambda(ps, b)      => Lambda(ps, substCols(b, names -- ps, carrier))
@@ -1512,15 +1627,18 @@ object SqlQueryLowering {
       if (aliases.size == 1) Col(ordName(aliases.head))
       else Struct(aliases.map(a => a -> Col(ordName(a))))
     val item = c.query.sort.head
-    val key = sortKeyExpr(Col(ValueCol), item, aliases, c.binds, c.typeOf, c.resolveRef, true)
     // Bind `__val`/`__nat` in an inner projection so the window can order by them. A sort key that reads the
     // context resource (LANG-QUERY-SORT) reads its column, which [[combined]] joined, so it is carried too.
     val ctxName = env.context.name
     val ctxCol = if (item.expr.exists(readsContext(_, ctxName)) && contextRel(env, lib).isDefined)
       Seq(SqlRel.Proj(Col(ctxName))) else Nil
-    val rows = SqlRel.Select(
+    val rows0 = SqlRel.Select(
       projections = Seq(SqlRel.Proj(Col(SubjectId)), SqlRel.Proj(natOrd, "__nat"), SqlRel.Proj(elem, ValueCol)) ++ ctxCol,
       from = asFrom(fromH, "__c"))
+    // ARCH-SQL-CSE: the key's duplication-prone operands are columns of the element rows, so the window's ORDER BY
+    // reads them instead of rebuilding each one (`$this.resultTime()` over a choice `effective`).
+    val (rows, key) = SqlHoist.hoisted(rows0, env.hoistCounter, "__k")(h =>
+      sortKeyExpr(Col(ValueCol), item, aliases, c.binds, c.typeOf, c.resolveRef, true, h))
     val ordinal = Infix("-",
       Over(Call("row_number", Nil), Seq(Col(SubjectId)),
         Seq(SqlRel.SortKey(key, ascending = item.direction != "desc"), SqlRel.SortKey(Col("__nat")))),
@@ -1596,12 +1714,14 @@ object SqlQueryLowering {
     * the element's field; ByExpression lowers its key over the element; ByDirection is the element. */
   private def sortKeyExpr(elem: SqlExpr, item: SortItem, aliases: Seq[String], binds: Map[String, SqlExpr],
                           typeOf: Expr => CqlType, resolveRef: SqlColumnLowering.RefResolver,
-                          temporalUdf: Boolean = false): SqlExpr =
+                          temporalUdf: Boolean = false,
+                          hoist: SqlColumnLowering.Hoister = SqlColumnLowering.noHoist): SqlExpr =
     item.path match {
       case Some(p) => Field(elem, p)
       case None    => item.expr match {
         case Some(e) => SqlColumnLowering.lower(bindScopes(e), resolveRef,
-          nm => if (aliases.size == 1) elem else Field(elem, nm), typeOf, temporalUdf = temporalUdf)
+          nm => if (aliases.size == 1) elem else Field(elem, nm), typeOf, hoist = hoist, hoistT = hoist,
+          temporalUdf = temporalUdf)
         case None    => elem
       }
     }

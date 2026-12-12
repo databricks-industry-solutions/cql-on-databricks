@@ -48,6 +48,10 @@ object SqlExpr {
   /** `CAST(e AS ty)` — `ty` is a SQL type token (`DOUBLE`, `TIMESTAMP_NTZ`, `DECIMAL(38,8)`). */
   final case class Cast(e: SqlExpr, ty: String) extends SqlExpr
 
+  /** `try_cast(e AS ty)`: `CAST` that gives null where the value does not fit `ty`, instead of failing. A decimal to
+    * an integer truncates toward zero. */
+  final case class TryCast(e: SqlExpr, ty: String) extends SqlExpr
+
   /** A lambda argument to a higher-order function: `(p1, p2) -> body`. Only valid inside a [[Call]]. */
   final case class Lambda(params: Seq[String], body: SqlExpr) extends SqlExpr
 
