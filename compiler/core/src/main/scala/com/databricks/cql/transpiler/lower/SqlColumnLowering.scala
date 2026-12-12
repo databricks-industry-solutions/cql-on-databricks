@@ -1319,6 +1319,16 @@ object SqlColumnLowering {
       case End(o)    => hi(o)
       case Width(o)  => hi(o) - lo(o)
       case DateFrom(o) => go(o).substr(int(1), int(10))
+      // LANG-DATETIME-COMPONENT: HL7 CQL 1.5.3 Reference, Date and Time Operators, Component From: "If the argument is
+      // null, or is not specified to the level of precision being extracted, the result is null." A date, date-time or
+      // time is its ISO text cut at its precision (a time after `1970-01-01T`), so the component is the digits at its
+      // place when the text reaches its precision.
+      case DateTimeComponentFrom(o, p) =>
+        val rank = precRank(p)
+        val start = if (rank == 0) 1 else lenOfRank(rank - 1) + 2
+        val t = hoist(go(o))
+        ifc(Call("length", Seq(t)) >= int(lenOfRank(rank)),
+          Cast(Call("substr", Seq(t, int(start), int(lenOfRank(rank) - start + 1))), "INT"), Cast(Null, "INT"))
       case ToDateTimeExpr(o) => go(o)
       case Message(o)        => go(o)
       // LANG-INTERVAL-UNCERTAINTY: one end of the uncertainty interval of a duration, a difference or an age (CQL

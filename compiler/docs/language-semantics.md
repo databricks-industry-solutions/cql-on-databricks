@@ -119,7 +119,8 @@ precision at run time.
 date-time as an Integer, or null when `X` is null or less precise than the component (CQL Reference, Date and
 Time Operators, "Component From").
 
-Not built: `DateTimeComponentFrom` fails at Normalize (`UnknownExpr`), loudly.
+A date, date-time or time lowers as its ISO text cut at its precision, so a component is the digits at its place
+when the text reaches that precision, and null when it does not.
 
 ### 3.3 Date-time offsets — `LANG-DATETIME-OFFSET`
 

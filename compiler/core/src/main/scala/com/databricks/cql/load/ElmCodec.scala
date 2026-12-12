@@ -301,6 +301,11 @@ object ElmCodec {
         if (ops.size != 2) throw ElmLoadError(s"'DurationBetween' expects 2 operands, got ${ops.size}")
         DurationBetween(loadExpr(ops.head), loadExpr(ops(1)),
           str(v, "precision").getOrElse(throw ElmLoadError("'DurationBetween' missing 'precision'")))
+      // DateTimeComponentFrom: one `operand` plus the component's `precision` NAME. LANG-DATETIME-COMPONENT.
+      case "DateTimeComponentFrom" =>
+        DateTimeComponentFrom(
+          field(v, "operand").map(loadExpr).getOrElse(throw ElmLoadError("'DateTimeComponentFrom' missing 'operand'")),
+          str(v, "precision").getOrElse(throw ElmLoadError("'DateTimeComponentFrom' missing 'precision'")))
       // DifferenceBetween: two `operand`s plus the unit's `precision` NAME, which CQL requires. LANG-INTERVAL.
       case "DifferenceBetween" =>
         val ops = arrField(v, "operand")
@@ -753,6 +758,9 @@ object ElmCodec {
     case DurationBetween(left, right, precision) =>
       ujson.Obj("type" -> ujson.Str("DurationBetween"), "precision" -> ujson.Str(precision),
         "operand" -> ujson.Arr(emitExpr(left), emitExpr(right)))
+    case DateTimeComponentFrom(operand, precision) =>
+      ujson.Obj("type" -> ujson.Str("DateTimeComponentFrom"), "precision" -> ujson.Str(precision),
+        "operand" -> emitExpr(operand))
     case DifferenceBetween(left, right, precision) =>
       ujson.Obj("type" -> ujson.Str("DifferenceBetween"), "precision" -> ujson.Str(precision),
         "operand" -> ujson.Arr(emitExpr(left), emitExpr(right)))

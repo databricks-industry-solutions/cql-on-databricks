@@ -266,6 +266,7 @@ object Corpus {
     scalar("IntervalIntersect", "IntervalIntersect: the overlap of two intervals, null when apart or null, diff clean (LANG-INTERVAL)"),
     scalar("StringConcatenate", "StringConcatenate: `+` and `&` on strings, null operands included, diff clean (LANG-STRING)"),
     scalar("DurationBetween", "DurationBetween: whole-unit duration between dates and date-times, and of an interval, diff clean (LANG-INTERVAL)"),
+    scalar("DateTimeComponent", "DateTimeComponent: each component of a date, a date-time and a time, null when less precise or null, diff clean (LANG-DATETIME-COMPONENT)"),
     scalar("Collapse", "Collapse: overlapping and meeting intervals merge, nulls dropped, diff clean (LANG-INTERVAL)",
       // CONF-REF-DEVIATION: the reference returns a closed null bound as the point type's minimum or maximum value;
       // the compiler keeps the null bound (compiler/docs/known-limitations.md).
@@ -414,6 +415,7 @@ object Corpus {
     qicore("FhirRaceEthnicity","FhirRaceEthnicity: QI-Core race and ethnicity read their sub-extensions' typed values diff clean (DATA-MODEL-SCHEMA, BUILD-MODEL-EXTENSIONS)"),
     qicore("FhirValueSetInRelationship","FhirValueSetInRelationship: value-set membership on a with or without source, for a coded value and an extension-backed element, diff clean (LANG-TERMINOLOGY)"),
     qicore("FhirCodingMembership", "FhirCodingMembership: a declared code tested with contains, in, = and ~ against the System.Code values of FHIR codings, one user-selected and one with no display, diff clean (LANG-TERMINOLOGY)"),
+    qicore("FhirDateComponent", "FhirDateComponent: year, month, day and hour from FHIR dates and date-times, a partial birth date included, diff clean (LANG-DATETIME-COMPONENT)"),
     qicore("FhirFlattenLocations", "FhirFlattenLocations: flatten over the locations of each encounter, projected, filtered, counted and tested with exists, diff clean (LANG-LIST)"))
 
   /** Every differential fixture the executing suites iterate (SqlDifferentialSpec, the primary gate): the

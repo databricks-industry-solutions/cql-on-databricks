@@ -443,6 +443,12 @@ final case class DurationBetween(left: Expr, right: Expr, precision: String) ext
 final case class DifferenceBetween(left: Expr, right: Expr, precision: String) extends BinaryExpr {
   val elmType = "DifferenceBetween"; protected def rebuild(l: Expr, r: Expr) = DifferenceBetween(l, r, precision)
 }
+/** ELM `DateTimeComponentFrom(x)` at a component `precision` — `year from x`, `month from x` and the others
+  * (LANG-DATETIME-COMPONENT; CQL Reference, Date and Time Operators, Component From): that component of a date, time
+  * or date-time as an Integer, null when `x` is null or less precise than the component. */
+final case class DateTimeComponentFrom(operand: Expr, precision: String) extends UnaryExpr {
+  val elmType = "DateTimeComponentFrom"; protected def rebuild(o: Expr) = DateTimeComponentFrom(o, precision)
+}
 /** An end of the uncertainty interval of a [[DurationBetween]], [[DifferenceBetween]] or [[CalculateAgeAt]]
   * (LANG-INTERVAL-UNCERTAINTY): `high` is `Some(true)` for the high end, `Some(false)` for the low one, and `None` for
   * the one value, which is null when the interval is more than one value. When both operands are at least as precise
