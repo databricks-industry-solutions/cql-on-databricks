@@ -8,9 +8,9 @@
   "status": "active",
   "experimental": true,
   "publisher": "CQL on Databricks examples",
-  "description": "Adults seen during the flu season who received an influenza vaccine during that season. An example measure, written for this repository; not a published measure.",
+  "description": "Adults 18 or older with a finished outpatient, telehealth or preventive visit during the flu season. The measure asks whether each received an influenza vaccine in that season. An example measure, written for this repository. Not a published measure.",
   "rationale": "A yearly influenza vaccine reduces flu illness, hospital stays and deaths.",
-  "guidance": "For a calendar-year measurement period the flu season runs from August 1 of the year before to March 31 of the period's year. A vaccine recorded as not done because the patient objected, or for a medical reason, is a denominator exception. Patients in hospice care are excluded.",
+  "guidance": "The flu season runs from August 1 of the year before to March 31 of the period's year, for a calendar-year period. A vaccine recorded as not done because the patient objected, or for a medical reason, is a denominator exception. Patients in hospice care are excluded.",
   "library": [
     "http://example.org/fhir/Library/AdultFluImmunization"
   ],

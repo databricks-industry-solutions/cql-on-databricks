@@ -1,10 +1,7 @@
 /*
-@description: The patient's payer category in the measurement period, for stratifying the larger example measures.
-@intent: One definition of payer category. Written for this repository; not derived from any published measure
-  library.
-@scope: QI-Core 6.0.0 Coverage, typed with the Source of Payment Typology.
-@guidance: When a patient has more than one active coverage in the period, Medicaid wins, then Medicare, then
-  commercial.
+@description: The payer category of each patient in the [](#`Measurement Period`) measurement period: Medicaid, Medicare, Commercial, or Other or none.
+@intent: One definition of payer category, so the measures that split their results by payer agree on each patient's category. Written for this repository. Not taken from a published measure.
+@guidance: Every patient gets exactly one category. When a patient has more than one active coverage in the period, Medicaid wins, then Medicare, then commercial.
 */
 library PayerCategory version '1.0.0'
 
@@ -21,7 +18,11 @@ parameter "Measurement Period" Interval<DateTime>
 context Patient
 
 /*
-@description: Active coverage that overlaps the measurement period.
+@description: A coverage that meets all of these:
+  {include all}
+  - the coverage is [active](#L2)
+  - its period [overlaps](#L3) the [](#`Measurement Period`) measurement period
+@guidance: Overlap is checked by time, not by day. A coverage that ends before the period starts does not count. The run finds #`Coverage In Period`{element} coverages.
 */
 define "Coverage In Period":
   [Coverage] Plan
@@ -29,7 +30,12 @@ define "Coverage In Period":
       and Plan.period overlaps "Measurement Period"
 
 /*
-@description: The patient's payer category: Medicaid, Medicare, Commercial, or Other or none.
+@description: Each patient gets exactly one category. The first of these that applies sets it:
+  - `Medicaid` when a [coverage in the period](#`Coverage In Period`) has a [Medicaid payer](#`Medicaid Payer`) type
+  - otherwise `Medicare` when a coverage in the period has a [Medicare payer](#`Medicare Payer`) [type](#L3)
+  - otherwise `Commercial` when a coverage in the period has a [commercial payer](#`Commercial Payer`) [type](#L4)
+  - otherwise `Other or none`
+@guidance: The four categories cover every patient, so the run counts #`Payer` patients, each with one of them.
 */
 define "Payer":
   case

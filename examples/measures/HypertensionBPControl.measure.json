@@ -8,9 +8,9 @@
   "status": "active",
   "experimental": true,
   "publisher": "CQL on Databricks examples",
-  "description": "Adults 18 to 85 with hypertension whose most recent blood pressure in the measurement period is below 140/90 mmHg. An example measure, written for this repository; not a published measure.",
+  "description": "Adults aged 18 to 85 inclusive at the end of the period, with hypertension. Their most recent blood pressure in the period has a systolic value below 140 mmHg and a diastolic value below 90 mmHg. An example measure, written for this repository. It is not a published measure.",
   "rationale": "Controlling high blood pressure lowers the risk of heart attack, stroke and kidney disease.",
-  "guidance": "The hypertension diagnosis must start on or before June 30 of the measurement period. Patients in hospice or palliative care, with end-stage kidney disease, dialysis or a kidney transplant, or pregnant during the period are excluded. A patient with no reading in the period is not in the numerator.",
+  "guidance": "A higher rate is better. The measurement period is chosen when the measure runs. A hypertension diagnosis must start before the day six months after the period starts, which is June 30 for a calendar year. Patients in hospice or palliative care, with kidney failure, dialysis or a kidney transplant, or pregnant during the period are excluded. A patient with no reading in the period is not in the numerator.",
   "library": [
     "http://example.org/fhir/Library/HypertensionBPControl"
   ],

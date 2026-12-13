@@ -8,9 +8,9 @@
   "status": "active",
   "experimental": true,
   "publisher": "CQL on Databricks examples",
-  "description": "Adults 18 to 80 with diabetes and chronic kidney disease who, in the measurement period, were covered by a renin-angiotensin blocker for at least 180 days, were on an SGLT2 inhibitor, and had their kidney function, urine albumin and potassium checked. An example measure, written for this repository; not a published measure.",
-  "rationale": "In people with diabetes and kidney disease, renin-angiotensin blockers and SGLT2 inhibitors slow the loss of kidney function. Regular checks of kidney function, urine albumin and potassium show whether the treatment works and is safe.",
-  "guidance": "Chronic kidney disease is persistent albuminuria (two urine albumin-to-creatinine ratios of 30 mg/g or more at least 90 days apart in the two years to the end of the period), a stage 3 or 4 diagnosis, or a most recent eGFR below 60. Days of blocker supply are counted once where orders overlap. Patients in hospice or palliative care, with frailty and advanced illness from age 66, with end-stage kidney disease or an eGFR below 20, or pregnant are excluded. A high potassium, a recorded intolerance, or a blocker not ordered for a reason is an exception.",
+  "description": "Adults aged 18 to 80 inclusive at the end of the period, with diabetes and chronic kidney disease. In the period, they were covered by a renin angiotensin blocker for at least 180 days of the period. They were also on an SGLT2 inhibitor, and their kidney function, urine albumin and potassium were checked. An example measure, written for this repository. It is not a published measure.",
+  "rationale": "In people with diabetes and kidney disease, renin angiotensin blockers and SGLT2 inhibitors slow the loss of kidney function. Regular checks of kidney function, urine albumin and potassium show whether the treatment works and is safe.",
+  "guidance": "A higher rate is better. The measurement period is chosen when the measure runs. The renin angiotensin blocker must cover at least 180 days of the period. One SGLT2 inhibitor order in the period is enough. Kidney function, urine albumin and potassium must each be checked in the period.",
   "library": [
     "http://example.org/fhir/Library/DiabetesKidneyProtection"
   ],
