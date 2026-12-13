@@ -10,7 +10,7 @@ from fastmcp import FastMCP
 from cql_databricks.resolvers.environment import Environment, EnvironmentResolver
 from cql_databricks.resolvers.interfaces import Resolvers
 from cql_databricks.compiler.location import Location
-from cql_databricks.compiler.workspace_files import WorkspaceLibraryFiles
+from cql_databricks.compiler.workspace_files import WorkspaceFolderWriter, WorkspaceLibraryFiles
 from cql_databricks.compiler.resolve import resolve
 from cql_databricks.result import ResultsUnavailable, run_inline
 from cql_databricks.result.insights import parse_scoring
@@ -54,6 +54,12 @@ def address_resolvers(environments: EnvironmentResolver, environment: Environmen
 def user_files() -> WorkspaceLibraryFiles:
     """RUN-ADDRESS-LOCATION — folder locations, read through the Workspace API as the signed-in user (`SEC-OBO`)."""
     return WorkspaceLibraryFiles(user_client)
+
+
+def user_writer() -> WorkspaceFolderWriter:
+    """AGENT-SAVE-DRAFT-LIBRARY — writes to /Workspace folders through the Workspace API as the signed-in user
+    (`SEC-OBO`). Never the App's service principal."""
+    return WorkspaceFolderWriter(user_client)
 
 
 def assistant_server() -> FastMCP:
@@ -155,8 +161,13 @@ def research(runner) -> Research:
                                readers=readers, runtime_catalog=catalog, runtime_schema=schema,
                                scoring_for=scoring_for, files=user_files())
 
+    def home() -> str:
+        """AGENT-SAVE-DRAFT-LIBRARY — the signed-in user's home folder, from their own token (`SEC-OBO`)."""
+        return f"/Workspace/Users/{user_client().current_user.me().user_name}"
+
     return Research(corpus=corpus, code_lookup=code_lookup, translate=translate, inline=inline,
-                    scoring_for=scoring_for, saved=saved, files=user_files)
+                    scoring_for=scoring_for, saved=saved, files=user_files, writer=user_writer, home=home,
+                    visualizer=config.ui_endpoint)
 
 
 def mcp_http_app(server: FastMCP, *, path: str = "/"):

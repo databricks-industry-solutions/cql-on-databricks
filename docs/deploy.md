@@ -286,7 +286,7 @@ each tool call runs as the person asking (`SEC-OBO`):
    to, whatever its name, because that is the one users have signed in to.
 2. An MCP Service, `<agent_skills_schema>.cql_databricks`, over that connection. `agent_users_group` gets
    `EXECUTE` on it, never `USE CONNECTION`.
-3. The UC skills `population_question`, `experiment`, `explain_cql`, `cql_authoring`, `import_quality_measures` and
+3. The UC skills `population_question`, `what_if`, `explain_cql`, `cql_authoring`, `import_quality_measures` and
    `clinical_explain`, in the same schema. `agent_users_group` gets `READ VOLUME` on each.
 
 The connection signs users in through an account OAuth app integration, `mcp_cql_databricks_<workspace id>_u2m`.
@@ -395,6 +395,7 @@ so only the principals it names can make an object part of an environment. The n
 Each user consents once to an App's user API scopes. Adding a scope later doesn't prompt again. Until the
 user consents again, calls that need the new scope fail. Restarting the App doesn't help. The UI App asks for
 `ai-gateway` for the Visualizer's Genie panel, so a user who consented before it was added consents again before the panel works.
+The agent App asks for `workspace.workspace` so `save_library` can write a draft into the user's folder. A user who reached the agent App directly before it was added consents again before saving works.
 
 ## App service principals
 

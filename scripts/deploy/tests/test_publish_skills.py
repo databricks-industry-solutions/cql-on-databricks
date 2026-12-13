@@ -86,12 +86,12 @@ def test_each_skill_is_created_uploaded_and_finalized():
     w = Workspace()
     pub.publish(w, **ARGS)
     assert [c[2] for c in w.calls if c[0] == "create"] == [
-        "population_question", "experiment", "explain_cql", "cql_authoring", "import_quality_measures",
+        "population_question", "what_if", "explain_cql", "cql_authoring", "import_quality_measures",
         "clinical_explain"]
-    assert ("finalize", f"skills/{SCHEMA}.experiment") in w.calls
-    document = w.store["/Skills/synthetic/agent/experiment/SKILL.md"].decode()
-    assert document.startswith("---\nname: experiment\ndescription: ")
-    assert "Review the CQL with the user" in document
+    assert ("finalize", f"skills/{SCHEMA}.what_if") in w.calls
+    document = w.store["/Skills/synthetic/agent/what_if/SKILL.md"].decode()
+    assert document.startswith("---\nname: what-if\ndescription: ")
+    assert "Running a what-if scenario on a definition" in document
 
 
 def test_the_narrative_skill_is_published_like_the_others():
@@ -137,11 +137,11 @@ def test_a_redeploy_with_unchanged_skills_writes_nothing():
 def test_a_changed_skill_is_uploaded_and_finalized_again(monkeypatch):
     w = Workspace()
     pub.publish(w, **ARGS)
-    w.store["/Skills/synthetic/agent/experiment/SKILL.md"] = b"an older text"
+    w.store["/Skills/synthetic/agent/what_if/SKILL.md"] = b"an older text"
     before = len(w.writes())
     pub.publish(w, **ARGS)
-    assert w.writes()[before:] == [("upload", "/Skills/synthetic/agent/experiment/SKILL.md"),
-                                   ("finalize", f"skills/{SCHEMA}.experiment")]
+    assert w.writes()[before:] == [("upload", "/Skills/synthetic/agent/what_if/SKILL.md"),
+                                   ("finalize", f"skills/{SCHEMA}.what_if")]
 
 
 def test_a_missing_schema_is_created():
@@ -189,6 +189,6 @@ def test_the_workspace_folder_is_created_and_readable_by_the_app_users():
 def test_a_deployer_who_is_not_an_admin_publishes_to_shared_and_says_so(capsys):
     w = Workspace(workspace_admin=False)
     pub.publish(w, **ARGS)
-    assert "/Shared/cql_databricks/skills/experiment/SKILL.md" in w.folder
+    assert "/Shared/cql_databricks/skills/what-if/SKILL.md" in w.folder
     assert not any(c[0] == "acl" for c in w.calls)
     assert "Genie Code won't load" in capsys.readouterr().out

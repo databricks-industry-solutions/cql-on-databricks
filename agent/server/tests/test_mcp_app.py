@@ -14,7 +14,8 @@ from fastapi.testclient import TestClient
 EXPECTED_TOOLS = {"list_tables", "get_output", "query_data",
                   "get_freshness", "list_skills", "get_skill",
                   "list_definitions", "get_definition", "list_value_sets", "value_sets_with_code",
-                  "find_results", "get_population_summary", "check_cql", "run_cql", "compare_cql"}
+                  "find_results", "get_population_summary", "check_cql", "run_cql", "compare_cql",
+                  "save_library"}
 
 
 class TestStandaloneTransport:

@@ -106,3 +106,21 @@ def test_missing_reader_fails_without_opening_any_selection(monkeypatch):
     from fastmcp.exceptions import ToolError
     with pytest.raises(ToolError, match="synthetic caller missing"):
         asyncio.run(wiring.assistant_server().call_tool("list_tables", {"result_set": RESULT_SET}))
+
+
+def test_drafts_are_written_through_the_workspace_api_as_the_reader(monkeypatch):
+    """AGENT-SAVE-DRAFT-LIBRARY, SEC-OBO — the writer uses the signed-in user's client: each folder made once, each
+    file uploaded with overwrite."""
+    from types import SimpleNamespace
+
+    calls = []
+    workspace = SimpleNamespace(mkdirs=lambda path: calls.append(("mkdirs", path)),
+                                upload=lambda path, body, **kw: calls.append(("upload", path, body.read(),
+                                                                              kw["overwrite"])))
+    monkeypatch.setattr(wiring, "user_client", lambda: SimpleNamespace(workspace=workspace))
+    writer = wiring.user_writer()
+    writer.write_text("/Workspace/Users/a/d/libraries/X.cql", "library X version '1'\n")
+    writer.write_text("/Workspace/Users/a/d/libraries/Y.cql", "y")
+    assert calls == [("mkdirs", "/Workspace/Users/a/d/libraries"),
+                     ("upload", "/Workspace/Users/a/d/libraries/X.cql", b"library X version '1'\n", True),
+                     ("upload", "/Workspace/Users/a/d/libraries/Y.cql", b"y", True)]

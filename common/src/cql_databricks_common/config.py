@@ -15,6 +15,12 @@ def compiler_endpoint() -> str:
     return _feature_app_endpoint("CQL_COMPILER", "http://127.0.0.1:8080")
 
 
+def ui_endpoint() -> str:
+    """AGENT-VISUALIZER-LINK — the UI App's base URL (`APP-UI-HOST`): see `_feature_app_endpoint`. Local dev defaults
+    to the UI App on localhost:3000 (`scripts/run-app.sh`)."""
+    return _feature_app_endpoint("CQL_UI", "http://localhost:3000")
+
+
 def _feature_app_endpoint(prefix: str, local_default: str) -> str:
     """Another feature's base URL, from ``<prefix>_APP`` deployed or ``<prefix>_ENDPOINT`` locally.
 

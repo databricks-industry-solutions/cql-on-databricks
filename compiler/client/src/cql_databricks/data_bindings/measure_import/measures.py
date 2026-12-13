@@ -25,8 +25,13 @@ the deploy's loader of the example tables shares):
 - a ``ValueSet`` resource must carry its codes: an ``expansion``, or a ``compose`` that only lists concepts. One
   defined by filters or by other value sets has to be expanded first.
 
-A file the import writes replaces the file of the same library or value set and version. A library file in the folder
-whose CQL declares another version is refused, never overwritten.
+A file the import writes replaces the file of the same library or value set and version, unless the caller passes
+``replace=False``: then a file the folder already holds is refused. A library file in the folder whose CQL declares
+another version is refused, never overwritten.
+
+The folder is read through a ``LibraryFiles`` and written through a :class:`FolderWriter`. Both default to the local
+filesystem, which is ``/Workspace`` and ``/Volumes`` in a notebook. A Databricks App has no such mount, so it passes
+the Workspace API's pair, acting as the signed-in user (``AGENT-SAVE-DRAFT-LIBRARY``).
 """
 from __future__ import annotations
 
@@ -36,8 +41,10 @@ import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from pathlib import Path
-from typing import Any
+from pathlib import Path, PurePosixPath
+from typing import Any, Protocol
+
+from cql_databricks.compiler.libraries import LibraryFiles, LocalLibraryFiles
 
 from .transform import (_CQL_HEADER_RE, TransformResult, ValueSetExpansionRow, _decode_content,
                         transform_resources)
@@ -56,6 +63,21 @@ LIBRARIES, RESOURCES, VALUESETS = "libraries", "resources", "valuesets"
 
 class ImportContentError(ValueError):
     """The content cannot be imported as given. Nothing was written."""
+
+
+class FolderWriter(Protocol):
+    """CONTENT-IMPORT-MEASURES — how the import writes one file. The writer creates the file's parent folders."""
+
+    def write_text(self, path: str, text: str) -> None: ...
+
+
+class LocalFolderWriter:
+    """The local filesystem: a checkout, or ``/Workspace`` and ``/Volumes`` from a notebook."""
+
+    def write_text(self, path: str, text: str) -> None:
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
 
 
 @dataclass(frozen=True)
@@ -208,7 +230,8 @@ def check_import(resources: Iterable[Mapping[str, Any]], *, codes: Iterable[Mapp
 
 
 def import_measures(resources: Iterable[Mapping[str, Any]], *, folder: str, codes: Iterable[Mapping[str, Any]] = (),
-                    dry_run: bool = False) -> ImportSummary:
+                    dry_run: bool = False, replace: bool = True, known_valuesets: Iterable[str] = (),
+                    files: LibraryFiles | None = None, writer: FolderWriter | None = None) -> ImportSummary:
     """CONTENT-IMPORT-MEASURES — write measures, libraries and value-set codes as files into ``folder``, a
     ``/Volumes`` or ``/Workspace`` folder of the caller's own, read and written as this process's user (see the module
     docstring for the layout).
@@ -216,32 +239,41 @@ def import_measures(resources: Iterable[Mapping[str, Any]], *, folder: str, code
     ``resources`` are FHIR resources (``Measure``, ``Library``, ``ValueSet``, or ``Bundle``s of them); any other
     type is counted in ``skipped`` and not imported. ``codes`` are value-set codes already in rows:
     ``{valueset_id, system, code}``, with ``display`` and ``version`` optional. ``dry_run`` checks everything and
-    writes nothing. The folder is then read with ``FolderKnowledgeResolver(folder)`` and
-    ``FolderTerminologyResolver(f"{folder}/valuesets")``.
+    writes nothing. ``replace=False`` refuses every file the folder already holds. ``known_valuesets`` are value-set
+    URLs a run reads from elsewhere, such as the environment's terminology, so a library may declare them without
+    codes here. ``files`` and ``writer`` read and write the folder; both default to the local filesystem. The folder
+    is then read with ``FolderKnowledgeResolver(folder)`` and ``FolderTerminologyResolver(f"{folder}/valuesets")``.
     """
     if not folder:
         raise ImportContentError("no folder: an import writes files into a folder of your own")
-    root = Path(folder)
-    checked = check_import(resources, codes=codes, known_libraries=_folder_libraries(root),
-                           known_valuesets=_folder_valuesets(root), where=folder)
-    files = _files(checked, root)
+    files = files or LocalLibraryFiles()
+    root = PurePosixPath(folder)
+    held = files.is_dir(folder)
+    checked = check_import(resources, codes=codes, known_libraries=_folder_libraries(files, root, held),
+                           known_valuesets={*_folder_valuesets(files, root, held), *known_valuesets}, where=folder)
+    out = _files(checked, root, files)
+    if not replace:
+        existing = sorted(str(path) for path in out if held and files.read_text(str(path)) is not None)
+        if existing:
+            raise ImportContentError(f"cannot import: {folder} already holds {_listed(existing)}; "
+                                     "replace them only when you mean to")
     summary = dict(folder=folder,
                    measures=[f"{m.url}|{m.version}" for m in checked.content.measures],
                    libraries=[f"{lib.url}|{lib.version}" for lib in checked.content.libraries],
                    valuesets=checked.valuesets, skipped=checked.skipped)
     if dry_run:
         return ImportSummary(**summary)
-    for path, body in files.items():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(body, encoding="utf-8")
-    log.info("imported into %s: %d files", folder, len(files))
-    return ImportSummary(**summary, files=sorted(str(p) for p in files))
+    writer = writer or LocalFolderWriter()
+    for path, body in out.items():
+        writer.write_text(str(path), body)
+    log.info("imported into %s: %d files", folder, len(out))
+    return ImportSummary(**summary, files=sorted(str(p) for p in out))
 
 
-def _files(checked: CheckedImport, root: Path) -> dict[Path, str]:
+def _files(checked: CheckedImport, root: PurePosixPath, files: LibraryFiles) -> dict[PurePosixPath, str]:
     """Every file the import writes under ``root``, path to text. Refuses a library file holding another version and
     two measures of one library."""
-    out: dict[Path, str] = {}
+    out: dict[PurePosixPath, str] = {}
     problems: list[str] = []
     names: dict[str, str] = {}
     by_url: dict[str, str] = {}
@@ -254,7 +286,8 @@ def _files(checked: CheckedImport, root: Path) -> dict[Path, str]:
             continue
         name, version = header.group(1).strip('"'), header.group(2)
         cql_path = root / LIBRARIES / f"{name}.cql"
-        held = _CQL_HEADER_RE.search(cql_path.read_text(encoding="utf-8")) if cql_path.is_file() else None
+        text = files.read_text(str(cql_path))
+        held = _CQL_HEADER_RE.search(text) if text else None
         if held is not None and held.group(2) != version:
             problems.append(f"{cql_path} holds {name} version {held.group(2)}; this import has version {version}")
         if names.get(name, version) != version:
@@ -288,23 +321,23 @@ def _files(checked: CheckedImport, root: Path) -> dict[Path, str]:
     return out
 
 
-def _folder_libraries(root: Path) -> set[str]:
+def _folder_libraries(files: LibraryFiles, root: PurePosixPath, held: bool) -> set[str]:
     """The canonical URLs of the ``Library`` resources the folder already holds."""
-    return {r["url"] for r in _resources(root / RESOURCES, "Library") if r.get("url")}
+    return {r["url"] for r in _resources(files, root, RESOURCES, "Library", held) if r.get("url")}
 
 
-def _folder_valuesets(root: Path) -> set[str]:
+def _folder_valuesets(files: LibraryFiles, root: PurePosixPath, held: bool) -> set[str]:
     """The canonical URLs of the ``ValueSet`` resources the folder already holds."""
-    return {r["url"] for r in _resources(root / VALUESETS, "ValueSet") if r.get("url")}
+    return {r["url"] for r in _resources(files, root, VALUESETS, "ValueSet", held) if r.get("url")}
 
 
-def _resources(folder: Path, kind: str) -> list[dict]:
-    if not folder.is_dir():
+def _resources(files: LibraryFiles, root: PurePosixPath, sub: str, kind: str, held: bool) -> list[dict]:
+    if not held:
         return []
     out = []
-    for path in sorted(folder.glob("*.json")):
+    for path in files.glob(str(root), f"{sub}/*.json"):
         try:
-            resource = json.loads(path.read_text(encoding="utf-8"))
+            resource = json.loads(files.read_text(path) or "")
         except ValueError:
             continue
         if isinstance(resource, dict) and resource.get("resourceType") == kind:

@@ -20,9 +20,10 @@ Answer it from a definition they chose and a calculation you can name. Never fro
    Assessment Greater Than 9%".
 2. Ask the user which one to use. Name each candidate by its title, library and version, with one line
    on what it counts. If exactly one fits, still ask: "I found X. Would you like me to use that?"
-3. If none fits, say so, and offer to write a new definition (see the `experiment` and
+3. If none fits, say so, and offer to write a new definition (see the `what-if` and
    `cql-authoring` skills). Never pick one silently.
-4. Any CQL you write for the user, review with them before it runs: show it, or at least offer to.
+4. Any CQL you write for the user runs without their review. With its results, say you wrote it and offer to
+   show the CQL that ran.
 
 ## 2. Settle the period
 
@@ -57,4 +58,4 @@ Call `get_population_summary` with the `resultSet` from `find_results`.
 
 - "What was the exclusion criteria?" Load `explain-cql`, then call `get_definition` and explain the
   define from its CQL.
-- "What if we removed that?" Load `experiment`.
+- "What if we removed that?" Load `what-if`.

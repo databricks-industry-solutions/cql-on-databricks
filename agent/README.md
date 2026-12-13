@@ -1,7 +1,8 @@
 # Agent
 
 The agent is an MCP server over the definitions, results and data this product works with. It reads saved
-results and runs CQL inline, and it saves nothing (`SVC-MCP-TOOLS`). It runs as its own App,
+results and runs CQL inline. The one thing it saves is a draft measure the user asks to keep, into the user's own
+folder (`SVC-MCP-TOOLS`, `AGENT-SAVE-DRAFT-LIBRARY`). It runs as its own App,
 `mcp-cql-databricks`, at `/mcp`. Any MCP client can use it, including Genie One.
 
 ## Components
@@ -20,6 +21,7 @@ Three components, like the compiler's `service` and `server` (`docs/structure.md
 | `service/src/cql_databricks/agent/service/definitions.py` | Definition and value-set lookups |
 | `service/src/cql_databricks/agent/service/saved.py` | Finding and summarizing saved results |
 | `service/src/cql_databricks/agent/service/experiments.py` | Inline experiments: check, run and compare CQL |
+| `service/src/cql_databricks/agent/service/drafts.py` | Saving a draft measure and linking to it in the Visualizer |
 | `service/src/cql_databricks/agent/service/model.py` | Result-set types |
 | `server/src/cql_databricks/agent/server/mcp.py` | Every MCP tool: publishes the service's tools and the skill pair on a FastMCP server |
 | `server/src/cql_databricks/agent/server/instructions.py` | The standing instructions every client gets at `initialize` |
@@ -41,7 +43,7 @@ the agent never asks for one.
 | `query_data` | One read-only `SELECT` or `WITH` statement over those outputs and the environment's data views |
 | `get_freshness` | Whether a result exists and when it was computed. It doesn't track source data |
 
-The research tools find a definition, read what was saved, and run experiments that save nothing:
+The research tools find a definition, read what was saved, run experiments that save nothing, and save a draft:
 
 | Tool | What it answers |
 |---|---|
@@ -54,17 +56,24 @@ The research tools find a definition, read what was saved, and run experiments t
 | `check_cql` | Translates a library and reports diagnostics, with a diff against a baseline |
 | `run_cql` | Runs a library inline and returns its counts, score and the CQL that ran (`AGENT-INLINE-EXPERIMENTS`) |
 | `compare_cql` | Runs a baseline and an edit inline, and reports what changed and who moved |
+| `save_library` | Saves a draft measure into the user's own `/Workspace` folder and returns a Visualizer link that opens it (`AGENT-SAVE-DRAFT-LIBRARY`, `AGENT-VISUALIZER-LINK`) |
 
 `run_cql` and `compare_cql` run on the caller's SQL warehouse session through the client's inline path
 (`CLIENT-INLINE-WAREHOUSE`). They create temporary views and temporary tables only, and drop them before returning. Their figures
-are labelled `experiment`, never the measure's result. Any CQL the agent writes is shown to the user, or
-offered, before it runs (`AGENT-CQL-REVIEW`).
+are labelled `experiment`, never the measure's result. The agent runs the CQL it writes without waiting for a
+review, and offers the CQL that ran with its results (`AGENT-CQL-REVIEW`).
 
 Result tools take an explicit result-set locator from the Visualizer or a publishing Job. No tool reads a
 selection or conversation state, so an external client gets the same answers as the Visualizer. The agent never
 imports the Visualizer.
 
-No tool saves anything: no table, tag, schedule, binding or measure change. Tools for care-gap probes are
+`save_library` saves a variant of a measure in the environment's knowledge. It writes the CQL, its `Library`
+resource and a `Measure` derived from the base measure into `cql-drafts/<Name>-<version>` in the user's home, or a
+`/Workspace` folder the user names. It writes as the user, through the Workspace API. Includes and value sets stay
+in the environment. A draft takes a new name, and the tool refuses a name the environment's knowledge holds. It
+never writes an environment's knowledge. A draft is the user's own work, never an official result.
+
+No other tool saves anything: no table, tag, schedule, binding or measure change. Tools for care-gap probes are
 planned.
 
 ## Skills
@@ -78,7 +87,7 @@ folder:
 |---|---|
 | `clinical-explain` | Writing a measure's narrative tags in its CQL: the notation, the banned words, the check (`SPEC-EXPLAIN-VOICE`) |
 | `population-question` | A population question in the user's words: choose a definition, find and reuse a saved result, report it |
-| `experiment` | Changing a definition, reviewing the CQL with the user, and comparing it with the original |
+| `what-if` | A what-if scenario: changing a definition, comparing it with the original, and saving it as a draft |
 | `explain-cql` | Explaining a define to a clinician from its CQL |
 | `cql-authoring` | Writing and editing CQL a measure author would accept (`APP-AUTHORING-SKILL`) |
 | `import-quality-measures` | Importing a user's measures and value-set codes into Unity Catalog with `import_measures` (`CONTENT-IMPORT-SKILL`) |

@@ -69,6 +69,12 @@ class TestPublishedSurface:
         # their own; neither may let a new question shape arrive among the data tools.
         assert set(_tools(server)) - SKILL_TOOLS - RESEARCH_TOOLS == DATA_TOOLS
 
+    def test_the_save_tool_says_it_saves_a_draft_after_a_dry_run(self, server):
+        # AGENT-SAVE-DRAFT-LIBRARY, AGENT-CQL-REVIEW — the model's only documentation must carry the review step and
+        # that a draft is never official.
+        description = _tools(server)["save_library"].description.lower()
+        assert "dry_run" in description and "provenance=draft" in description and "never" in description
+
     def test_the_experiment_tools_say_they_save_nothing_and_return_their_cql(self, server):
         # AGENT-INLINE-EXPERIMENTS, AGENT-CQL-REVIEW — the model's only documentation must carry both.
         tools = _tools(server)
@@ -146,8 +152,9 @@ class TestSkillSurface:
         assert "your derivation" in instructions          # SVC-ANSWER-PROVENANCE
         assert "one complete selection" in instructions  # RUN-CLIENT-RESULT-SETS
         assert "evidence, not a verdict" in instructions
-        assert "nothing you do is saved" in instructions  # SVC-MCP-TOOLS, KNOWLEDGE-FAIL-LOUD
-        assert "review cql with the user" in instructions # AGENT-CQL-REVIEW
+        assert "only a draft the user asks for is saved" in instructions  # SVC-MCP-TOOLS, AGENT-SAVE-DRAFT-LIBRARY
+        assert "offer the cql you ran" in instructions # AGENT-CQL-REVIEW
+        assert "without waiting for the user's review" in instructions
 
     def test_the_readonly_rule_bounds_the_STORE_and_not_the_subject(self, server):
         """Re-explaining is generation, and generation is what this is for.
@@ -175,9 +182,9 @@ class TestSkillSurface:
 
     def test_the_catalog_is_reachable_and_names_the_published_skills(self, server):
         catalog = asyncio.run(server.call_tool("list_skills")).structured_content["result"]
-        assert {entry["name"] for entry in catalog} == {"clinical-explain", "cql-authoring", "experiment",
-                                                        "explain-cql", "import-quality-measures",
-                                                        "population-question"}
+        assert {entry["name"] for entry in catalog} == {"clinical-explain", "cql-authoring", "explain-cql",
+                                                        "import-quality-measures", "population-question",
+                                                        "what-if"}
         for entry in catalog:
             assert entry["description"], f"{entry['name']} gives an agent nothing to choose on"
 
