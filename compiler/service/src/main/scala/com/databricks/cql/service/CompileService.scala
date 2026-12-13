@@ -692,7 +692,8 @@ object CompileService {
   def linkedRoot(request: CompileRequest): Library = linkedAndPruned(prepareRequest(request))._2
 
   /** The linked library before pruning, and the pruned slice [[linkedRoot]] returns, of a prepared request. A
-    * request with `targets` is pruned to exactly them, with or without dependencies (BUILD-CLIENT-QUERY). A target
+    * request with a `target` or `targets` is pruned to exactly them, with or without dependencies
+    * (BUILD-CLIENT-QUERY). A target
     * that names a measure observation function compiles the define [[MeasureObservation]] builds for it
     * (BUILD-CLIENT-OBSERVATION). */
   private def linkedAndPruned(req: CompileRequest): (Library, Library) = {
@@ -711,7 +712,7 @@ object CompileService {
       .filterNot(_.id == LibraryLinker.FhirHelpers).map(d => d.id -> d).toMap
     val linked = if (depsById.isEmpty) root else LibraryLinker.link(root, depsById)
     MeasureObservation.verifyOperandTypes(linked, observations)
-    if (depsById.isEmpty && req.targets.isEmpty) (root, root)
+    if (depsById.isEmpty && requested.isEmpty) (root, root)
     else (linked, LibraryLinker.prune(linked, pruneRoots(req, root)))
   }
 

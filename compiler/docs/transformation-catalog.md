@@ -6,7 +6,8 @@ through every stage, see [pipeline-walkthrough.md](pipeline-walkthrough.md).
 ## Normalize — IR rewrites
 
 1. Library linking (`CONF-MEASURE-LINK`): flatten the dependency closure into one library, qualify
-   cross-library references, drop unreachable definitions (`LibraryLinker`).
+   cross-library references, drop unreachable definitions (`LibraryLinker`). Each overload of a function name is
+   kept or dropped on its own, by the overload a call resolves to (`BUILD-COMPILE-LINK`).
 2. Function inlining (`LANG-FUNCTION`): replace each function call with its body, arguments bound. An
    overloaded name resolves to the overload whose operand types are the ELM call's signature
    (`FunctionInliner.resolve`).

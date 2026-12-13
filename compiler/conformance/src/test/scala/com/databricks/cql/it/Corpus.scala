@@ -133,7 +133,7 @@ object Corpus {
   private def qicore(library: String, label: String,
                      deviations: Seq[Differential.Deviation] = Nil,
                      observations: Map[String, String] = Map.empty,
-                     dir: File = qicoreDataDir): Entry =
+                     deps: Seq[String] = Nil, dir: File = qicoreDataDir): Entry =
     Entry(label, () => {
       val spark = SparkConnect.session()
       val resources = Option(dir.listFiles((_, n) => n.endsWith(".ndjson"))).getOrElse(Array.empty[File])
@@ -148,9 +148,23 @@ object Corpus {
         terminology = if (expansions.nonEmpty) Some(new SparkTerminology(spark, valueSetDir.getAbsolutePath)) else None,
         refEnv = GroundTruthRunner.RefEnv(resourcesByType = resources, expansions = expansions,
           extraLibrarySources = librarySources(library)),
+        link = fixtureLink(library, deps),
         deviations = deviations,
         observations = observations)
     })
+
+  /** BUILD-COMPILE-LINK: a fixture that includes a library of its own (`deps`, FHIRHelpers aside) links it and prunes
+    * to its own defines, as the compile service does for a measure. */
+  private[it] def fixtureLink(library: String, deps: Seq[String]): Option[Differential.LinkSpec] =
+    if (deps.isEmpty) None else {
+      val root = Pipeline().load(Paths.read(Paths.elm(library)))
+      Some(Differential.LinkSpec(deps.map(d => Pipeline().load(Paths.read(Paths.elm(d)))),
+        root.statements.collect { case d: com.databricks.cql.ir.ExpressionDef => d.name }.toSet))
+    }
+
+  /** The libraries a fixture includes, FHIRHelpers aside, dependencies first. */
+  private[it] def fixtureDeps(library: String): Seq[String] =
+    includeClosure(library).filterNot(_ == com.databricks.cql.passes.LibraryLinker.FhirHelpers)
 
   /** The data the small QICore fixtures share. */
   def qicoreDataDir: File = new File(Paths.dataDir.getParentFile, "qicore")
@@ -160,8 +174,9 @@ object Corpus {
   def qicoreConstructsDataDir: File = new File(Paths.dataDir.getParentFile, "qicore-constructs")
 
   /** A QICore construct fixture over [[qicoreConstructsDataDir]]. */
-  private def construct(library: String, label: String, deviations: Seq[Differential.Deviation] = Nil): Entry =
-    qicore(library, label, deviations = deviations, dir = qicoreConstructsDataDir)
+  private def construct(library: String, label: String, deviations: Seq[Differential.Deviation] = Nil,
+                        deps: Seq[String] = Nil): Entry =
+    qicore(library, label, deviations = deviations, deps = deps, dir = qicoreConstructsDataDir)
 
   /** A multi-library measure (CONF-GATE-MEASURE): flatten `md.library` with its `deps` (linked + pruned to
     * `md.roots`) and run the SAME differential. The dependency CQL sources are registered on both sides so
@@ -447,7 +462,9 @@ object Corpus {
       deviations = for { d <- Seq("Months Old", "Months Old Via Function"); s <- Seq("um1") } yield
         Differential.ValueFor(d, s,
           "an uncertain duration returned is null here (DEC-UNCERTAIN-INTEGER); the reference returns its uncertainty interval")),
-    construct("FhirTaskRejected", "FhirTaskRejected: a QI-Core TaskRejected retrieve correlated to a request by focus, keyed by for, diff clean (DATA-MODEL-SCHEMA/LANG-RETRIEVE-PROFILE)"))
+    construct("FhirTaskRejected", "FhirTaskRejected: a QI-Core TaskRejected retrieve correlated to a request by focus, keyed by for, diff clean (DATA-MODEL-SCHEMA/LANG-RETRIEVE-PROFILE)"),
+    construct("FhirOverloadPrune", "FhirOverloadPrune: pruning a linked library keeps every overload a kept define calls and the functions they call (BUILD-COMPILE-LINK)",
+      deps = Seq("FhirOverloadPruneLib")))
 
   /** Every differential fixture the executing suites iterate (SqlDifferentialSpec, the primary gate): the
     * fixtures above, then every discovered measure ([[measureDefs]]).
