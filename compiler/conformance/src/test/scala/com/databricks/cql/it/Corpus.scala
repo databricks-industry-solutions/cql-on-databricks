@@ -275,7 +275,7 @@ object Corpus {
     // Operators the larger example measures use.
     scalar("IntervalNullBound", "IntervalNullBound: start and end of an interval with a null bound, and comparisons with them, diff clean (LANG-INTERVAL)",
       // CONF-REF-DEVIATION: the CQL Reference makes a closed null bound the point type's minimum or maximum value,
-      // and the reference returns it; the compiler returns null (compiler/docs/known-limitations.md).
+      // and the reference returns it; the compiler returns null.
       Seq("StartOfOpenEndedDates", "EndOfOpenEndedIntegers", "DaysFromUnboundedStart").map(d =>
         Differential.ValueFor(d, SystemColumns.UnfilteredSubject,
           "a closed null bound is returned as null, not the point type's minimum or maximum (LANG-INTERVAL)"))),
@@ -294,7 +294,7 @@ object Corpus {
     scalar("DateTimeComponent", "DateTimeComponent: each component of a date, a date-time and a time, null when less precise or null, diff clean (LANG-DATETIME-COMPONENT)"),
     scalar("Collapse", "Collapse: overlapping and meeting intervals merge, nulls dropped, diff clean (LANG-INTERVAL)",
       // CONF-REF-DEVIATION: the reference returns a closed null bound as the point type's minimum or maximum value;
-      // the compiler keeps the null bound (compiler/docs/known-limitations.md).
+      // the compiler keeps the null bound.
       Seq("CollapseUnboundedHigh", "CollapseUnboundedLow").map(d =>
         Differential.ValueFor(d, SystemColumns.UnfilteredSubject,
           "a merged interval keeps its null bound, not the point type's minimum or maximum (LANG-INTERVAL)"))),
@@ -388,7 +388,7 @@ object Corpus {
     qicore("FhirChoiceArgument", "FhirChoiceArgument: a FHIR choice element passed to a function whose parameter is a choice diff clean (LANG-CHOICE)"),
     qicore("FhirPeriodOpenBound", "FhirPeriodOpenBound: start of, end of and point comparisons on a Period with only an end, only a start, or none diff clean (LANG-INTERVAL)",
       // CONF-REF-DEVIATION: the end of a Period with no end is a closed null high, the maximum DateTime by the CQL
-      // Reference, which the reference returns; the compiler returns null (compiler/docs/known-limitations.md).
+      // Reference, which the reference returns; the compiler returns null.
       deviations = Seq(Differential.ValueFor("Only Start End", "pb1",
         "a closed null bound is returned as null, not the maximum DateTime (LANG-INTERVAL)"))),
     qicore("FhirNestedChoiceDose", "FhirNestedChoiceDose: a dose[x] choice read through lets and cast to each of its types diff clean (LANG-CHOICE-MODEL)"),
@@ -431,7 +431,7 @@ object Corpus {
         Seq("ab2", "ab3", "ab4", "cm1", "cm2", "cm3").map(s => Differential.ValueFor("Onset Returned Whole Is Quantity", s,
           "CQF 4.8.0 answers null for `is` on a null value; the CQL spec says false (Types Operators, Is)")) ++
         // CONF-REF-DEVIATION: an Age returned as a value keeps its UCUM code `a`; FHIRHelpers.ToQuantity maps it to the
-        // calendar unit `year`, which the reference returns (compiler/docs/known-limitations.md).
+        // calendar unit `year`, which the reference returns.
         Seq("a1", "a2", "a3", "a5").map(s => Differential.ValueFor("Onset Returned Whole", s,
           "a FHIR Quantity's UCUM calendar code is returned as is (`a`), not as the calendar unit (`year`) (LANG-QUANTITY)"))),
     qicore("FhirChoiceCaseDispatch", "FhirChoiceCaseDispatch: a case dispatch on a choice parameter reads low and high off the uncast choice, and a singleton query binds its interval, diff clean (LANG-CHOICE)",

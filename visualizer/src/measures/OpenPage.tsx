@@ -11,9 +11,9 @@
 // APP-READ-ONLY — it opens, and never creates, copies or saves.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Definition } from "../catalog.ts";
+import type { Definition, MeasureFacts } from "../catalog.ts";
 import { Markdown } from "../markdown.tsx";
-import { ChevronDown, Clock, CornerUpLeft, Database, FileText, Folder, Library, Search, X } from "../icons.tsx";
+import { ArrowDown, ArrowUp, ChevronDown, Clock, CornerUpLeft, Database, FileText, Folder, Library, Search, X } from "../icons.tsx";
 import {
   FolderCrumbs, locationLabel, loadRecent, marked, readsLabel, sameCopy, shortcutLabel, SourceMenu,
   useLibraryGroups, useLocations, useSourceListing, type Kind, type LibraryGroup,
@@ -216,6 +216,48 @@ function Section({ label, children }: { label: string; children: ReactNode }) {
 /** One measure: the newest version as the card, older versions as their own buttons on it, and More info, which
  *  opens the card across the row with the whole description and the library's details. A query that matches only
  *  the description shows the passage around the match, so the reason for the hit is on the card. */
+const SCORING_LABEL: Record<NonNullable<MeasureFacts["scoring"]>, string> = {
+  "proportion": "Proportion", "ratio": "Ratio", "continuous-variable": "Continuous variable", "cohort": "Cohort",
+};
+
+/** "Per patient", "Per encounter": what one result is about. A boolean basis is one result per subject. */
+function basisLabel(f: MeasureFacts): string | null {
+  const per = f.basis === "boolean" ? f.subject : f.basis;
+  return per ? `Per ${per.toLowerCase()}` : null;
+}
+
+/** APP-HOME, BIND-DISCOVER-MEASURE-FACTS — the card's chips: scoring, direction, basis, data model. A fact the Measure
+ *  does not declare has no chip. */
+function CardChips({ d }: { d: Definition }) {
+  const f = d.facts;
+  const basis = f && basisLabel(f);
+  if (!f?.scoring && !f?.improvement && !basis && !d.model) return null;
+  return (
+    <span className="chips">
+      {f?.scoring && <span className="chip">{SCORING_LABEL[f.scoring]}</span>}
+      {f?.improvement && (
+        <span className="chip out">
+          {f.improvement === "increase" ? <ArrowUp size={11} aria-hidden="true" /> : <ArrowDown size={11} aria-hidden="true" />}
+          {f.improvement === "increase" ? "Higher is better" : "Lower is better"}
+        </span>
+      )}
+      {basis && <span className="chip out">{basis}</span>}
+      {d.model && <span className="chip out mono">{d.model}</span>}
+    </span>
+  );
+}
+
+/** APP-HOME — the measure's size in the card's foot: libraries, definitions, and strata when it has any. */
+function CardSize({ f }: { f: MeasureFacts }) {
+  const n = (count: number, one: string, many: string) => <><b>{count}</b> {count === 1 ? one : many}</>;
+  return (
+    <span className="size">
+      {n(f.libraries, "library", "libraries")} · {n(f.definitions, "definition", "definitions")}
+      {f.strata > 0 && <> · {n(f.strata, "stratum", "strata")}</>}
+    </span>
+  );
+}
+
 function MeasureCard({ g, needle, isOpen, onOpen }: {
   g: LibraryGroup; needle: string; isOpen: (d: Definition) => boolean; onOpen: (d: Definition) => void;
 }) {
@@ -229,13 +271,13 @@ function MeasureCard({ g, needle, isOpen, onOpen }: {
     <article className={"mw-card" + (open ? " active" : "") + (info ? " expanded" : "")}>
       <button className="mw-card-main" onClick={() => onOpen(head)} aria-current={open || undefined}>
         <span className="t">{marked(title, needle)}</span>
+        <CardChips d={head} />
         {!info && (snippet
           ? <span className="d match">{marked(snippet, needle)}</span>
           : head.desc && <span className="d">{head.desc}</span>)}
         <span className="m">
           <span className="mono">{head.name}</span>
           <span>v{head.version}</span>
-          {head.model && <span>{head.model}</span>}
           {open && <span className="tag on">open</span>}
         </span>
       </button>
@@ -251,6 +293,7 @@ function MeasureCard({ g, needle, isOpen, onOpen }: {
         </div>
       )}
       <div className="mw-card-foot">
+        {head.facts && <CardSize f={head.facts} />}
         {older.length > 0 && <>
           <span>Older</span>
           {older.map((d) => (

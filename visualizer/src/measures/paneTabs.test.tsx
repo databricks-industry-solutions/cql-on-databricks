@@ -83,7 +83,7 @@ describe("pane tab strip (APP-PANE-TABS)", () => {
     const control = getComputedStyle(ctl);
     const asTab = getComputedStyle(tab(strip, false));
     expect(control.padding).not.toBe(asTab.padding);
-    expect(control.color).toBe("var(--tink-3)");
+    expect(control.color).toBe("var(--tink-2)");
     expect(control.letterSpacing).toBe("normal");
   });
 
@@ -104,7 +104,7 @@ describe("pane tab strip (APP-PANE-TABS)", () => {
     document.body.appendChild(mw);
 
     const s = getComputedStyle(ctl);
-    expect(s.color).toBe("var(--tink-3)");
+    expect(s.color).toBe("var(--tink-2)");
     expect(s.color).not.toBe("inherit");
     expect(s.width).toBe("24px");
   });

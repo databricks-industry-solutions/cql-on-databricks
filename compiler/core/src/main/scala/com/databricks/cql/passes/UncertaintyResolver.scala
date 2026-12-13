@@ -18,7 +18,7 @@ import com.databricks.cql.ir._
   *   - `+` and `-` move both ends;
   *   - any other use reads the value when the range is one value, and null otherwise.
   * So a result type never changes: an uncertain duration a define returns is null, where the reference returns the
-  * interval (compiler/docs/known-limitations.md). The decision is DEC-UNCERTAIN-INTEGER. */
+  * interval. The decision is DEC-UNCERTAIN-INTEGER. */
 object UncertaintyResolver {
 
   private sealed trait Value

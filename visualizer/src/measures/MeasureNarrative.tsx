@@ -56,8 +56,11 @@ import {
 
 type SectionKey = "overview" | "libraries" | "datareq" | "terminology" | "terms" | "howto" | `inc-${string}`;
 
-export function MeasureNarrative({ definition, metrics, readCounts, funnel, live, selected, onSelect, onNavigate, onRunCell, results, spec, elmInfo, overlay, doc, retrieves = [], dataRequirementsError = null, namedTerminology, parameters = {}, profileScope = null }: {
+export function MeasureNarrative({ definition, metrics, readCounts, funnel, live, selected, onSelect, onNavigate, onRunCell, results, spec, elmInfo, overlay, doc, retrieves = [], dataRequirementsError = null, namedTerminology, parameters = {}, profileScope = null, headTools = null }: {
   definition: Definition;
+  /** SPEC-CQL-FOLD-ALL — the document's own controls, at the head's top right. The workspace owns their state
+   *  and passes them in, so the top bar stays the same in both views (`APP-STABLE-LAYOUT`). */
+  headTools?: ReactNode;
   /** SPEC-REF-LENS / APP-DATA-PROFILE — which evaluation a reference lens profiles when a reader opens
    *  one. The lens renders the inspector's own tabs, and a profile is a fact about ONE evaluation, so the
    *  document has to be told which — exactly as the pane is.
@@ -266,6 +269,7 @@ export function MeasureNarrative({ definition, metrics, readCounts, funnel, live
 
   return (
     <article className="mw-spec">
+      {headTools && <div className="mw-spec-tools">{headTools}</div>}
       <div className="mw-spec-eyebrow">
         {isMeasure ? "eCQM measure specification" : "CQL library specification"}
         {!live && <span className="mw-spec-static"> · static</span>}
@@ -2451,7 +2455,7 @@ function CqlPane({ entry, link, cites, hasProse }: {
   // The reader's own click wins, EITHER direction. `toggled` is tri-state, not boolean, so "not
   // touched" is distinguishable from "closed".
   const [toggled, setToggled] = useState<boolean | null>(null);
-  // SPEC-CQL-FOLD-ALL — a press of the bar's Expand or Collapse all sets this block anew, so its own toggle resets.
+  // SPEC-CQL-FOLD-ALL — a press of the header's Expand or Collapse all sets this block anew, so its own toggle resets.
   const { fold, epoch } = useCqlFold();
   useEffect(() => { if (epoch) setToggled(null); }, [epoch]);
   // SPEC-INLINE-ANCHOR — following a citation brings the marked lines into view, so the trace lands in front

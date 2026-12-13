@@ -52,7 +52,7 @@ describe("reference lens (SPEC-REF-LENS)", () => {
     // loses the ink OUTRIGHT rather than losing a tie on source order, and every icon computes to the
     // lens's own text colour — indistinguishable from the pressed one.
     const resting = getComputedStyle(act(false)).color;
-    expect(resting).toBe("var(--tink-3)");
+    expect(resting).toBe("var(--tink-2)");
     expect(resting).not.toBe("inherit");
   });
 

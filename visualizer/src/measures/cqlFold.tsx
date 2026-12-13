@@ -2,7 +2,7 @@
 //
 // Two states a reader sets, `expanded` and `collapsed`, and none until they set one: then each block follows
 // `SPEC-CQL-VIEW` (closed under prose, open where a section has none). The state lives in a browser cookie, so it is
-// the reader's own and outlives a reload. A block the reader toggles by hand still toggles. Pressing the bar's button
+// the reader's own and outlives a reload. A block the reader toggles by hand still toggles. Pressing the header's button
 // again sets every block anew.
 
 import { createContext, useCallback, useContext, useState } from "react";
@@ -54,7 +54,7 @@ export function useCqlFoldState() {
   return { state, toggle };
 }
 
-/** SPEC-CQL-FOLD-ALL — the bar's button. Pressed while every block is expanded; its label says what a press does. */
+/** SPEC-CQL-FOLD-ALL — the button at the top right of the Specification's header. Pressed while every block is expanded; its label says what a press does. */
 export function CqlFoldButton({ fold, onToggle }: { fold: CqlFold | null; onToggle: () => void }) {
   const expanded = fold === "expanded";
   const label = expanded ? "Collapse all CQL" : "Expand all CQL";

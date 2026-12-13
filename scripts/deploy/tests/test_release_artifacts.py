@@ -29,6 +29,7 @@ manifest = _load("manifest", "scripts/release/manifest.py")
 fetch_mod = _load("fetch", "scripts/release/fetch.py")
 maven = _load("maven_jars", "scripts/deploy/maven_jars.py")
 channel_mod = _load("channel", "scripts/release/channel.py")
+pack_mod = _load("pack", "scripts/release/pack.py")
 bootstrap = _load("bootstrap", "compiler/server/deploy/bootstrap.py")
 
 
@@ -145,23 +146,80 @@ def test_a_tag_whose_version_no_wheel_can_carry_is_refused(tag, message):
         channel_mod.channel(tag)
 
 
-def test_the_release_workflow_marks_a_pre_release_and_publishes_nowhere_but_github():
-    """DEPLOY-RELEASE-ARTIFACTS, DEPLOY-WORKSPACE-INSTALLER — a pre-release is marked as one, so latest skips it."""
+def _code(path: str) -> str:
+    """A script without its comment lines, so a test reads what it runs."""
+    return "\n".join(l for l in (_ROOT / path).read_text().splitlines() if not l.lstrip().startswith("#"))
+
+
+def test_the_release_workflow_publishes_with_the_script_a_laptop_runs():
+    """DEPLOY-RELEASE-ARTIFACTS — one way to publish: the workflow runs publish.sh, then attests what it packed."""
     workflow = (_ROOT / ".github/workflows/release.yml").read_text()
-    assert 'scripts/release/channel.py "$GITHUB_REF_NAME"' in workflow
-    assert workflow.index('channel.py "$GITHUB_REF_NAME"') < workflow.index('scripts/release/build.sh\n')
-    publish = workflow[workflow.index("- name: Publish the release"):]
-    assert '"$KIND" = prerelease' in publish and "--prerelease" in publish
-    assert "pypi" not in workflow.lower() and "twine" not in workflow
+    assert 'run: scripts/release/publish.sh "$GITHUB_REF_NAME"' in workflow
+    assert "gh release create" not in workflow and "pypi" not in workflow.lower()
+    assert workflow.index("scripts/release/publish.sh") < workflow.index("attest-build-provenance")
+    assert "subject-path: build/dist/*.tar.gz" in workflow
+
+
+def test_publish_checks_the_tag_and_the_checkout_before_it_builds_anything():
+    """DEPLOY-RELEASE-ARTIFACTS — a release builds only from exactly its tag, as committed, and only once."""
+    script = _code("scripts/release/publish.sh")
+    build = script.index('"$here/scripts/release/build.sh"')
+    for check in ('scripts/release/channel.py" "$tag"', "describe --tags --exact-match HEAD",
+                  "status --porcelain --untracked-files=no", 'gh release view "$tag"'):
+        assert script.index(check) < build, check
+
+
+def test_publish_marks_a_pre_release_and_checks_what_it_published():
+    """DEPLOY-RELEASE-ARTIFACTS, DEPLOY-WORKSPACE-INSTALLER — latest skips a pre-release, and the published release is
+    fetched back."""
+    script = _code("scripts/release/publish.sh")
+    assert '[ "$kind" = prerelease ]; then flags=(--prerelease)' in script
+    create = script.index('gh release create "$tag" "$dist"/*')
+    assert script.index('scripts/release/pack.py"') < create < script.index('scripts/release/fetch.py" "$tag"')
+
+
+@pytest.mark.parametrize("tag, message", [("vnext", "PEP 440 version"),
+                                           ("v9.9.9", "this checkout is not the tag v9.9.9")])
+def test_publish_refuses_a_tag_it_cannot_release_and_builds_nothing(tag, message):
+    """DEPLOY-RELEASE-ARTIFACTS — the refusals come before any build, so a wrong call changes nothing."""
+    import subprocess
+    run = subprocess.run([str(_ROOT / "scripts/release/publish.sh"), tag], capture_output=True, text=True, timeout=60)
+    assert run.returncode == 1 and message in run.stdout + run.stderr
+    assert "==> release" not in run.stdout
+
+
+def test_packed_files_are_what_a_deploy_of_the_tag_fetches_and_checks(release, tmp_path):
+    """DEPLOY-RELEASE-ARTIFACTS — pack.py writes the archive and SHA256SUMS that fetch.py accepts, with no ._ files."""
+    root, _ = release
+    installer = tmp_path / "cql-databricks-installer.tar.gz"
+    installer.write_bytes(b"installer")
+    mirror = tmp_path / "mirror"
+    files = pack_mod.pack(root, installer, mirror / "v1.0", "1.0")
+    assert [f.name for f in files] == ["cql-on-databricks-1.0.tar.gz", "cql-databricks-installer.tar.gz", "SHA256SUMS"]
+    with tarfile.open(files[0]) as archive:
+        names = archive.getnames()
+    assert all(n == "release" or n.startswith("release/") for n in names)
+    assert not any(n.rsplit("/", 1)[-1].startswith("._") for n in names)
+    sums = files[2].read_text()
+    assert fetch_mod.expected_sum(sums, "cql-databricks-installer.tar.gz") == hashlib.sha256(b"installer").hexdigest()
+    fetch_mod.fetch("v1.0", tmp_path / "out", base=mirror.as_uri())
+    manifest.verify(tmp_path / "out", version="1.0")
+
+
+def test_pack_refuses_a_release_of_another_version_or_a_missing_installer(release, tmp_path):
+    root, _ = release
+    installer = tmp_path / "cql-databricks-installer.tar.gz"
+    with pytest.raises(manifest.ReleaseError, match="version 1.0"):
+        pack_mod.pack(root, installer, tmp_path / "dist", "2.0")
+    with pytest.raises(manifest.ReleaseError, match="installer/build.sh"):
+        pack_mod.pack(root, installer, tmp_path / "dist", "1.0")
 
 
 def test_each_release_attaches_the_installer_under_the_fixed_name_install_md_names():
     """DEPLOY-WORKSPACE-INSTALLER — releases/latest/download/<name> only works while the name never changes."""
     name = "cql-databricks-installer.tar.gz"
-    build = (_ROOT / "installer/build.sh").read_text()
-    workflow = (_ROOT / ".github/workflows/release.yml").read_text()
-    assert f'archive="$out/{name}"' in build
-    assert f"cp build/installer/{name} dist/" in workflow and f"{name} > SHA256SUMS" in workflow
+    assert f'archive="$out/{name}"' in (_ROOT / "installer/build.sh").read_text()
+    assert pack_mod.INSTALLER == name
     assert f"/releases/latest/download/{name}" in (_ROOT / "INSTALL.md").read_text()
 
 
