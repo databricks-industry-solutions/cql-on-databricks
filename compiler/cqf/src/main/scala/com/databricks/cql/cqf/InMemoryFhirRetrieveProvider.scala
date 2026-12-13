@@ -106,13 +106,13 @@ final class InMemoryFhirRetrieveProvider(
   private def isBaseStructureDefinition(templateId: String, fhirType: String): Boolean =
     templateId == s"http://hl7.org/fhir/StructureDefinition/$fhirType"
 
-  /** The Patient-context key of a resource (DATA-SUBJECT-KEY): its `subject`, `patient` or `beneficiary`
-    * (`Coverage`) reference id, in that order — the same fields the client's reshape reads — found
+  /** The Patient-context key of a resource (DATA-SUBJECT-KEY): its `subject`, `patient`, `beneficiary`
+    * (`Coverage`) or `for` (`Task`) reference id, in that order — the same fields the client's reshape reads — found
     * generically so any Patient-context resource type filters correctly, not just Condition. */
   private def subjectReferenceId(r: IBaseResource): Option[String] = {
     def ref(method: String): Option[Reference] =
       Try(r.getClass.getMethod(method).invoke(r).asInstanceOf[Reference]).toOption.filter(_ != null)
-    ref("getSubject").orElse(ref("getPatient")).orElse(ref("getBeneficiary")).flatMap(referenceId)
+    ref("getSubject").orElse(ref("getPatient")).orElse(ref("getBeneficiary")).orElse(ref("getFor")).flatMap(referenceId)
   }
 
   /** True when no value set is requested, or any coding of the resource's `codePath`

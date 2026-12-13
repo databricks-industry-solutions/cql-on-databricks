@@ -132,8 +132,8 @@ object FhirModel {
     element(typeName, path).exists(_.isList)
 
   /** True iff `typeName` is a PATIENT-CONTEXT resource — one the engine keys by the patient subject
-    * (DATA-SUBJECT-KEY): `Patient` itself, or a resource carrying a `subject`, `patient` or `beneficiary`
-    * (`Coverage`) reference, the fields the client's reshape reads. A resource with NONE (e.g. `Medication`, a definitional
+    * (DATA-SUBJECT-KEY): `Patient` itself, or a resource carrying a `subject`, `patient`, `beneficiary`
+    * (`Coverage`) or `for` (`Task`) reference, the fields the client's reshape reads. A resource with NONE (e.g. `Medication`, a definitional
     * resource) is CONTEXT-LESS: it is not patient-scoped and is reached only by a reference FOLLOW
     * (`with [Medication] M such that M.id = <ref>`), joined by reference id rather than patient subject
     * (LANG-REFERENCE-FOLLOW). Model-derived, so it stays offline (TYPE-OFFLINE-COMPILE). */
@@ -142,7 +142,7 @@ object FhirModel {
 
   /** The elements that can hold a resource's patient reference (DATA-SUBJECT-KEY), in the order the client's
     * reshape reads them. */
-  val SubjectReferenceFields: Seq[String] = Seq("subject", "patient", "beneficiary")
+  val SubjectReferenceFields: Seq[String] = Seq("subject", "patient", "beneficiary", "for")
 
   /** A model-derived temporal-leaf fallback for navigation whose SOURCE type is unmodeled
     * (`AnyType`, e.g. a context `ExpressionRef` with no resolvable body): the CQL temporal type if

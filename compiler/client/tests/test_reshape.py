@@ -130,9 +130,11 @@ class JsonTests(unittest.TestCase):
         self.assertEqual(type_predicate("Encounter", json_column="j", type_column="kind"), "`kind` = 'Encounter'")
 
     def test_the_subject_key_coalesces_the_reference_fields(self):
+        """DATA-SUBJECT-KEY: `subject`, then `patient`, `beneficiary` (Coverage) and `for` (Task)."""
         sql = json_sql("t", OBS, column="v")
         self.assertIn("coalesce(get_json_object(`v`, '$.subject.reference'), get_json_object(`v`, "
-                      "'$.patient.reference'), get_json_object(`v`, '$.beneficiary.reference'))", sql)
+                      "'$.patient.reference'), get_json_object(`v`, '$.beneficiary.reference'), "
+                      "get_json_object(`v`, '$.for.reference'))", sql)
 
 
 class StringTests(unittest.TestCase):

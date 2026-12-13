@@ -16,7 +16,7 @@ Two physical encodings:
 
 ``resource`` holds FHIR's fields only, with no engine lineage (`DATA-EXPORT`). ``patient_id`` (`DATA-SUBJECT-KEY`)
 is the source's own ``patient_id`` when it has one; else ``id`` for Patient, the trailing id of ``subject``,
-``patient`` or ``beneficiary`` ``.reference`` for a Patient-compartment type (``Patient/<id>``, ``urn:uuid:<id>``
+``patient``, ``beneficiary`` or ``for`` ``.reference`` for a Patient-compartment type (``Patient/<id>``, ``urn:uuid:<id>``
 and full URLs), and null otherwise. Every identifier is quoted, and no SQL text is taken from a caller.
 """
 from __future__ import annotations
@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from typing import List, Optional, Sequence, Tuple
 
 #: DATA-SUBJECT-KEY — the reference fields a Patient-compartment resource names its patient in, in order.
-SUBJECT_REF_FIELDS = ("subject", "patient", "beneficiary")
+SUBJECT_REF_FIELDS = ("subject", "patient", "beneficiary", "for")
 
 #: BIND-CONTRACT — the root column a data view returns the resource in, a struct of FHIR's fields.
 RESOURCE = "resource"

@@ -446,7 +446,8 @@ object Corpus {
       // um1 has a birth year only.
       deviations = for { d <- Seq("Months Old", "Months Old Via Function"); s <- Seq("um1") } yield
         Differential.ValueFor(d, s,
-          "an uncertain duration returned is null here (DEC-UNCERTAIN-INTEGER); the reference returns its uncertainty interval")))
+          "an uncertain duration returned is null here (DEC-UNCERTAIN-INTEGER); the reference returns its uncertainty interval")),
+    construct("FhirTaskRejected", "FhirTaskRejected: a QI-Core TaskRejected retrieve correlated to a request by focus, keyed by for, diff clean (DATA-MODEL-SCHEMA/LANG-RETRIEVE-PROFILE)"))
 
   /** Every differential fixture the executing suites iterate (SqlDifferentialSpec, the primary gate): the
     * fixtures above, then every discovered measure ([[measureDefs]]).

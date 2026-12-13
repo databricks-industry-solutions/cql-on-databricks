@@ -239,6 +239,6 @@ object SqlRender {
     "RIGHT", "FULL", "CROSS", "SEMI", "ANTI", "ON", "USING", "UNION", "ALL", "DISTINCT", "AS", "AND",
     "OR", "NOT", "NULL", "TRUE", "FALSE", "CASE", "WHEN", "THEN", "ELSE", "END", "CAST", "IN", "IS",
     "LIKE", "BETWEEN", "EXISTS", "TABLE", "VIEW", "CREATE", "REPLACE", "TEMP", "CACHE", "LIMIT",
-    "LATERAL", "OVER", "PARTITION", "WITH", "ASC", "DESC", "NULLS", "FIRST", "LAST", "USING", "INTERVAL"
+    "LATERAL", "OVER", "PARTITION", "WITH", "ASC", "DESC", "NULLS", "FIRST", "LAST", "USING", "INTERVAL", "FOR"
   )
 }
