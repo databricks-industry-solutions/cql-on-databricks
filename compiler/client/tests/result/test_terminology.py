@@ -13,7 +13,7 @@ import pytest
 from cql_databricks.result.insights.extractors import (
     DEFAULT_MODEL, EXTRACTORS, KIND_CODING, KIND_SCALAR, Element, elements_for,
 )
-from cql_databricks.result.insights.terminology import extraction_sql, resource_types_sql
+from cql_databricks.result.insights.terminology import extraction_sql, resource_types_sql, resource_valued
 
 
 def paths_for(model: str, resource_type: str):
@@ -122,6 +122,18 @@ class TestExtractionSql:
         # retrieved, and the package is selected per type.
         sql = resource_types_sql(self.REL)
         assert "DISTINCT" in sql and "resourceType" in sql
+
+
+@pytest.mark.parametrize("columns, valued", [
+    ({"__subject_id": "STRING", "__val": "STRUCT"}, True),
+    ({"__subject_id": "STRING", "__val": "struct<resourceType:string,id:string>"}, True),
+    ({"__subject_id": "STRING", "__val": "BOOLEAN"}, False),
+    ({"__subject_id": "STRING", "__val": "array<struct<resourceType:string>>"}, False),
+    ({"__subject_id": "STRING", "Numerator": "BOOLEAN"}, False),
+])
+def test_only_a_struct_val_column_holds_a_resource(columns, valued):
+    """SPEC-TERMINOLOGY-EXTRACT — the type of `__val` says whether a relation holds a resource, not its name."""
+    assert resource_valued(columns) is valued
 
 
 # ── the drift check ───────────────────────────────────────────────────────────────────────────────

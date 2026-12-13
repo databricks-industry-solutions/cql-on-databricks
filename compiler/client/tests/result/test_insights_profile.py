@@ -178,6 +178,22 @@ def test_a_failed_codes_read_is_stated_and_the_rest_of_the_profile_stands():
     assert "terminology" not in wire and wire["terminologyError"] == "SQL warehouse stopped"
 
 
+def test_a_boolean_value_column_named_val_reads_no_codes():
+    """SPEC-TERMINOLOGY-EXTRACT — a boolean define whose value column is named `__val` holds no resource. The codes read
+    asked the warehouse for `__val.resourceType` and failed with INVALID_EXTRACT_BASE_FIELD_TYPE, so the tab said
+    "Couldn't read codes". It now runs no codes statement and reports no sections and no error."""
+    seen = []
+
+    def rows(sql):
+        seen.append(sql)
+        return _default_rows(sql)
+
+    profile, _ = _run(define="Initial Population", columns={"__subject_id": "STRING", "__val": "BOOLEAN"},
+                      counts=(33, None), rows=rows)
+    assert not [s for s in seen if "resourceType" in s]
+    assert profile.terminology == [] and profile.terminology_error is None
+
+
 def test_cardinality_is_omitted_rather_than_sampled():
     """It sits inside `values`, a block this builder marks as REAL, and an invented histogram inside a
     real block is the one thing a per-block mark cannot express. `__ordinal` carries no values yet."""

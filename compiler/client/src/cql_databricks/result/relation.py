@@ -116,6 +116,12 @@ def _is_array(type_name: str | None) -> bool:
     return bool(type_name) and type_name.strip().lower().split("<", 1)[0] == "array"
 
 
+def is_struct(type_name: str | None) -> bool:
+    """Whether a type name denotes a struct: pyspark says ``struct``, ``information_schema`` says ``STRUCT``, and a
+    full type string reads ``struct<…>``. A resource-valued define stores its resource as one."""
+    return bool(type_name) and type_name.strip().lower().split("<", 1)[0] == "struct"
+
+
 def subject_count_expr(columns: dict[str, str]) -> str:
     """``COUNT(DISTINCT …)`` over the membership predicate for a relation's ``{column: type}`` map."""
     col = value_column(columns)

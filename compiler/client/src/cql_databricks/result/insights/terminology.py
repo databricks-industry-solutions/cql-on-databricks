@@ -37,15 +37,22 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
-from ..relation import SUBJECT_ID, literal, quote
+from ..relation import SUBJECT_ID, is_struct, literal, quote
 from ..results import Execute, result_relation
 from .extractors import DEFAULT_MODEL, KIND_CODING, Element, elements_for
 
 log = logging.getLogger("cql_databricks.result.insights.terminology")
 
-#: The value column of a resource-valued relation. A boolean or scalar define names its value column
-#: after the define instead and carries no resource, so it has no terminology to extract.
+#: The value column of a resource-valued relation. A boolean or scalar define may name its value column after the define,
+#: or `__val` too, so the name alone does not say a relation holds a resource: its type does (`resource_valued`).
 RESOURCE_VALUE_COLUMN = "__val"
+
+
+def resource_valued(columns: dict[str, str]) -> bool:
+    """SPEC-TERMINOLOGY-EXTRACT — whether a relation's ``{column: type}`` map holds a resource: a ``__val`` column of a
+    struct type. A boolean ``__val`` has no ``resourceType`` to read, and asking the warehouse for one fails the read
+    (`INVALID_EXTRACT_BASE_FIELD_TYPE`)."""
+    return is_struct(columns.get(RESOURCE_VALUE_COLUMN))
 
 
 class TerminologyUnavailable(RuntimeError):
@@ -144,15 +151,15 @@ def extract_terminology(ref, columns: dict[str, str], *, eval_id: str, execute: 
     than assumed from the define's reads, because a define may return something other than what it
     retrieved. A relation holding two types gets both packages.
 
-    ABSENT, NEVER EMPTY-AS-ZERO. A define whose value column is not the resource struct (a boolean or
-    scalar define names its value column after itself) has no coded record to read, so it returns no
-    sections at all — the pane then says nothing rather than drawing a section with nothing in it.
+    ABSENT, NEVER EMPTY-AS-ZERO. A define whose value column is not the resource struct (a boolean or scalar
+    define, whatever its value column is named) has no coded record to read, so it returns no sections at all,
+    and no statement runs. The pane then says nothing rather than drawing a section with nothing in it.
 
     FAILED, NEVER EMPTY. A warehouse read that fails raises ``TerminologyUnavailable``, so a failure is
     not read as "no codes".
     """
 
-    if RESOURCE_VALUE_COLUMN not in columns:
+    if not resource_valued(columns):
         return []  # not resource-valued: no record, no codes, nothing to say
     relation = result_relation(ref, eval_id)
 
