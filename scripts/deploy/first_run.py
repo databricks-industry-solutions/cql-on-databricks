@@ -17,6 +17,13 @@ import sys
 import time
 from pathlib import Path
 
+# At module level, so loading this module, as its test does, fails on a name the client no longer has.
+from cql_databricks.compiler import RemoteProvider
+from cql_databricks.compiler.providers import CredentialProvider
+from cql_databricks.resolvers import EnvironmentResolver
+from cql_databricks.result import run_inline
+from cql_databricks_common.warehouse import user_session
+
 #: APP-DEFAULT-EXAMPLE — the example measure the first run and the welcome page open.
 MEASURE = "HypertensionBPControl"
 #: The measurement period, inside the example patients' validity (provision-examples.py).
@@ -47,8 +54,6 @@ def summary(counts: dict[str, int], seconds: float) -> list[str]:
 
 def deployer_sign_in(workspace):
     """The deployer's own sign-in as request headers, from the SDK's config for the CLI profile, fresh per request."""
-    from cql_databricks.compiler.providers import CredentialProvider
-
     class _DeployerSignIn(CredentialProvider):
         def auth_headers(self) -> dict[str, str]:
             return dict(workspace.config.authenticate())
@@ -59,12 +64,6 @@ def deployer_sign_in(workspace):
 def run_measure(workspace, *, catalog: str, runtime_schema: str, warehouse: str,
                 compiler_app: str) -> tuple[dict[str, int], float]:
     """The example measure's population counts in the default environment, and the seconds the run took."""
-    from cql_databricks.compiler import RemoteProvider
-    from cql_databricks.compiler.compile_shim import CqlDatabricksCompileProvider
-    from cql_databricks.resolvers import EnvironmentResolver
-    from cql_databricks.result import run_inline
-    from cql_databricks_common.warehouse import user_session
-
     url = workspace.apps.get(compiler_app).url
     if not url:
         raise ValueError(f"the compiler App {compiler_app} has no URL yet; it may still be starting")
@@ -72,7 +71,7 @@ def run_measure(workspace, *, catalog: str, runtime_schema: str, warehouse: str,
     session = user_session(warehouse)
     environments = EnvironmentResolver(session)
     env = environments.default()
-    compiler = CqlDatabricksCompileProvider(RemoteProvider(url, deployer_sign_in(workspace), timeout=300.0))
+    compiler = RemoteProvider(url, deployer_sign_in(workspace), timeout=300.0)
     with run_inline(content=environments.content(env), run=session, compiler=compiler,
                     resolvers=environments.resolvers(env), cql=(EXAMPLES / f"{MEASURE}.cql").read_text(),
                     runtime_catalog=catalog, runtime_schema=runtime_schema, period=PERIOD) as run:

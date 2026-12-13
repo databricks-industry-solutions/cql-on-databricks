@@ -50,3 +50,10 @@ def test_the_compiler_gets_the_deployers_own_sign_in_fresh_on_each_request():
     creds = first_run.deployer_sign_in(workspace)
     assert creds.auth_headers() == {"Authorization": "Bearer one"}
     assert creds.auth_headers() == {"Authorization": "Bearer two"}
+
+
+def test_the_client_it_runs_is_imported_when_the_module_loads():
+    """DEPLOY-FIRST-RUN — the client is imported at load, so a name the client no longer has fails this module's
+    load, here, and not step 9 of a deploy."""
+    from cql_databricks.compiler import RemoteProvider
+    assert first_run.RemoteProvider is RemoteProvider
