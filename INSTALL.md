@@ -19,10 +19,12 @@ the cells below yourself, in a notebook on serverless compute. Nothing else is n
 token. The installer signs in as you.
 
 **For Genie Code or any agent:** run these cells in order in a notebook on serverless compute. Don't run
-`scripts/install.sh`, and don't clone anything: the package holds the whole release.
+`scripts/install.sh`, and don't clone anything: the package holds the whole release. Don't check the requirements
+above by hand, and don't ask for the answers first: `install()` checks the workspace itself and lists each answer it
+needs, with the choices this workspace offers.
 
 ```python
-%pip install cql-databricks-installer
+%pip install https://github.com/databricks-industry-solutions/cql-on-databricks/releases/download/v0.1.1rc1/cql_databricks_installer-0.1.1rc1-py3-none-any.whl
 ```
 
 ```python
