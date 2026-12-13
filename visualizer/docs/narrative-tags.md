@@ -109,16 +109,16 @@ form `"Has Hypertension"` cannot be used, because the translator cuts a tag at a
 | Device | Write | Reader sees | Data |
 |---|---|---|---|
 | Figure | ``#`Numerator` `` | the count, from the run | the define's metric (`SPEC-METRIC-REF`) |
-| Share | ``#`Numerator`{share}`` | the count as a share of its base | the define's metric and its base |
+| Share | ``#`Numerator`{share}`` | the count as a share of its base; on the scored `Numerator`, the reported rate | the define's metric and its base, or the score (`SPEC-INLINE-CHART`) |
 | Element grain | ``#Common.`Qualifying Encounters`{element}`` | the count of records rather than patients | the define's element metric |
-| Progress | ``#`Numerator`{progress}`` | a small bar: the share against its base | the define's metric and its base (`SPEC-INLINE-CHART`) |
+| Progress | ``#`Numerator`{progress}`` | a small bar: the share against its base; on the scored `Numerator`, the reported rate | the define's metric and its base, or the score (`SPEC-INLINE-CHART`) |
 | Histogram | ``#`Denominator`{histogram by=age}`` | a small distribution of the define's patients | the define's data profile (`SPEC-INLINE-CHART`) |
 | Bound phrase | ``[a hypertension diagnosis](#`Has Hypertension`)`` | the words, linked to the define | the ELM (`SPEC-DEFINE-REF`) |
 | Terminology | ``[essential hypertension](#`Essential Hypertension`)`` | the words, linked to the value set or code | the ELM (`SPEC-TERMINOLOGY-REF`) |
 | Parameter | ``the [](#`Measurement Period`) measurement period`` | the parameter's current value, "CY 2026" | the execution parameters (`SPEC-PARAMETER-REF`) |
 | Read | ``[the problem list](#[ConditionProblemsHealthConcerns])`` | the words, linked to the read | the ELM retrieve (`SPEC-READ-REF`) |
 | Read, one filter | ``[the problem list](#[ConditionProblemsHealthConcerns: `Essential Hypertension`])`` | as above, for the read with that value set | the ELM retrieve |
-| Link to lines | ``[readings in the period](#L3-5)`` | a citation that opens the CQL with the lines marked | the define's body (`SPEC-INLINE-ANCHOR`) |
+| Link to lines | ``[readings in the period](#L3-5)`` | a line chip, `L3–5`, that opens the CQL with the lines marked | the define's body (`SPEC-INLINE-ANCHOR`) |
 
 The rules:
 
@@ -177,13 +177,13 @@ A list with no marker is a plain list with no quantifier. Code tables are pipe t
 ### Charts carry no numbers
 
 A chart names a define and a kind, and the client fills it from the run, as it fills a figure. One series,
-on the app's chart ramp. The author adds every figure and chart. Nothing is inserted automatically, and
+on the app's chart ramp. Hovering or focusing a chart opens a card with the numbers behind it. The author adds every figure and chart. Nothing is inserted automatically, and
 nothing is generated on the page.
 
 | Chart | Answers | Data source |
 |---|---|---|
-| `progress` | How much of the base? | The define's count and its base, from the metric set the document already reads (`SPEC-METRIC-REF`, `SPEC-ATTRITION`). Sized to sit in a line of text. |
-| `histogram` | How is this spread? | One cut of the define's patients from its data profile (`APP-DATA-PROFILE`, `APP-PROFILE-STRATA`): `by=age` (age band at the start of the period) or `by=sex`, or any other subject-grain cut the profile serves. Bins are the profile's own. The profile is read from the same evaluation as the figures. With no run, or a cut the profile does not serve, the chart shows the absence mark. |
+| `progress` | How much of the base? | The define's count and its base, from the metric set the document already reads (`SPEC-METRIC-REF`, `SPEC-ATTRITION`). On the scored `Numerator` of a rate, the reported rate (`SPEC-REPORTED-RESULT`). Sized to sit in a line of text. |
+| `histogram` | How is this spread? | One cut of the define's patients from its data profile (`APP-DATA-PROFILE`, `APP-PROFILE-STRATA`): `by=age` (age band at the start of the period) or `by=sex`, or any other subject-grain cut the profile serves. Bins are the profile's own, drawn in axis order when their labels are numeric. The profile is read from the same evaluation as the figures. With no run, or a cut the profile does not serve, the chart shows the absence mark. |
 | `sparkline` | How is this moving? | Not built. It needs the same figure for each measurement period, and nothing stores per-period results: each period would be a full evaluation per page view. The parser reports it as an authoring error until such a source exists. |
 
 ### What the translator cannot carry

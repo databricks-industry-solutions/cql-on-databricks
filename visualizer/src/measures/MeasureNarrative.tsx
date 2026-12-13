@@ -35,7 +35,8 @@ import { Markdown, MarkdownInline } from "../markdown.tsx";
 import { CqlCode, type CqlLinker } from "../authoring/cqlHighlight.tsx";
 import { Play, Copy, Focus, Sparkle, ChevronDown, OpenRef, Pin } from "../icons.tsx";
 import { FunnelView } from "./Funnel.tsx";
-import { isDefineSelected, isRetrieveSelected, periodLabel, selectionToken, type Funnel, type Selection } from "./model.ts";
+import { ALL_PATIENTS, isDefineSelected, isRetrieveSelected, periodLabel, selectionToken, type Funnel, type Selection } from "./model.ts";
+import type { ProfileStratum } from "../wire.ts";
 import { formatShare, metricKey, metricTitle, resolveMetric, type MetricSet } from "./specMetrics.ts";
 import { readValue } from "./defineValue.ts";
 import { readoutText, scoringLabel, scoringMethodology, type Readout } from "./specScoring.ts";
@@ -1505,60 +1506,115 @@ const absentChart = (define: string) => (
 );
 
 /** SPEC-INLINE-CHART — `progress`: the define's figure against its base, sized to sit in a line of text.
- *  The share is the one a cited `{share}` figure reads, so the bar and the number beside it cannot differ. */
+ *  The share is the one a cited `{share}` figure reads, so the bar and the number beside it cannot differ.
+ *  Hovering or focusing it opens a card that names the two counts and the base. */
 function CitedProgress({ ref_, metrics }: { ref_: SpecChartRef; metrics: MetricSet | null }) {
-  const share = citedShare(metrics, {
+  const cited = citedFraction(metrics, {
     kind: "metric", library: ref_.library, define: ref_.define, grain: ref_.grain, as: "share" });
-  if (share == null) return absentChart(ref_.define);
-  const pct = Math.max(0, Math.min(1, share)) * 100;
+  if (!cited) return absentChart(ref_.define);
+  const pct = Math.max(0, Math.min(1, cited.share)) * 100;
   return (
-    <span className="mw-chart-progress" role="img"
-      aria-label={`${ref_.define}: ${formatShare(share)} of its base`}>
+    <span className="mw-chart mw-chart-progress" role="img" tabIndex={0}
+      aria-label={`${ref_.define}: ${formatShare(cited.share)} of ${cited.baseName}`}>
       <span className="track" aria-hidden="true"><span className="fill" style={{ width: `${pct}%` }} /></span>
-      <span className="v tnum" aria-hidden="true">{formatShare(share)}</span>
+      <span className="v tnum" aria-hidden="true">{formatShare(cited.share)}</span>
+      <span className="mw-chart-card" aria-hidden="true">
+        <span className="hd">{ref_.define}</span>
+        <span className="big tnum">{formatShare(cited.share)}</span>
+        <span className="track wide"><span className="fill" style={{ width: `${pct}%` }} /></span>
+        <span className="cap tnum">
+          {cited.count.toLocaleString()} of {cited.base.toLocaleString()} · {cited.baseName}
+        </span>
+      </span>
     </span>
   );
+}
+
+/** SPEC-INLINE-CHART — the bins of a cut in their axis order. An ordinal cut (age bands) is drawn low to high
+ *  by each label's leading number, so the shape is the distribution's. A cut whose labels are not all
+ *  numeric (sex) keeps the profile's order. */
+export function axisOrder<T extends { label: string }>(bins: readonly T[]): T[] {
+  const lead = (label: string) => { const m = /^\s*(\d+(?:\.\d+)?)/.exec(label); return m ? Number(m[1]) : null; };
+  if (!bins.every((b) => lead(b.label) !== null)) return [...bins];
+  return [...bins].sort((a, b) => (lead(a.label) as number) - (lead(b.label) as number));
 }
 
 /** SPEC-INLINE-CHART — `histogram`: one cut of the define's patients, from its data profile
  *  (`APP-PROFILE-STRATA`). The profile comes through `useDefineProfile`, the one place a profile is
  *  fetched, with the inspector's scope, so the chart and the pane describe one evaluation. Bins are the
- *  profile's own. A cut the profile does not serve, or no scope, is the absence mark. */
+ *  profile's own, in axis order. A cut the profile does not serve, or no scope, is the absence mark. */
 function CitedHistogram({ ref_, reads }: { ref_: SpecChartRef; reads?: ReadLens }) {
   const entry = reads?.defineEntry(ref_.define) ?? null;
   const ctx = reads?.inspector;
   const { profile } = useDefineProfile(ctx?.definitionId ?? "", entry, ctx?.scope ?? null);
   const cut = profile?.strata?.find((s) => s.id === ref_.by || s.dimension === ref_.by) ?? null;
   if (!cut || cut.bins.length === 0) return absentChart(ref_.define);
-  const top = Math.max(...cut.bins.map((b) => b.share), 0) || 1;
-  const described = cut.bins.map((b) => `${b.label} ${formatShare(b.share)}`).join(", ");
+  return <HistogramChart define={ref_.define} cut={cut} />;
+}
+
+/** SPEC-INLINE-CHART — the histogram itself: bars in a line of text, and a card with every bin's label, count
+ *  and share on hover or focus. Exported for its test. */
+export function HistogramChart({ define, cut }: { define: string; cut: ProfileStratum }) {
+  const bins = axisOrder(cut.bins);
+  const top = Math.max(...bins.map((b) => b.share), 0) || 1;
+  const total = bins.reduce((n, b) => n + b.count, 0);
+  const described = bins.map((b) => `${b.label} ${formatShare(b.share)}`).join(", ");
   return (
-    <span className="mw-chart-hist" role="img" title={cut.note}
-      aria-label={`${ref_.define}, ${cut.label}: ${described}`}>
+    <span className="mw-chart mw-chart-hist" role="img" tabIndex={0}
+      aria-label={`${define}, ${cut.label}: ${described}`}>
       <span className="bars" aria-hidden="true">
-        {cut.bins.map((b) => (
-          <span key={b.label} className="bin" title={`${b.label}: ${b.count.toLocaleString()} ${cut.unit} (${formatShare(b.share)})`}>
-            <i style={{ height: `${Math.max(4, (b.share / top) * 100)}%` }} />
-          </span>
+        {bins.map((b) => (
+          <span key={b.label} className="bin"><i style={{ height: `${Math.max(6, (b.share / top) * 100)}%` }} /></span>
         ))}
       </span>
       <span className="lab" aria-hidden="true">{cut.label.toLowerCase()}</span>
+      <span className="mw-chart-card" aria-hidden="true">
+        <span className="hd">{define} · {cut.label.toLowerCase()}</span>
+        <span className="rows">
+          {bins.map((b) => (
+            <span key={b.label} className="row">
+              <span className="k">{b.label}</span>
+              <span className="track"><span className="fill" style={{ width: `${(b.share / top) * 100}%` }} /></span>
+              <span className="n tnum">{b.count.toLocaleString()}</span>
+              <span className="p tnum">{formatShare(b.share)}</span>
+            </span>
+          ))}
+        </span>
+        <span className="cap tnum">{total.toLocaleString()} {cut.unit}{cut.note ? `. ${cut.note}` : ""}</span>
+      </span>
     </span>
   );
 }
 
-/** The base for a CITED share. The population chain, or the evaluated total. */
-function citedShare(metrics: MetricSet | null, ref_: SpecMetricRef): number | null {
+/** The figure a CITED share reads, with its counts and the base it is a share of.
+ *
+ *  The scored library's `Numerator` reads the reported rate (`SPEC-REPORTED-RESULT`): the Numerator within the
+ *  Denominator after removals, as the client scored it. Its counted share of every patient is not what a
+ *  sentence about patients at target means, and the header states the rate two screens up. Every other
+ *  define reads its share of its own base (`SPEC-POPULATION-CASCADE`, `SPEC-ATTRITION`). */
+export function citedFraction(metrics: MetricSet | null, ref_: SpecMetricRef):
+  { share: number; count: number; base: number; baseName: string } | null {
   if (!metrics) return null;
   const own = metrics.byKey.get(metricKey(ref_.library, ref_.define));
   if (!own) return null;
+  const r = metrics.readout;
+  if (ref_.define === "Numerator" && r?.kind === "rate") {
+    return { share: r.value, count: r.numerator, base: r.base, baseName: "the Denominator after removals" };
+  }
   const resolved = resolveMetric(metrics, {
     // A reference names a define; the base rule needs the define's placement, and the only part of a
     // `SpecMetric` this needs is the name to resolve against. Everything else is the renderer's.
     form: "count", subjectUnit: "patients", elementGrain: null, resultType: null, valueShape: "row",
     countOf: ref_.define, base: null,
   }, ref_.library);
-  return resolved?.share ?? null;
+  if (resolved?.share == null || !resolved.base) return null;
+  return { share: resolved.share, count: resolved.subjects, base: resolved.base.subjects,
+    baseName: resolved.base.name === ALL_PATIENTS ? "all patients" : resolved.base.name };
+}
+
+/** The base for a CITED share. The reported rate for the scored Numerator, else the define's own base. */
+function citedShare(metrics: MetricSet | null, ref_: SpecMetricRef): number | null {
+  return citedFraction(metrics, ref_)?.share ?? null;
 }
 
 /** SPEC-REPORTED-RESULT — the measure's own reported figure, at the head of the document.
@@ -1792,21 +1848,25 @@ function Attrib({ prose }: { prose: NarratedText }) {
  *  Spans come from the tags (`SPEC-INLINE-ANCHOR`). A line link (`#L3-5`) is counted by its author, and
  *  `SPEC-NARRATIVE-CHECK` fails when it falls outside its define. A bound phrase gets its line from the
  *  ELM locator of the use, on the server. */
+/** SPEC-INLINE-ANCHOR — a span as the chip reads it: `L3`, or `L2–5` for a range. */
+export function lineChip(span: string): string {
+  return `L${span.replace("-", "–")}`;
+}
+
 function useCitations() {
   const [lines, setLines] = useState<string | null>(null);
   const cite = useCallback((span?: string): ReactNode => {
     if (!span) return null;
     return (
-      <sup>
-        <button className={"mw-cite" + (lines === span ? " on" : "")}
-          title={`Show the CQL this is about (line${span.includes("-") ? "s" : ""} ${span})`}
-          onClick={(e) => {
-            e.stopPropagation();
-            setLines(lines === span ? null : span);
-          }}>
-          {span}
-        </button>
-      </sup>
+      <button className={"mw-cite" + (lines === span ? " on" : "")} aria-pressed={lines === span}
+        aria-label={`Show the CQL this is about, line${span.includes("-") ? "s" : ""} ${span}`}
+        title={`Show the CQL this is about (line${span.includes("-") ? "s" : ""} ${span})`}
+        onClick={(e) => {
+          e.stopPropagation();
+          setLines(lines === span ? null : span);
+        }}>
+        {lineChip(span)}
+      </button>
     );
   }, [lines]);
   return { cite, lines };
@@ -2390,11 +2450,17 @@ function CqlPane({ entry, link, cites, hasProse }: {
   // The reader's own click wins, EITHER direction. `toggled` is tri-state, not boolean, so "not
   // touched" is distinguishable from "closed".
   const [toggled, setToggled] = useState<boolean | null>(null);
+  // SPEC-INLINE-ANCHOR — following a citation brings the marked lines into view, so the trace lands in front
+  // of the reader instead of below the fold.
+  const blockRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (cites.lines) blockRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [cites.lines]);
   const body = entry.variants[0]?.body ?? "";
   if (!body.trim()) return null;
   const open = cites.lines != null || (toggled ?? !hasProse);
   return (
-    <div className={"mw-cqlblock" + (cites.lines ? " cited" : "") + (open ? " open" : "")}>
+    <div ref={blockRef} className={"mw-cqlblock" + (cites.lines ? " cited" : "") + (open ? " open" : "")}>
       <button className="mw-cqlblock-toggle" aria-expanded={open}
         onClick={(e) => { e.stopPropagation(); setToggled(!open); }}>
         <ChevronDown size={12} className={"mw-collapse-chevron" + (open ? "" : " collapsed")}

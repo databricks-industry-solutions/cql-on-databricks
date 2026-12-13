@@ -2463,30 +2463,59 @@
 
 /* SPEC-INLINE-CHART — small charts cited in prose. ONE SERIES, in the info hue the figures already use,
    sized to sit in a line of text: a progress bar the height of a lowercase letter, a histogram the
-   height of a line. The figure beside a bar is mono, as every figure in the document is. */
-.mw-chart-progress { display: inline-flex; align-items: center; gap: 6px; vertical-align: baseline; }
-.mw-chart-progress .track { display: inline-block; width: 64px; height: 6px; border-radius: 999px;
-  background: var(--tline); overflow: hidden; }
-.mw-chart-progress .fill { display: block; height: 100%; background: var(--tinfo); border-radius: 999px;
+   height of a line. The figure beside a bar is mono, as every figure in the document is. Each chart opens a
+   card on hover or focus with the numbers behind it, so the line stays quiet and nothing is hidden. */
+.mw-chart { position: relative; display: inline-flex; vertical-align: baseline; border-radius: 6px; cursor: default;
+  outline-offset: 3px; }
+.mw-chart:hover, .mw-chart:focus-visible { background: color-mix(in oklch, var(--tinfo) 8%, transparent); }
+.mw-chart-progress { align-items: center; gap: 7px; padding: 0 3px; }
+.mw-chart-progress .track, .mw-chart-card .track { display: inline-block; width: 80px; height: 7px; border-radius: 999px;
+  background: color-mix(in oklch, var(--tinfo) 14%, var(--tline)); overflow: hidden; }
+.mw-chart-progress .fill, .mw-chart-card .fill { display: block; height: 100%; background: var(--tinfo); border-radius: 999px;
   min-width: 2px; }
-.mw-chart-progress .v { font-family: var(--f-mono); font-size: 11.5px; color: var(--tink); }
-.mw-chart-hist { display: inline-flex; align-items: flex-end; gap: 6px; vertical-align: text-bottom; }
-.mw-chart-hist .bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 18px; }
-.mw-chart-hist .bin { display: inline-flex; align-items: flex-end; width: 7px; height: 100%; }
-.mw-chart-hist .bin i { display: block; width: 100%; background: var(--tinfo); border-radius: 1px 1px 0 0; }
-.mw-chart-hist .lab { font-size: 11px; color: var(--tink-3); }
+.mw-chart-progress .v { font-family: var(--f-mono); font-size: 12px; font-weight: 600; color: var(--tink); }
+.mw-chart-hist { align-items: flex-end; gap: 7px; padding: 0 3px; vertical-align: -5px; }
+.mw-chart-hist .bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 22px;
+  border-bottom: 1px solid var(--tline); padding: 0 1px; }
+.mw-chart-hist .bin { display: inline-flex; align-items: flex-end; width: 9px; height: 100%; }
+.mw-chart-hist .bin i { display: block; width: 100%; background: var(--tinfo); border-radius: 2px 2px 0 0; }
+.mw-chart-hist .lab { font-family: var(--f-mono); font-size: 10px; letter-spacing: .04em; color: var(--tink-3); }
+/* The card: the chart's numbers, in the popover language, above the line it sits in. Anchored to the chart's
+   left edge, because the prose column's left edge is where a chart near the margin would otherwise be clipped. */
+.mw-chart-card { position: absolute; z-index: 40; left: -4px; bottom: calc(100% + 8px); transform: translateY(4px);
+  display: flex; flex-direction: column; gap: 6px; min-width: 220px; padding: 12px 14px; white-space: nowrap;
+  background: var(--panel); border: 1px solid var(--tline); border-radius: 12px; box-shadow: var(--pshadow);
+  font-family: var(--f-ui); font-size: 12px; line-height: 1.35; color: var(--tink);
+  opacity: 0; pointer-events: none; transition: opacity .12s, transform .12s; }
+.mw-chart:hover .mw-chart-card, .mw-chart:focus-visible .mw-chart-card { opacity: 1; transform: translateY(0); }
+.mw-chart-card .hd { font-family: var(--f-mono); font-size: 9.5px; text-transform: uppercase; letter-spacing: .1em; color: var(--tink-3); }
+.mw-chart-card .big { font-family: var(--f-mono); font-size: 22px; font-weight: 600; letter-spacing: -.02em; }
+.mw-chart-card .track.wide { width: 100%; height: 8px; }
+.mw-chart-card .cap { color: var(--tink-2); font-size: 11.5px; }
+.mw-chart-card .rows { display: grid; grid-template-columns: auto 110px auto auto; gap: 5px 10px; align-items: center; }
+.mw-chart-card .row { display: contents; }
+.mw-chart-card .row .k { font-family: var(--f-mono); font-size: 11px; color: var(--tink-2); }
+.mw-chart-card .row .track { width: 110px; height: 6px; }
+.mw-chart-card .row .n { font-family: var(--f-mono); font-size: 11px; text-align: right; }
+.mw-chart-card .row .p { font-family: var(--f-mono); font-size: 11px; color: var(--tink-3); text-align: right; }
 
 .mw-dev-table { margin: 8px 0 6px; }
 .mw-dev-tablewrap { overflow-x: auto; }
 /* `checkAgainst` is AUTHORING metadata — what a lint must diff the rows against — and putting it under a clinical table would show the reader a sentence about our build process, in two words the voice bans. The attribute is the checkable contract and rides on the table's tooltip; the reader-facing half of the
    same guarantee is the citation on every row. */
 
-/* SPEC-NARRATIVE-DEVICES — the citation. A superscript in the citation idiom readers already know
-   from published specs: quiet until wanted, accent once it is driving the code pane. */
-.mw .mw-cite { font-family: var(--f-mono); font-size: 9px; font-weight: 700; color: var(--tinfo);
-  padding: 0 2px; vertical-align: super; }
-.mw .mw-cite:hover { color: var(--tacc); text-decoration: underline; }
-.mw .mw-cite.on { color: var(--tacc); }
+/* SPEC-NARRATIVE-DEVICES, SPEC-INLINE-ANCHOR — the citation: a line chip after the claim, `L3`, in the code face.
+   It says what it opens (a line of CQL) where a bare superscript number read as a footnote. Quiet until wanted,
+   accent once it is driving the code pane. Raised a little off the baseline, at a fixed size, so it never moves
+   the line it sits in. */
+.mw .mw-cite { display: inline-flex; align-items: center; height: 15px; margin: 0 1px 0 3px; padding: 0 5px;
+  font-family: var(--f-mono); font-size: 9.5px; font-weight: 600; letter-spacing: .02em; line-height: 1;
+  color: var(--tinfo); background: color-mix(in oklch, var(--tinfo) 10%, transparent);
+  border: 1px solid color-mix(in oklch, var(--tinfo) 22%, transparent); border-radius: 5px;
+  vertical-align: 2px; transition: background .12s, color .12s, border-color .12s; }
+.mw .mw-cite:hover, .mw .mw-cite:focus-visible { color: var(--tacc-i); background: var(--tacc-w);
+  border-color: color-mix(in oklch, var(--tacc) 35%, transparent); }
+.mw .mw-cite.on { color: #fff; background: var(--tacc); border-color: var(--tacc); }
 /* The other end of the citation: the lines the claim is about, and the payoff for the whole device —
    so it is unmissable. A tinted wash alone loses the race against the syntax palette already in the block, so a reader who clicked a number would have to hunt for what had changed.
 
