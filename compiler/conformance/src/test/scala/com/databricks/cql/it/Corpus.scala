@@ -434,7 +434,8 @@ object Corpus {
     construct("FhirFluentLetTimingPoint", "FhirFluentLetTimingPoint: a timing phrase with an hour quantity against a let point inside a fluent function written as a query over its one resource diff clean (LANG-QUERY-LET/LANG-INTERVAL)"),
     construct("FhirQueryOverFluentValue", "FhirQueryOverFluentValue: a query over the single value a fluent function returns diff clean (LANG-QUERY)"),
     construct("FhirLetListReturnQuery", "FhirLetListReturnQuery: a fluent function's return clause queries a let's list property and reads another let diff clean (LANG-QUERY-LET)"),
-    construct("FhirRelatedElementFluentCall", "FhirRelatedElementFluentCall: inside such that, a query over the outer alias's list element reads the related alias and calls a fluent function on its element diff clean (LANG-QUERY/LANG-REFERENCE-FOLLOW)"))
+    construct("FhirRelatedElementFluentCall", "FhirRelatedElementFluentCall: inside such that, a query over the outer alias's list element reads the related alias and calls a fluent function on its element diff clean (LANG-QUERY/LANG-REFERENCE-FOLLOW)"),
+    construct("FhirUnionRelatedSource", "FhirUnionRelatedSource: a union define, a union with a not-exists member and a define naming the union as the related source of with and without diff clean (LANG-QUERY-WITH)"))
 
   /** Every differential fixture the executing suites iterate (SqlDifferentialSpec, the primary gate): the
     * fixtures above, then every discovered measure ([[measureDefs]]).

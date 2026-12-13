@@ -802,6 +802,11 @@ object SqlQueryLowering {
           SqlRel.Proj(Col(ValueCol), alias),
           SqlRel.Proj(Col("__ordinal"), ordName(alias))),
         from = env.relRef(name))
+    // LANG-QUERY-WITH: a define that is a union of other defines (`"Finished" union "In Progress"`), or that only
+    // names such a define, holds no retrieve of its own, so it is carried as a per-subject list, not a relation.
+    // As a source it is its union, each member read as the relation it is.
+    case ExpressionRef(name, None) if unionDefineBody(name, lib, relDefs).isDefined =>
+      aliasedSource(alias, unionDefineBody(name, lib, relDefs).get, env, lib, typeOf, relDefs, demand)
     case u @ Union(_, _) if isHetResourceUnion(u, typeOf) =>
       hetUnionAliasSource(alias, u, env, lib, typeOf, relDefs, demand)
     case u @ Union(_, _) =>
@@ -831,6 +836,22 @@ object SqlQueryLowering {
     case other =>
       throw UnsupportedNode(other.elmType,
         "a Relation query source must be a FHIR retrieve, a Relation-encoded list define, a union, or a sub-query")
+  }
+
+  /** The union a define named `name` stands for, when it is not a relation define itself: its body when that is a
+    * `union` every member of which is a relation source, or the union of the define its body only names. */
+  private def unionDefineBody(name: String, lib: Library, relDefs: Set[String]): Option[Expr] =
+    if (relDefs.contains(name)) None
+    else lib.statements.collectFirst { case d: ExpressionDef if d.name == name => d.expression }.flatMap {
+      case u: Union if flattenUnion(u).forall(m => isRelationSource(m, relDefs) || unionDefineBody(m, lib, relDefs).isDefined) =>
+        Some(u)
+      case ExpressionRef(n, None) => unionDefineBody(n, lib, relDefs)
+      case _                      => None
+    }
+
+  private def unionDefineBody(e: Expr, lib: Library, relDefs: Set[String]): Option[Expr] = e match {
+    case ExpressionRef(n, None) => unionDefineBody(n, lib, relDefs)
+    case _                      => None
   }
 
   /** Realize a HETEROGENEOUS-resource `union` as a query SOURCE into ONE discriminated Choice struct

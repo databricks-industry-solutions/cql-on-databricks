@@ -6,3 +6,5 @@
 {"resourceType":"Patient","id":"rl1","gender":"male","birthDate":"1959-11-30"}
 {"resourceType":"Patient","id":"rl2","gender":"female","birthDate":"1959-11-30"}
 {"resourceType":"Patient","id":"rl3","gender":"male","birthDate":"1959-11-30"}
+{"resourceType":"Patient","id":"un1","gender":"female","birthDate":"1991-07-07"}
+{"resourceType":"Patient","id":"un2","gender":"male","birthDate":"1991-07-07"}
