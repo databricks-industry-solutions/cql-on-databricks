@@ -87,7 +87,7 @@ def test_each_skill_is_created_uploaded_and_finalized():
     pub.publish(w, **ARGS)
     assert [c[2] for c in w.calls if c[0] == "create"] == [
         "population_question", "what_if", "explain_cql", "cql_authoring", "import_quality_measures",
-        "clinical_explain"]
+        "clinical_explain", "measure_job"]
     assert ("finalize", f"skills/{SCHEMA}.what_if") in w.calls
     document = w.store["/Skills/synthetic/agent/what_if/SKILL.md"].decode()
     assert document.startswith("---\nname: what-if\ndescription: ")

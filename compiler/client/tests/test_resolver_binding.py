@@ -6,7 +6,7 @@ from __future__ import annotations
 import unittest
 from types import SimpleNamespace
 
-from pyspark.sql.types import StringType, StructField, StructType
+from pyspark.sql.types import LongType, StringType, StructField, StructType
 
 from cql_databricks.compiler.binding import bound_request
 from cql_databricks.resolvers.data import DataFrameDataResolver, SchemaDataResolver, TableDataResolver
@@ -54,6 +54,22 @@ class _Frame:
 
     def createOrReplaceTempView(self, name):
         self.views.append(name)
+
+
+class _ContractFrame:
+    """A frame on the contract (`BIND-CONTRACT`): `patient_id` and a `resource` struct holding a subset of Patient."""
+
+    def __init__(self, *, birth_date=True):
+        fields = [StructField("id", StringType())] + ([StructField("birthDate", StringType())] if birth_date else [])
+        self.schema = StructType([StructField("patient_id", LongType()), StructField("resource", StructType(fields))])
+        self.views = []
+
+    def createOrReplaceTempView(self, name):
+        self.views.append(name)
+
+
+def _no_schemas(types):
+    raise AssertionError("a frame on the contract is not reshaped, so the model's schema is not read")
 
 
 class _PerSite(DataResolver):
@@ -195,8 +211,9 @@ class BindTest(unittest.TestCase):
         self.assertIn("dev-frames", str(caught.exception))
         self.assertIn("warehouse", str(caught.exception))
 
-    def test_a_dataframe_on_spark_is_reshaped_into_a_view_the_client_owns(self):
-        """BIND-RELATION, BIND-RESHAPE: and a development resolver makes the run unkept (CLIENT-RESOLVER-IDENTITY)."""
+    def test_a_dataframe_of_fhir_fields_is_reshaped_into_a_view_the_client_owns(self):
+        """BIND-RELATION, BIND-RESHAPE: a frame with no `resource` column is rebuilt to the contract, and a development
+        resolver makes the run unkept (CLIENT-RESOLVER-IDENTITY)."""
         frame, run = _Frame(), _Runner()
         bound = bind([_retrieve("retrieve_a", "Patient")], data=DataFrameDataResolver({"Patient": frame}),
                      terminology=None, run=run, schemas=_schemas, spark=object())
@@ -209,6 +226,42 @@ class BindTest(unittest.TestCase):
         self.assertIn("AS `resource`", created[0])
         self.assertIn("AS `patient_id`", created[0])
         self.assertFalse(bound.reusable)
+
+    def test_a_dataframe_on_the_contract_passes_through_with_its_own_shape(self):
+        """BIND-RELATION, DATA-MODEL-SUBSET: a frame with a `resource` column is not reshaped. The request carries its
+        own columns, so a path it leaves out fails the compile (DATA-PATH-IN-SCHEMA) and never reads as null."""
+        frame, run = _ContractFrame(), _Runner()
+        bound = bind([_retrieve("retrieve_a", "Patient")], data=DataFrameDataResolver({"Patient": frame}),
+                     terminology=None, run=run, schemas=_no_schemas, spark=object())
+        view = bound.data["sites"]["retrieve_a"]["table"]
+        self.assertTrue(view.startswith(VIEW_PREFIX))
+        self.assertEqual(frame.views, [view])
+        self.assertEqual(bound.views, (view,))
+        self.assertEqual(run.statements, [], "nothing is reshaped, so no view is created over the frame")
+        self.assertEqual(bound.data["shapes"],
+                         {"Patient": "struct<`patient_id`:bigint,`resource`:struct<id:string,birthDate:string>>"})
+        self.assertFalse(bound.reusable)
+
+    def test_two_contract_frames_of_one_type_with_different_shapes_fail(self):
+        """DATA-MODEL-SUBSET: one run reads one shape of a type, whichever relations serve it."""
+        frames = {"retrieve_a": _ContractFrame(), "retrieve_b": _ContractFrame(birth_date=False)}
+
+        class _TwoFrames(DataResolver):
+            reusable = False
+
+            def identity(self):
+                return "two-frames"
+
+            def types(self):
+                return frozenset({"Patient"})
+
+            def retrieve(self, site):
+                return DataFrameRelation(frame=frames[site.id], fhir_type="Patient")
+
+        with self.assertRaises(ResolverError) as caught:
+            bind([_retrieve("retrieve_a", "Patient"), _retrieve("retrieve_b", "Patient")], data=_TwoFrames(),
+                 terminology=None, run=_Runner(), schemas=_no_schemas, spark=object())
+        self.assertIn("shapes differ", str(caught.exception))
 
     def test_a_volume_relation_reads_its_ndjson_through_the_reshape(self):
         run = _Runner()

@@ -132,6 +132,68 @@ notebook, Genie One or the Visualizer; named environments such as PROD and UAT; 
 and contributors building locally. [docs/concepts.md](docs/concepts.md) explains environments, resolvers, the
 data contract and results, and [docs/usage-scenarios.md](docs/usage-scenarios.md) what people use it for.
 
+## Basics
+
+### Example: OMOP visits to CQL
+
+CQL reads FHIR resources. Your data can stay in its own shape: a view maps it to FHIR, and CQL runs over the view.
+
+**1. Map the data.** A view turns OMOP `visit_occurrence` rows into FHIR `Encounter` resources. It returns the
+resource as a struct column, `resource`, beside the patient key, `patient_id`. It maps only the fields the CQL reads.
+
+```sql
+CREATE OR REPLACE TEMP VIEW encounter AS
+SELECT
+  person_id AS patient_id,
+  named_struct(
+    'id',     CAST(visit_occurrence_id AS STRING),
+    'status', 'finished',
+    'class',  named_struct('system', 'http://terminology.hl7.org/CodeSystem/v3-ActCode',
+                           'code',   CASE visit_concept_id WHEN 9201 THEN 'IMP'
+                                                           WHEN 9202 THEN 'AMB'
+                                                           WHEN 9203 THEN 'EMER' END),
+    'period', named_struct('start', date_format(visit_start_datetime, "yyyy-MM-dd'T'HH:mm:ss"),
+                           'end',   date_format(visit_end_datetime,   "yyyy-MM-dd'T'HH:mm:ss"))
+  ) AS resource
+FROM visit_occurrence;
+```
+
+A second view, `patient`, gives one Patient per person: `patient_id` and a `resource` holding the `id`.
+
+**2. Write the CQL.** A `%%cql` cell declares a library, once the notebook has run
+`%reload_ext cql_databricks.compiler`. The CQL speaks only FHIR. It knows nothing of OMOP.
+
+```cql
+%%cql
+library OmopVisits version '1.0.0'
+
+using FHIR version '4.0.1'
+include FHIRHelpers version '4.0.1' called FHIRHelpers
+
+context Patient
+
+define "Visits In 2026":
+  [Encounter] E
+    where start of E.period during Interval[@2026-01-01T00:00:00, @2027-01-01T00:00:00)
+
+define "Visit Count":
+  Count("Visits In 2026")
+
+define "Had Emergency Visit":
+  exists ("Visits In 2026" E where E.class.code = 'EMER')
+```
+
+**3. Run it over the views.** `use_resolvers` points the run at the views. The library it includes, FHIRHelpers,
+still comes from the default environment. `exec()` returns one DataFrame per define, with one row per patient.
+
+```python
+from cql_databricks.compiler import cql, use_resolvers
+from cql_databricks.resolvers import DataFrameDataResolver
+
+use_resolvers(data=DataFrameDataResolver({"Patient": spark.table("patient"), "Encounter": spark.table("encounter")}))
+results = cql(library="OmopVisits").exec("Visit Count", "Had Emergency Visit")
+```
+
 ## How it works
 
 A CQL engine usually evaluates one patient at a time. This compiler translates CQL, through ELM and a typed
