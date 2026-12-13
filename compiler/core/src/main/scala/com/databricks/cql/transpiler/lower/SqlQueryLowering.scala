@@ -920,7 +920,9 @@ object SqlQueryLowering {
       case FunctionRef("ToQuantity", Some("FHIRHelpers"), _, _) => true
       case _                                                 => false
     }
-    (q.where ++ q.returnExpr).exists(hit) || q.relationships.exists(r => hit(r.suchThat))
+    // LANG-QUERY-SORT, LANG-QUERY-LET: a sort key and a `let` read the element as a `where` does.
+    (q.where ++ q.returnExpr ++ q.sort.flatMap(_.expr) ++ q.lets.map(_.expr)).exists(hit) ||
+      q.relationships.exists(r => hit(r.suchThat))
   }
 
   /** True iff a clause of `q` reads the context resource (`Patient`): its `where`, `return`, sort keys
