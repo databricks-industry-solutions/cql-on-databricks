@@ -174,6 +174,13 @@ object TypeEncoding {
         case l @ ListType(IntervalType(p)) if p != AnyType => l
         case other => pt.map(n => ListType(IntervalType(CqlType.parse(n)))).getOrElse(other)
       }
+      // expand (LANG-INTERVAL): a list of intervals gives a list of intervals, one interval a list of its points; the
+      // ELM's point type when the operand's is unknown.
+      case Expand(o, _, pt)       => go(o) match {
+        case l @ ListType(IntervalType(p)) if p != AnyType => l
+        case IntervalType(p) if p != AnyType               => ListType(p)
+        case other => pt.map(n => ListType(IntervalType(CqlType.parse(n)))).getOrElse(other)
+      }
       // List<List<T>> -> List<T> (LANG-LIST); the ELM's element type when the operand's is unknown.
       case Flatten(o, et)         => elementOf(go(o)) match {
         case l @ ListType(t) if t != AnyType => l

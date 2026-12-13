@@ -68,6 +68,17 @@ decimal `aggregate` fold is `AggregateFold`. The aggregate functions are `Aggreg
 retrieve query (the "most recent" shape) is `FhirAggregateMostRecent`. The value-set expansions the QICore
 fixtures use are in `src/test/resources/data/valuesets/`.
 
+The QICore construct fixtures over `src/test/resources/data/qicore-constructs/` cover forms published QI-Core measures
+use: a timing phrase against a `let` point and a query over a fluent function's value (`FhirFluentLetTimingPoint`,
+`FhirQueryOverFluentValue`, `FhirLetListReturnQuery`), a reference follow inside a nested query
+(`FhirRelatedElementFluentCall`), a union define as a related source (`FhirUnionRelatedSource`), unions of two
+Condition profiles (`FhirUnionProfileElement`, `FhirProfileElementInFluent`), choice elements in `sort by` and passed
+to choice parameters (`FhirChoiceSortKey`, `FhirPlainToChoiceParam`), a property of a union of lists
+(`FhirUnionListProperty`), uncertain durations and ages (`FhirUncertaintySingleValue`, `FhirAgeInMonths`), Task
+(`FhirTaskRejected`), overloads across a linked library (`FhirOverloadPrune`), `Sum` of Decimals (`FhirSumDecimal`)
+and `expand` (`FhirExpandPerDay`). Their patients are apart from `data/qicore/`, so they move no other fixture's
+answers.
+
 `-Dcqldatabricks.skipMeasures=true` drops the measures from the executing gates for a fast focused run.
 
 The vendored operator tests are five files: aggregate functions, arithmetic functions, comparison
@@ -109,7 +120,8 @@ than it claims. Every caller of the reference applies this rule, the scale harne
 
 ## Fixture scale data — `CONF-SCALE-FIXTURE-DATA`
 
-`FixtureScaleSpec` runs each fixture over its own data directory, `data/fhir` or `data/qicore`, replicated with new
+`FixtureScaleSpec` runs each fixture over its own data directory, `data/fhir`, `data/qicore` or
+`data/qicore-constructs`, replicated with new
 ids (`ScaleData`). It takes the directory from the fixture's data provider and rebuilds that provider over the copy,
 so the data views keep their shapes and root columns. The terminology and the reference's expansions are the
 fixture's own, since value sets hold no patient ids. A declared deviation (`CONF-REF-DEVIATION`) for a subject is

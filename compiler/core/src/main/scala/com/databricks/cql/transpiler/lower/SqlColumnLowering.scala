@@ -1352,6 +1352,75 @@ object SqlColumnLowering {
         val sorted = Call("array_sort", Seq(
           Call("filter", Seq(Cast(go(src), s"array<$ivType>"), Lambda(Seq("__cx"), x.isNotNull))), byStart))
         Call("aggregate", Seq(sorted, Cast(Call("array", Nil), s"array<$ivType>"), step))
+      // CQL Reference, Interval Operators, Expand: the unit intervals of size `per` that cover the intervals of a list,
+      // once each and in order, or the points of one interval: each point from the low to the high one unit apart is
+      // one unit interval `[p, p]`. A null list or interval is null and a null element is dropped. An interval with a
+      // null bound runs to the point type's minimum or maximum, which no run can expand, so it raises an error, as the
+      // reference does. Only the cases where the CQL Reference and the CQF reference agree lower: a Date interval
+      // with no `per` or `per 1 day`, and an Integer interval with no `per` or `per 1`. A DateTime interval is refused:
+      // the Reference cuts both bounds to the `per` unit and keeps the last unit, and CQF 4.8.0 drops it
+      // (compiler/docs/known-limitations.md). Native only, so it also lowers inside a higher-order function's lambda.
+      case e @ Expand(src, per, _) =>
+        val (overList, pt) = typeOf(src) match {
+          case ListType(IntervalType(p)) => (true, p)
+          case IntervalType(p)           => (false, p)
+          case _ => typeOf(e) match {
+            case ListType(IntervalType(p)) => (true, p)
+            case other => throw UnsupportedNode("Expand", s"an argument of type ${other.show} is not modeled")
+          }
+        }
+        def perText: String = per match {
+          case QuantityExpr(n, u) => (n.bigDecimal.toPlainString +: u.toSeq).mkString(" ")
+          case NullExpr()         => "none"
+          case _                  => "a computed quantity"
+        }
+        def refuse: Nothing = throw UnsupportedNode("Expand", s"a `per` of $perText over intervals of ${pt.show} " +
+          "points is not modeled: only a Date interval per 1 day or an Integer interval per 1, where the CQL " +
+          "Reference and the CQF reference agree")
+        def unbounded: SqlExpr = Call("raise_error", Seq(str("expand of an interval with a null bound: it has no end to expand to")))
+        // The points of one closed interval `iv`, null when it is null.
+        val points: SqlExpr => SqlExpr = pt match {
+          case IntegerType =>
+            val unitPer = per match {
+              case NullExpr()                        => true
+              case QuantityExpr(n, None | Some("1")) => n == 1
+              case _                                 => false
+            }
+            if (!unitPer) refuse
+            iv => ifc(iv.isNull, Null, ifc(iv.getField("low").isNull || iv.getField("high").isNull, unbounded,
+              ifc(iv.getField("low") > iv.getField("high"), Call("array", Nil),
+                Call("sequence", Seq(iv.getField("low"), iv.getField("high"))))))
+          case _: DateType =>
+            val (rank, slot) = per match {
+              case NullExpr()                                  => (2, 3)
+              case QuantityExpr(n, Some("day" | "days")) if n == 1 => (2, 3)
+              case _                                           => refuse
+            }
+            val len = int(lenOfRank(rank))
+            val step = Call("make_interval", (0 to 6).map(i => if (i == slot) int(1) else int(0)))
+            def cut(t: SqlExpr): SqlExpr = Call("substr", Seq(t, int(1), len))
+            iv => {
+              val (lo, hi) = (iv.getField("low"), iv.getField("high"))
+              ifc(iv.isNull, Null, ifc(lo.isNull || hi.isNull, unbounded,
+                Call("transform", Seq(
+                  Call("filter", Seq(
+                    Call("sequence", Seq(tsOf(cut(lo)), tsOf(cut(hi)), step)),
+                    Lambda(Seq("__xt"), Col("__xt") <= tsOf(cut(hi))))),
+                  Lambda(Seq("__xt"), fmtTrunc(Col("__xt"), len))))))
+            }
+          case _: DateTimeType => refuse
+          case other => throw UnsupportedNode("Expand", s"intervals of ${other.show} points are not modeled")
+        }
+        val arg = hoist(go(src))
+        if (!overList) points(arg)
+        else {
+          val units = Call("flatten", Seq(Call("transform", Seq(
+            Call("filter", Seq(arg, Lambda(Seq("__xi"), Col("__xi").isNotNull))),
+            Lambda(Seq("__xi"), Call("coalesce", Seq(
+              Call("transform", Seq(points(Col("__xi")), Lambda(Seq("__xp"), Struct(Seq("low" -> Col("__xp"), "high" -> Col("__xp")))))),
+              Cast(Call("array", Nil), s"array<${sparkType(IntervalType(pt))}>"))))))))
+          ifc(arg.isNull, Null, Call("array_sort", Seq(Call("array_distinct", Seq(units)))))
+        }
       // CQL Reference, Interval Operators, Start and End: the bound itself. A closed null bound is null here, where the
       // spec gives the point type's minimum or maximum value (compiler/docs/known-limitations.md, null interval bound).
       // A comparison with `start of` or `end of` still reads a null bound as unbounded ([[pointBnd]]).

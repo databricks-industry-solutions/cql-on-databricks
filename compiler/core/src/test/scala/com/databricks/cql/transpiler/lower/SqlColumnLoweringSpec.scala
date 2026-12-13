@@ -304,4 +304,32 @@ class SqlColumnLoweringSpec extends AnyFunSuite {
       assert(ex.getMessage.contains("Collapse") && ex.getMessage.contains("per"), name)
     }
   }
+
+  // `expand ... per` (LANG-INTERVAL): only a Date interval `per 1 day` and an Integer interval `per 1` lower, where the
+  // CQL Reference and the CQF reference agree (fhir/FhirExpandPerDay.cql checks them). Every other `per` is refused.
+  private def lowerExpand(point: CqlType, per: Expr): String = {
+    val e = Expand(ListExpr(Nil), per)
+    sql(e, { case ListExpr(Nil) => ListType(IntervalType(point)); case _ => AnyType })
+  }
+
+  test("expand per 1 day over Date intervals and per 1 over Integer intervals lowers (LANG-INTERVAL)") {
+    assert(lowerExpand(DateType(None), QuantityExpr(BigDecimal(1), Some("day"))).contains("sequence"))
+    assert(lowerExpand(DateType(None), NullExpr()).contains("sequence"))
+    assert(lowerExpand(IntegerType, NullExpr()).contains("sequence"))
+    assert(lowerExpand(IntegerType, QuantityExpr(BigDecimal(1), Some("1"))).contains("sequence"))
+  }
+
+  test("expand is refused over DateTime intervals and where the per is not one unit (LANG-INTERVAL)") {
+    val refused: Seq[(String, CqlType, Expr)] = Seq(
+      ("DateTime per 1 day", DateTimeType(None), QuantityExpr(BigDecimal(1), Some("day"))),
+      ("DateTime per 1 hour", DateTimeType(None), QuantityExpr(BigDecimal(1), Some("hour"))),
+      ("Date per 1 month", DateType(None), QuantityExpr(BigDecimal(1), Some("month"))),
+      ("Date per 2 days", DateType(None), QuantityExpr(BigDecimal(2), Some("days"))),
+      ("Integer per 2", IntegerType, QuantityExpr(BigDecimal(2), None)),
+      ("Decimal per 1", DecimalType, QuantityExpr(BigDecimal(1), Some("1"))))
+    for ((name, point, per) <- refused) {
+      val ex = intercept[com.databricks.cql.error.UnsupportedNode](lowerExpand(point, per))
+      assert(ex.getMessage.contains("Expand"), name)
+    }
+  }
 }

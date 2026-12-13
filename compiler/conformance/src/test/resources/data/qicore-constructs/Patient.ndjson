@@ -8,6 +8,9 @@
 {"resourceType":"Patient","id":"dr1","gender":"female","birthDate":"1955-05-05"}
 {"resourceType":"Patient","id":"dr2","gender":"male","birthDate":"1955-05-05"}
 {"resourceType":"Patient","id":"dr3","gender":"female","birthDate":"1955-05-05"}
+{"resourceType":"Patient","id":"ex1","gender":"female","birthDate":"1944-04-04"}
+{"resourceType":"Patient","id":"ex2","gender":"male","birthDate":"1944-04-04"}
+{"resourceType":"Patient","id":"ex3","gender":"female","birthDate":"1944-04-04"}
 {"resourceType":"Patient","id":"lt1","gender":"female","birthDate":"1975-04-02"}
 {"resourceType":"Patient","id":"lt2","gender":"male","birthDate":"1975-04-02"}
 {"resourceType":"Patient","id":"lt3","gender":"female","birthDate":"1975-04-02"}

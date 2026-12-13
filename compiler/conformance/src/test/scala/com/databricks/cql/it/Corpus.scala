@@ -469,7 +469,8 @@ object Corpus {
       // CONF-REF-DEVIATION: am3 and um1 have a birth year only, so their age in months is an uncertainty interval.
       deviations = Seq("am3", "um1").map(s => Differential.ValueFor("Months At Start", s,
         "an uncertain age returned is null here (DEC-UNCERTAIN-INTEGER); the reference returns its uncertainty interval"))),
-    construct("FhirSumDecimal", "FhirSumDecimal: Sum over a list of Decimals diff clean (LANG-AGGREGATE-FUNCTIONS)"))
+    construct("FhirSumDecimal", "FhirSumDecimal: Sum over a list of Decimals diff clean (LANG-AGGREGATE-FUNCTIONS)"),
+    construct("FhirExpandPerDay", "FhirExpandPerDay: expand of a list of date and date-time intervals per day diff clean (LANG-INTERVAL)"))
 
   /** Every differential fixture the executing suites iterate (SqlDifferentialSpec, the primary gate): the
     * fixtures above, then every discovered measure ([[measureDefs]]).
