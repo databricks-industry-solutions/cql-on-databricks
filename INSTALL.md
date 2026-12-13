@@ -14,8 +14,11 @@ You don't need to be an admin, and you don't need any groups.
 
 ## In Databricks (Genie Code or a notebook)
 
-Ask Genie Code: "Install the accelerator https://github.com/databricks-industry-solutions/cql-on-databricks". Or run
-the cells below yourself, in a notebook on serverless compute. Nothing else is needed: no CLI, no profile and no
+Ask Genie Code:
+
+> Install https://github.com/databricks-industry-solutions/cql-on-databricks by following the INSTALL.md instructions
+
+Or run the cells below yourself, in a notebook on serverless compute. Nothing else is needed: no CLI, no profile and no
 token. The installer signs in as you.
 
 **For Genie Code or any agent:** run these cells in order in a notebook on serverless compute. Don't run

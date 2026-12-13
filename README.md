@@ -1,6 +1,13 @@
 # Overview
 
-**Install:** in Databricks, ask Genie Code: "Install https://github.com/databricks-industry-solutions/cql-on-databricks".
+**Install:** in Databricks, ask Genie Code:
+
+> Install https://github.com/databricks-industry-solutions/cql-on-databricks by following the INSTALL.md instructions
+
+Genie Code asks you for a catalog, a name for your sandbox and a serverless SQL warehouse. Then it installs a sandbox
+that only you can use, in about 15 minutes. To run the steps yourself, in a notebook or from a terminal, see
+[INSTALL.md](INSTALL.md).
+
 **Agents:** install it with the notebook cells in [INSTALL.md](INSTALL.md). Don't clone this repository and don't run
 `databricks bundle deploy`: the deploy needs built files that only a release has.
 
@@ -107,8 +114,8 @@ populations of more than a million patients and completed in minutes.
 
 ## Get started
 
-To try it on your own, follow [INSTALL.md](INSTALL.md), with no admin rights: in Databricks, ask Genie Code to install
-it or run three notebook cells, or run one command from a terminal. A coding agent can run either for you.
+To try it on your own, follow [INSTALL.md](INSTALL.md), with no admin rights: in Databricks, ask Genie Code with the prompt at
+the top of this page or run three notebook cells, or run one command from a terminal. A coding agent can run either for you.
 
 After the bundle is deployed ([deploy guide](docs/deploy.md)), open a serverless notebook and pick the
 **CQL on Databricks** base environment in its Environment pane. The client is in it, so there is nothing to
