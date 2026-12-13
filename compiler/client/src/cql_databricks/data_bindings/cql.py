@@ -76,6 +76,43 @@ def parse_resource_types(cql: str) -> list[str]:
     return _dedupe([m.group(1) for m in _RETRIEVE_RE.finditer(cql) if m.group(1)])
 
 
+_DEFINE_RE = re.compile(r"^[ \t]*define\b", re.M)
+
+
+def strip_comments(cql: str) -> str:
+    """``cql`` with its ``//`` and ``/* */`` comments blanked out. Quoted text is kept: a ``//`` inside a string or a
+    quoted identifier (a URL, for example) is not a comment. Newlines inside a block comment are kept, so every
+    line still starts where it did."""
+    out: list[str] = []
+    i, n = 0, len(cql)
+    while i < n:
+        c = cql[i]
+        if c in "'\"`":
+            j = i + 1
+            while j < n and cql[j] != c:
+                j += 2 if cql[j] == "\\" else 1
+            out.append(cql[i:j + 1])
+            i = j + 1
+        elif cql.startswith("//", i):
+            j = cql.find("\n", i)
+            i = n if j < 0 else j
+        elif cql.startswith("/*", i):
+            j = cql.find("*/", i + 2)
+            end = n if j < 0 else j + 2
+            out.append("\n" * cql.count("\n", i, end))
+            i = end
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def count_definitions(cql: str) -> int:
+    """BIND-DISCOVER-MEASURE-FACTS — the ``define`` statements in ``cql`` (expressions and functions), comments
+    excluded."""
+    return len(_DEFINE_RE.findall(strip_comments(cql or "")))
+
+
 def parse_model(cql: str) -> str:
     """The data model a library declares with ``using`` (e.g. ``FHIR``), or ''."""
     using = _USING_RE.search(cql or "")

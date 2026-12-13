@@ -6,7 +6,7 @@
 
 import { cachedGet, cachedPost, postKey, peek } from "./data-cache.ts";
 import { currentEnvironment, withEnvironment } from "./environment.ts";
-import type { Category, Definition, Status } from "./catalog.ts";
+import type { Category, Definition, MeasureFacts, Status } from "./catalog.ts";
 import type { MeasureMetricsDto } from "./measures/specMetrics.ts";
 import type { CohortFlowDto, FlowGateRequest } from "./measures/specFlow.ts";
 import type { DefineProfile, ResultSetAddress } from "./wire.ts";
@@ -36,6 +36,8 @@ interface LibraryRecordDto {
   title?: string;
   metadata: { description: string; tags: string[]; author: string };
   updated: string;
+  /** BIND-DISCOVER-MEASURE-FACTS — present on a measure's record only. */
+  measure?: MeasureFacts;
 }
 
 function shortDate(iso: string): string {
@@ -66,6 +68,7 @@ export function toDefinition(r: LibraryRecordDto): Definition {
     mine: r.metadata.author === "you",
     meta: `Updated ${shortDate(r.updated)}${r.metadata.author ? ` · ${r.metadata.author}` : ""}`,
     desc: r.metadata.description,
+    ...(r.measure ? { facts: r.measure } : {}),
     // source omitted — lazy-loaded by fetchLibrarySource (PERF-DISCOVER-LIGHTWEIGHT).
   };
 }

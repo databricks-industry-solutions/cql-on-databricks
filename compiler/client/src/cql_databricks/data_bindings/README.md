@@ -12,7 +12,8 @@ and imports measures into an environment. It is the `cql_databricks.data_binding
 | `layout.py` | The knowledge and terminology layouts, and the check that a schema meets one |
 | `corpus.py` | Loads the libraries and measures from knowledge schemas, and resolves include closures |
 | `resolver.py` | `ContentResolver`: one environment's knowledge, loaded once for a long-running caller |
-| `cql.py` | Reads a library's header, includes, value sets, retrieves and model from CQL text |
+| `cql.py` | Reads a library's header, includes, value sets, retrieves, model and definition count from CQL text |
+| `measure_facts.py` | Reads a measure's card facts from its FHIR `Measure`: scoring, improvement, subject, population basis, strata |
 | `runner.py` | The SQL runner every read goes through: `spark_runner` and `warehouse_session` |
 | `measure_import/` | `import_measures`: writes measures, libraries and value sets as files into a folder of the caller's own; `check_import`, its check |
 
@@ -32,6 +33,12 @@ warehouse names it (`BIND-PUBLISHED-VIEW`). `load_corpus` checks the layout when
 `ContentResolver.corpus()` loads the environment's knowledge on first use and keeps it until `reload()`. Loading
 takes seconds. `Corpus.resolve_closure()` resolves a library's `include`s, by name and version, into one closure
 that the compiler compiles in one request.
+
+`Corpus.discover()` lists every library for a catalog, without its CQL (`PERF-DISCOVER-LIGHTWEIGHT`). A measure's
+record also carries `measure`: the scoring, improvement notation, subject, population basis and stratifier count its
+FHIR `Measure` declares, the libraries it reads and the definitions in its own CQL (`BIND-DISCOVER-MEASURE-FACTS`).
+A fact the `Measure` does not declare is null. The load reads each `Measure` as JSON with its library link, so the
+facts cost no query of their own.
 
 Every read goes through a SQL runner, so a notebook (`spark_runner`) and a SQL warehouse (`warehouse_session`)
 use the same code. Every statement sent to a SQL warehouse goes through `warehouse_session`

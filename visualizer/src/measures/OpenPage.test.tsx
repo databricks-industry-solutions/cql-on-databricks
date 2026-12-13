@@ -12,8 +12,12 @@ const def = (name: string, over: Partial<Definition> = {}): Definition => ({
   desc: "", ...over,
 });
 
-const HYPERTENSION = def("Hypertension", { title: "Hypertension: blood pressure below 140/90", desc: "Adults with hypertension." });
-const DIABETES = def("Diabetes", { title: "Diabetes: HbA1c above 9%", desc: "Adults with diabetes." });
+const HYPERTENSION = def("Hypertension", { title: "Hypertension: blood pressure below 140/90", desc: "Adults with hypertension.",
+  facts: { scoring: "proportion", improvement: "increase", subject: "Patient", basis: "boolean", strata: 0,
+           libraries: 3, definitions: 13 } });
+const DIABETES = def("Diabetes", { title: "Diabetes: HbA1c above 9%", desc: "Adults with diabetes.",
+  facts: { scoring: "ratio", improvement: "decrease", subject: "Patient", basis: "Encounter", strata: 1,
+           libraries: 1, definitions: 1 } });
 const SCREENING_2 = def("Screening", { version: "2.0.0", id: "Screening@2.0.0", title: "Colorectal screening" });
 const SCREENING_1 = def("Screening", { version: "1.0.0", id: "Screening@1.0.0", title: "Colorectal screening" });
 const COMMON = def("MeasureCommon", { cat: "lib", title: undefined, src: "Shared library · v1.0.0", model: undefined });
@@ -65,6 +69,25 @@ describe("the Open page (APP-HOME)", () => {
     expect(h).toHaveTextContent("Hypertension");
     expect(h).toHaveTextContent("v1.0.0");
     expect(h).toHaveTextContent("QI-Core");
+  });
+
+  it("shows a measure's chips and size from its Measure facts (BIND-DISCOVER-MEASURE-FACTS)", () => {
+    page();
+    const chips = (c: HTMLElement) => [...c.querySelectorAll(".chip")].map((e) => e.textContent);
+    expect(chips(card(/Hypertension/))).toEqual(["Proportion", "Higher is better", "Per patient", "QI-Core"]);
+    expect(card(/Hypertension/).querySelector(".size")).toHaveTextContent("3 libraries · 13 definitions");
+    expect(chips(card(/Diabetes/))).toEqual(["Ratio", "Lower is better", "Per encounter", "QI-Core"]);
+    expect(card(/Diabetes/).querySelector(".size")).toHaveTextContent("1 library · 1 definition · 1 stratum");
+  });
+
+  it("shows no chip for a fact the Measure does not declare, and no size without facts", () => {
+    const bare = def("Bare", { title: "Bare measure", model: undefined,
+      facts: { scoring: null, improvement: null, subject: null, basis: "boolean", strata: 0, libraries: 1, definitions: 2 } });
+    page({ definitions: [bare, SCREENING_2] });
+    expect(card(/Bare measure/).querySelector(".chips")).toBeNull();
+    expect(card(/Bare measure/).querySelector(".size")).toHaveTextContent("1 library · 2 definitions");
+    expect(card(/Colorectal/).querySelector(".size")).toBeNull();
+    expect([...card(/Colorectal/).querySelectorAll(".chip")].map((e) => e.textContent)).toEqual(["QI-Core"]);
   });
 
   it("marks the open measure, once", () => {

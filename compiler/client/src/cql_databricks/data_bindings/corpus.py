@@ -21,7 +21,8 @@ import threading
 from dataclasses import dataclass, field
 from typing import Any
 
-from .cql import IncludeRef, compare_versions, parse_identity, parse_includes, parse_model
+from .cql import IncludeRef, compare_versions, count_definitions, parse_identity, parse_includes, parse_model
+from .measure_facts import MeasureFacts, measure_facts
 from .layout import KNOWLEDGE, check_layout
 from .runner import SqlRunner
 from .tags import TaggedSchema
@@ -44,10 +45,13 @@ HAVING content_cql IS NOT NULL AND content_cql <> ''
 
 # CONTENT-MEASURE-LIBRARY-LINK — the junction, derived wholesale on every load so no edge can go stale.
 # The `url|version` canonical suffix is stripped so an edge matches the Library's bare `url`.
+# BIND-DISCOVER-MEASURE-FACTS — the whole Measure rides along as JSON: it is small (no attachments), and the card facts
+# are read from it once per load rather than by a query per measure.
 _MEASURES = """
 SELECT url AS measure_url, version AS measure_version,
        variant_get(resource, '$.title', 'string') AS title,
        variant_get(resource, '$.description', 'string') AS description,
+       to_json(resource) AS measure_json,
        split_part(CAST(variant_get(ref.value, '$', 'string') AS STRING), '|', 1) AS library_url
   FROM {table}, LATERAL variant_explode(variant_get(resource, '$.library')) AS ref
 """
@@ -78,6 +82,7 @@ class Library:
     data_requirements: list[dict[str, Any]]
     knowledge: TaggedSchema
     measure: tuple[str, str] | None = None  # (url, version) of the Measure naming this as its root
+    facts: MeasureFacts | None = None  # BIND-DISCOVER-MEASURE-FACTS — read off that Measure
 
 
 @dataclass
@@ -131,10 +136,11 @@ class Corpus:
         return held[0] if held else None
 
     def discover(self) -> list[dict[str, Any]]:
-        """Light records for the browse catalog (PERF-DISCOVER-LIGHTWEIGHT): no CQL source."""
+        """Light records for the browse catalog (PERF-DISCOVER-LIGHTWEIGHT): no CQL source. A measure's record carries
+        its card facts (BIND-DISCOVER-MEASURE-FACTS)."""
         records = []
         for lib in self._exact.values():
-            records.append({
+            record: dict[str, Any] = {
                 "id": {"name": lib.name, "version": lib.version},
                 # RUN-ADDRESS-LOCATION — the store this copy is read from.
                 "location": f"store:{lib.knowledge.catalog}.{lib.knowledge.schema}",
@@ -145,8 +151,26 @@ class Corpus:
                 "metadata": {"description": lib.description, "tags": ["measure", "marketplace"],
                              "author": "system"},
                 "updated": "",
-            })
+            }
+            if lib.facts is not None:
+                record["measure"] = self._card_facts(lib, lib.facts)
+            records.append(record)
         return records
+
+    def _card_facts(self, lib: Library, facts: MeasureFacts) -> dict[str, Any]:
+        """BIND-DISCOVER-MEASURE-FACTS — the Measure's facts, plus the size of its CQL: the libraries it reads (its own
+        and every include, resolved or not, as the Specification's nav counts them) and the definitions in its own
+        library."""
+        closure = self.resolve_closure(lib.source, prefer=(lib.knowledge.catalog, lib.knowledge.schema))
+        return {
+            "scoring": facts.scoring,
+            "improvement": facts.improvement,
+            "subject": facts.subject,
+            "basis": facts.basis,
+            "strata": facts.strata,
+            "libraries": 1 + len(closure.includes) + len(closure.unresolved),
+            "definitions": count_definitions(lib.source),
+        }
 
     def resolve_closure(self, source: str, *, prefer: tuple[str, str] | None = None) -> ResolvedClosure:
         """The transitive ``include`` closure of ``source``: dependencies before dependents, each name
@@ -238,7 +262,8 @@ def load_corpus(run: SqlRunner, sources: list[TaggedSchema], *, check: bool = Tr
                 model=parse_model(cql),
                 data_requirements=[r for r in requirements if isinstance(r, dict)],
                 knowledge=knowledge,
-                measure=(root["measure_url"], root["measure_version"]) if root else None))
+                measure=(root["measure_url"], root["measure_version"]) if root else None,
+                facts=measure_facts(json.loads(root["measure_json"])) if root else None))
         log.info("loaded %d libraries from %s.%s (knowledge %r)", len(rows), knowledge.catalog,
                  knowledge.schema, knowledge.name)
     return Corpus(run, sources, libraries)
