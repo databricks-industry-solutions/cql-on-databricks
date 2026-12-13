@@ -6,7 +6,7 @@ import com.databricks.cql.meta.LibraryGraph
 import com.databricks.cql.passes.BuildInfo
 import com.databricks.cql.retrieve.{ResourceStruct, TerminologyProvider}
 import com.databricks.cql.sema.{FhirModel, FhirSchema}
-import com.databricks.cql.service.{CompileRequest, CompileService, DefineShape, MergeCql, SqlStatementOut}
+import com.databricks.cql.service.{CompileRequest, CompileService, CompileWire, MergeCql}
 import com.databricks.cql.translate.CqlToElmCli
 
 import java.net.InetSocketAddress
@@ -298,12 +298,12 @@ final class CompilerRouter(service: CompileService, token: Option[String],
     try {
       val res = service.compileSql(CompileRequest.fromJson(body))
       HttpResult.json(200, ujson.Obj(
-        "statements" -> ujson.Arr.from(res.statements.map(CompilerRouter.statementJson)),
+        "statements" -> ujson.Arr.from(res.statements.map(CompileWire.statementJson)),
         "target" -> res.target,
         "defines" -> ujson.Arr.from(res.defines),
         // EMIT-SQL-VALUE-COLUMN, EMIT-SQL-OBJECT-PREFIX — the per-define read contract. The client finds each
         // define's object here; without it a prefixed compile has no name to read (CLIENT-INLINE-WAREHOUSE).
-        "shapes" -> ujson.Arr.from(res.shapes.map(CompilerRouter.shapeJson))))
+        "shapes" -> ujson.Arr.from(res.shapes.map(CompileWire.shapeJson))))
     } catch { case t: Throwable => HttpResult.error(400, t) }
 
   /** The compile-once PIPELINE PLAN (`PIPE-SQL-DAG-REUSE`): one dataset recipe per materialized define,
@@ -319,23 +319,7 @@ final class CompilerRouter(service: CompileService, token: Option[String],
         // `plan.compilerVersion` — that is the engine's unstamped build constant (see CompilerVersion).
         "compilerVersion" -> compilerVersion,
         "engineVersion" -> BuildInfo.version,
-        "datasets" -> ujson.Arr.from(plan.datasets.map { d =>
-          val o = ujson.Obj(
-            "name" -> d.name,
-            "target" -> d.target,
-            "reads" -> ujson.Arr.from(d.reads),
-            "query" -> d.query,
-            "statements" -> ujson.Arr.from(d.statements.map(CompilerRouter.statementJson)))
-          d.durable.foreach { identity =>
-            o("durable") = identity.toJson
-            o("library") = ujson.Str(d.library)
-            o("libraryVersion") = ujson.Str(d.libraryVersion)
-            o("define") = ujson.Str(d.define)
-            o("kind") = ujson.Str(d.kind)
-            o("valueColumn") = ujson.Str(d.valueColumn)
-          }
-          o
-        })))
+        "datasets" -> ujson.Arr.from(plan.datasets.map(CompileWire.recipeJson))))
     } catch { case t: Throwable => HttpResult.error(400, t) }
 
   /** The neutral pipeline graph — an external pipeline reads this to build its own dataset DAG.
@@ -388,29 +372,13 @@ final class CompilerRouter(service: CompileService, token: Option[String],
 }
 
 object CompilerRouter {
-  /** One compiled statement on the wire: `{name, kind, sql}`. */
-  def statementJson(s: SqlStatementOut): ujson.Obj =
-    ujson.Obj("name" -> s.name, "kind" -> s.kind, "sql" -> s.sql)
-
-  /** One [[DefineShape]] as the engine's OssCompileHost `/compile-sql` writes it. */
-  def shapeJson(s: DefineShape): ujson.Obj =
-    ujson.Obj("define" -> s.define, "object" -> s.obj, "kind" -> s.kind, "valueColumn" -> s.valueColumn)
-
-  /** Serialize a [[LibraryGraph]] to the same JSON shape as the engine's OssCompileHost `/describe`. */
-  def graphJson(g: LibraryGraph, compilerVersion: String = CompilerServiceApp.CompilerVersion): ujson.Obj =
-    ujson.Obj(
-      "defines" -> ujson.Arr.from(g.defines),
-      "dependencies" -> ujson.Obj.from(g.dependencies.view.mapValues(ujson.Arr.from(_)).toSeq),
-      "boundaries" -> ujson.Arr.from(g.boundaries.toSeq.sorted),
-      "materializedDefines" -> ujson.Arr.from(g.materializedDefines.toSeq.sorted),
-      // SVC-COMPILER-IDENTITY: one identity across every endpoint that reports one. `g.compilerVersion`
-      // is the engine's unstamped build constant, preserved as `engineVersion` for provenance.
-      "compilerVersion" -> compilerVersion,
-      "engineVersion" -> g.compilerVersion,
-      "terminologyVersion" -> g.terminologyVersion.map(ujson.Str(_)).getOrElse(ujson.Null),
-      // EMIT-DESCRIBE-RETRIEVE-TYPES: every retrieved type, so a caller binds exactly the data a run needs.
-      "retrieveTypes" -> ujson.Arr.from(g.retrieveTypes),
-      // BIND-CALL-SITE: every call site with its id and context.
-      "sites"         -> ujson.Arr.from(g.sites.map(_.describeJson)),
-      "valueSets"     -> ujson.Arr.from(g.valueSets.map { case (id, v) => ujson.Obj("id" -> id, "version" -> v.map(ujson.Str(_)).getOrElse(ujson.Null)) }))
+  /** A [[LibraryGraph]] as every host writes it ([[CompileWire]]), with this App's compiler identity.
+    * SVC-COMPILER-IDENTITY: one identity across every endpoint that reports one. `g.compilerVersion` is the engine's
+    * unstamped build constant, kept as `engineVersion` for provenance. */
+  def graphJson(g: LibraryGraph, compilerVersion: String = CompilerServiceApp.CompilerVersion): ujson.Obj = {
+    val o = CompileWire.graphJson(g)
+    o("compilerVersion") = ujson.Str(compilerVersion)
+    o("engineVersion") = ujson.Str(g.compilerVersion)
+    o
+  }
 }
