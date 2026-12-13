@@ -27,7 +27,7 @@ Each feature's docs sit next to its code. Start with the feature you need.
 
 | File | What it covers |
 |---|---|
-| [deploy.md](deploy.md) | Deploying with the Asset Bundle, grants, local runs |
+| [deploy.md](deploy.md) | Deploying with the Asset Bundle, grants, local runs, making a release |
 | [structure.md](structure.md) | How the repository is organized, and naming |
 | [systems.md](systems.md) | What each feature owns and the dependency rules |
 | [coding-standards.md](coding-standards.md) | Code conventions. Read before writing code |
