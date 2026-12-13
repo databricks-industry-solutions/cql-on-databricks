@@ -66,21 +66,21 @@ def test_a_sandboxs_variables_are_the_ones_its_databricks_local_yml_holds():
 def test_every_reference_is_filled_once_the_apps_are_made():
     plan = bundle.plan(bundle.load(ROOT), _variables())
     pending = json.dumps(plan.resolved("schemas", "cql_databricks_visualizer_shared"))
-    assert "${resources.apps.cql_databricks_visualizer.service_principal_client_id}" in pending
+    assert "${resources.apps.cql_databricks_ui.service_principal_client_id}" in pending
     plan.principals.update({k: f"sp-{k}" for k in plan.resources["apps"]})
     for kind, items in plan.resources.items():
         for key in items:
             assert "${" not in json.dumps(plan.resolved(kind, key)), (kind, key)
     assert plan.resolved("schemas", "environment_data")["name"] == "pat_lee_data"
-    viz = plan.resolved("apps", "cql_databricks_visualizer")
-    assert {r["name"]: r for r in viz["resources"]}["runtime_artifacts"]["uc_securable"]["securable_full_name"] == \
+    ui = plan.resolved("apps", "cql_databricks_ui")
+    assert {r["name"]: r for r in ui["resources"]}["runtime_artifacts"]["uc_securable"]["securable_full_name"] == \
         "synthetic_catalog.pat_lee_runtime.artifacts"
 
 
 def test_an_app_grants_nobody_in_a_sandbox():
     """DEPLOY-SANDBOX — the bundle drops a permission with no group; one with a group stops the install."""
     plan = bundle.plan(bundle.load(ROOT), _variables())
-    body = bundle.app_body(plan.resolved("apps", "cql_databricks_visualizer"))
+    body = bundle.app_body(plan.resolved("apps", "cql_databricks_ui"))
     assert "permissions" not in body and body["user_api_scopes"] == ["sql", "ai-gateway", "workspace.workspace", "files"]
     with pytest.raises(bundle.BundleError, match="a sandbox grants nobody"):
         bundle.app_body({"name": "a", "permissions": [{"level": "CAN_USE", "group_name": "users"}]})

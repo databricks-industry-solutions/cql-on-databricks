@@ -24,7 +24,7 @@ Requirements are in [`../requirements.md`](../requirements.md) and the feature r
 | `DEC-CONTENT-LOADERS-AND-RESOLVER` | Tagged UC tables are the store of record for content. No separate store, database or App. |
 | `DEC-DATA-BINDINGS-HOME` | Retired: Data Bindings is part of the client, not a feature of its own. See `BINDINGS-INTO-CLIENT`. |
 | `DEC-DATA-SOURCE-UC-TAG` | Superseded by `DEC-ENVIRONMENT`: an environment's members are found by its name and role tags; no schema is tagged `cql_databricks_data_source`. |
-| `DEC-GENIE-VIEW-ORIGIN` | Genie One's view runs in a sandboxed frame on the Visualizer App's own origin, not on a second origin: it is Databricks' own code, and the backend forwards only the view's own tools and resource ([genie-panel.md](genie-panel.md)). |
+| `DEC-GENIE-VIEW-ORIGIN` | Genie One's view runs in a sandboxed frame on the UI App's own origin, not on a second origin: it is Databricks' own code, and the backend forwards only the view's own tools and resource ([genie-panel.md](genie-panel.md)). |
 | `DEC-VISUALIZER-ONE-MODULE` | The Visualizer has one module. Sharing, Mapping, Scheduling and Data Readiness are not part of it. |
 | `DEC-ENGINE-PLUGIN` | The client finds engines through the `cql_databricks.engines` entry-point group. None ships today. |
 | `DEC-ENGINE-SESSION-OPTIONS` | Engine options are session settings, set once up front with the same precedence as `BUILD-RESOLVE`, so each call is just `cql(...)`. |
@@ -51,11 +51,12 @@ Requirements are in [`../requirements.md`](../requirements.md) and the feature r
 | `DEC-SAME-ANSWER` | One compiled artifact per library version serves every strategy, and conformance runs each supported strategy. |
 | `DEC-SDP-ONLY-BULK` | Retired with SDP. Bulk runs are durable client calculations. See `RUN-CLIENT-DURABLE`. |
 | `DEC-SESSION-MOUNT` | Retired: session data is a DataFrame or volume data provider, and a dev override is an `Overlay`. See `DEC-PROVIDER-RELATION`. |
-| `DEC-SPA-OUTPUT` | The Visualizer serves its own SPA from `visualizer/dist`. No build is copied anywhere else. |
+| `DEC-SPA-OUTPUT` | The UI App serves one SPA, the shell with every UI it lists, built into `ui/web/dist` and shipped in the release as `ui-dist`. No other build of a UI is served. |
 | `DEC-SPEC-SPLIT` | The Specification document model belongs to the Visualizer. Measure repository metadata belongs to Data Bindings. |
 | `DEC-SPECIFICATION-SCOPE` | Content holds Library and Measure resources only. Specification overlays and other Visualizer customizations stay with the Visualizer. |
 | `DEC-STATELESS-SERVICES` | The compiler service is stateless. Shared calling code lives in the Python client and runs as the caller. |
 | `DEC-SUBJECT-PARAMETER` | Retired: no caller scoped a compile to patients. It passed the patient list as one named parameter, `:__subject_ids`, a JSON array string, the only parameter marker the compiler emitted. |
+| `DEC-UI-HOST` | Every UI people open in a browser is served by one App, the UI App `cql-databricks-ui`, not one App per UI. Each UI is its own feature and the App lists them (`APP-UI-HOST`). Rationale: review UIs, the welcome tour and later UIs would each otherwise cost an App's compute, a URL, a consent and a grant, and the App's name could not change after people save its links. The cost is that the UIs share one deploy, one process and one set of user API scopes (`APP-UI-SCOPES`). The compiler and the agent's MCP server stay their own Apps. |
 | `DEC-UNCERTAIN-INTEGER` | A duration, difference or age whose operand is less precise than its unit is kept as its uncertainty interval, a low and a high end, inside an expression. A comparison or an `in` decides it three-valued, `+` and `-` move both ends, and any other use, a define's returned value included, reads its one value or null. No result column changes type. Requirement `LANG-INTERVAL-UNCERTAINTY`. |
 | `DEC-TERMINOLOGY-UC-TAG` | The terminology table is found by the `cql_databricks_terminology` tag. Value sets arrive already expanded. |
 | `DEC-TOOLCHAIN-VS-EXECUTION` | The compiler is the toolchain: it turns CQL into SQL and ships the runtime and conformance. The client runs that SQL as the caller (`RESULT-INTO-CLIENT`). |
@@ -73,7 +74,7 @@ Requirements are in [`../requirements.md`](../requirements.md) and the feature r
 | `POINT-CQF-UC-FUNCTION` | Retired: running the CQF engine as a UC function was not adopted. See `POINT-EVALUATOR-APP`. |
 | `POINT-EVALUATOR-APP` | Retired: the point App is removed. The CQF engine (`compiler/cqf`) remains the conformance oracle. See `EVALUATOR-RETIRE`. |
 | `RESULT-INTO-CLIENT` | Durable bulk calculations, result reading, the result views and the private-result expiry are `cql_databricks.result`, shipped in the `cql-databricks` client. Listing data sources is `cql_databricks.compiler.data_source`; the knowledge-view bind and the data-source declaration are `cql_databricks.data_bindings`. |
-| `RENAME-VISUALIZER` | The application is the Visualizer, formally "CQL-on-Databricks Visualizer", throughout the repository and the deployed App: the `visualizer/` directory, the `cql_databricks_visualizer` package, the bundle's App, Job, variables and run-log schema, the docs and the UI. |
+| `RENAME-VISUALIZER` | The Specification UI is the Visualizer, formally "CQL-on-Databricks Visualizer", throughout the repository: the `visualizer/` directory, the `cql_databricks_visualizer` and `@cql-databricks/visualizer` packages, its `/visualizer` paths, the bundle's maintenance Job, variables and run-log schema, the docs and the UI. The App that serves it is the UI App (`DEC-UI-HOST`). |
 | `SCRIPTS-BY-OWNER` | A script lives with what it serves: the deploy's in `scripts/deploy/`, Job entry points in `scripts/jobs/`, eCQM vendoring in `compiler/conformance/ecqm/`, the Visualizer's fixture build in `visualizer/scripts/`. `scripts/` keeps dev tooling. |
 | `SHIPPED-SOURCES-IN-LOADER` | Retired: the data sources this repository ships are the deploy's, not the loader's. See `SPLIT-IMPORTER`. |
 | `SPLIT-COMPILER` | The compiler split into `compiler/{core,service,server}`. |

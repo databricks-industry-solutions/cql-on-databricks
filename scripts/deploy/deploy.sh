@@ -20,7 +20,7 @@
 #   8. Fill the default environment in uc_catalog, as the deployer: the example measures and patients from examples/
 #      as tables in its knowledge and data schemas, each schema's name and role tags, and the grants the bundle cannot
 #      make (DEPLOY-DEFAULT-ENVIRONMENT).
-#   9. Run one example measure as the deployer and print the Visualizer's welcome link (DEPLOY-FIRST-RUN).
+#   9. Run one example measure as the deployer and print the welcome tour's link (DEPLOY-FIRST-RUN).
 # A sandbox (audience: sandbox, DEPLOY-SANDBOX) is for the deployer alone: it takes no group, grants nobody else, makes
 # no run log, prefixes every schema it makes with its name, and skips every step that needs a workspace or account
 # admin (the project's admins, the maintenance principal, the UC skills, the Genie One connection and the tag
@@ -55,7 +55,7 @@ if [ ${#profile_args[@]} -eq 0 ]; then _p="$(config_profile -t "$target")"; [ -z
 # Ensure source_code_path dirs exist so `bundle validate` doesn't fail before staging runs. On a fresh clone
 # they are empty, and every bundle call before [2/7] warns that their sync.include pattern matches no files;
 # a placeholder keeps it quiet. Staging replaces each dir (rm -rf), so the placeholder is never deployed.
-for d in "$here/compiler/server/build/app" "$here/visualizer/server/build/app" "$here/agent/server/build/app"; do
+for d in "$here/compiler/server/build/app" "$here/ui/server/build/app" "$here/agent/server/build/app"; do
   mkdir -p "$d"
   [ -n "$(ls -A "$d")" ] || : > "$d/.unstaged"
 done
@@ -136,7 +136,7 @@ if [ "$_audience" = "shared" ]; then
 users_group="$(jqpy "v=d.get('variables') or {};print((v.get('app_users_group') or {}).get('value') or '')")"
 [ -n "$users_group" ] || {
   echo "!!! app_users_group is empty. Set it in databricks.local.yml to the account group whose members use"
-  echo "!!! the Apps (they get CAN_USE on the Visualizer and agent Apps; APP-PER-FEATURE)."; exit 1; }
+  echo "!!! the Apps (they get CAN_USE on the UI App and the agent App; APP-PER-FEATURE)."; exit 1; }
 echo "==> app users group=$users_group"
 # DEPLOY-AGENT-SKILLS — the workspace group that reads the workspace skills folder, a workspace object: Unity Catalog's
 # account groups and workspace groups are not the same, so app_users_group (an account group) cannot serve.
@@ -257,9 +257,9 @@ CQL_CLIENT_WHEEL_VERSION="$("$here/scripts/release/prepare.sh" | tail -1)"; expo
 export BUNDLE_VAR_client_wheel_version="$CQL_CLIENT_WHEEL_VERSION"
 echo "==> client wheel version=$CQL_CLIENT_WHEEL_VERSION"
 echo "$keys" | grep -qx "cql_databricks_compiler" && "$here/scripts/deploy/stage-compiler.sh"
-# ONE staging call for the two Python Apps (Visualizer, agent; APP-PER-FEATURE), so the placeholder substitution
+# ONE staging call for the two Python Apps (the UI App, agent; APP-PER-FEATURE), so the placeholder substitution
 # runs once over every descriptor and cannot drift between them.
-for k in cql_databricks_visualizer cql_databricks_agent; do
+for k in cql_databricks_ui cql_databricks_agent; do
   echo "$keys" | grep -qx "$k" || { echo "!!! $k is not in the bundle; stage-app.sh stages both"; exit 1; }
 done
 "$here/scripts/deploy/stage-app.sh"
@@ -283,11 +283,11 @@ echo "==> [5.7/7] grant each App's service principal its access (DEPLOY-APP-GRAN
 "$here/scripts/deploy/grant-app-access.sh" -t "$target" ${profile_args[@]+"${profile_args[@]}"}
 
 echo "==> [5.8] create the Visualizer run log tables, as the deployer (APP-RUN-LOG)"
-# After [3/7], which creates the `visualizer` schema and its grants, and the Visualizer App whose service principal gets
+# After [3/7], which creates the `visualizer` schema and its grants, and the UI App whose service principal gets
 # MODIFY. FATAL on failure: a run log the App cannot write fails every write at ERROR, run after run. A sandbox keeps
 # no run log, so its schema stays empty (DEPLOY-SANDBOX).
 [ -n "$_warehouse_id" ] || { echo "!!! warehouse_id is not set — the run log tables and the first run need it"; exit 1; }
-_visualizer_app="$(jqpy "a=(d.get('resources') or {}).get('apps') or {};print((a.get('cql_databricks_visualizer') or {}).get('name') or '')")"
+_ui_app="$(jqpy "a=(d.get('resources') or {}).get('apps') or {};print((a.get('cql_databricks_ui') or {}).get('name') or '')")"
 if [ "$_audience" = "shared" ]; then (
   if [ -n "$profile_name" ]; then export DATABRICKS_CONFIG_PROFILE="$profile_name"; fi
   "$venv_py" "$here/scripts/deploy/provision-run-log.py" --catalog "$_visualizer_catalog" --warehouse "$_warehouse_id" \
@@ -311,7 +311,7 @@ echo "==> [7.1] every App acts as the signed-in user (DEPLOY-APP-USER-AUTHORIZAT
 (
   if [ -n "$profile_name" ]; then export DATABRICKS_CONFIG_PROFILE="$profile_name"; fi
   "$venv_py" "$here/scripts/deploy/check_app_user_authorization.py" \
-    --app "$(jqpy "print(d['resources']['apps']['cql_databricks_visualizer']['name'])")" \
+    --app "$(jqpy "print(d['resources']['apps']['cql_databricks_ui']['name'])")" \
     --app "$(jqpy "print(d['resources']['apps']['cql_databricks_agent']['name'])")"
 )
 
@@ -369,5 +369,5 @@ echo "==> [9] run one example measure, as you (DEPLOY-FIRST-RUN)"
   "$venv_py" "$here/scripts/deploy/first_run.py" --catalog "$_uc_catalog" --runtime-schema "$(_var uc_schema)" \
     --warehouse "$_warehouse_id" \
     --compiler-app "$(jqpy "print(d['resources']['apps']['cql_databricks_compiler']['name'])")" \
-    --visualizer-app "$_visualizer_app"
+    --ui-app "$_ui_app"
 )

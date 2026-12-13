@@ -173,7 +173,7 @@ def test_dedent_removes_the_comment_indent_only():
 
 # SPEC-NARRATIVE-NOTATION: one dialect. The Python block parser must read markdown exactly as
 # `markdown.tsx` does. `markdownDialect.test.tsx` runs the same cases against it.
-DIALECT = repo_root() / "visualizer" / "src" / "__fixtures__" / "markdown-dialect.json"
+DIALECT = repo_root() / "visualizer" / "web" / "src" / "__fixtures__" / "markdown-dialect.json"
 
 
 def _as_markdown_tsx(text: str) -> list[dict]:

@@ -1,0 +1,10 @@
+{
+  "//": "APP-UI-HOST — the UIs the UI App serves, in menu order. `home` is where / goes once the reader has seen `intro`, which / opens on first run. `web` is the UI's npm package, which the shell's build bundles. `server` is the Python module that exposes the UI's `UI` value, for a UI with routes of its own.",
+  "home": "visualizer",
+  "intro": "welcome",
+  "uis": [
+    { "id": "welcome", "title": "Welcome", "web": "@cql-databricks/welcome" },
+    { "id": "visualizer", "title": "Visualizer", "web": "@cql-databricks/visualizer",
+      "server": "cql_databricks_visualizer.ui" }
+  ]
+}

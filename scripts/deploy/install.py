@@ -43,10 +43,10 @@ PLAN = {
         "Creates the runtime and default environment schemas in your catalog, each named after your sandbox name, "
         "and the Volume.",
         "Uploads the compiler, runtime functions and client, and publishes the base environment.",
-        "Deploys the three Apps (compiler, Visualizer, agent). Only you can use them.",
+        "Deploys the three Apps (compiler, the UI App, agent). Only you can use them.",
         "Loads the example measures and the synthetic patients into the default environment.",
         "Publishes the example notebooks to /Shared/cql_databricks/examples, and the skills to your own Genie Code folder.",
-        "Runs one example measure and prints the link to the Visualizer's welcome page.",
+        "Runs one example measure and prints the link to the welcome tour.",
         "Grants nobody else anything. Keeps no run log (its visualizer schema stays empty), and creates no service "
         "principal, no tag policy and no Genie One connection.",
     ],

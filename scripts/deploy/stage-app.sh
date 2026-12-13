@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Stage the two Python App payloads (SVC-APP-TOPOLOGY, APP-PER-FEATURE, SVC-PACKAGING) for `databricks bundle deploy`.
 #
-# One payload per feature App, each with its app.yaml at the ROOT (where a Databricks App expects it):
-#   visualizer   visualizer/server/build/app  — cql_databricks_visualizer/ + common (COMMON-LIBRARY)
-#              + the built SPA (dist/)
+# One payload per Python App, each with its app.yaml at the ROOT (where a Databricks App expects it):
+#   ui         ui/server/build/app        — cql_databricks_ui/ (with uis.json) + every UI's server package
+#              (cql_databricks_visualizer/) + common (COMMON-LIBRARY) + the built shell SPA (dist/), APP-UI-HOST
 #   agent      agent/server/build/app     — cql_databricks.agent + common
 # The client (`cql_databricks.compiler`, `.data_bindings`, `.resolvers`, `.result`) arrives in the client wheel each App
 # pip-installs (BINDINGS-INTO-CLIENT, RESULT-INTO-CLIENT), so it is not staged as source.
@@ -21,15 +21,16 @@
 # separate copies of it would drift, and the failure mode is an App that starts with an unsubstituted value.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/../.." && pwd)"
+ui_src="$here/ui/server/src"
 visualizer_src="$here/visualizer/server/src"
 common_src="$here/common/src"
-out_visualizer="$here/visualizer/server/build/app"
+out_ui="$here/ui/server/build/app"
 out_agent="$here/agent/server/build/app"
 # BUILD-TAXONOMY — the agent's three components are in every payload that serves the agent, from the release's wheels.
 venv_py="$here/.venv/bin/python"
 [ -x "$venv_py" ] || { echo "!!! $venv_py not found — run scripts/setup.sh; staging installs the agent's wheels with it"; exit 1; }
 
-# DEPLOY-RELEASE-ARTIFACTS — the Visualizer's SPA comes from the release; nothing is built here.
+# DEPLOY-RELEASE-ARTIFACTS — the UI App's shell SPA comes from the release; nothing is built here.
 release="$here/build/release"
 python3 "$here/scripts/release/manifest.py" verify "$release" >/dev/null \
   || { echo "!!! build/release/ is not a checked release; scripts/release/prepare.sh makes it"; exit 1; }
@@ -81,9 +82,11 @@ stage_agent() {
   done
 }
 
-echo "==> assemble the Visualizer App at $out_visualizer (+ dist/)"
-stage "$out_visualizer" "$here/visualizer/server/deploy" "$visualizer_src" "$common_src"
-cp -R "$release/visualizer-dist" "$out_visualizer/dist"
+echo "==> assemble the UI App at $out_ui (+ dist/)"
+# APP-UI-HOST — the host, then every UI's server package. A UI that uis.json lists with a server and that is not
+# staged here fails the App at import, so the host's registry check names it at startup.
+stage "$out_ui" "$here/ui/server/deploy" "$ui_src" "$visualizer_src" "$common_src"
+cp -R "$release/ui-dist" "$out_ui/dist"
 echo "==> assemble the agent App at $out_agent"
 stage "$out_agent" "$here/agent/server/deploy" "$common_src"
 stage_agent "$out_agent"
@@ -113,7 +116,7 @@ export CQL_APP_VERSION
 # BUNDLE_VAR_* before calling
 # this script; a var it leaves unset has its env entry DROPPED from the staged descriptor
 # (PIPE-DEPLOY-NO-PLACEHOLDER-ENV) so config.py's own fallback chain is what applies.
-for y in "$out_visualizer/app.yaml" "$out_agent/app.yaml"; do
+for y in "$out_ui/app.yaml" "$out_agent/app.yaml"; do
 python3 -c '
 import os, re, sys
 p = sys.argv[1]
@@ -196,7 +199,7 @@ fi
 client_ver="$(client_wheel_version)"
 [ -n "$client_ver" ] || { echo "!!! could not compute the client wheel version (SVC-WHEEL-VERSION)"; exit 1; }
 # EVERY payload: each one installs the client wheel, and a placeholder left in any of them fails its pip.
-for r in "$out_visualizer/requirements.txt" "$out_agent/requirements.txt"; do
+for r in "$out_ui/requirements.txt" "$out_agent/requirements.txt"; do
   CQL_DATABRICKS_ARTIFACT_VOLUME="$vol" CQL_SPARK_CLIENT_VERSION="$client_ver" python3 -c 'import os,sys;p=sys.argv[1];s=open(p).read()
 for k in ("CQL_DATABRICKS_ARTIFACT_VOLUME","CQL_SPARK_CLIENT_VERSION"): s=s.replace("__%s__"%k,os.environ[k])
 open(p,"w").write(s)' "$r"
@@ -211,6 +214,6 @@ open(p,"w").write(s)' "$r"
 done
 echo "==> requirements.txt CQL_DATABRICKS_ARTIFACT_VOLUME=$vol (cql_databricks-$client_ver wheel)"
 
-for o in "$out_visualizer" "$out_agent"; do
+for o in "$out_ui" "$out_agent"; do
   echo "==> staged OK ($(du -sh "$o" | cut -f1)): $o"
 done

@@ -36,7 +36,7 @@ bootstrap = _load("bootstrap", "compiler/server/deploy/bootstrap.py")
 def _layout(root: Path, maven_dir: Path) -> None:
     """A release folder with one file per part, and the Maven jars bootstrap.py names in ``maven_dir``."""
     for rel in ("compiler-app/lib/compiler.jar", "runtime/cql-databricks-runtime-udf-1.jar",
-                "wheels/cql_databricks-1.0-py3-none-any.whl", "visualizer-dist/index.html"):
+                "wheels/cql_databricks-1.0-py3-none-any.whl", "ui-dist/index.html"):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_bytes(rel.encode())
     maven_dir.mkdir(parents=True, exist_ok=True)
@@ -59,7 +59,7 @@ def test_a_written_release_verifies_and_pins_each_maven_jar(release):
     root, maven_dir = release
     body = manifest.verify(root, version="1.0")
     assert set(body["files"]) == {"compiler-app/lib/compiler.jar", "runtime/cql-databricks-runtime-udf-1.jar",
-                                  "wheels/cql_databricks-1.0-py3-none-any.whl", "visualizer-dist/index.html"}
+                                  "wheels/cql_databricks-1.0-py3-none-any.whl", "ui-dist/index.html"}
     assert [m["artifact"] for m in body["maven"]] == [a for _, a, _ in manifest.maven_jars()]
     jar = body["maven"][0]
     assert jar["sha256"] == manifest.sha256(maven_dir / Path(jar["path"]).name)
@@ -67,7 +67,7 @@ def test_a_written_release_verifies_and_pins_each_maven_jar(release):
 
 @pytest.mark.parametrize("damage, message", [
     (lambda r: (r / "runtime/cql-databricks-runtime-udf-1.jar").write_bytes(b"other"), "changed runtime/"),
-    (lambda r: (r / "visualizer-dist/index.html").unlink(), "missing visualizer-dist/index.html"),
+    (lambda r: (r / "ui-dist/index.html").unlink(), "missing ui-dist/index.html"),
     (lambda r: (r / "wheels/extra.whl").write_bytes(b"x"), "not in the manifest: wheels/extra.whl"),
 ])
 def test_a_changed_missing_or_extra_file_fails(release, damage, message):

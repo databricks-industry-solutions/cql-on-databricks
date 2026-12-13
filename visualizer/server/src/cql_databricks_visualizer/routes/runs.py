@@ -341,7 +341,7 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
         while (event := frames.get()) is not None:
             yield event
 
-    @router.post("/api/run-stream")
+    @router.post("/api/visualizer/run-stream")
     def run_measure_stream(req: CalculationRequest, x_visualizer_instance: str | None = Header(default=None)):
         a, recorder, refusal = acting_or_refusal(req)
         if refusal is not None:
@@ -351,7 +351,7 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
                                  media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
-    @router.post("/api/run")
+    @router.post("/api/visualizer/run")
     def run_measure(req: CalculationRequest, x_visualizer_instance: str | None = Header(default=None)):
         a, recorder, refusal = acting_or_refusal(req)
         if refusal is not None:
@@ -389,7 +389,7 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
         log.exception("Visualizer result read failed")
         return JSONResponse(status_code=502, content={"error": f"{type(error).__name__}: {error}"})
 
-    @router.get("/api/warehouses")
+    @router.get("/api/visualizer/warehouses")
     def list_warehouses():
         """APP-COMPUTE-TARGET — the SQL warehouses the signed-in user can see, and the deployment default."""
         try:
@@ -397,7 +397,7 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
         except Exception as error:
             return failed(error)
 
-    @router.post("/api/reopen")
+    @router.post("/api/visualizer/reopen")
     def reopen(req: ReopenRequest, x_visualizer_instance: str | None = Header(default=None)):
         """RUN-CLIENT-REQUEST-REOPEN — the caller's own results for exactly this calculation, read-only.
 
@@ -426,7 +426,7 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
         except Exception as error:
             return failed(error)
 
-    @router.post("/api/results")
+    @router.post("/api/visualizer/results")
     def get_results(req: ResultReadRequest) -> Any:
         if not (req.library and req.version):
             return JSONResponse(status_code=400, content={"error": "library and version are required"})
@@ -438,7 +438,7 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
         except _REFUSED as error:
             return refused(error)
 
-    @router.post("/api/libraries/{name}/{version}/defines/{define}/profile")
+    @router.post("/api/visualizer/libraries/{name}/{version}/defines/{define}/profile")
     def define_profile(name: str, version: str, define: str, req: ResultReadRequest):
         try:
             a = acting(req.warehouse_id, req.environment)
@@ -448,7 +448,7 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
         except _REFUSED as error:
             return refused(error)
 
-    @router.post("/api/libraries/{name}/{version}/metrics")
+    @router.post("/api/visualizer/libraries/{name}/{version}/metrics")
     def measure_metrics(name: str, version: str, req: MetricsBody):
         try:
             a = acting(req.warehouse_id, req.environment)
@@ -463,7 +463,7 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
         except _REFUSED as error:
             return refused(error)
 
-    @router.post("/api/libraries/{name}/{version}/reads")
+    @router.post("/api/visualizer/libraries/{name}/{version}/reads")
     def read_metrics(name: str, version: str, req: ReadsBody):
         try:
             a = acting(req.warehouse_id, req.environment)
@@ -472,7 +472,7 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
         except _REFUSED as error:
             return refused(error)
 
-    @router.post("/api/libraries/{name}/{version}/flow")
+    @router.post("/api/visualizer/libraries/{name}/{version}/flow")
     def cohort_flow(name: str, version: str, req: FlowBody):
         try:
             a = acting(req.warehouse_id, req.environment)

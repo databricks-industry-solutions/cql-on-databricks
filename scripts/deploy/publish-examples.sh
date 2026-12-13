@@ -37,7 +37,7 @@ esac; done
 . "$here/scripts/lib/databricks-profile.sh"
 if [ ${#profile_args[@]} -eq 0 ]; then _p="$(config_profile -t "$target")"; [ -z "$_p" ] || profile_args=(-p "$_p"); fi
 
-# The published root (publish_examples.ROOT_FOLDER) is mirrored by EXAMPLES_PATH in visualizer/src/measures/model.ts,
+# The published root (publish_examples.ROOT_FOLDER) is mirrored by EXAMPLES_PATH in welcome/src/steps.ts,
 # which links to it. scripts/deploy/publish_examples.py publishes, the same step the workspace installer runs
 # (DEPLOY-WORKSPACE-INSTALLER).
 venv_py="$here/.venv/bin/python"

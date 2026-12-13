@@ -1,7 +1,7 @@
 """SPEC-NARRATIVE-NOTATION: a CQL annotation tag's text, parsed once, into the Specification's prose model.
 
 An author writes the Specification's prose as annotation tags in the `.cql` source (`SPEC-NARRATIVE-TAGS`).
-A tag's text is markdown in the app's one dialect (`visualizer/src/markdown.tsx`) plus `#` references to the
+A tag's text is markdown in the app's one dialect (`visualizer/web/src/markdown.tsx`) plus `#` references to the
 library's own declarations. `visualizer/docs/narrative-tags.md` defines the notation. This module reads it.
 
 ONE PARSER, ON THE SERVER. The translate route builds every library's narrative here and sends it with the

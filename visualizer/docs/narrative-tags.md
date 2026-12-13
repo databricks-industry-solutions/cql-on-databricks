@@ -80,7 +80,7 @@ none opens it (`SPEC-CQL-VIEW`).
 
 ## The notation (`SPEC-NARRATIVE-NOTATION`)
 
-A tag value is markdown in the dialect of `visualizer/src/markdown.tsx`, plus references that start with
+A tag value is markdown in the dialect of `visualizer/web/src/markdown.tsx`, plus references that start with
 `#`. One dialect serves the tags and the `Measure` resource's FHIR `markdown` fields, so an Overview field
 reads the same whichever source it comes from.
 

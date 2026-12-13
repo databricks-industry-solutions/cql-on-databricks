@@ -1,7 +1,7 @@
 # Visualizer
 
-The Visualizer is an App for reading and running a measure. You open a measure and read it as a
-Specification document built from its ELM. You pick an environment and a SQL warehouse, then run it. The
+The Visualizer is a UI for reading and running a measure. The [UI App](../ui/README.md) serves it at
+`/visualizer`. You open a measure and read it as a Specification document built from its ELM. You pick an environment and a SQL warehouse, then run it. The
 figures in the document come from the results.
 
 ## What it does
@@ -18,7 +18,7 @@ figures in the document come from the results.
   quick switcher from any screen (`APP-OPEN-PALETTE`).
 - Links. The URL opens what it names: `env`, the environment (else the default); `at`, a location; `open`,
   a library as `Name@version`, or `Name` for its newest version; and `crit`, a define. For example
-  `/measures/define?env=uat&open=DiabetesHighOrMissingA1c&crit=Numerator`. Whoever opens a link runs it as
+  `/visualizer/define?env=uat&open=DiabetesHighOrMissingA1c&crit=Numerator`. Whoever opens a link runs it as
   themselves (`APP-VISUALIZER-URL`, `KNOWLEDGE-LINK-IDENTIFIER`).
 - Run. The execution control at the top is a Refresh play button, then the run status and a menu of the
   environment, the warehouse and Automatic (`APP-EXECUTION-PILL`). A measure opens in the default environment
@@ -39,13 +39,12 @@ The Visualizer computes nothing itself. It calls the client like any other calle
 
 | Directory | What it is |
 |---|---|
-| `visualizer/src` | The React SPA (Vite). `measures/` is the workspace and Specification, `authoring/` the CQL helpers, `welcome/` the welcome page |
+| `visualizer/web` | The web package, `@cql-databricks/visualizer`. `src/index.tsx` is the `ui` value the UI App's shell renders. `measures/` is the workspace and Specification, `authoring/` the CQL helpers |
 | `visualizer/packages/cql-grammar` | The Monaco Monarch grammar for CQL |
-| `visualizer/server` | The FastAPI backend, `cql_databricks_visualizer`. It serves the built SPA and `/api` |
+| `visualizer/server` | The Visualizer's routes, `cql_databricks_visualizer`, under `/api/visualizer/`. `ui.py` is the `UI` value the UI App mounts (`APP-UI-CONTRACT`) |
 | `visualizer/server/src/cql_databricks_visualizer/schema` | `specification.xsd`, the Specification document schema, and example instances. Tests validate the instances against it |
 | `visualizer/server/src/cql_databricks_visualizer/explain` | The reference set: every name, read and value set a library's compile declares (`SPEC-EXPLAIN-INPUTS`) |
-| `visualizer/server/deploy` | The App's `app.yaml` and `requirements.txt` |
-| `visualizer/scripts` | `build-design-doc.mjs`, which builds the design-system HTML page |
+| `visualizer/scripts` | `build-design-doc.mjs`, which builds the design-system HTML page, and the UI fixture build |
 
 ## Run it locally
 
@@ -54,25 +53,23 @@ scripts/setup.sh          # once: the Python venv and npm packages
 scripts/run-app.sh --dev
 ```
 
-This starts the compiler (`:8080`), the agent's MCP server (`:3002`), the Visualizer backend (`:3000`) and the
-Vite dev server (`:5173`). It reads `databricks.local.yml` for workspace settings, the optional `.env` for
-local settings, and `~/.databrickscfg` for auth. Without `--dev` it serves the built SPA on `:3000`.
+This starts the UI App with the Visualizer in it (`ui/README.md`). It reads `databricks.local.yml` for workspace
+settings, the optional `.env` for local settings, and `~/.databrickscfg` for auth.
 
 ## Build and test
 
-In `visualizer/`:
+From the repository root:
 
 ```bash
-npm run ui:build      # build the SPA into visualizer/dist
-npm run typecheck
-npm test              # vitest
+npm run typecheck -w @cql-databricks/visualizer
+npm run test -w @cql-databricks/visualizer      # vitest
 ```
 
-The backend tests run with pytest from `visualizer/server` in the root venv. `scripts/test.sh` runs both.
+The UI App's shell builds the Visualizer with every other UI (`npm run ui:build`). The server tests run with pytest
+from `visualizer/server` in the root venv. `scripts/test.sh` runs both.
 
-`npm run doc:design` builds `visualizer/docs/design-system.html` from
-[design-system.md](docs/design-system.md) and `docs/design-system.tmpl.html`. The output is not
-gitignored.
+`npm run doc:design -w @cql-databricks/visualizer` builds `visualizer/docs/design-system.html` from
+[design-system.md](docs/design-system.md) and `docs/design-system.tmpl.html`. The output is not gitignored.
 
 ## Docs
 

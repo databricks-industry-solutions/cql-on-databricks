@@ -1,0 +1,153 @@
+/* APP-UI-CONTRACT, VISUALIZER-TOP-BAR — what every UI's screen shares: the `.mw` token set with its light and dark
+   registers, the resets inside `.mw`, and the one bar (`TopBar.tsx`). A UI's screen is a `.mw` root; its own styles
+   live in its own package. The OS preference is the default, and the shell's theme toggle stamps data-mw-theme to
+   override. The values come from theme.css. */
+
+.mw {
+  --f-ui: var(--font-ui); --f-mono: var(--font-code);
+  --f-serif: var(--font-spec); --f-serif-display: var(--font-spec-display);
+
+  /* Light tokens ALIAS the canonical :root semantic set (APP-STYLE-GUIDE — one source of values);
+     the dark blocks below override these within the workspace (workspace-only dark). */
+  --canvas: var(--ground); --panel: var(--surface); --panel-2: var(--surface-2);
+  --tink: var(--ink); --tink-2: var(--ink-2); --tfaint: var(--faint);
+  --tline: var(--line); --tline-2: var(--line-2);
+  --tacc: var(--accent); --tacc-h: var(--accent-strong); --tacc-w: var(--accent-soft); --tacc-i: var(--accent-strong);
+  --tgood: var(--good); --tgood-w: var(--good-soft); --twarn: var(--warn); --twarn-w: var(--warn-soft);
+  /* `good` FILLED — the one solid-green disc, for a mark that carries WHITE ink rather than semantic ink
+     on a wash. It is deliberately the SAME value in both
+     themes, which is why it is declared here and in neither dark block: `--tgood`'s dark value (`#42BA91`)
+     is tuned to be read AS ink on a dark ground, and white on it is 2.4:1 — a fill and an ink are two
+     different jobs for one hue, and only the fill has to hold white. Brand green holds white at 4.6:1 and
+     still separates from the navy panel, so one declaration serves both registers. */
+  --tgood-f: var(--green);
+  --tfail: var(--crit); --tfail-w: var(--crit-soft); --texcl: var(--ink-2); --texcl-w: #EEF0F1;
+  --tinfo: var(--info); --tinfo-w: var(--info-soft); --tmag: var(--maroon);
+  /* The hueless ON wash: the fill a two-state bar control takes when on (`.mw-icon-btn`). Deliberately a translucent tint of ink rather than a flat colour — it
+     sits over the paper, the `--panel-2` hover wash AND the accent selection wash, and reads as one
+     material over all three from a single declaration, with no second value for dark because `--tink`
+     flips underneath it. Not a semantic hue. */
+  --texpl-w: color-mix(in oklch, var(--tink) 3.5%, transparent);
+  --fun-1: var(--navy-300); --fun-2: var(--navy-400); --fun-3: var(--navy-500); --fun-4: var(--navy-600);
+  --tshadow:0 1px 2px rgba(27,49,57,.05),0 8px 24px -12px rgba(27,49,57,.14);
+  --pshadow:0 6px 16px -6px rgba(27,49,57,.2),0 18px 48px -18px rgba(27,49,57,.34);
+
+  font-family: var(--f-ui); color: var(--tink); background: var(--canvas);
+  font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased;
+  height: 100vh; overflow: hidden;
+}
+/* Dark register: ink becomes the surface fill, oat/paper the foreground (never lava on large fills). */
+@media (prefers-color-scheme: dark) {
+  .mw:not([data-mw-theme="light"]) {
+    --canvas: var(--navy-900); --panel: var(--navy); --panel-2: var(--navy-700);
+    --tink: var(--oat-light); --tink-2: var(--navy-300); --tfaint: var(--navy-400);
+    --tline: color-mix(in oklch, var(--oat-light) 14%, transparent); --tline-2: color-mix(in oklch, var(--oat-light) 8%, transparent);
+    --tacc:#FF5F46; --tacc-h:#FF9E94; --tacc-w: color-mix(in oklch, var(--lava) 26%, var(--navy-900)); --tacc-i:#FF9E94;
+    --tgood:#42BA91; --tgood-w: color-mix(in oklch,#42BA91 22%, var(--navy-900)); --twarn:#FCBA33; --twarn-w: color-mix(in oklch,#FCBA33 20%, var(--navy-900));
+    --tfail:#BF7080; --tfail-w: color-mix(in oklch,#BF7080 24%, var(--navy-900)); --texcl: var(--navy-400); --texcl-w: color-mix(in oklch, var(--oat-light) 10%, transparent);
+    --tinfo:#4299E0; --tinfo-w: color-mix(in oklch,#4299E0 22%, var(--navy-900)); --tmag:#BF7080;
+    --fun-1: var(--navy-600); --fun-2: var(--navy-500); --fun-3: var(--navy-400); --fun-4: var(--navy-300);
+    /* The canonical `:root` semantic tokens, remapped to the workspace-dark values so that anything
+       still styled against them (theme.css's own `.eyebrow` / `.muted` globals) themes with the
+       workspace rather than staying light (APP-STYLE-GUIDE). The classic-shell components have no call here (VISUALIZER-TOP-BAR), so the remap serves the globals alone. Base tokens like `--paper` are deliberately NOT remapped. */
+    --surface: var(--panel); --surface-2: var(--panel-2); --surface-3: var(--panel-2);
+    --ink: var(--tink); --ink-2: var(--tink-2); --faint: var(--tfaint); --line: var(--tline); --line-2: var(--tline-2);
+    --warn: var(--twarn); --warn-soft: var(--twarn-w); --good: var(--tgood); --good-soft: var(--tgood-w);
+    --accent-strong: var(--tacc-i); --accent-soft: var(--tacc-w);
+    --tshadow:0 1px 2px rgba(0,0,0,.4),0 10px 30px -14px rgba(0,0,0,.6);
+    --pshadow:0 8px 20px -6px rgba(0,0,0,.5),0 22px 54px -18px rgba(0,0,0,.7);
+  }
+}
+.mw[data-mw-theme="dark"] {
+  --canvas: var(--navy-900); --panel: var(--navy); --panel-2: var(--navy-700);
+  --tink: var(--oat-light); --tink-2: var(--navy-300); --tfaint: var(--navy-400);
+  --tline: color-mix(in oklch, var(--oat-light) 14%, transparent); --tline-2: color-mix(in oklch, var(--oat-light) 8%, transparent);
+  --tacc:#FF5F46; --tacc-h:#FF9E94; --tacc-w: color-mix(in oklch, var(--lava) 26%, var(--navy-900)); --tacc-i:#FF9E94;
+  --tgood:#42BA91; --tgood-w: color-mix(in oklch,#42BA91 22%, var(--navy-900)); --twarn:#FCBA33; --twarn-w: color-mix(in oklch,#FCBA33 20%, var(--navy-900));
+  --tfail:#BF7080; --tfail-w: color-mix(in oklch,#BF7080 24%, var(--navy-900)); --texcl: var(--navy-400); --texcl-w: color-mix(in oklch, var(--oat-light) 10%, transparent);
+  --tinfo:#4299E0; --tinfo-w: color-mix(in oklch,#4299E0 22%, var(--navy-900)); --tmag:#BF7080;
+  --fun-1: var(--navy-600); --fun-2: var(--navy-500); --fun-3: var(--navy-400); --fun-4: var(--navy-300);
+  /* The canonical `:root` semantic tokens, remapped to the workspace-dark values so that anything
+     still styled against them (theme.css's own `.eyebrow` / `.muted` globals) themes with the
+     workspace rather than staying light (APP-STYLE-GUIDE). The classic-shell components have no call here (VISUALIZER-TOP-BAR), so the remap serves the globals alone. Base tokens like `--paper` are deliberately NOT remapped. */
+  --surface: var(--panel); --surface-2: var(--panel-2); --surface-3: var(--panel-2);
+  --ink: var(--tink); --ink-2: var(--tink-2); --faint: var(--tfaint); --line: var(--tline); --line-2: var(--tline-2);
+  --warn: var(--twarn); --warn-soft: var(--twarn-w); --good: var(--tgood); --good-soft: var(--tgood-w);
+  --accent-strong: var(--tacc-i); --accent-soft: var(--tacc-w);
+  --tshadow:0 1px 2px rgba(0,0,0,.4),0 10px 30px -14px rgba(0,0,0,.6);
+  --pshadow:0 8px 20px -6px rgba(0,0,0,.5),0 22px 54px -18px rgba(0,0,0,.7);
+}
+
+
+.mw *, .mw *::before, .mw *::after { box-sizing: border-box; }
+/* No `font: inherit` here: its (0,1,1) specificity would override every single-class button font-size
+   rule (e.g. .mw-fopt) back to 14px. The global `button { font: inherit }` (theme.css) is the baseline. */
+.mw button { color: inherit; cursor: pointer; background: none; border: 0; }
+.mw .mono { font-family: var(--f-mono); }
+/* No `.mw-linkbtn` rule (SPEC-REF-LENS). An in-flow "jump to" link in accent ink is a second way to reach a define.
+   A define reached from anywhere is one object with one lens and one set of verbs (SPEC-DEFINE-REF), so a second, accent-inked way to reach one is a parallel affordance that only ever disagrees with the first. In a reading sentence it would also put accent on words, which design-system.md section 2 reserves for selection and the primary CTA. Define links are `DefineLink` under `.mw-defref`. Having no rule means a future section cannot reach for it. */
+.mw .tnum { font-variant-numeric: tabular-nums; }
+.mw :focus-visible { outline: 2px solid var(--tacc); outline-offset: 2px; border-radius: 4px; }
+
+/* VISUALIZER-TOP-BAR — the app is ONE bar over the work, not two.
+   A flex column, not a fixed-row grid: the rows above the body are chrome that is either there or not
+   (the bar, a run-error banner), and a `grid-template-rows` list has to guess how many. It guessed
+   wrong — with an error banner present the `1fr` track landed on the BANNER and the body sized to its
+   own content. `flex: none` chrome + one `flex: 1` body cannot get that wrong however many banners
+   appear. */
+.mw-app { height: 100vh; display: flex; flex-direction: column; }
+
+/* The one bar, THREE ZONES with one question each: what you are reading (the breadcrumb of
+   menus, module ▸ artifact) · how it is computed (Explain · Data Source · the compute pill) · the app's
+   own toggles. Execution is in the CENTRE, not the right zone: it is the reader's second subject after the measure itself (APP-ONE-SURFACE), and on the right it shared an edge with the controls touched once a session.
+   The `1fr auto 1fr` track list is what keeps the centre centred ON THE BAR rather than between whatever
+   its neighbours happen to be, so opening a measure with a long title does not slide the compute pill.
+   52px, the toolbar's height, with no strip above it. */
+.mw-bar { flex: none; height: 52px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+  padding: 0 12px 0 10px; background: var(--panel); border-bottom: 1px solid var(--tline); }
+.mw-bz-left { justify-self: start; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.mw-bz-center { justify-self: center; display: flex; align-items: center; gap: 12px; }
+.mw-bz-right { justify-self: end; display: flex; align-items: center; gap: 10px; }
+
+/* The bar's icon button (VISUALIZER-TOP-BAR). 30px tall and `radius:9px` like the selector pills beside it.
+
+   THE BAR'S CONTROL MATERIAL, GLYPH-ONLY (see the family note above `.mw-param-dd`): OUTLINE AT REST (no
+   fill, `--tline` hairline, radius 9px), `--tline-2` on hover, and A FILL PLUS THE LAVA GLYPH when on.
+   Border, size and weight are identical in every state, so toggling never reflows the bar
+   (APP-STABLE-LAYOUT).
+
+   QUALIFIED `.mw .mw-icon-btn` (0,2,0). `.mw button { color: inherit }` is (0,1,1), and a bare
+   `.mw-icon-btn` (0,1,0) loses to it, so the resting colour would never paint.
+
+   ONE ACCENT ELEMENT, AND IT IS THE GLYPH. A 2px `--tacc` bar is the open/selected mark for things that
+   sit in a ROW and are chosen among (`.mw-selpill.open`, the lens underline); these are independent
+   switches, not a row of alternatives. Section 2 holds lava for SELECTION, and on a glyph-only control
+   the glyph IS the state.
+
+   THE RESTING GLYPH IS `--tink-2`: the glyph is the naming element here — it is the accessible name — so
+   it takes the step a control gives the thing that names it.
+
+   Keyed off `aria-pressed`, not a class: the state a screen reader is told and the state a reader sees
+   have ONE source. The appearance button carries no `aria-pressed` — it is a three-way CYCLE, not a
+   toggle, so it correctly never goes lava; its state is WHICH glyph is drawn. */
+.mw .mw-icon-btn { width: 30px; height: 30px; border-radius: 9px; border: 1px solid var(--tline);
+  background: none; color: var(--tink-2); display: grid; place-items: center;
+  transition: background .12s ease, color .12s ease; }
+.mw .mw-icon-btn:hover { background: var(--tline-2); color: var(--tink); }
+/* ON TAKES THE WASH, NOT `--panel-2`. `--panel-2` is the RAISED material, and a raised on-state made
+   these the only objects in the bar that changed altitude when pressed. `--texpl-w` is a 3.5% hueless
+   ink, so the accent glyph stays the one unmistakable signal. */
+.mw .mw-icon-btn[aria-pressed="true"] { background: var(--texpl-w); color: var(--tacc); }
+/* VISUALIZER-TOP-BAR — the bar's right terminus: tour · appearance, toggles of the APP's own state. Still one cluster, still tighter
+   than the zone's own 10px — but 6px, not 2px: each button carries a hairline, and three of them at 2px read as one SEGMENTED CONTROL — near-touching outlines
+   are exactly how a segment is drawn — which would say the three are mutually exclusive. They are
+   independent switches. 6px separates them as buttons while staying visibly tighter than the gap to the
+   execution row beside them. No container around the group: a box around three boxes is one border too
+   many. */
+.mw-bar-tools { display: flex; align-items: center; gap: 6px; }
+
+
+/* APP-UI-URLS — the shell's page for a path that names no UI. */
+.mw-no-ui { max-width: 560px; margin: 96px auto; padding: 0 24px; }
+.mw-no-ui h1 { font-size: 20px; font-weight: 600; margin: 0 0 8px; }
+.mw-no-ui ul { padding-left: 18px; }

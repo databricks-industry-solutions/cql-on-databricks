@@ -189,7 +189,7 @@ def result_request(result):
 def test_stream_executes_as_caller_and_reports_completed_empty_result(setup):
     """RUN-CLIENT-CATALOG-CHECKPOINTS — checkpoint tags, not row counts, certify completed empty output."""
     client, state = setup
-    response = client.post("/api/run-stream", json=BODY)
+    response = client.post("/api/visualizer/run-stream", json=BODY)
     events = [json.loads(line[6:]) for line in response.text.split("\n\n") if line.startswith("data: ")]
     assert [event["stage"] for event in events] == ["compiling", "executing", "executing", "executing", "executing",
                                                     "done"]
@@ -203,7 +203,7 @@ def test_stream_executes_as_caller_and_reports_completed_empty_result(setup):
     assert not any("DESCRIBE" in sql or "VERSION AS OF" in sql for sql in state.sql)
 
 
-@pytest.mark.parametrize("route", ["/api/run-stream", "/api/run"])
+@pytest.mark.parametrize("route", ["/api/visualizer/run-stream", "/api/visualizer/run"])
 @pytest.mark.parametrize("fails", [False, True])
 def test_runs_and_reads_share_the_users_held_session_and_never_close_it(setup, route, fails):
     """RUN-CLIENT-SESSION-REUSE — every run and result read uses the user's one held session, however a run
@@ -212,7 +212,7 @@ def test_runs_and_reads_share_the_users_held_session_and_never_close_it(setup, r
     state.failed = fails
     client.post(route, json=BODY, headers=TAB)
     client.post(route, json=BODY, headers=TAB)
-    client.post("/api/reopen", json=REOPEN, headers=TAB)
+    client.post("/api/visualizer/reopen", json=REOPEN, headers=TAB)
     [session] = state.sessions.values()
     assert session.runs == 3 and not session.closed
     assert state.writes
@@ -222,7 +222,7 @@ def test_stream_reports_each_definition_as_it_finishes(setup):
     """RUN-PROGRESS-TASKS — the plan, then a frame when each definition starts and when it finishes, each carrying
     every definition's state (RUN-CLIENT-PARALLEL-DEFINES: a started one is running until it finishes)."""
     client, _ = setup
-    response = client.post("/api/run-stream", json=BODY)
+    response = client.post("/api/visualizer/run-stream", json=BODY)
     events = [json.loads(line[6:]) for line in response.text.split("\n\n") if line.startswith("data: ")]
     progress = [event["tasks"] for event in events if "tasks" in event]
     assert progress == [[{"taskKey": "output", "status": "pending"}],
@@ -234,7 +234,7 @@ def test_a_failed_step_is_streamed_as_failed_before_the_error(setup):
     """RUN-PROGRESS-TASKS — a failed definition is terminal, so the gauge can reach the end of a stopped run."""
     client, state = setup
     state.failed = True
-    response = client.post("/api/run-stream", json={**BODY, "recompute": True})
+    response = client.post("/api/visualizer/run-stream", json={**BODY, "recompute": True})
     events = [json.loads(line[6:]) for line in response.text.split("\n\n") if line.startswith("data: ")]
     assert events[-2]["tasks"] == [{"taskKey": "output", "status": "failed"}]
     assert events[-1]["stage"] == "error" and "synthetic output failed" in events[-1]["error"]
@@ -245,8 +245,8 @@ def test_recompute_and_cutoff_reach_runtime_and_same_retry_reuses(setup):
     """RUN-CLIENT-REFRESH-RESUME — identical explicit cutoff does not rewrite completed work."""
     client, state = setup
     request = {**BODY, "recompute": True, "computed_since": "2026-01-01T00:00:00Z"}
-    first = client.post("/api/run", json=request)
-    second = client.post("/api/run", json=request)
+    first = client.post("/api/visualizer/run", json=request)
+    second = client.post("/api/visualizer/run", json=request)
     assert first.status_code == second.status_code == 200
     assert second.json()["outcomes"][0]["decision"] == "reused"
     assert len(state.writes) == 1
@@ -255,20 +255,20 @@ def test_recompute_and_cutoff_reach_runtime_and_same_retry_reuses(setup):
 def test_failed_refresh_makes_current_selection_unavailable(setup):
     """RUN-CLIENT-CATALOG-CHECKPOINTS — no historical-version promise during a partial refresh."""
     client, state = setup
-    first = client.post("/api/run", json=BODY).json()
+    first = client.post("/api/visualizer/run", json=BODY).json()
     state.failed = True
-    failure = client.post("/api/run", json={**BODY, "recompute": True})
+    failure = client.post("/api/visualizer/run", json={**BODY, "recompute": True})
     assert failure.status_code == 400 and "synthetic output failed" in failure.json()["error"]
-    assert client.post("/api/results", json=result_request(first)).status_code == 409
+    assert client.post("/api/visualizer/results", json=result_request(first)).status_code == 409
 
 
 def test_refresh_refuses_the_old_selection_and_reopens_the_new_one(setup):
     """RUN-CLIENT-REQUEST-REOPEN — old selection digest cannot relabel a newer result."""
     client, _ = setup
-    first = client.post("/api/run", json=BODY).json()
-    second = client.post("/api/run", json={**BODY, "recompute": True}).json()
-    assert client.post("/api/results", json=result_request(first)).status_code == 409
-    assert client.post("/api/results", json=result_request(second)).status_code == 200
+    first = client.post("/api/visualizer/run", json=BODY).json()
+    second = client.post("/api/visualizer/run", json={**BODY, "recompute": True}).json()
+    assert client.post("/api/visualizer/results", json=result_request(first)).status_code == 409
+    assert client.post("/api/visualizer/results", json=result_request(second)).status_code == 200
 
 
 @pytest.mark.parametrize("scope", [{"library": "Other"}, {"version": "2"},
@@ -276,15 +276,15 @@ def test_refresh_refuses_the_old_selection_and_reopens_the_new_one(setup):
 def test_request_cannot_relabel_a_different_scope(setup, scope):
     """RUN-CLIENT-RESULT-SETS — displayed period, data source and library must match the selected request."""
     client, _ = setup
-    first = client.post("/api/run", json=BODY).json()
-    assert client.post("/api/results", json=result_request(first) | scope).status_code == 409
+    first = client.post("/api/visualizer/run", json=BODY).json()
+    assert client.post("/api/visualizer/results", json=result_request(first) | scope).status_code == 409
 
 
 @pytest.mark.parametrize("address", [{}, {"session_id": "old"}, {"destination": ["x", "y"]}])
 def test_legacy_addresses_fail_without_storage_reads(setup, address):
     """RUN-CLIENT-MIGRATION — no SDP/session-index fallback."""
     client, state = setup
-    assert client.post("/api/results", json={**SCOPE, "resultSet": address}).status_code == 409
+    assert client.post("/api/visualizer/results", json={**SCOPE, "resultSet": address}).status_code == 409
     # Only the environment is looked up (CLIENT-ENVIRONMENT-RESOLVER); no result storage is read.
     assert all("system.information_schema.catalog_tags" in sql for sql in state.sql)
 
@@ -293,7 +293,7 @@ def test_no_caller_is_refused_before_streaming(setup):
     """SEC-OBO — missing user identity never selects service credentials."""
     client, state = setup
     state.denied = True
-    assert client.post("/api/run-stream", json=BODY).status_code == 503
+    assert client.post("/api/visualizer/run-stream", json=BODY).status_code == 503
     assert not state.writes
 
 
@@ -302,7 +302,7 @@ def test_no_caller_is_refused_before_streaming(setup):
 def test_unsupported_contracts_fail_without_writes(setup, unsupported):
     """RUN-CLIENT-MIGRATION — one explicit durable execution contract."""
     client, state = setup
-    assert client.post("/api/run", json={**BODY, **unsupported}).status_code == 422
+    assert client.post("/api/visualizer/run", json={**BODY, **unsupported}).status_code == 422
     assert not state.writes
 
 
@@ -310,7 +310,7 @@ def test_visualizer_instance_header_supplies_the_logical_session(setup):
     """ACC-BRAND-NAMING, RUN-CLIENT-RESULT-SETS — browser and server agree on the renamed header."""
     client, state = setup
     request = {key: value for key, value in BODY.items() if key != "session_id"}
-    response = client.post("/api/run", json=request, headers={"x-visualizer-instance": "synthetic-tab"})
+    response = client.post("/api/visualizer/run", json=request, headers={"x-visualizer-instance": "synthetic-tab"})
     assert response.status_code == 200
     assert state.results.selection.session_id == runs._session(
         "synthetic-tab", "Synthetic", "1", "synthetic", ("2026-01-01", "2026-12-31"))
@@ -319,7 +319,7 @@ def test_visualizer_instance_header_supplies_the_logical_session(setup):
 def test_all_derivation_routes_receive_one_current_closure(setup, monkeypatch):
     """PIPE-RESULT-DERIVATIONS — profile, metrics, reads and flow share the same request."""
     client, state = setup
-    result = client.post("/api/run", json=BODY).json()
+    result = client.post("/api/visualizer/run", json=BODY).json()
     request = result_request(result)
     captured = []
     def derive(**kwargs):
@@ -331,7 +331,7 @@ def test_all_derivation_routes_receive_one_current_closure(setup, monkeypatch):
     monkeypatch.setattr(runs, "build_cohort_flow", derive)
     monkeypatch.setattr(runs, "build_define_profile", derive)
     for suffix in ("reads", "metrics", "flow", "defines/Output/profile"):
-        assert client.post(f"/api/libraries/Synthetic/1/{suffix}", json=request).status_code == 200
+        assert client.post(f"/api/visualizer/libraries/Synthetic/1/{suffix}", json=request).status_code == 200
     assert len(captured) == 4 and len(state.writes) == 1
 
 
@@ -342,17 +342,17 @@ TAB = {"x-visualizer-instance": "tab"}
 def test_reopen_shows_own_results_without_computing(setup, monkeypatch):
     """RUN-CLIENT-REQUEST-REOPEN — opening a measure reads the caller's exact results; it never computes."""
     client, state = setup
-    first = client.post("/api/run", json=BODY, headers=TAB).json()
+    first = client.post("/api/visualizer/run", json=BODY, headers=TAB).json()
     monkeypatch.setattr(runs, "materialize", lambda *a, **kw: pytest.fail("computed on read"))
     state.writes.clear()
-    response = client.post("/api/reopen", json=REOPEN, headers=TAB)
+    response = client.post("/api/visualizer/reopen", json=REOPEN, headers=TAB)
     assert response.status_code == 200
     body = response.json()
     assert body["found"] is True
     assert body["identity"]["draft"] == first["draft"]
     assert body["outcomes"][0]["decision"] == "reused"
     assert body["results"]["versionKind"] == "private"
-    assert client.post("/api/results", json=result_request({"draft": body["identity"]["draft"],
+    assert client.post("/api/visualizer/results", json=result_request({"draft": body["identity"]["draft"],
                                                              "resultSet": body["resultSet"]})).status_code == 200
     assert not state.writes
 
@@ -360,12 +360,12 @@ def test_reopen_shows_own_results_without_computing(setup, monkeypatch):
 def test_reopen_miss_is_an_answer_and_creates_nothing(setup):
     """RUN-CLIENT-REQUEST-REOPEN — nothing computed, or edited CQL, is `found: false`, never a run."""
     client, state = setup
-    never = client.post("/api/reopen", json=REOPEN, headers=TAB)
+    never = client.post("/api/visualizer/reopen", json=REOPEN, headers=TAB)
     assert never.status_code == 200 and never.json()["found"] is False
     assert not any(sql.startswith("CREATE") for sql in state.sql)
-    client.post("/api/run", json=BODY, headers=TAB)
+    client.post("/api/visualizer/run", json=BODY, headers=TAB)
     state.writes.clear()
-    edited = client.post("/api/reopen", json={**REOPEN, "cql": BODY["cql"] + "\ndefine Other: 2"}, headers=TAB)
+    edited = client.post("/api/visualizer/reopen", json={**REOPEN, "cql": BODY["cql"] + "\ndefine Other: 2"}, headers=TAB)
     assert edited.status_code == 200 and edited.json()["found"] is False
     assert not state.writes
 
@@ -373,18 +373,18 @@ def test_reopen_miss_is_an_answer_and_creates_nothing(setup):
 def test_visualizer_has_no_published_results_route(setup):
     """RUN-CLIENT-PUBLISHED — the Visualizer never reads Job-published results."""
     client, _ = setup
-    assert client.post("/api/published-selection", json={}).status_code == 404
+    assert client.post("/api/visualizer/published-selection", json={}).status_code == 404
 
 
 def test_chosen_warehouse_reaches_every_transport(setup):
     """APP-COMPUTE-TARGET — runs, the reopen lookup and every result read use the named warehouse."""
     client, state = setup
-    result = client.post("/api/run", json={**BODY, "warehouse_id": "wh-chosen"}, headers=TAB).json()
-    client.post("/api/reopen", json={**REOPEN, "warehouseId": "wh-chosen"}, headers=TAB)
-    client.post("/api/results", json={**result_request(result), "warehouseId": "wh-chosen"})
+    result = client.post("/api/visualizer/run", json={**BODY, "warehouse_id": "wh-chosen"}, headers=TAB).json()
+    client.post("/api/visualizer/reopen", json={**REOPEN, "warehouseId": "wh-chosen"}, headers=TAB)
+    client.post("/api/visualizer/results", json={**result_request(result), "warehouseId": "wh-chosen"})
     assert state.warehouses == ["wh-chosen"] * 3
     state.warehouses.clear()
-    client.post("/api/run", json=BODY, headers=TAB)
+    client.post("/api/visualizer/run", json=BODY, headers=TAB)
     assert state.warehouses == [None]
 
 
@@ -394,9 +394,9 @@ def test_unusable_warehouse_fails_and_never_falls_back(setup):
     state.unusable.add("wh-denied")
     # The environment is found on the request thread, as the user, so the first refused statement refuses the run
     # before it streams (DOC-ENVIRONMENT-PICKER).
-    stream = client.post("/api/run-stream", json={**BODY, "warehouse_id": "wh-denied"}, headers=TAB)
+    stream = client.post("/api/visualizer/run-stream", json={**BODY, "warehouse_id": "wh-denied"}, headers=TAB)
     assert stream.status_code == 503 and "no CAN_USE on warehouse wh-denied" in stream.json()["error"]
-    reopened = client.post("/api/reopen", json={**REOPEN, "warehouseId": "wh-denied"}, headers=TAB)
+    reopened = client.post("/api/visualizer/reopen", json={**REOPEN, "warehouseId": "wh-denied"}, headers=TAB)
     assert reopened.status_code == 502 and "wh-denied" in reopened.json()["error"]
     assert None not in state.warehouses and not state.writes
 
@@ -404,7 +404,7 @@ def test_unusable_warehouse_fails_and_never_falls_back(setup):
 def test_warehouse_list_is_the_callers(setup):
     """APP-COMPUTE-TARGET — the listing route returns the env's caller-scoped list and default."""
     client, state = setup
-    assert client.get("/api/warehouses").json() == state.listing
+    assert client.get("/api/visualizer/warehouses").json() == state.listing
 
     def refuse():
         raise RuntimeError("SEC-OBO: signed-in caller required")
@@ -412,7 +412,7 @@ def test_warehouse_list_is_the_callers(setup):
     app.include_router(runs.router(compiler=SimpleNamespace(), env=runs.CalculationEnv(
         user_session=lambda w=None: None, settings=lambda: None, files=lambda: None,
         warehouses=refuse, run_context=lambda w: None, run_log=lambda entry: None)))
-    failed = TestClient(app).get("/api/warehouses")
+    failed = TestClient(app).get("/api/visualizer/warehouses")
     assert failed.status_code == 502 and "signed-in caller" in failed.json()["error"]
 
 
@@ -438,8 +438,8 @@ def test_private_retirement_is_not_an_interactive_user_operation(setup):
     """RUN-CLIENT-MAINTENANCE — shared maintenance replaces per-user lifecycle routes."""
     client, state = setup
     request = {**SCOPE, "instance": "tab"}
-    assert client.post("/api/calculation-session/archive", json=request).status_code == 404
-    assert client.get("/api/calculation-storage/cleanup-preview").status_code == 404
+    assert client.post("/api/visualizer/calculation-session/archive", json=request).status_code == 404
+    assert client.get("/api/visualizer/calculation-storage/cleanup-preview").status_code == 404
     assert not any(sql.startswith(("DROP", "DELETE", "MERGE")) for sql in state.sql)
 
 
@@ -448,7 +448,7 @@ def test_private_retirement_is_not_an_interactive_user_operation(setup):
 def test_a_completed_run_is_logged_with_its_steps_and_their_statement_ids(setup):
     """APP-RUN-LOG — one run row and one step row; the step joins to the statement that computed it."""
     client, state = setup
-    response = client.post("/api/run-stream", json={**BODY, "warehouse_id": "wh-chosen"})
+    response = client.post("/api/visualizer/run-stream", json={**BODY, "warehouse_id": "wh-chosen"})
     done = [json.loads(line[6:]) for line in response.text.split("\n\n") if line.startswith("data: ")][-1]
     [entry] = state.logged
     assert done["runId"] == entry.run_id
@@ -469,8 +469,8 @@ def test_a_completed_run_is_logged_with_its_steps_and_their_statement_ids(setup)
 def test_a_reused_step_has_no_statement(setup):
     """APP-RUN-LOG — reuse sends no CTAS, so there is no statement ID or timing to record."""
     client, state = setup
-    client.post("/api/run", json=BODY)
-    client.post("/api/run", json=BODY)
+    client.post("/api/visualizer/run", json=BODY)
+    client.post("/api/visualizer/run", json=BODY)
     second = state.logged[-1]
     assert (second.run["defines_computed"], second.run["defines_reused"]) == (0, 1)
     assert [(s["decision"], s["statement_id"], s["started_at"]) for s in second.steps] == [("reused", None, None)]
@@ -480,7 +480,7 @@ def test_a_failed_run_is_logged_with_the_failing_step(setup):
     """APP-RUN-LOG — the run row says failed and why; the failed step keeps its statement ID."""
     client, state = setup
     state.failed = True
-    response = client.post("/api/run", json={**BODY, "recompute": True, "trigger": "refresh"})
+    response = client.post("/api/visualizer/run", json={**BODY, "recompute": True, "trigger": "refresh"})
     assert response.status_code == 400
     [entry] = state.logged
     assert (entry.run["status"], entry.run["trigger"], entry.run["mode"]) == ("failed", "refresh", "recompute")
@@ -496,7 +496,7 @@ def test_a_run_that_fails_before_compiling_still_leaves_its_run_row(setup, monke
     def broken(**kwargs):
         raise ValueError("synthetic compile error")
     monkeypatch.setattr(runs, "prepare_calculation", broken)
-    events = client.post("/api/run-stream", json=BODY).text
+    events = client.post("/api/visualizer/run-stream", json=BODY).text
     [entry] = state.logged
     assert entry.run_id in events
     assert (entry.run["status"], entry.run["library"], entry.run["compile_ms"], entry.steps) == (
@@ -507,7 +507,7 @@ def test_a_log_failure_never_changes_the_run(setup, caplog):
     """DEC-RUN-LOG-FAILURE — the run completes; the failure is logged at ERROR with the run ID."""
     client, state = setup
     state.log_fails = True
-    response = client.post("/api/run", json=BODY)
+    response = client.post("/api/visualizer/run", json=BODY)
     assert response.status_code == 200 and response.json()["ok"]
     assert any(r.levelname == "ERROR" and "was not logged" in r.getMessage() for r in caplog.records)
 
@@ -515,9 +515,9 @@ def test_a_log_failure_never_changes_the_run(setup, caplog):
 def test_reopen_is_not_logged(setup):
     """DEC-RUN-LOG-SCOPE — reopening runs no define and is not a logged run."""
     client, state = setup
-    client.post("/api/run", json=BODY)
+    client.post("/api/visualizer/run", json=BODY)
     state.logged.clear()
-    reopened = client.post("/api/reopen", json=REOPEN, headers=TAB)
+    reopened = client.post("/api/visualizer/reopen", json=REOPEN, headers=TAB)
     assert reopened.status_code == 200 and reopened.json()["found"]
     assert not state.logged
 
@@ -526,15 +526,15 @@ def test_a_run_must_say_what_started_it(setup):
     """APP-RUN-LOG — trigger is required: the log records it and nothing guesses it."""
     client, state = setup
     body = {k: v for k, v in BODY.items() if k != "trigger"}
-    assert client.post("/api/run", json=body).status_code == 422
-    assert client.post("/api/run", json={**BODY, "trigger": "reopen"}).status_code == 422
+    assert client.post("/api/visualizer/run", json=body).status_code == 422
+    assert client.post("/api/visualizer/run", json={**BODY, "trigger": "reopen"}).status_code == 422
     assert not state.logged and not state.writes
 
 
 def test_metrics_counts_each_define_in_the_cohort_the_client_names(setup, monkeypatch):
     """SPEC-POPULATION-CASCADE — the cohort travels with each define; a define without one is refused."""
     client, _ = setup
-    request = result_request(client.post("/api/run", json=BODY).json())
+    request = result_request(client.post("/api/visualizer/run", json=BODY).json())
     captured = []
     monkeypatch.setattr(runs, "build_measure_metrics",
                         lambda **kw: captured.append(kw) or SimpleNamespace(to_dict=lambda: {"ok": True}))
@@ -542,13 +542,13 @@ def test_metrics_counts_each_define_in_the_cohort_the_client_names(setup, monkey
     define = {"name": "Numerator", "library": "Synthetic", "resultType": "Boolean",
               "cohort": {"allOf": [ref("Initial Population"), ref("Denominator")],
                          "noneOf": [ref("Denominator Exclusions")]}}
-    assert client.post("/api/libraries/Synthetic/1/metrics",
+    assert client.post("/api/visualizer/libraries/Synthetic/1/metrics",
                        json={**request, "defines": [define]}).status_code == 200
     assert captured[0]["cohorts"] == {("Synthetic", "Numerator"): runs.Cohort(
         all_of=(("Synthetic", "Initial Population"), ("Synthetic", "Denominator")),
         none_of=(("Synthetic", "Denominator Exclusions"),))}
     no_cohort = {k: v for k, v in define.items() if k != "cohort"}
-    assert client.post("/api/libraries/Synthetic/1/metrics",
+    assert client.post("/api/visualizer/libraries/Synthetic/1/metrics",
                        json={**request, "defines": [no_cohort]}).status_code == 422
 
 
@@ -556,7 +556,7 @@ def test_metrics_carries_the_clients_score_under_the_declared_scoring(setup, mon
     """RUN-CLIENT-MEASURE-SCORE — the score is the client's, over the root library's populations, and only
     when the request declares a scoring."""
     client, _ = setup
-    request = result_request(client.post("/api/run", json=BODY).json())
+    request = result_request(client.post("/api/visualizer/run", json=BODY).json())
     monkeypatch.setattr(runs, "build_measure_metrics", lambda **kw: SimpleNamespace(to_dict=lambda: {"ok": True}))
     scored = []
 
@@ -566,9 +566,9 @@ def test_metrics_carries_the_clients_score_under_the_declared_scoring(setup, mon
 
     monkeypatch.setattr(runs, "selection_score", score)
     body = {**request, "defines": []}
-    unscored = client.post("/api/libraries/Synthetic/1/metrics", json=body).json()
+    unscored = client.post("/api/visualizer/libraries/Synthetic/1/metrics", json=body).json()
     assert unscored == {"ok": True, "score": None} and not scored
-    answer = client.post("/api/libraries/Synthetic/1/metrics", json={**body, "scoring": "proportion"}).json()
+    answer = client.post("/api/visualizer/libraries/Synthetic/1/metrics", json={**body, "scoring": "proportion"}).json()
     assert answer["score"] == {"scoring": "proportion", "kind": "rate"}
     assert scored[0]["closure"].results.selection.selection_id == request["resultSet"]["selection_id"]
     assert scored[0]["declared"] == list(scored[0]["closure"].libraries["Synthetic"].relations)
@@ -596,7 +596,7 @@ def test_progress_shows_every_running_definition_and_a_cancelled_one_as_skipped(
 def test_a_run_resolves_at_its_location_through_the_users_files(setup):
     """RUN-ADDRESS-LOCATION — the location reaches preparation, with the caller's file source to read it through."""
     client, state = setup
-    client.post("/api/run-stream", json={**BODY, "location": "folder:/Workspace/Users/a@example.org/m"})
+    client.post("/api/visualizer/run-stream", json={**BODY, "location": "folder:/Workspace/Users/a@example.org/m"})
     assert state.preparation["location"] == "folder:/Workspace/Users/a@example.org/m"
     assert state.preparation["files"] is state.files
 

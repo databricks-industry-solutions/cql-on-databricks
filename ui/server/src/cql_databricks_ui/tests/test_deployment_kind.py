@@ -1,0 +1,30 @@
+"""DEPLOY-SANDBOX, APP-RUN-LOG — ``/api/health`` says what kind of deploy this is and whether it keeps the run log."""
+from __future__ import annotations
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from cql_databricks_ui.routes import deployment
+
+
+class _Compiler:
+    def capabilities(self):
+        return {"version": "synthetic"}
+
+
+def _health():
+    app = FastAPI()
+    app.include_router(deployment.router(compiler=_Compiler()))
+    return TestClient(app).get("/api/health").json()
+
+
+def test_a_sandbox_says_its_run_log_is_off(monkeypatch):
+    monkeypatch.setenv("CQL_DATABRICKS_DEPLOYMENT", "sandbox")
+    health = _health()
+    assert health["deployment"] == "sandbox"
+    assert health["runLog"] == {"on": False, "reason": "a sandbox deploy keeps no run log (APP-RUN-LOG, DEPLOY-SANDBOX)"}
+
+
+def test_a_shared_deploy_keeps_the_run_log(monkeypatch):
+    monkeypatch.setenv("CQL_DATABRICKS_DEPLOYMENT", "shared")
+    assert _health()["runLog"] == {"on": True}

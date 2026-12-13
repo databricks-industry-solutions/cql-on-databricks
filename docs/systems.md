@@ -8,8 +8,12 @@ does. No feature builds its own store for it.
 
 ```mermaid
 flowchart TD
-  subgraph APPS["Apps"]
+  subgraph UIS["UIs"]
     VISUALIZER["Visualizer"]
+    WELCOME["Welcome tour"]
+  end
+  subgraph APPS["Apps"]
+    UIAPP["UI App"]
     AGENT["Agent"]
   end
   subgraph FOUNDATION["Foundation"]
@@ -18,14 +22,18 @@ flowchart TD
   end
   LAKE[("Unity Catalog and Delta")]
 
+  VISUALIZER --> UIAPP
+  WELCOME --> UIAPP
   VISUALIZER --> AGENT
   VISUALIZER --> CLIENT
+  UIAPP --> CLIENT
   AGENT --> CLIENT
   CLIENT --> COMPILER
   CLIENT --> LAKE
 ```
 
-An arrow means "depends on".
+An arrow means "depends on". The UI App serves the UIs without importing them: it lists them as data
+(`APP-UI-HOST`).
 
 ## compiler
 
@@ -73,15 +81,34 @@ An arrow means "depends on".
 - **Doesn't own:** the Specification tools. The Visualizer registers those.
 - **Interface:** MCP.
 
+## ui
+
+`ui/{server,web,kit}`.
+
+- **Owns:** the UI App, the one Databricks App every UI runs in (`APP-UI-HOST`): the list of UIs, the UI contract
+  (`APP-UI-CONTRACT`), the URL layout (`APP-UI-URLS`), the App's user API scopes (`APP-UI-SCOPES`), the routes every
+  UI shares (health, the workspace host, the environments, the cache revision), the shell and its intro, and the kit:
+  the top bar, the theme, the icons, the design tokens and the data cache.
+- **Doesn't own:** any UI. It imports none and names them only in `uis.json`.
+- **Interface:** an App, and to a UI the contract and the kit.
+
 ## visualizer
 
-`visualizer/`, `visualizer/server/`.
+`visualizer/{web,server}`.
 
 - **Owns:** the Specification document (narrative, provenance, lenses, outline), opening and running a
   library without editing it (`APP-READ-ONLY`), the run log and the Genie panel.
 - **Doesn't own:** running measures or deriving results. It calls the client, as the signed-in user, like
-  any other caller (`SEC-OBO`).
-- **Interface:** an App.
+  any other caller (`SEC-OBO`). The App it runs in is the UI App's.
+- **Interface:** a UI of the UI App, at `/visualizer`.
+
+## welcome
+
+`welcome/`.
+
+- **Owns:** the welcome tour, the UI App's intro (`APP-WELCOME`).
+- **Doesn't own:** any route. It links into the Visualizer by URL (`APP-UI-LINKS`).
+- **Interface:** a UI of the UI App, at `/welcome`.
 
 ## installer
 
@@ -98,7 +125,7 @@ An arrow means "depends on".
 | App | Feature |
 |---|---|
 | `cql-databricks-compiler` | compiler |
-| `cql-databricks-visualizer` | visualizer |
+| `cql-databricks-ui` | ui, which serves every UI: visualizer and welcome |
 | `mcp-cql-databricks` | agent |
 
 The Apps find each other by name (`SVC-APP-TOPOLOGY`). None of them uses Lakebase.
@@ -124,5 +151,5 @@ The client's mode is fixed when you construct it. It never switches per call (`B
 6. Contracts customers implement, the data contract (the per-type views returning a `resource` struct)
    and the change log, are versioned on purpose (`DATA-CONTRACT`).
 
-Known crossings: the agent reads result tables through the client's reader (`agent/wiring.py`). The Visualizer and agent servers import `cql_databricks_common`. A dependency check
+Known crossings: the agent reads result tables through the client's reader (`agent/wiring.py`). The UI App, Visualizer and agent servers import `cql_databricks_common`. A dependency check
 (`CHECK-FEATURE-DEPS`) is not built yet.

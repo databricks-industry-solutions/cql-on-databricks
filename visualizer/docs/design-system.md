@@ -1,8 +1,8 @@
 # Design system
 
 The Visualizer's tokens, type scale and component rules (`APP-DESIGN-SYSTEM`, `APP-STYLE-GUIDE`). Token values
-live in `visualizer/src/theme.css`. The workspace's components and its `--t*` tokens live in
-`visualizer/src/measures/measures.css`.
+live in `ui/kit/src/theme.css`. The `--t*` tokens, the resets and the bar every UI shares live in
+`ui/kit/src/chrome.css`. The Visualizer's components live in `visualizer/web/src/measures/measures.css`.
 
 ## Type
 
@@ -98,7 +98,7 @@ Dark uses navy grounds, lighter navy surfaces, and its own semantic hues tuned f
 
 ## Icons
 
-Icons come from `lucide-react`, re-exported under semantic names in `visualizer/src/icons.tsx`. Don't use
+Icons come from `lucide-react`, re-exported under semantic names in `ui/kit/src/icons.tsx`. Don't use
 Unicode glyphs or ad-hoc SVG. Add a new icon there.
 
 - Sizes: 14px inline with text, 15–16px standalone, 18–22px feature glyph.
@@ -164,5 +164,5 @@ wash, and the keyboard cursor is a `--tinfo` inset ring, so the two never look a
 
 ## Building the HTML page
 
-`npm run doc:design` (in `visualizer/`) builds `visualizer/docs/design-system.html` from this file and
+`npm run doc:design -w @cql-databricks/visualizer` builds `visualizer/docs/design-system.html` from this file and
 `design-system.tmpl.html` (`visualizer/scripts/build-design-doc.mjs`). The output is not gitignored.

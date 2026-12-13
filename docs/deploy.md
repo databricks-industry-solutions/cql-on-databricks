@@ -158,8 +158,8 @@ The script, in order:
    it (`scripts/deploy/base-environment.sh`, `DEPLOY-BASE-ENVIRONMENT`). With `default_base_environment` true it
    becomes the workspace default for new serverless notebooks.
 6. Registers the `cql_*` runtime functions in Unity Catalog (`scripts/deploy/register-uc-udfs.sh`).
-7. Grants the Visualizer's and the agent's service principals `USE CATALOG` on `uc_catalog`, which the Apps
-   platform needs to install the client wheel from the Volume, and the Visualizer's on `visualizer_catalog` too in
+7. Grants the UI App's and the agent's service principals `USE CATALOG` on `uc_catalog`, which the Apps
+   platform needs to install the client wheel from the Volume, and the UI App's on `visualizer_catalog` too in
    a shared deploy. Revokes the catalog-wide `USE SCHEMA` and `SELECT` an earlier deploy granted
    (`scripts/deploy/grant-app-access.sh`, `DEPLOY-APP-GRANTS`).
 8. Creates the Visualizer run log tables in the `visualizer` schema, and grants `run_log_readers_group`
@@ -186,14 +186,14 @@ The script, in order:
 
 After the Apps start, the deploy checks that each App acts as the signed-in user (`DEPLOY-APP-USER-AUTHORIZATION`).
 It ends by running the example measure `HypertensionBPControl` as you, and prints its counts, the time it took and
-the link to the Visualizer's welcome page (`DEPLOY-FIRST-RUN`, `APP-WELCOME`).
+the link to the welcome tour in the UI App (`DEPLOY-FIRST-RUN`, `APP-WELCOME`).
 
 A sandbox skips steps 1, 2, 8, 11's Unity Catalog skills and agent registration, and 12, and makes neither of
 step 13's two grants (`DEPLOY-SANDBOX`).
 
 Every step can be run again. If a step fails, fix the cause and run the whole script again.
 
-To check the deploy, open the Visualizer App, or run `scripts/test.sh integration` from your checkout. It
+To check the deploy, open the UI App, or run `scripts/test.sh integration` from your checkout. It
 runs the compiler smoke and every example notebook against the workspace `databricks.local.yml` names,
 as one-time serverless runs. `deploy.sh` never runs it.
 
@@ -228,7 +228,7 @@ Set these on the machine you deploy from. None of them goes in `databricks.local
 | The Compiler App's three large jars | `CQL_DATABRICKS_MAVEN_URL`, else the workspace's default Maven repository, else Maven Central | Set `CQL_DATABRICKS_MAVEN_URL`, or have a workspace admin set a default Maven repository (Settings, Compute, Default package repositories). Each jar must match the sha256 the release pins |
 | The Compiler App's Java runtime | pip, in the App | The `jdk4py` package. The App installs it through the workspace's default Python package repository when an admin configured one (`SVC-PACKAGING`) |
 | Building a release from source: JVM dependencies | Maven Central | Set `mavenRepoUrl=<url>` in `~/.gradle/gradle.properties`, or pass `-PmavenRepoUrl=<url>`. A mirror that needs auth reads `MAVEN_REPO_USER` and `MAVEN_REPO_TOKEN`. A proxy goes in the same file: `systemProp.https.proxyHost` and `systemProp.https.proxyPort` |
-| Building a release from source: Visualizer packages | npm | npm's own `registry` and `https-proxy` settings |
+| Building a release from source: the UI App's packages | npm | npm's own `registry` and `https-proxy` settings |
 | Python packages | PyPI | Set `HTTPS_PROXY`. For a PyPI mirror, set pip's `PIP_INDEX_URL` before `scripts/setup.sh` |
 
 If an artifact can't be fetched or uploaded, the deploy stops.
@@ -321,7 +321,7 @@ this HTTP connection instead.
 | Resource | Name |
 |---|---|
 | Compiler App | `cql-databricks-compiler` |
-| Visualizer App | `cql-databricks-visualizer` |
+| UI App, which serves the Visualizer and the welcome tour | `cql-databricks-ui` |
 | MCP App | `mcp-cql-databricks` |
 | Skills and MCP Service | Five UC skills and `cql_databricks` in `<agent_skills_schema>`; the same skills in `/Workspace/.assistant/skills` |
 | Agent connection | `mcp_cql_databricks_<workspace id>` |
@@ -393,15 +393,15 @@ The deploy makes the role and default tags governed where the account allows it 
 so only the principals it names can make an object part of an environment. The name tag is a plain tag.
 
 Each user consents once to an App's user API scopes. Adding a scope later doesn't prompt again. Until the
-user consents again, calls that need the new scope fail. Restarting the App doesn't help. The Visualizer asks for
-`ai-gateway` for the Genie panel, so a user who consented before it was added consents again before the panel works.
+user consents again, calls that need the new scope fail. Restarting the App doesn't help. The UI App asks for
+`ai-gateway` for the Visualizer's Genie panel, so a user who consented before it was added consents again before the panel works.
 
 ## App service principals
 
 Each App has its own service principal. Everything the Apps read, data, knowledge and results, they read as the
 signed-in user (`SEC-OBO`, `KNOWLEDGE-LAKE-DIRECT`). No App's principal is granted on an environment. The deploy
-grants the Visualizer's and the agent's principals `USE CATALOG` on `uc_catalog`, because the Apps platform installs
-the client wheel from the Volume as them. The bundle grants the Visualizer's `USE SCHEMA` and `MODIFY` on the
+grants the UI App's and the agent's principals `USE CATALOG` on `uc_catalog`, because the Apps platform installs
+the client wheel from the Volume as them. The bundle grants the UI App's `USE SCHEMA` and `MODIFY` on the
 `visualizer` schema, where it writes the run log in a shared deploy (`DEPLOY-APP-GRANTS`, `APP-RUN-LOG`). The deploy never grants a catalog-wide `SELECT`, which the draft schema would
 inherit, and revokes one an earlier deploy granted. It doesn't grant them `CAN_USE` on the SQL warehouse. Grant it,
 unless the warehouse already allows `users`.
@@ -412,7 +412,7 @@ unless the warehouse already allows `users`.
 
 ```bash
 scripts/setup.sh          # once
-scripts/run-app.sh --dev  # compiler, MCP server and Visualizer, with hot reload
+scripts/run-app.sh --dev  # compiler, MCP server and the UI App, with hot reload
 ```
 
 It reads the same `databricks.local.yml`. Calculations run on the configured SQL warehouse. Local-run
