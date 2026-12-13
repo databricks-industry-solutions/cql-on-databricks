@@ -33,7 +33,7 @@ import sys
 
 #: Every published skill, by its folder name in ``agent/skills/``.
 PUBLISHED_SKILLS = ("population-question", "experiment", "explain-cql", "cql-authoring", "import-quality-measures",
-                    "clinical-explain")
+                    "clinical-explain", "measure-job")
 
 WORKSPACE_SKILLS = "/Workspace/.assistant/skills"
 SHARED_SKILLS = "/Shared/cql_databricks/skills"
