@@ -244,6 +244,38 @@ an earlier deploy, is bound to the bundle once: `databricks bundle deployment bi
 too: in that case the Apps are granted schema by schema, so they don't see a new schema until
 `scripts/deploy/grant-app-access.sh` runs again.
 
+## Make a release
+
+Genie Code and the notebook cells install the newest release, from
+`releases/latest/download/cql-databricks-installer.tar.gz`. The terminal install in `INSTALL.md` checks out the newest
+release tag, and a checkout of a release tag deploys that release (`DEPLOY-RELEASE-ARTIFACTS`). So a change merged to
+`main` reaches these users only with the next release.
+
+Make one when a merged change matters to users. Make one in the same sitting as any change to `install()`, its answers,
+or the cells in `INSTALL.md`: Genie Code reads `INSTALL.md` from `main` but installs the newest release, so the two must
+agree. Raise the patch number for fixes (`v0.1.2`) and the minor number for features (`v0.2.0`). Add `rc1` to test a
+branch first (`v0.2.0rc1`): that makes a GitHub pre-release, which `releases/latest/` skips.
+
+From a clean checkout, with the repository venv (`scripts/setup.sh`), what `scripts/release/build.sh` needs (JDK 17,
+Node 22 or later, Python 3.11) and the GitHub CLI signed in with an account that can create releases here:
+
+```bash
+git fetch origin
+git tag -a v0.1.2 -m "v0.1.2" origin/main
+git push origin v0.1.2
+git checkout v0.1.2
+scripts/release/publish.sh v0.1.2
+```
+
+`scripts/release/publish.sh` refuses before it builds anything unless the checkout is exactly the tag with no changes
+to tracked files and no GitHub Release for the tag exists yet. It builds the release and the installer, publishes them
+to the tag's GitHub Release with `SHA256SUMS`, and fetches the release back to check every file. It ends by naming the
+release `releases/latest/` points to. The release workflow, `.github/workflows/release.yml`, runs the same script on a
+tag push when GitHub Actions is on for the repository, and then adds a build attestation. A release made from a laptop
+has no attestation.
+
+An install updates to the newest release when its user runs `install(...)` again with the same answers.
+
 ## The agent in Genie One
 
 Genie One calls only MCP servers connected through Unity Gateway. The deploy connects the agent App per user, so

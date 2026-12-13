@@ -39,7 +39,7 @@ class SqlValueReadSpec extends AnyFunSuite {
       s"transform(__val, __read0 -> transform(__read0, __read1 -> ${dt("__read1")}))")
   }
 
-  test("a Choice value is read as it is, the gap the known limitations name") {
+  test("a Choice value is read as it is, with no offset") {
     assert(read(ChoiceType(Seq(DateTimeType(), IntegerType))) == "__val")
   }
 }

@@ -69,6 +69,7 @@ Commit messages:
 | Both | `scripts/test.sh all` |
 | Local setup | `scripts/setup.sh` |
 | Run the app locally | `scripts/run-app.sh --dev` |
+| Make a release (tag `v<version>` on `main` and push it, then check it out) | `scripts/release/publish.sh v<version>` (`docs/deploy.md`, "Make a release") |
 
 ## Tests
 
@@ -117,6 +118,5 @@ Commit messages:
 | Requirements that span features, and where each registry is | `docs/requirements.md` |
 | A feature's requirements | `<feature>/docs/requirements.md` |
 | Decision records | `docs/decisions/` |
-| Known compiler gaps | `compiler/docs/known-limitations.md` |
 | Deploying | `docs/deploy.md` |
 | Writing a measure's narrative tags | `agent/skills/clinical-explain/SKILL.md` |

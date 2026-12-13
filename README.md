@@ -91,8 +91,7 @@ The repository ships ten example measures written for it, with synthetic patient
 The first four share `MeasureCommon` and run over the 4,000 synthetic patients in `examples/data`, about 1,000
 synthesized for each of them (`DATA-SYNTH-SMALL`). The other six share five larger libraries: status helpers,
 common exclusions, medication coverage, emergency episodes and payer category. The compiler compiles all ten, and
-their results match the Java CQF reference engine apart from the deviations each declares. The gaps the measures
-work around are in [`compiler/docs/known-limitations.md`](compiler/docs/known-limitations.md). The conformance tests
+their results match the Java CQF reference engine apart from the deviations each declares. The conformance tests
 keep their own hand-written patients per measure,
 whose answer keys are checked against the Java CQF reference engine and the compiler
 ([testing-and-conformance.md](compiler/docs/testing-and-conformance.md)).
@@ -144,17 +143,6 @@ them. The only shared service is the compiler, which is stateless and stores not
 
 The compiler and its runtime functions take no Databricks dependency. That keeps them testable on a local
 Spark server, and the build checks it (`./gradlew checkNeutrality`).
-
-## Where it's headed
-
-| When | What |
-|---|---|
-| Now | Release v0.3 |
-| Next | A synthetic demo population as a free Marketplace listing. Care-gap agents: CQL probes derived from a measure's own logic explain each failure, computed in bulk, as the caller |
-| Next | Genie One integration: ask a population question from Genie One, and the agent's research tools answer it as the signed-in user (`DEPLOY-AGENT-REGISTRATION`). More agentic features: CQL and measurement packaged as composable agents for Genie, custom apps and third-party systems (`SVC-AGENTS`) |
-| Through 2026 | The remaining upstream operator tests, and a published CQL support table |
-| Later | Scale acceptance for durable calculations (`RUN-CLIENT-DURABLE`) |
-
 
 ## Repository layout
 
