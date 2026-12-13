@@ -1414,10 +1414,15 @@ object SqlColumnLowering {
           case DifferenceBetween(x, y, p) =>
             if (p == "Week") throw UnsupportedNode("DifferenceBetween", "a difference in weeks is not modeled")
             val (unit, r) = unitOf(p); (x, y, r, difference(unit) _, go _)
-          case CalculateAgeAt(birth, asOf, p) =>
-            if (!p.contains("Year"))
-              throw UnsupportedNode("CalculateAgeAt", s"precision '${p.getOrElse("?")}' not yet lowered (only Year)")
+          case CalculateAgeAt(birth, asOf, p) if p.contains("Year") =>
             (birth, asOf, DateTimePrecision.Year.rank, age _, ageOperand _)
+          // CQL Reference, Clinical Operators, CalculateAgeAt: an age at any other precision is the duration in that
+          // unit between the birth date and the date given (`AgeInMonthsAt(d)` is `months between birthDate and d`),
+          // so it is the duration's uncertainty interval when the birth date is less precise than the unit.
+          case CalculateAgeAt(birth, asOf, Some(p)) =>
+            val (unit, r) = unitOf(p); (birth, asOf, r, duration(unit) _, ageOperand _)
+          case CalculateAgeAt(_, _, None) =>
+            throw UnsupportedNode("CalculateAgeAt", "an age with no precision is not modeled")
           case other => throw UnsupportedNode("UncertainEnd", s"no uncertainty interval of ${other.elmType}")
         }
         // The operands are bound only for an end, which reads each several times. The one value reads each twice at

@@ -122,6 +122,9 @@ Operators, Duration and Difference; Clinical Operators, CalculateAgeAt).
   for the unit, and null otherwise (`DEC-UNCERTAIN-INTEGER`). The reference returns the interval.
 - A count in years is always one value, since every date and time is at least year-precise. So an age in years
   lowers as it always did.
+- An age in months, weeks, days, hours, minutes or seconds is the duration in that unit between the birth date and
+  the date given (CQL Reference, Clinical Operators, CalculateAgeAt). So a birth date known to the year gives an age
+  in months that is an uncertainty interval, and a birth date with no time gives an age in hours that is one.
 
 `UncertaintyResolver` (Normalize) makes each such node its two ends, and lowering computes them from the operands'
 precision at run time.

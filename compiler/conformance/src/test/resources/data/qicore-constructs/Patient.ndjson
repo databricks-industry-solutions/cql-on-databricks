@@ -1,3 +1,7 @@
+{"resourceType":"Patient","id":"am1","gender":"female","birthDate":"2025-10-01"}
+{"resourceType":"Patient","id":"am2","gender":"male","birthDate":"2025-10-02"}
+{"resourceType":"Patient","id":"am3","gender":"female","birthDate":"2025"}
+{"resourceType":"Patient","id":"am4","gender":"male","birthDate":"2025-10"}
 {"resourceType":"Patient","id":"cs1","gender":"female","birthDate":"1964-08-20"}
 {"resourceType":"Patient","id":"cs2","gender":"male","birthDate":"1986-01-01"}
 {"resourceType":"Patient","id":"cs3","gender":"female","birthDate":"1964-08-20"}

@@ -28,8 +28,8 @@ through every stage, see [pipeline-walkthrough.md](pipeline-walkthrough.md).
 8. Uncertain durations, differences and ages (`LANG-INTERVAL-UNCERTAINTY`, `DEC-UNCERTAIN-INTEGER`): each becomes its
    low and high end (`UncertainEnd`), one value when its operands are as precise as the unit. A comparison or `in`
    decides the pair three-valued, `+` and `-` move both ends, and any other use reads its one value, null when an
-   operand is coarser than the unit. A count in years is always one value
-   (`UncertaintyResolver`, [language-semantics.md](language-semantics.md) section 3.1.1).
+   operand is coarser than the unit. A count in years is always one value. An age at any other precision is the
+   duration in that unit (`UncertaintyResolver`, [language-semantics.md](language-semantics.md) section 3.1.1).
 9. Type and encoding attribution (`ARCH-TYPE-ATTR`): each node's type, nullability and list encoding,
    computed on demand (`TypeEncoding`).
 
