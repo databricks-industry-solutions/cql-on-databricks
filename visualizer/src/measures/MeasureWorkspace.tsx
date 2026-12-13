@@ -27,6 +27,7 @@ import { MeasureNarrative } from "./MeasureNarrative.tsx";
 import { TopBar, type TopBarChrome } from "./TopBar.tsx";
 import { OpenControl } from "./OpenPalette.tsx";
 import { OpenPage } from "./OpenPage.tsx";
+import { CqlFoldButton, CqlFoldContext, useCqlFoldState } from "./cqlFold.tsx";
 import { stageLabel, stageProgress } from "./Inspector.tsx";
 import { Workbench, type ProfileScope } from "./Workbench.tsx";
 import { ComputeMenu, type ExecStatus } from "./ComputeMenu.tsx";
@@ -143,6 +144,8 @@ export function MeasureWorkspace({ chrome, deepLink }: {
   const view: MeasureView = viewFromPath(location.pathname) ?? "define";
   // APP-HOME — `/measures/open` is the Open page. It keeps `?open=`, so the crumb after it returns to that measure.
   const atOpenPage = location.pathname.split("/").filter(Boolean)[1] === "open";
+  // SPEC-CQL-FOLD-ALL — every CQL block open or closed at once, remembered in a cookie.
+  const cqlFold = useCqlFoldState();
 
   const [run, setRun] = useState<RunResult | null>(null);
   const [runStage, setRunStage] = useState<RunStage | null>(null);
@@ -1068,6 +1071,8 @@ export function MeasureWorkspace({ chrome, deepLink }: {
               onUpdateModeChange={setUpdateMode}
               runDisabled={running || compiling || !source || !runEnvironment}
               onRefresh={() => { if (runEnvironment) doRunSource(source, runEnvironment, "refresh"); }} />
+            {/* SPEC-CQL-FOLD-ALL — right of the compute menu, while the Specification is the view. */}
+            {!dep && view === "define" && <CqlFoldButton fold={cqlFold.state.fold} onToggle={cqlFold.toggle} />}
           </>} />
 
         {/* Loading / empty body — shown while definitions load or when none exist. */}
@@ -1126,6 +1131,7 @@ export function MeasureWorkspace({ chrome, deepLink }: {
                   ) : sourceError ? (
                     <div className="mw-empty"><span className="err">{sourceError}</span></div>
                   ) : elmInfo && visibleSpec && specDoc ? (
+                    <CqlFoldContext.Provider value={cqlFold.state}>
                     <MeasureNarrative definition={definition} metrics={dispMetrics} live={computed}
                       readCounts={computed ? readCounts : null}
                       funnel={dispFunnel}
@@ -1139,6 +1145,7 @@ export function MeasureWorkspace({ chrome, deepLink }: {
                       /* SPEC-REF-LENS — the same scope the inspector pane resolves, so a define popped from
                          a sentence and the same define pinned in the pane profile one evaluation. */
                       profileScope={profileScope} />
+                    </CqlFoldContext.Provider>
                   ) : <div className="mw-empty">{compiling ? <><span className="mw-spin" /> Compiling…</> : broken ? "The CQL does not compile." : "Waiting for source…"}</div>
                 ) : view === "cql" ? (
                   /* APP-LOGIC-VIEW — the whole library's CQL, read-only, with its compile problems. */

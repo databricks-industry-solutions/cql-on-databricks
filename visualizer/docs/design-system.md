@@ -128,6 +128,8 @@ height. On hover, `--tline-2`. A two-state control that is on uses the `--texpl-
 - The execution control is segmented: a play button (Refresh), then the status label and a caret that opens
   its menu. The menu picks the environment, the warehouse and Automatic. The status label has a fixed width,
   so a new status never moves the bar.
+- Expand or Collapse all CQL is an icon toggle right of the execution control, shown in the Specification. It is
+  pressed while every block is expanded (`SPEC-CQL-FOLD-ALL`).
 - Parameter dropdowns set the execution parameters. The trigger shows the current value, and the popover lists
   the options. Today the measurement period is the only one (`APP-EXEC-PARAMS`).
 - The top bar holds the theme, help and tour toggles.

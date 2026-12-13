@@ -16,6 +16,9 @@ export {
   Folder,
   // APP-HOME — the Open button and the Open page.
   LayoutGrid,
+  // SPEC-CQL-FOLD-ALL — expand and collapse every CQL block.
+  ChevronsUpDown,
+  ChevronsDownUp,
   X,
   ChevronDown,
   ChevronLeft,

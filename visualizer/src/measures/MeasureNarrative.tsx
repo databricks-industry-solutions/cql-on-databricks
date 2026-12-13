@@ -35,6 +35,7 @@ import { Markdown, MarkdownInline } from "../markdown.tsx";
 import { CqlCode, type CqlLinker } from "../authoring/cqlHighlight.tsx";
 import { Play, Copy, Focus, Sparkle, ChevronDown, OpenRef, Pin } from "../icons.tsx";
 import { FunnelView } from "./Funnel.tsx";
+import { cqlBlockOpen, useCqlFold } from "./cqlFold.tsx";
 import { ALL_PATIENTS, isDefineSelected, isRetrieveSelected, periodLabel, selectionToken, type Funnel, type Selection } from "./model.ts";
 import type { ProfileStratum } from "../wire.ts";
 import { formatShare, metricKey, metricTitle, resolveMetric, type MetricSet } from "./specMetrics.ts";
@@ -2450,6 +2451,9 @@ function CqlPane({ entry, link, cites, hasProse }: {
   // The reader's own click wins, EITHER direction. `toggled` is tri-state, not boolean, so "not
   // touched" is distinguishable from "closed".
   const [toggled, setToggled] = useState<boolean | null>(null);
+  // SPEC-CQL-FOLD-ALL — a press of the bar's Expand or Collapse all sets this block anew, so its own toggle resets.
+  const { fold, epoch } = useCqlFold();
+  useEffect(() => { if (epoch) setToggled(null); }, [epoch]);
   // SPEC-INLINE-ANCHOR — following a citation brings the marked lines into view, so the trace lands in front
   // of the reader instead of below the fold.
   const blockRef = useRef<HTMLDivElement>(null);
@@ -2458,7 +2462,7 @@ function CqlPane({ entry, link, cites, hasProse }: {
   }, [cites.lines]);
   const body = entry.variants[0]?.body ?? "";
   if (!body.trim()) return null;
-  const open = cites.lines != null || (toggled ?? !hasProse);
+  const open = cqlBlockOpen({ cited: cites.lines != null, toggled, fold, hasProse });
   return (
     <div ref={blockRef} className={"mw-cqlblock" + (cites.lines ? " cited" : "") + (open ? " open" : "")}>
       <button className="mw-cqlblock-toggle" aria-expanded={open}
