@@ -11,7 +11,8 @@ A deploy is one of two kinds, the `audience` setting (`DEPLOY-SANDBOX`):
 
 ## Try it on your own
 
-In Databricks, ask Genie Code to install it, or run three cells in a serverless notebook (`DEPLOY-WORKSPACE-INSTALLER`):
+In Databricks, ask Genie Code: "Install https://github.com/databricks-industry-solutions/cql-on-databricks by following the INSTALL.md instructions". Or run three cells in a serverless notebook
+(`DEPLOY-WORKSPACE-INSTALLER`):
 
 ```python
 %pip install https://github.com/databricks-industry-solutions/cql-on-databricks/releases/latest/download/cql-databricks-installer.tar.gz

@@ -2,7 +2,7 @@
 
 `cql-databricks-installer` installs a CQL on Databricks sandbox from a Databricks notebook, as the notebook's user
 (`DEPLOY-WORKSPACE-INSTALLER`, `DEPLOY-SANDBOX`). It needs no CLI, no profile and no token. Genie Code runs it when you
-ask it to install the accelerator, as [INSTALL.md](../INSTALL.md) tells it to.
+ask: "Install https://github.com/databricks-industry-solutions/cql-on-databricks by following the INSTALL.md instructions".
 
 ```python
 %pip install https://github.com/databricks-industry-solutions/cql-on-databricks/releases/latest/download/cql-databricks-installer.tar.gz
