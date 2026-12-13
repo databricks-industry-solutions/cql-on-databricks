@@ -182,10 +182,9 @@ class TestSkillSurface:
             assert entry["description"], f"{entry['name']} gives an agent nothing to choose on"
 
     def test_a_skill_body_arrives_verbatim(self, server):
-        # SPEC-EXPLAIN-VOICE — the same bytes the EXPLAIN generator is handed and the same file a
-        # person reads. Asserted through the TOOL, so this covers the
-        # transport as well as the loader: a body mangled on its way out is the failure that would
-        # leave the agent and the person following two different contracts.
+        # SPEC-EXPLAIN-VOICE — the same bytes a person reads and the deploy publishes. Asserted through
+        # the TOOL, so this covers the transport as well as the loader: a body mangled on its way out is
+        # the failure that would leave the agent and the person following two different contracts.
         result = asyncio.run(server.call_tool("get_skill", {"name": "clinical-explain"}))
         assert result.content[0].text == skills.get_skill("clinical-explain")
 

@@ -24,8 +24,10 @@ import { useRevealOnSelect, type NavRowKit } from "./navRows.tsx";
 import type { SpecEntry, SpecLibrary, SpecModel } from "./specModel.ts";
 import type { SpecRetrieve } from "./specRetrieves.ts";
 
-// The Overview's headings, in document order. Ids match the `<h2>`s in MeasureNarrative — the nav
-// scrolls to them, so the two lists are one contract and drift shows up as a dead row.
+// The Overview's headings, in document order. Ids match the headings in MeasureNarrative — the nav
+// scrolls to them, so the two lists are one contract and drift shows up as a dead row. "How to read this
+// document" is not an Overview heading: it is the document's last section (SPEC-HOW-TO-READ-LAST), and it
+// has its own row at the end of the outline.
 const OVERVIEW_SECTIONS = [
   { key: "description", id: "mw-ovr-desc", label: "Description", always: true },
   { key: "intent", id: "mw-ovr-intent", label: "Intent", always: false },
@@ -33,12 +35,15 @@ const OVERVIEW_SECTIONS = [
   { key: "recommendation", id: "mw-ovr-recommendation", label: "Clinical Recommendation", always: false },
   { key: "scope", id: "mw-ovr-scope", label: "Scope & Non-Goals", always: false },
   { key: "guidance", id: "mw-ovr-guidance", label: "Guidance", always: false },
-  { key: "howToRead", id: "mw-ovr-howto", label: "How to read this document", always: true },
 ] as const;
 
-/** Which optional Overview sections the open measure actually has. */
+/** The document's last section, and the id it is anchored by (`MeasureNarrative`, SPEC-HOW-TO-READ-LAST). */
+export const HOW_TO_READ_ANCHOR = "mw-sec-howto";
+
+/** Which optional Overview sections the open measure actually has, and whether the document has the
+ *  How to read section. */
 export type OverviewSections =
-  Partial<Record<"intent" | "rationale" | "recommendation" | "scope" | "guidance", boolean>>;
+  Partial<Record<"intent" | "rationale" | "recommendation" | "scope" | "guidance" | "howToRead", boolean>>;
 
 /** Counts for the reference sections the Appendix dissolved into, each matching what its section
  *  lists — a nav row must never scroll to a heading carrying a different number.
@@ -233,6 +238,15 @@ export function DefineNav({ selected, spec, retrieves = [], applyNavFilters, has
             </div>
           )}
         </>
+      )}
+
+      {/* SPEC-HOW-TO-READ-LAST — the document's last section, so its row is the last row of the outline. A
+          top-level row, not a group: it holds no rows of its own. It has a row exactly when the section
+          renders (`overviewSections.howToRead`), so the row never scrolls nowhere. */}
+      {overviewSections?.howToRead && (
+        <button className="mw-dag-group mw-collapsible" onClick={() => onAnchor(HOW_TO_READ_ANCHOR)}>
+          How to read this document
+        </button>
       )}
     </>
   );

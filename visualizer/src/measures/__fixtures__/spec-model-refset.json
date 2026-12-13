@@ -26,7 +26,7 @@
         "library": "Demo",
         "returns": null,
         "locator": "8:1-9:18",
-        "bodyLines": 0,
+        "bodyLines": 1,
         "body": "",
         "metric": null,
         "references": [],
@@ -39,14 +39,16 @@
         ],
         "valueSets": [],
         "codes": [],
-        "parameters": []
+        "parameters": [],
+        "decisions": [],
+        "function": false
       },
       {
         "name": "Denominator",
         "library": "Demo",
         "returns": null,
         "locator": "11:1-12:22",
-        "bodyLines": 0,
+        "bodyLines": 1,
         "body": "",
         "metric": null,
         "references": [
@@ -58,14 +60,16 @@
         "reads": [],
         "valueSets": [],
         "codes": [],
-        "parameters": []
+        "parameters": [],
+        "decisions": [],
+        "function": false
       },
       {
         "name": "Has Screening",
         "library": "Demo",
         "returns": null,
         "locator": "17:1-18:35",
-        "bodyLines": 0,
+        "bodyLines": 1,
         "body": "",
         "metric": null,
         "references": [],
@@ -86,14 +90,16 @@
           }
         ],
         "codes": [],
-        "parameters": []
+        "parameters": [],
+        "decisions": [],
+        "function": false
       },
       {
         "name": "Numerator",
         "library": "Demo",
         "returns": null,
         "locator": "14:1-15:17",
-        "bodyLines": 0,
+        "bodyLines": 1,
         "body": "",
         "metric": null,
         "references": [
@@ -105,21 +111,25 @@
         "reads": [],
         "valueSets": [],
         "codes": [],
-        "parameters": []
+        "parameters": [],
+        "decisions": [],
+        "function": false
       },
       {
         "name": "Orphan Helper",
         "library": "Demo",
         "returns": null,
         "locator": "20:1-21:6",
-        "bodyLines": 0,
+        "bodyLines": 1,
         "body": "",
         "metric": null,
         "references": [],
         "reads": [],
         "valueSets": [],
         "codes": [],
-        "parameters": []
+        "parameters": [],
+        "decisions": [],
+        "function": false
       }
     ]
   },
@@ -145,42 +155,48 @@
         "library": "Helpers",
         "returns": null,
         "locator": "6:1-7:13",
-        "bodyLines": 0,
+        "bodyLines": 1,
         "body": "",
         "metric": null,
         "references": [],
         "reads": [],
         "valueSets": [],
         "codes": [],
-        "parameters": []
+        "parameters": [],
+        "decisions": [],
+        "function": true
       },
       {
         "name": "ToString",
         "library": "Helpers",
         "returns": null,
         "locator": "9:1-10:13",
-        "bodyLines": 0,
+        "bodyLines": 1,
         "body": "",
         "metric": null,
         "references": [],
         "reads": [],
         "valueSets": [],
         "codes": [],
-        "parameters": []
+        "parameters": [],
+        "decisions": [],
+        "function": true
       },
       {
         "name": "ToQuantity",
         "library": "Helpers",
         "returns": null,
         "locator": "12:1-13:10",
-        "bodyLines": 0,
+        "bodyLines": 1,
         "body": "",
         "metric": null,
         "references": [],
         "reads": [],
         "valueSets": [],
         "codes": [],
-        "parameters": []
+        "parameters": [],
+        "decisions": [],
+        "function": true
       }
     ]
   }

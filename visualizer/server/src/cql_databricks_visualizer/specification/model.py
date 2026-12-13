@@ -57,12 +57,46 @@ class NarratedList:
     items: list[ListItem] = field(default_factory=list)
     kind: str = "plain"
     title: str | None = None
+    #: SPEC-NARRATIVE-NOTATION — `all` or `any`: whether every item must hold or one is enough. Stated by
+    #: the author's list marker (`{include all}`), never read off the wording of a lead-in sentence.
+    quantifier: str | None = None
+    #: `ol` when the author numbered the items. Numbers carry no order of evaluation (`SPEC-RULES`).
+    numbered: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"block": "list", "kind": self.kind,
                                "items": [i.to_dict() for i in self.items]}
         if self.title is not None:
             out["title"] = self.title
+        if self.quantifier is not None:
+            out["quantifier"] = self.quantifier
+        if self.numbered:
+            out["numbered"] = True
+        return out
+
+
+@dataclass
+class NarratedParagraph:
+    """SPEC-NARRATIVE-NOTATION — a paragraph AFTER the lead, in document order among the other blocks.
+
+    The lead paragraph is the field's own `segments`; a second paragraph, or one after a list, has to keep
+    its place, so it is a block of its own."""
+    segments: list["Segment"] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"block": "paragraph", "segments": [s.to_dict() for s in self.segments]}
+
+
+@dataclass
+class NarratedCode:
+    """SPEC-NARRATIVE-NOTATION — a fenced code block, verbatim. No reference inside it is resolved."""
+    text: str
+    lang: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"block": "code", "text": self.text}
+        if self.lang:
+            out["lang"] = self.lang
         return out
 
 
@@ -246,9 +280,43 @@ class TerminologyReference:
         return out
 
 
+@dataclass
+class SpanReference:
+    """SPEC-INLINE-ANCHOR — a phrase bound to LINES of its own define (`[readings in the period](#L3-5)`).
+
+    The phrase stays prose and the citation superscript after it opens the define's CQL with those lines
+    marked. The span is body-relative: 1 is the first line after `define "…":`."""
+    text: str
+    source_span: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"kind": "span", "text": self.text, "sourceSpan": self.source_span}
+
+
+@dataclass
+class ChartReference:
+    """SPEC-INLINE-CHART — a small chart CITED in prose. Like `MetricReference`, it names a define and never
+    carries a number: the client fills it from the run, so a chart cannot show figures nobody computed.
+
+    `progress` is the define's figure against its base. `histogram` is one cut of the define's subjects
+    from its data profile (`APP-PROFILE-STRATA`), named by `by` (`age`, `sex`)."""
+    chart: str
+    library: str
+    define: str
+    grain: str = "subject"
+    by: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"kind": "chart", "chart": self.chart, "library": self.library,
+                               "define": self.define, "grain": self.grain}
+        if self.by is not None:
+            out["by"] = self.by
+        return out
+
+
 #: One piece of a narrated element's inline content, in document order.
 Segment = (TextRun | MetricReference | ReadReference | DefineReference | ParameterReference
-           | TerminologyReference)
+           | TerminologyReference | SpanReference | ChartReference)
 
 
 @dataclass
@@ -276,7 +344,7 @@ class NarratedText:
     #: SPEC-NARRATIVE-DEVICES — the lines of the define's CQL this prose is ABOUT ("2-5").
     source_span: str | None = None
     #: Device blocks following the lead prose, in document order.
-    blocks: list[NarratedList | NarratedTable] = field(default_factory=list)
+    blocks: list[NarratedList | NarratedTable | NarratedParagraph | NarratedCode] = field(default_factory=list)
     #: SPEC-METRIC-REF — the inline content, when some of it is not prose. Emitted ONLY when the element
     #: cites a figure: prose with nothing to resolve is fully described by `text`, and shipping a
     #: single-run copy of every sentence would double the payload to say the same thing twice. The

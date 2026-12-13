@@ -6,7 +6,7 @@ verbatim through ``get_skill``, and the deploy publishes the same bytes as a Uni
 workspace skills folder (``scripts/deploy/publish_skills.py``), so the three cannot drift.
 
 **Loaded on demand.** A skill is a full contract, and ``list_skills`` / ``get_skill`` hand it over only when the
-task needs it. ``clinical-explain`` is ~8k tokens that matter when the task is writing about a measure and are
+task needs it. ``clinical-explain`` is long enough to matter when the task is writing a measure's narrative tags, and is
 dead weight on "how many patients are in the denominator". The always-on tier is the server's standing
 instructions (``cql_databricks.agent.server.instructions``).
 

@@ -19,8 +19,7 @@ example notebooks.
 
 Every skill is read through the agent's skills package (`SVC-MCP-SKILLS`), the same file the agent serves through
 ``get_skill``, so the two cannot drift. A skill holds no deployment value, because the agent serves the same file
-verbatim (`CONTENT-IMPORT-SKILL`). `clinical-explain` is not published: it is the
-Visualizer's narration contract.
+verbatim (`CONTENT-IMPORT-SKILL`).
 
     DATABRICKS_CONFIG_PROFILE=<profile> python scripts/deploy/publish_skills.py --schema <catalog.schema> \\
         --users-group <account group> --workspace-users-group <group>
@@ -33,7 +32,8 @@ import re
 import sys
 
 #: Every published skill, by its folder name in ``agent/skills/``.
-PUBLISHED_SKILLS = ("population-question", "experiment", "explain-cql", "cql-authoring", "import-quality-measures")
+PUBLISHED_SKILLS = ("population-question", "experiment", "explain-cql", "cql-authoring", "import-quality-measures",
+                    "clinical-explain")
 
 WORKSPACE_SKILLS = "/Workspace/.assistant/skills"
 SHARED_SKILLS = "/Shared/cql_databricks/skills"

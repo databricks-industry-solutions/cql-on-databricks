@@ -24,6 +24,11 @@ import {
   buildSpecDocument, initials, proseRuns,
   type ProseRun, type SpecDocument, type SpecProse, type SpecRule, type SpecScope,
 } from "./specDocument.ts";
+import { narrativesFromElm } from "./__fixtures__/narratives.ts";
+
+/** The document as the page builds it: with the narratives the server would send for these fixtures. */
+const buildDoc = (...[model, elms, overlay]: Parameters<typeof buildSpecDocument>) =>
+  buildSpecDocument(model, elms, overlay, narrativesFromElm(elms));
 
 // ── ELM fixture builder ──────────────────────────────────────────────────────────────────────────
 
@@ -149,7 +154,7 @@ function measure(): SpecLibraryInput {
 
 function document(): SpecDocument {
   const model = buildSpecModel({ root: measure(), includes: [] });
-  return buildSpecDocument(model, new Map([["Doc", measure().elm]]));
+  return buildDoc(model, new Map([["Doc", measure().elm]]));
 }
 
 const scope = (doc: SpecDocument, name: string): SpecScope =>
@@ -321,7 +326,7 @@ describe("metrics once the translator annotates result types (SPEC-METRIC)", () 
     ]);
   }
   const typedDoc = () =>
-    buildSpecDocument(buildSpecModel({ root: typed(), includes: [] }), new Map([["Typed", typed().elm]]));
+    buildDoc(buildSpecModel({ root: typed(), includes: [] }), new Map([["Typed", typed().elm]]));
 
   /** Every Rule in the document, wherever placement put it. */
   const rules = (): SpecRule[] => {
@@ -460,7 +465,7 @@ describe("Specification overlay join", () => {
   }) as unknown as SpecificationOverlay;
 
   const withOverlay = (o: SpecificationOverlay | null): SpecDocument =>
-    buildSpecDocument(buildSpecModel({ root: measure(), includes: [] }),
+    buildDoc(buildSpecModel({ root: measure(), includes: [] }),
       new Map([["Doc", measure().elm]]), o);
 
   const narrated = (text: string, sourceTag: string) =>
@@ -591,7 +596,7 @@ describe("Appendix (SPEC-DERIVED-APPENDIX)", () => {
   }
 
   const appendixDoc = (root: SpecLibraryInput, includes: SpecLibraryInput[] = []) =>
-    buildSpecDocument(
+    buildDoc(
       buildSpecModel({ root, includes }),
       new Map([root, ...includes].map((l) => [l.info.name, l.elm])),
     );
@@ -671,7 +676,7 @@ describe("Definitions cards (SPEC-DEFINE-SECTIONS)", () => {
     // A define is a clinical concept wherever it is opened, so its card renders the same index,
     // narration and metric — there is no second, poorer treatment for the catalogue.
     const model = buildSpecModel({ root: measure(), includes: [] });
-    const doc = buildSpecDocument(model, new Map([["Doc", measure().elm]]));
+    const doc = buildDoc(model, new Map([["Doc", measure().elm]]));
     for (const entry of [...model.populations, ...model.libraries.flatMap((l) => l.entries)]) {
       expect(doc.byDefine[entry.key], entry.key).toBeDefined();
     }
@@ -681,7 +686,7 @@ describe("Definitions cards (SPEC-DEFINE-SECTIONS)", () => {
   it("indexes an unreachable define too", () => {
     // Eliminated is a fact reported by the elimination rule, not a reason to withhold a derivation.
     const model = buildSpecModel({ root: measure(), includes: [] });
-    const doc = buildSpecDocument(model, new Map([["Doc", measure().elm]]));
+    const doc = buildDoc(model, new Map([["Doc", measure().elm]]));
     expect(doc.byDefine["Doc::Unit Label"]).toBeDefined();
   });
 });

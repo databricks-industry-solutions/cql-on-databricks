@@ -35,7 +35,7 @@ import { GeniePanel, useGenieShortcut } from "./GeniePanel.tsx";
 import type { GenieContext } from "./genieContext.ts";
 import { buildFlow, buildFlowRequest } from "./specFlow.ts";
 import { useSelectionDerivations } from "./selection-derivations.ts";
-import { Sparkle, ShowCql } from "../icons.tsx";
+import { Sparkle } from "../icons.tsx";
 import { ErrorBanner } from "./ErrorBanner.tsx";
 import type { NavScope } from "./ScopeNav.tsx";
 import {
@@ -46,8 +46,9 @@ import {
 } from "./model.ts";
 import { buildMetricCohorts, buildMetricSet, cohortOf, metricFunnel, type MetricSet } from "./specMetrics.ts";
 import { buildSpecModel, filterSpecModel, sortSpecModel, type SpecEntry, type SpecModel, type SpecSortKey } from "./specModel.ts";
-import { buildSpecDocument, type SpecDocument } from "./specDocument.ts";
+import { buildSpecDocument, withRootTags, type SpecDocument } from "./specDocument.ts";
 import { buildRetrieves, referencedTerminology, type SpecRetrieve } from "./specRetrieves.ts";
+import { scoringMethodology } from "./specScoring.ts";
 
 const VALID_VIEWS = new Set<MeasureView>(["define", "cql"]);
 
@@ -135,9 +136,10 @@ export function MeasureWorkspace({ chrome, deepLink }: {
   // the location does not hold. Said in the body rather than replaced by something else (KNOWLEDGE-FAIL-LOUD).
   const [linkError, setLinkError] = useState<string | null>(null);
 
-  // APP-URL-ROUTING — derive the view from URL path; push changes to history.
-  const urlView = viewFromPath(location.pathname);
-  const view: MeasureView = deepLink?.lens ?? urlView ?? "define";
+  // APP-URL-ROUTING — the URL is the ONE source of the view. A deep link (`APP-WELCOME`) writes its lens
+  // into the URL in the effect below, so it is not read here as a second source: reading it here would
+  // pin the view after the first apply, and a tab press would change the URL while the page stayed put.
+  const view: MeasureView = viewFromPath(location.pathname) ?? "define";
 
   const [run, setRun] = useState<RunResult | null>(null);
   const [runStage, setRunStage] = useState<RunStage | null>(null);
@@ -318,8 +320,13 @@ export function MeasureWorkspace({ chrome, deepLink }: {
 
   // APP-WELCOME — apply a deep-link when it changes (an "Explore now" while the workspace is already
   // mounted). The artifact and the view land as ONE write — two would race (`setParams`).
+  // APP-URL-ROUTING — applied ONCE per deep-link object. `openArtifact` changes identity with every
+  // navigation (the router's `navigate` does), so without this guard the effect would re-open the deep link
+  // after each tab press and pin the view back to its lens.
+  const appliedDeepLink = useRef<DeepLink | null>(null);
   useEffect(() => {
-    if (!deepLink) return;
+    if (!deepLink || appliedDeepLink.current === deepLink) return;
+    appliedDeepLink.current = deepLink;
     if (deepLink.openId) openArtifact(deepLink.openId, { replace: true, view: deepLink.lens });
     else if (deepLink.lens) setView(deepLink.lens);
     if (deepLink.mode) setMode(deepLink.mode);
@@ -543,7 +550,9 @@ export function MeasureWorkspace({ chrome, deepLink }: {
   // Prose only; the document's STRUCTURE is derived from the ELM below and this cannot move it. Read
   // again when the server's revision moves (`PERF-CLIENT-REVISION`).
   const revision = useRevision();
-  const [overlay, setOverlay] = useState<SpecificationOverlay | null>(null);
+  // SPEC-MEASURE-METADATA — the measure's FHIR resource, as `/specification` serves it. What the page
+  // reads is `overlay` below: this with the root library's tags applied, tag first (`withRootTags`).
+  const [resourceOverlay, setOverlay] = useState<SpecificationOverlay | null>(null);
   useEffect(() => {
     if (!definition) { setOverlay(null); return; }
     const { name, version } = definition;
@@ -726,6 +735,12 @@ export function MeasureWorkspace({ chrome, deepLink }: {
   // ELM they were derived from. Empty until the compile lands, which is the same state `elmByLibrary` is
   // in, so nothing downstream needs a second "not ready yet".
   const referenceSets = useMemo(() => trans?.referenceSets ?? [], [trans]);
+  // SPEC-NARRATIVE-NOTATION — every library's tags, parsed on the server from this compile's ELM.
+  const narratives = useMemo(() => trans?.narratives ?? [], [trans]);
+  // SPEC-NARRATIVE-TAGS — the root library's tags win over the resource's fields, field by field.
+  const overlay = useMemo(
+    () => withRootTags(resourceOverlay, narratives.find((n) => n.library === elmInfo?.name)),
+    [resourceOverlay, narratives, elmInfo]);
   const elmByLibrary = useMemo(() => {
     const out = new Map<string, unknown>();
     if (elmInfo && trans?.elm) out.set(elmInfo.name, JSON.parse(trans.elm));
@@ -756,8 +771,8 @@ export function MeasureWorkspace({ chrome, deepLink }: {
   }), [definition, selected, environment, libLocation, periodStart, periodEnd, location.pathname, location.search]);
 
   const specDoc = useMemo(
-    () => (specModel ? buildSpecDocument(specModel, elmByLibrary, overlay) : null),
-    [specModel, elmByLibrary, overlay],
+    () => (specModel ? buildSpecDocument(specModel, elmByLibrary, overlay, narratives) : null),
+    [specModel, elmByLibrary, overlay, narratives],
   );
 
   // SPEC-DATA-REQUIREMENTS — every read the VISIBLE logic performs. Built from `visibleSpec`, so
@@ -849,13 +864,17 @@ export function MeasureWorkspace({ chrome, deepLink }: {
   // The nav's section INVENTORIES, derived here rather than inside the pane so the pane takes two
   // computed objects instead of the whole overlay. Both are contracts with the page: a nav row must
   // never scroll nowhere, and must never carry a different number from the heading it scrolls to.
+  // SPEC-HOW-TO-READ-LAST — "How to read this document" has a row only when its section renders: the
+  // authored field, or the scoring block the declared scoring states (`specScoring.ts`).
   const overviewSections = useMemo(() => ({
     intent: Boolean(overlay?.overview?.intent?.statement),
     rationale: Boolean(overlay?.overview?.intent?.clinicalRationale),
     recommendation: Boolean(overlay?.overview?.intent?.recommendation),
     scope: Boolean(overlay?.overview?.scope?.inScope || overlay?.overview?.scope?.nonGoals?.length),
     guidance: Boolean(overlay?.overview?.guidance),
-  }), [overlay]);
+    howToRead: Boolean(overlay?.overview?.howToRead || scoringMethodology(
+      overlay?.scoring ?? null, (visibleSpec?.populations ?? []).map((p) => p.name))),
+  }), [overlay, visibleSpec]);
 
   // SPEC-DERIVED-APPENDIX — the nav counts the DERIVED rows, the same ones the page renders.
   const appendixSections = useMemo(() => {
@@ -976,12 +995,7 @@ export function MeasureWorkspace({ chrome, deepLink }: {
             open: the panel's context is the measure. */}
         <TopBar {...chrome}
           moduleTools={definition && (<>
-            {/* APP-LOGIC-VIEW — the library's whole CQL, read-only. */}
-            <button className="mw-icon-btn" aria-pressed={view === "cql" && !dep}
-              aria-label="CQL" title={view === "cql" ? "Back to the Specification" : "Show the CQL"}
-              onClick={() => { setDep(null); setView(view === "cql" ? "define" : "cql"); }}>
-              <ShowCql size={16} aria-hidden="true" />
-            </button>
+            {/* APP-LOGIC-VIEW — the Specification / Code switch is first in the bar's centre (`context`). */}
             <button className="mw-icon-btn" aria-pressed={genieOpen}
               aria-label="Genie" title="Ask Genie One about this measure"
               onClick={toggleGenie}>
@@ -1000,6 +1014,36 @@ export function MeasureWorkspace({ chrome, deepLink }: {
               }} />
           </>)}
           context={definition && <>
+            {/* APP-PANE-TABS / APP-LOGIC-VIEW — the two views of this measure, Specification and Code, as one
+                segmented control first in the bar's centre. In the bar it takes no height from the canvas and
+                never moves: the same size and place in both views. A segment drives `view`, so the URL is the
+                state it shows (`APP-URL-ROUTING`). Code is selected while a dependency is open, because a
+                dependency is shown in the Code view. */}
+            <div className="mw-view-switch"
+              role="tablist" aria-label="Measure views" data-tabs={2}
+              onKeyDown={(e) => {
+                // APG tabs: the arrow keys move between the two tabs and select the one they land on.
+                if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+                const next: MeasureView = (dep ? "cql" : view) === "define" ? "cql" : "define";
+                e.preventDefault();
+                document.getElementById(`mw-view-tab-${next}`)?.focus();
+                if (next !== (dep ? "cql" : view)) { setDep(null); setView(next); }
+              }}>
+              {([["define", "Specification"], ["cql", "Code"]] as const).map(([id, label]) => {
+                const selected = id === (dep ? "cql" : view);
+                return (
+                  <button key={id} id={`mw-view-tab-${id}`} role="tab" aria-selected={selected}
+                    aria-controls="mw-view-panel" tabIndex={selected ? 0 : -1}
+                    onClick={() => {
+                      if (!dep && view === id) return;
+                      setDep(null);
+                      setView(id);
+                    }}>
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
             {/* Show the active Data Source name when the measure belongs to one. */}
             {/* APP-EXEC-PARAMS — the execution parameters, dialled in the bar. They scope every count,
                 rate and funnel on the page, and a value a reader changes while reading is right here. */}
@@ -1064,7 +1108,8 @@ export function MeasureWorkspace({ chrome, deepLink }: {
             />
 
             <main className="mw-doc">
-              <div className={"mw-doc-inner" + (!dep && view === "define" ? " read" : "")}>
+              <div id="mw-view-panel" role="tabpanel" aria-labelledby={`mw-view-tab-${dep ? "cql" : view}`}
+                className={"mw-doc-inner" + (!dep && view === "define" ? " read" : "")}>
                 {dep ? (
                   <>
                     <div className="mw-dep-ribbon"><span className="ro">read-only dependency</span>

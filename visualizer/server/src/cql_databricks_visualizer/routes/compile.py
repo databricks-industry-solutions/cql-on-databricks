@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse
 
 from cql_databricks_common.compiler import CompilerClient
 from cql_databricks_common.compiler import CompilerError
+from cql_databricks_visualizer.explain.narrative import build_narratives
 from cql_databricks_visualizer.explain.reference_set import build_reference_set
 from cql_databricks.compiler.resolve import ResolutionError, resolve, translate_includes, translate_root
 from cql_databricks_visualizer.data_bindings import EnvironmentContents, files_for
@@ -81,6 +82,9 @@ def router(*, compiler: CompilerClient, contents: EnvironmentContents) -> APIRou
             # The BATCH case keeps its own path: `reference_set.py` has a CLI. That is not a second
             # derivation — it is the same function, run from a different entry point.
             response["referenceSets"] = _reference_sets(response)
+            # SPEC-NARRATIVE-NOTATION — the closure's tags, parsed once here from the same ELM, so the client
+            # renders them and never parses a tag (and the check reads the same parse).
+            response["narratives"] = _narratives(response)
         return response
 
     def _reported(client: CompilerClient):
@@ -114,5 +118,20 @@ def router(*, compiler: CompilerClient, contents: EnvironmentContents) -> APIRou
                 # and taking a whole compile down over one unparseable library would be the wrong trade.
                 log.warning("Reference set not derivable for one library in the closure: %s", e)
         return out
+
+    def _narratives(translated: dict[str, Any]) -> list[dict[str, Any]]:
+        """SPEC-NARRATIVE-NOTATION — one narrative per library in the closure, root first.
+
+        Built from the ELM in this very response, like the reference sets. A library whose ELM is absent
+        failed to compile, and its diagnostics are already on the response."""
+        elms: list[dict[str, Any]] = []
+        for elm_json in [translated.get("elm"), *(i.get("elm") for i in translated.get("includes", []))]:
+            if not elm_json:
+                continue
+            try:
+                elms.append(json.loads(elm_json) if isinstance(elm_json, str) else elm_json)
+            except ValueError as e:
+                log.warning("Narrative not derivable for one library in the closure: %s", e)
+        return [n.to_dict() for n in build_narratives(elms)]
 
     return router

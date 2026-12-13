@@ -152,3 +152,30 @@ describe("the Outline Libraries grouping (APP-SPEC-MODEL)", () => {
     expect(head?.textContent?.trim()).toBe("Libraries · 2");
   });
 });
+
+// SPEC-HOW-TO-READ-LAST — "How to read this document" is the document's last section, so its outline row is
+// the last row of the outline, outside the Overview. It has a row only when its section renders.
+describe("How to read this document in the Outline (SPEC-HOW-TO-READ-LAST)", () => {
+  it("is the last row of the outline, after every group", () => {
+    const { container } = renderNavPane({ overview: { howToRead: true } });
+    const rows = container.querySelector(".mw-nav-sections")!;
+    expect(rows.lastElementChild).toHaveTextContent("How to read this document");
+  });
+
+  it("is not a row of the Overview group", () => {
+    const { container } = renderNavPane({ overview: { howToRead: true } });
+    const overviewRows = [...container.querySelectorAll(".mw-node .lab")].map((el) => el.textContent);
+    expect(overviewRows).not.toContain("How to read this document");
+  });
+
+  it("scrolls the reader to the section, not to the Overview", () => {
+    const { anchored } = renderNavPane({ overview: { howToRead: true } });
+    fireEvent.click(screen.getByText("How to read this document"));
+    expect(anchored).toEqual(["mw-sec-howto"]);
+  });
+
+  it("has no row when the document has no How to read section", () => {
+    renderNavPane({ overview: { howToRead: false } });
+    expect(screen.queryByText("How to read this document")).toBeNull();
+  });
+});

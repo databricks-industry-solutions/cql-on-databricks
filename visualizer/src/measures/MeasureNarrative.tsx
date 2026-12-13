@@ -25,9 +25,9 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo,
 import { createPortal } from "react-dom";
 import type { Definition } from "../catalog.ts";
 import type { ElmLibraryInfo } from "../authoring/elmDefines.ts";
-import { overlayKey, type NarratedText, type SpecBlock, type SpecDefineRef,
-  type SpecificationOverlay, type SpecMetricRef, type SpecReadRef,
-  type SpecParameterRef, type SpecSegment, type SpecTerminologyRef } from "../library-client.ts";
+import { overlayKey, type NarratedText, type SpecBlock, type SpecChartRef, type SpecDefineRef,
+  type SpecListBlock, type SpecificationOverlay, type SpecMetricRef, type SpecReadRef,
+  type SpecParameterRef, type SpecSegment, type SpecSpanRef, type SpecTerminologyRef } from "../library-client.ts";
 import type { SpecRetrieve } from "./specRetrieves.ts";
 import { terminologyAnchor as termAnchor, useSpecLens, type ReadLens, type TermLens }
   from "./specLens.ts";
@@ -35,16 +35,16 @@ import { Markdown, MarkdownInline } from "../markdown.tsx";
 import { CqlCode, type CqlLinker } from "../authoring/cqlHighlight.tsx";
 import { Play, Copy, Focus, Sparkle, ChevronDown, OpenRef, Pin } from "../icons.tsx";
 import { FunnelView } from "./Funnel.tsx";
-import { isDefineSelected, isRetrieveSelected, selectionToken, type Funnel, type Selection } from "./model.ts";
+import { isDefineSelected, isRetrieveSelected, periodLabel, selectionToken, type Funnel, type Selection } from "./model.ts";
 import { formatShare, metricKey, metricTitle, resolveMetric, type MetricSet } from "./specMetrics.ts";
 import { readValue } from "./defineValue.ts";
-import { readoutText, scoringLabel, scoringMethodology } from "./specScoring.ts";
+import { readoutText, scoringLabel, scoringMethodology, type Readout } from "./specScoring.ts";
 import { entriesByName, type SpecEntry, type SpecLibrary, type SpecModel } from "./specModel.ts";
 // SPEC-REF-LENS — the lens renders the INSPECTOR's own body rather than a summary of it, so the pane's
 // three tabs, its scope identity and its profile fetch are imported rather than re-expressed here. The
 // edge is one-way (this document reads the inspector; the inspector never reads the document), which is
 // what keeps it a shared component and not a cycle.
-import { InspectorIdentity, InspectorScope, useInspectorTab,
+import { InspectorIdentity, InspectorScope, useDefineProfile, useInspectorTab,
   type InspectorContext, type ProfileScope } from "./Workbench.tsx";
 import {
   isNarrated, proseRuns,
@@ -52,7 +52,7 @@ import {
   type SpecMetric, type SpecNarration, type SpecProse, type SpecScope,
 } from "./specDocument.ts";
 
-type SectionKey = "overview" | "libraries" | "datareq" | "terminology" | "terms" | `inc-${string}`;
+type SectionKey = "overview" | "libraries" | "datareq" | "terminology" | "terms" | "howto" | `inc-${string}`;
 
 export function MeasureNarrative({ definition, metrics, readCounts, funnel, live, selected, onSelect, onNavigate, onRunCell, results, spec, elmInfo, overlay, doc, retrieves = [], dataRequirementsError = null, namedTerminology, parameters = {}, profileScope = null }: {
   definition: Definition;
@@ -269,16 +269,30 @@ export function MeasureNarrative({ definition, metrics, readCounts, funnel, live
         {!live && <span className="mw-spec-static"> · static</span>}
       </div>
       <h1 className="mw-spec-title">{definition.title ?? definition.name}</h1>
-      {/* SPEC-SCORING-METHODOLOGY — the scoring type is DECLARED, never assumed. This slot prints
-          `overlay.scoring` — `Measure.scoring` from the published resource, falling back to
-          `Identity/@scoring` — and prints NOTHING where neither declares one, which is the rule the rest of
-          this module follows for a figure it cannot state honestly. A fixed literal such as "proportion"
-          would be a false statement in a clinical document, printed with the same authority as the FHIR
-          version beside it. */}
+      {/* SPEC-DOCUMENT-HEADER — what a clinician needs before reading: the scoring type in words, the data
+          model and version, the library version and the measurement period. Each comes from the document or
+          the run. Nothing is stated that the document does not declare.
+
+          SPEC-SCORING-METHODOLOGY — the scoring type is DECLARED, never assumed. It comes from `overlay.scoring`
+          (`Measure.scoring`, falling back to `Identity/@scoring`), and the header prints NOTHING where neither
+          declares one. A fixed "Proportion measure" would be a false statement in a clinical document.
+
+          IMPROVEMENT DIRECTION IS OMITTED. The overlay and the model carry no `improvementNotation`, so the
+          header has no value to print and prints none rather than guess one from the scoring. */}
       <div className="mw-spec-meta">
-        {[definition.src, header.fhir && `FHIR ${header.fhir}`, isMeasure && scoringLabel(overlay?.scoring)]
-          .filter(Boolean).join("  ·  ")}
+        {[
+          isMeasure && scoringTypeLabel(overlay?.scoring),
+          definition.src,
+          header.fhir && `FHIR ${header.fhir}`,
+          isMeasure && measurementPeriodText(parameters),
+        ].filter(Boolean).join("  ·  ")}
       </div>
+      {/* SPEC-DOCUMENT-HEADER — the key figures, when a run is available. Each is read from the set the page
+          reads; a figure the run did not compute is the absence mark, never a zero (`SPEC-METRIC`). Sample
+          figures are not shown here: they carry their own mark below the Summary, and they are not a run. */}
+      {isMeasure && live && metrics?.provenance === "run" && (
+        <KeyFigures metrics={metrics} funnel={funnel} />
+      )}
 
       {/* APP-NARRATIVE-PROVENANCE — NO MASTHEAD LEGEND. The per-run signature carries the whole claim;
           the toolbar's Explain control carries the toggle. */}
@@ -384,36 +398,6 @@ export function MeasureNarrative({ definition, metrics, readCounts, funnel, live
           </>
         )}
 
-        {/* The heading says DOCUMENT, not "measure" — this section is about the page in front of the
-            reader, not about the logic. It sat one heading below the measure's own `@guidance`, which
-            IS about the measure, and the two read as a pair when they answer different questions.
-
-            NO HARDCODED FALLBACK (`SPEC-NO-UI-PROSE`). Product copy does not render here when `@howToRead` is
-            absent. Copy about the page is still narration of a measure as far as the reader can tell: it lands
-            in the reading column, in the document's own voice, under a heading, with no byline and no Explain
-            mark, indistinguishable from the measure's authored prose and correctable only by a deploy. Fallback
-            copy also goes stale exactly where it claims authority.
-
-            The field has a real home — `@howToRead` at root level, `Overview/HowToRead` in the XSD
-            (`visualizer/docs/narrative-tags.md`) — and every shipped Specification instance authors it. So a
-            fallback would be dead for all real content and live only where nobody has written anything, which is
-            precisely where the product should say nothing. The heading renders when the field
-            does, or when the derived scoring block below has something to state; with neither, the
-            section is absent rather than empty. */}
-        {(overview?.howToRead || scoringMethodology(overlay?.scoring ?? null, populations.map((p) => p.name))) && (
-          <OverviewHeading id="mw-ovr-howto" title="How to read this document" />
-        )}
-        {overview?.howToRead && (
-          <OverviewProse prose={overview.howToRead} metrics={metrics} reads={readLens} />
-        )}
-        {/* SPEC-SCORING-METHODOLOGY — the scoring rules, DERIVED from the populations the logic declares
-            and identical for every measure of this shape. It sits inside "How to read this document"
-            because that is what it is: how to read the figures the rest of the page reports. It is NOT
-            narration, and `clinical-explain/SKILL.md` forbids writing it as prose — a measure that
-            explains its own rate formula spends a clinical paragraph on arithmetic and invites getting
-            the exception rule subtly wrong. Renders under Explain-off too: methodology is published, not
-            interpreted. */}
-        <ScoringBlock scoring={overlay?.scoring ?? null} populations={populations.map((p) => p.name)} />
         {/* NO PRECEDENCE PARAGRAPH. The instances author "The CQL is authoritative for what the measure
             computes. This Specification is a derived overlay…" — a true, load-bearing statement about
             THIS DOCUMENT rather than the measure. The Overview is where a clinician reads what the measure
@@ -638,6 +622,32 @@ export function MeasureNarrative({ definition, metrics, readCounts, funnel, live
               <Markdown text={overlay.disclaimer.text} className="mw-spec-terms" />
             </>
           )}
+        </SpecSection>
+      )}
+
+      {/* ── How to read this document — LAST, after every definition, read and notice (SPEC-HOW-TO-READ-LAST).
+             A reader comes to the Specification for the measure, so the document's own instructions sit at the
+             end where a reader who wants them can find them, and not between the Overview and the definitions.
+             The scoring rules sit here too (SPEC-SCORING-METHODOLOGY): they explain how to read the figures the
+             rest of the page reports.
+
+             NO HARDCODED FALLBACK (`SPEC-NO-UI-PROSE`). The product's copy about the page does not render when
+             `@howToRead` is absent: copy about the page is narration of a measure as far as the reader can tell,
+             and fallback copy goes stale exactly where it claims authority. The field has a real home,
+             `@howToRead` at root level and `Overview/HowToRead` in the XSD (`visualizer/docs/narrative-tags.md`).
+             The section renders when the field does, or when the scoring block below has something to state;
+             with neither, it is absent rather than empty. */}
+      {(overview?.howToRead || scoringMethodology(overlay?.scoring ?? null, populations.map((p) => p.name))) && (
+        <SpecSection id="howto" title="How to read this document" collapsed={collapsed.has("howto")} onToggle={toggle}>
+          {overview?.howToRead && (
+            <OverviewProse prose={overview.howToRead} metrics={metrics} reads={readLens} />
+          )}
+          {/* SPEC-SCORING-METHODOLOGY — the scoring rules, DERIVED from the populations the logic declares and
+              identical for every measure of this shape. It is NOT narration, and `clinical-explain/SKILL.md` forbids
+              writing it as prose: a measure that explains its own rate formula spends a clinical paragraph on
+              arithmetic and invites getting the exception rule subtly wrong. Renders under Explain-off too:
+              methodology is published, not interpreted. */}
+          <ScoringBlock scoring={overlay?.scoring ?? null} populations={populations.map((p) => p.name)} />
         </SpecSection>
       )}
     </article>
@@ -1196,6 +1206,8 @@ export function Segments({ segments, metrics, reads, cite }: {
           : seg.kind === "define" ? <DefinePhrase key={i} ref_={seg} reads={reads} cite={cite} />
           : seg.kind === "parameter" ? <CitedParameter key={i} ref_={seg} reads={reads} />
           : seg.kind === "terminology" ? <TerminologyPhrase key={i} ref_={seg} reads={reads} cite={cite} />
+          : seg.kind === "span" ? <SpanPhrase key={i} ref_={seg} cite={cite} />
+          : seg.kind === "chart" ? <CitedChart key={i} ref_={seg} metrics={metrics} reads={reads} />
           : <CitedFigure key={i} ref_={seg} metrics={metrics} reads={reads} />
       ))}
     </>
@@ -1472,6 +1484,69 @@ function CitedFigure({ ref_, metrics, reads }: {
   );
 }
 
+/** SPEC-INLINE-ANCHOR — a phrase bound to lines of its own define. The words stay prose; the citation
+ *  after them is the same superscript every claim in the section uses, so pressing it opens the CQL with
+ *  those lines marked. Where no citation binding exists (the Overview), it is just the words. */
+function SpanPhrase({ ref_, cite }: { ref_: SpecSpanRef; cite?: (span?: string) => ReactNode }) {
+  return <><MarkdownInline text={ref_.text} />{cite?.(ref_.sourceSpan)}</>;
+}
+
+/** SPEC-INLINE-CHART — a small chart cited in prose, filled from the run. It never carries a number of its
+ *  own: with no run, or no figure for the define, it is the absence mark a cited figure leaves. */
+function CitedChart({ ref_, metrics, reads }: {
+  ref_: SpecChartRef; metrics: MetricSet | null; reads?: ReadLens;
+}) {
+  if (ref_.chart === "histogram") return <CitedHistogram ref_={ref_} reads={reads} />;
+  return <CitedProgress ref_={ref_} metrics={metrics} />;
+}
+
+const absentChart = (define: string) => (
+  <span className="mw-mref absent" title={`${define} — not computed`}>—</span>
+);
+
+/** SPEC-INLINE-CHART — `progress`: the define's figure against its base, sized to sit in a line of text.
+ *  The share is the one a cited `{share}` figure reads, so the bar and the number beside it cannot differ. */
+function CitedProgress({ ref_, metrics }: { ref_: SpecChartRef; metrics: MetricSet | null }) {
+  const share = citedShare(metrics, {
+    kind: "metric", library: ref_.library, define: ref_.define, grain: ref_.grain, as: "share" });
+  if (share == null) return absentChart(ref_.define);
+  const pct = Math.max(0, Math.min(1, share)) * 100;
+  return (
+    <span className="mw-chart-progress" role="img"
+      aria-label={`${ref_.define}: ${formatShare(share)} of its base`}>
+      <span className="track" aria-hidden="true"><span className="fill" style={{ width: `${pct}%` }} /></span>
+      <span className="v tnum" aria-hidden="true">{formatShare(share)}</span>
+    </span>
+  );
+}
+
+/** SPEC-INLINE-CHART — `histogram`: one cut of the define's patients, from its data profile
+ *  (`APP-PROFILE-STRATA`). The profile comes through `useDefineProfile`, the one place a profile is
+ *  fetched, with the inspector's scope, so the chart and the pane describe one evaluation. Bins are the
+ *  profile's own. A cut the profile does not serve, or no scope, is the absence mark. */
+function CitedHistogram({ ref_, reads }: { ref_: SpecChartRef; reads?: ReadLens }) {
+  const entry = reads?.defineEntry(ref_.define) ?? null;
+  const ctx = reads?.inspector;
+  const { profile } = useDefineProfile(ctx?.definitionId ?? "", entry, ctx?.scope ?? null);
+  const cut = profile?.strata?.find((s) => s.id === ref_.by || s.dimension === ref_.by) ?? null;
+  if (!cut || cut.bins.length === 0) return absentChart(ref_.define);
+  const top = Math.max(...cut.bins.map((b) => b.share), 0) || 1;
+  const described = cut.bins.map((b) => `${b.label} ${formatShare(b.share)}`).join(", ");
+  return (
+    <span className="mw-chart-hist" role="img" title={cut.note}
+      aria-label={`${ref_.define}, ${cut.label}: ${described}`}>
+      <span className="bars" aria-hidden="true">
+        {cut.bins.map((b) => (
+          <span key={b.label} className="bin" title={`${b.label}: ${b.count.toLocaleString()} ${cut.unit} (${formatShare(b.share)})`}>
+            <i style={{ height: `${Math.max(4, (b.share / top) * 100)}%` }} />
+          </span>
+        ))}
+      </span>
+      <span className="lab" aria-hidden="true">{cut.label.toLowerCase()}</span>
+    </span>
+  );
+}
+
 /** The base for a CITED share. The population chain, or the evaluated total. */
 function citedShare(metrics: MetricSet | null, ref_: SpecMetricRef): number | null {
   if (!metrics) return null;
@@ -1584,6 +1659,51 @@ const NARRATION_LANES = {
  *  the exception — several fields under ONE heading — so it builds its run itself and renders the bodies
  *  with `OverviewBody`. This wrapper exists so the common case stays one call. */
 /** An Overview heading. A plain `h2`: everything under it is the author's (`DOC-EXPLAIN-REMOVE`). */
+/** SPEC-DOCUMENT-HEADER — the scoring type in words, from the DECLARED scoring. Null for an undeclared or
+ *  unsupported type, so the header prints nothing rather than a guess. */
+export function scoringTypeLabel(s: string | null | undefined): string | null {
+  const kind = scoringLabel(s);
+  if (!kind) return null;
+  const words = kind.charAt(0).toUpperCase() + kind.slice(1);
+  return `${words} measure`;
+}
+
+/** SPEC-DOCUMENT-HEADER — the measurement period as the run is scoped to it: the same value the period
+ *  dropdown shows (`periodLabel`). Null when the parameter is absent, rather than a guessed year. */
+export function measurementPeriodText(parameters: Record<string, string>): string | null {
+  const year = Number(parameters["Measurement Period"]);
+  return parameters["Measurement Period"] && Number.isFinite(year) ? `Measurement period ${periodLabel(year)}` : null;
+}
+
+/** SPEC-DOCUMENT-HEADER — the run's key figures, one row under the title: Initial Population, Denominator,
+ *  Numerator and the reported result. A figure the run did not compute is the absence mark ("—"), never a
+ *  zero. Shares the figure styles of the Summary's reported result (`.mw-spec-result .legs`). */
+function KeyFigures({ metrics, funnel }: { metrics: MetricSet; funnel: Funnel | null }) {
+  const count = (name: string) => metrics.counts[name];
+  const readout: Readout = (funnel ? funnel.readout : metrics.readout) ?? null;
+  const result = readoutText(readout);
+  const resultLabel = readout?.kind === "rate" ? "performance rate"
+    : readout?.kind === "ratio" ? "ratio" : readout?.kind === "count" ? "subjects" : "result";
+  const keys = [
+    { key: "ip", label: "initial population", value: count("Initial Population")?.toLocaleString() ?? "—", cls: "" },
+    { key: "den", label: "denominator", value: count("Denominator")?.toLocaleString() ?? "—", cls: "den" },
+    { key: "num", label: "numerator", value: count("Numerator")?.toLocaleString() ?? "—", cls: "num" },
+    { key: "res", label: resultLabel, value: result?.figure ?? "—", cls: "num" },
+  ];
+  return (
+    <section className="mw-spec-keys" aria-label="Key figures">
+      <div className="legs">
+        {keys.map((k) => (
+          <div key={k.key} className={"leg " + k.cls}>
+            <span className="n tnum">{k.value}</span>
+            <span className="l">{k.label}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function OverviewHeading({ id, title }: { id: string; title: string }) {
   return <h2 id={id}>{title}</h2>;
 }
@@ -1629,7 +1749,7 @@ function OverviewBody({ prose, metrics = null, reads }: {
           read this document" is a set of pointers, and a set of pointers is a list; written as a
           paragraph it is the one part of the page nobody finishes. Citations are NOT offered here:
           an Overview field is about the measure or the document, not about lines of one define, so a
-          superscript would be false precision (explain/clinical-explain/SKILL.md, "Citations").
+          superscript would be false precision (agent/skills/clinical-explain/SKILL.md).
 
           The resolvers ARE offered, and for the same reason the paragraph above gets them: a bullet in
           "Where to go for what" names the same things its lead sentence does, and a reference that
@@ -1669,9 +1789,9 @@ function Attrib({ prose }: { prose: NarratedText }) {
  *  whose words these are; without the anchor the reader is told a sentence is interpreted and given
  *  no way to check it against the thing it interprets.
  *
- *  Line-range citations are hand-authored in the instances we ship, and they break silently if the
- *  registry reformats the CQL. The generated form must take the span from the ELM locator of the node
- *  the claim is about; this is the mockup of the contract, not its implementation. */
+ *  Spans come from the tags (`SPEC-INLINE-ANCHOR`). A line link (`#L3-5`) is counted by its author, and
+ *  `SPEC-NARRATIVE-CHECK` fails when it falls outside its define. A bound phrase gets its line from the
+ *  ELM locator of the use, on the server. */
 function useCitations() {
   const [lines, setLines] = useState<string | null>(null);
   const cite = useCallback((span?: string): ReactNode => {
@@ -1711,9 +1831,16 @@ function Devices({ blocks, cite, metrics = null, reads }: {
   if (!blocks?.length) return null;
   return (
     <>
-      {blocks.map((b, i) => b.block === "list" ? (
+      {blocks.map((b, i) => b.block === "paragraph" ? (
+        // SPEC-NARRATIVE-NOTATION — a paragraph after the lead keeps its place among the blocks.
+        <p key={i} className="mw-narr-para">
+          <Segments segments={b.segments} metrics={metrics} reads={reads} cite={cite} />
+        </p>
+      ) : b.block === "code" ? (
+        <pre key={i} className="mw-narr-code"><code>{b.text}</code></pre>
+      ) : b.block === "list" ? (
         <div key={i} className={`mw-dev-list ${b.kind}`}>
-          {b.title && <span className="mw-narr-label">{b.title}</span>}
+          {(b.title || b.quantifier) && <span className="mw-narr-label">{b.title ?? listLabel(b)}</span>}
           <ul>
             {b.items.map((item, j) => (
               <li key={j}>
@@ -1755,6 +1882,16 @@ function Devices({ blocks, cite, metrics = null, reads }: {
       ))}
     </>
   );
+}
+
+/** SPEC-NARRATIVE-NOTATION — the label a list marker states: the list's kind and its quantifier, in the
+ *  reader's words. Both come from the marker the author wrote (`{include all}`), never from the wording of
+ *  the sentence above the list. */
+export function listLabel(b: Pick<SpecListBlock, "kind" | "quantifier">): string {
+  const q = b.quantifier === "all" ? "all of these" : b.quantifier === "any" ? "any one of these" : null;
+  if (b.kind === "include") return q ? `Include: ${q}` : "Include";
+  if (b.kind === "exclude") return q ? `Exclude: ${q}` : "Exclude";
+  return q ? q[0]!.toUpperCase() + q.slice(1) : "";
 }
 
 /** APP-NARRATIVE-PROVENANCE — a run of adjacent prose sharing one provenance (`proseRuns`).

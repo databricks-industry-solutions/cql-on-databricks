@@ -12,7 +12,7 @@
 import { useState } from "react";
 import { render } from "@testing-library/react";
 import { parseElmDefines } from "../../authoring/elmDefines.ts";
-import type { AppendixSections } from "../DefineNav.tsx";
+import type { AppendixSections, OverviewSections } from "../DefineNav.tsx";
 import { NavPaneBody } from "../NavPane.tsx";
 import { selectionToken, type NavTab, type PaneSize, type Selection } from "../model.ts";
 import { buildSpecDocument } from "../specDocument.ts";
@@ -47,6 +47,8 @@ export interface HarnessOptions {
    *  without hand-shaping the rest of the object. Absent = the pane is handed nothing, the state every
    *  other test in this file exercises. */
   appendix?: Partial<AppendixSections>;
+  /** Which optional Overview sections, and the How to read section, the document has. Absent = none. */
+  overview?: OverviewSections;
 }
 
 /** What a test can inspect after rendering: the container, plus what the pane reported back. */
@@ -60,7 +62,7 @@ export interface Harness {
 
 export function renderNavPane(opts: HarnessOptions = {}): Harness {
   const { metrics = null, sort = "declared", modelSort = sort, tab = "outline",
-    includes = ["helpers"], showEliminated = false, selected = null, appendix } = opts;
+    includes = ["helpers"], showEliminated = false, selected = null, appendix, overview = {} } = opts;
 
   const root = libraryInput("demo");
   const libs = includes.map(libraryInput);
@@ -104,7 +106,7 @@ export function renderNavPane(opts: HarnessOptions = {}): Harness {
         onSelectDefine={(s) => picked.push(selectionToken(s))}
         onAnchor={(id) => anchored.push(id)}
         retrieves={retrieves} metrics={metrics}
-        overviewSections={{}} appendixSections={appendixSections}
+        overviewSections={overview} appendixSections={appendixSections}
         showEliminated={showEliminated} onShowEliminatedChange={() => {}}
         defineSort={sort} onDefineSortChange={() => {}}
         navTab={navTab} onNavTab={setNavTab}
