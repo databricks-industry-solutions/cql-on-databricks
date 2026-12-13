@@ -18,7 +18,7 @@
   font-weight: 600; color: var(--tink-2); padding: 10px 14px; border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .mw .mw-welcome-tab:hover { color: var(--tink); }
 .mw .mw-welcome-tab.on { color: var(--tink); border-bottom-color: var(--tacc); }
-.mw .mw-welcome-tab .n { font-family: var(--f-mono); font-size: 11px; color: var(--tink-3); }
+.mw .mw-welcome-tab .n { font-family: var(--f-mono); font-size: 11px; color: var(--tink-2); }
 
 .mw-welcome-step { display: grid; grid-template-columns: .9fr 1.1fr; gap: 36px; align-items: center; padding-top: 36px;
   padding-bottom: 28px; }
@@ -36,11 +36,11 @@
 .mw-welcome-figure figcaption { font-size: 12px; color: #5A6F77; margin-top: 10px; font-style: italic; }
 
 /* A workspace path is machine data, so it is mono. It stands in for a notebook link until the host is known. */
-.mw-welcome-path { font-family: var(--f-mono); font-size: 11px; color: var(--tink-3); margin: 6px 0; }
+.mw-welcome-path { font-family: var(--f-mono); font-size: 11px; color: var(--tink-2); margin: 6px 0; }
 
 .mw-welcome-foot { display: flex; align-items: center; gap: 16px; padding-top: 18px; padding-bottom: 40px;
   border-top: 1px solid var(--tline); }
-.mw-welcome-count { flex: 1; text-align: center; font-size: 12px; color: var(--tink-3); }
+.mw-welcome-count { flex: 1; text-align: center; font-size: 12px; color: var(--tink-2); }
 
 /* EVERY BUTTON RULE HERE IS `.mw`-QUALIFIED. `measures.css` resets `.mw button` at (0,1,1), so a bare class at
    (0,1,0) would lose its fill and border (design-system.md section 6). welcomeButtonStyle.test.tsx pins it. */
@@ -51,7 +51,7 @@
 .mw .mw-welcome-ghost { display: inline-flex; align-items: center; font-family: var(--f-ui); font-size: 14px; font-weight: 600;
   color: var(--tink-2); padding: 10px 16px; border-radius: 9px; border: 1px solid var(--tline); }
 .mw a.mw-welcome-ghost { text-decoration: none; }
-.mw .mw-welcome-ghost:hover { color: var(--tink); border-color: var(--tink-3); }
+.mw .mw-welcome-ghost:hover { color: var(--tink); border-color: var(--tfaint); }
 .mw .mw-welcome-ghost:disabled { opacity: .4; cursor: default; }
 .mw .mw-welcome-close { position: fixed; top: 16px; right: 20px; z-index: 210; display: grid; place-items: center;
   width: 36px; height: 36px; border-radius: 10px; color: var(--tink-2); background: var(--panel); border: 1px solid var(--tline); }

@@ -1079,8 +1079,7 @@ export function MeasureWorkspace({ chrome, deepLink }: {
               onUpdateModeChange={setUpdateMode}
               runDisabled={running || compiling || !source || !runEnvironment}
               onRefresh={() => { if (runEnvironment) doRunSource(source, runEnvironment, "refresh"); }} />
-            {/* SPEC-CQL-FOLD-ALL — right of the compute menu, while the Specification is the view. */}
-            {view === "define" && <CqlFoldButton fold={cqlFold.state.fold} onToggle={cqlFold.toggle} />}
+            {/* APP-STABLE-LAYOUT — nothing here depends on the view, so a tab press never resizes the centre. */}
           </>} />
 
         {/* Loading / empty body — shown while definitions load or when none exist. */}
@@ -1141,7 +1140,9 @@ export function MeasureWorkspace({ chrome, deepLink }: {
                       parameters={citableParams(execParams)}
                       /* SPEC-REF-LENS — the same scope the inspector pane resolves, so a define popped from
                          a sentence and the same define pinned in the pane profile one evaluation. */
-                      profileScope={profileScope} />
+                      profileScope={profileScope}
+                      /* SPEC-CQL-FOLD-ALL — on the document it acts on, not in the bar. */
+                      headTools={<CqlFoldButton fold={cqlFold.state.fold} onToggle={cqlFold.toggle} />} />
                     </CqlFoldContext.Provider>
                   ) : <div className="mw-empty">{compiling ? <><span className="mw-spin" /> Compiling…</> : broken ? "The CQL does not compile." : "Waiting for source…"}</div>
                 ) : view === "cql" ? (
