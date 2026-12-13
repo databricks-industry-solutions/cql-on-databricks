@@ -7,7 +7,7 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import type { Definition } from "../catalog.ts";
-import { Navigator } from "./Navigator.tsx";
+import { OpenControl } from "./OpenPalette.tsx";
 import { TopBar, type TopBarChrome } from "./TopBar.tsx";
 
 function chrome(over: Partial<TopBarChrome> = {}): TopBarChrome {
@@ -99,11 +99,12 @@ describe("TopBar (VISUALIZER-TOP-BAR)", () => {
     }
   });
 
-  it("renders the artifact selector first in the left zone, with no separator before it", () => {
+  it("leads the left zone with the Open button, then the open measure (APP-HOME)", () => {
     const { container } = renderBar({
-      crumb: <Navigator definition={DEFINITION} definitions={[]} onOpenDefinition={() => {}} />,
+      crumb: <OpenControl definition={DEFINITION} definitions={[]} at={null} environment={null} onOpen={() => {}} onOpenPage={() => {}} />,
     });
-    expect(container.querySelector(".mw-crumb-sep")).toBeNull();
+    const left = container.querySelector(".mw-bz-left nav")!;
+    expect(left.firstElementChild).toBe(screen.getByRole("button", { name: "Open" }));
     expect(screen.getByText("Example Measure")).toBeTruthy();
   });
 
@@ -115,67 +116,5 @@ describe("TopBar (VISUALIZER-TOP-BAR)", () => {
     expect(container.querySelector(".mw-bz-center")?.textContent).toBe("Explain");
     expect(container.querySelector(".mw-bz-right")?.textContent).toBe("");
     expect(container.querySelector(".mw-bz-right .mw-bar-tools")).toBeTruthy();
-  });
-});
-
-describe("Navigator — the Open menu (VISUALIZER-TOP-BAR)", () => {
-  it("no longer offers 'Open from Catalog'", () => {
-    render(<Navigator definition={DEFINITION} definitions={[]} onOpenDefinition={() => {}} />);
-    fireEvent.click(screen.getByText("Example Measure"));
-
-    // No item's only function is to open this very menu.
-    expect(screen.queryByText(/Open from Catalog/)).toBeNull();
-  });
-
-  it("no longer offers Publish to Marketplace (VISUALIZER-ONE-MODULE)", () => {
-    render(<Navigator definition={DEFINITION} definitions={[]} onOpenDefinition={() => {}} />);
-    fireEvent.click(screen.getByText("Example Measure"));
-    expect(screen.queryByRole("button", { name: /Publish to Marketplace/ })).toBeNull();
-  });
-
-  it("lists the OPEN artifact, marked, and lets it be opened again", () => {
-    // The open artifact renders like any other row, wearing the module switcher's active mark — wash +
-    // an `open` tag — and clicking it is a harmless re-open, not a dead spot.
-    const other: Definition = { ...DEFINITION, id: "Other@1.0.0", name: "Other", title: "Other Measure" };
-    const onOpen = vi.fn();
-    const { container } = render(
-      <Navigator definition={DEFINITION} definitions={[DEFINITION, other]} onOpenDefinition={onOpen} />);
-    fireEvent.click(screen.getByText("Example Measure"));
-
-    const rows = Array.from(container.querySelectorAll<HTMLButtonElement>(".mw-navpop-right .mw-pop-row"));
-    const current = rows.find((r) => r.textContent?.includes("Example Measure"));
-    expect(current).toBeTruthy();
-    expect(current!.classList.contains("active")).toBe(true);
-    expect(current!.querySelector(".tag.on")?.textContent).toBe("open");
-    // The OTHER rows carry no mark — the accent is spent on exactly one row.
-    expect(container.querySelectorAll(".mw-pop-row.active")).toHaveLength(
-      container.querySelectorAll(".tag.on").length);
-
-    fireEvent.click(current!);
-    expect(onOpen).toHaveBeenCalledWith(DEFINITION.id);
-  });
-
-  it("leads the Recent lane with the open artifact, by construction", () => {
-    // Recency is read from localStorage, which the recording effect writes AFTER the first render — so
-    // the lane derives its head from the definition itself rather than racing that write.
-    const other: Definition = { ...DEFINITION, id: "Other@1.0.0", name: "Other", title: "Other Measure" };
-    const { container } = render(
-      <Navigator definition={DEFINITION} definitions={[DEFINITION, other]} onOpenDefinition={() => {}} />);
-    fireEvent.click(screen.getByText("Example Measure"));
-
-    const first = container.querySelector(".mw-navpop-left .mw-pop-row");
-    expect(first?.textContent).toContain("Example Measure");
-    expect(first?.querySelector(".tag.on")?.textContent).toBe("open");
-  });
-
-  it("offers no file actions: it opens, and never creates, copies or saves", () => {
-    // APP-READ-ONLY — the Visualizer edits nothing, so the popover has no New, Include, Import or Save as.
-    const { container } = render(<Navigator definition={DEFINITION} definitions={[]} onOpenDefinition={() => {}} />);
-    fireEvent.click(screen.getByText("Example Measure"));
-    expect(container.querySelector(".mw-navpop-actions")).toBeNull();
-    expect(container.querySelectorAll(".mw-navpop-act")).toHaveLength(0);
-    for (const label of ["New measure", "New library", "Include a library…", "Import CQL…", "Save as…"]) {
-      expect(screen.queryByText(label)).toBeNull();
-    }
   });
 });

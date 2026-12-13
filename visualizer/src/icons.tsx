@@ -12,6 +12,13 @@ export {
   // APP-LOGIC-VIEW — the CQL view's toggle.
   CodeXml as ShowCql,
   FolderOpen,
+  // APP-OPEN-PALETTE — a workspace folder in the Open palette.
+  Folder,
+  // APP-HOME — the Open button and the Open page.
+  LayoutGrid,
+  // SPEC-CQL-FOLD-ALL — expand and collapse every CQL block.
+  ChevronsUpDown,
+  ChevronsDownUp,
   X,
   ChevronDown,
   ChevronLeft,

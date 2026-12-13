@@ -16,6 +16,7 @@ import { parseElmDefines } from "../authoring/elmDefines.ts";
 import type { Definition } from "../catalog.ts";
 import type { SpecificationOverlay } from "../library-client.ts";
 import { MeasureNarrative, lensPlacement, terminologyAnchor } from "./MeasureNarrative.tsx";
+import { CqlFoldContext, type CqlFoldState } from "./cqlFold.tsx";
 import { buildSpecModel, sortSpecModel, type SpecLibraryInput, type SpecSortKey } from "./specModel.ts";
 import { buildSpecDocument } from "./specDocument.ts";
 import { buildRetrieves } from "./specRetrieves.ts";
@@ -157,6 +158,40 @@ describe("MeasureNarrative — a section with no prose (SPEC-CQL-VIEW)", () => {
     const denom = denomSection(renderDoc("declared").container);
     fireEvent.click(denom.querySelector<HTMLButtonElement>(".mw-cqlblock-toggle")!);
     expect(denom.querySelector(".mw-cqlblock")!.classList.contains("open")).toBe(false);
+  });
+});
+
+// ── SPEC-CQL-FOLD-ALL — every block at once ──────────────────────────────────────────────────────
+
+describe("MeasureNarrative — Expand and Collapse all CQL (SPEC-CQL-FOLD-ALL)", () => {
+  function renderFolded(state: CqlFoldState) {
+    const lib = measure();
+    const model = buildSpecModel({ root: lib, includes: [] });
+    const doc = buildDoc(model, new Map([["Doc", lib.elm]]));
+    const ui = (s: CqlFoldState) => (
+      <CqlFoldContext.Provider value={s}>
+        <MeasureNarrative definition={DEFINITION} metrics={null} funnel={null} live={false}
+          selected={null} onSelect={() => {}} onNavigate={() => {}} onRunCell={() => {}}
+          spec={sortSpecModel(model, "declared")} elmInfo={lib.info} doc={doc}
+          namedTerminology={{ valueSets: new Set(), codes: new Set() }} />
+      </CqlFoldContext.Provider>
+    );
+    const r = render(ui(state));
+    return { ...r, refold: (s: CqlFoldState) => r.rerender(ui(s)) };
+  }
+  const blocks = (c: HTMLElement) => [...c.querySelectorAll(".mw-cqlblock")];
+
+  it("closes every block on Collapse all, then a press of Expand all opens one the reader closed", () => {
+    const { container, refold } = renderFolded({ fold: "collapsed", epoch: 1 });
+    expect(blocks(container).length).toBeGreaterThan(0);
+    expect(blocks(container).every((b) => !b.classList.contains("open"))).toBe(true);
+    refold({ fold: "expanded", epoch: 2 });
+    expect(blocks(container).every((b) => b.classList.contains("open"))).toBe(true);
+    const denom = denomSection(container);
+    fireEvent.click(denom.querySelector<HTMLButtonElement>(".mw-cqlblock-toggle")!);
+    expect(denom.querySelector(".mw-cqlblock")!.classList.contains("open")).toBe(false);
+    refold({ fold: "expanded", epoch: 3 });
+    expect(denom.querySelector(".mw-cqlblock")!.classList.contains("open")).toBe(true);
   });
 });
 

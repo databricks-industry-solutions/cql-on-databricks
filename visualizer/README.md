@@ -11,6 +11,11 @@ figures in the document come from the results.
   FHIR `Measure` resource: only the author's words ([narrative-tags.md](docs/narrative-tags.md)).
 - Read-only. It opens a library from an environment's knowledge or a workspace folder, as you, and edits
   nothing. CQL is written elsewhere, such as in Genie Code or a notebook (`APP-READ-ONLY`).
+- Code. The Code tab shows the CQL of the measure and of every library it includes, one full-height card each on
+  one scroll. The nav stays in Code and marks the define it picks (`APP-LOGIC-VIEW`).
+- Open. The Open button in the top bar goes to the Open page, which shows each measure as a card, from the
+  environment's knowledge, a store or a workspace folder (`APP-HOME`). ⌘K on macOS and Ctrl+K elsewhere open the
+  quick switcher from any screen (`APP-OPEN-PALETTE`).
 - Links. The URL opens what it names: `env`, the environment (else the default); `at`, a location; `open`,
   a library as `Name@version`, or `Name` for its newest version; and `crit`, a define. For example
   `/measures/define?env=uat&open=DiabetesHighOrMissingA1c&crit=Numerator`. Whoever opens a link runs it as

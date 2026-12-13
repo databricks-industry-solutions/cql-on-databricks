@@ -1,6 +1,6 @@
 // VISUALIZER-TOP-BAR — ONE bar.
 //
-// THREE ZONES, one question each: the artifact selector on the left says *what you are reading*,
+// THREE ZONES, one question each: the Open button and breadcrumb on the left say *what you are reading*,
 // the centre says *how it is computed* (Data Source · the compute pill), and the right
 // holds the app's own toggles. Execution is the reader's second subject after the measure itself,
 // so it belongs in the middle of the bar, not in its margin.
@@ -39,7 +39,7 @@ export interface TopBarChrome {
 }
 
 export function TopBar({ onToggleWelcome, welcomeOpen, theme, onThemeChange, crumb, context, moduleTools }: TopBarChrome & {
-  /** The left zone — the artifact selector, when the module has something open. */
+  /** The left zone — the Open button and the breadcrumb (APP-HOME). */
   crumb?: ReactNode;
   /** The centre zone: execution context (Data Source · the compute pill). */
   context?: ReactNode;

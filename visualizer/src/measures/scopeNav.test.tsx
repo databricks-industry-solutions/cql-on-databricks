@@ -17,7 +17,7 @@ const lib = (name: string, cat: "measure" | "lib", title?: string): Definition =
 const LIBS = [lib("Screening", "measure", "Example screening"), lib("Common", "lib"), lib("Control", "measure")];
 
 function pane(navTab: NavTab, scope: NavScope | null, onNavTab = vi.fn()) {
-  return render(<NavPane dep={null} definition={LIBS[0]!} source="" selected={null}
+  return render(<NavPane definition={LIBS[0]!} source="" selected={null}
     onSelectDefine={() => {}} onAnchor={() => {}} specModel={null} visibleSpec={null} specDoc={null}
     retrieves={[]} overviewSections={{} as never} appendixSections={undefined} metrics={null}
     showEliminated={false} onShowEliminatedChange={() => {}} defineSort="declared" onDefineSortChange={() => {}}

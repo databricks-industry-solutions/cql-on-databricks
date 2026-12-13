@@ -5,7 +5,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { LibraryNarrative, NarratedText, SpecBlock, SpecificationOverlay } from "../library-client.ts";
-import { listLabel, Segments } from "./MeasureNarrative.tsx";
+import { axisOrder, HistogramChart, lineChip, listLabel, Segments } from "./MeasureNarrative.tsx";
 import { withRootTags } from "./specDocument.ts";
 import type { MetricSet } from "./specMetrics.ts";
 
@@ -81,7 +81,7 @@ describe("inline charts are filled from the run (SPEC-INLINE-CHART)", () => {
 
   it("draws progress as the define's share of its base", () => {
     render(<p><Segments segments={[progress]} metrics={metrics()} /></p>);
-    const bar = screen.getByRole("img", { name: /Has Dx: 25(\.0)?% of its base/ });
+    const bar = screen.getByRole("img", { name: /Has Dx: 25(\.0)?% of Denominator/ });
     expect(bar.querySelector(".fill")?.getAttribute("style")).toContain("width: 25%");
   });
 
@@ -89,6 +89,19 @@ describe("inline charts are filled from the run (SPEC-INLINE-CHART)", () => {
     const { container } = render(<p><Segments segments={[progress]} metrics={null} /></p>);
     expect(container.querySelector(".mw-chart-progress")).toBeNull();
     expect(container.textContent).toBe("—");
+  });
+
+  it("draws progress on the scored Numerator as the reported rate, never its share of every patient", () => {
+    // SPEC-REPORTED-RESULT — 7,380 counted of 100,000 is 7.4%, but the measure reports 4,643 of 7,263, 63.9%.
+    const set = { ...metrics(), subjects: 100_000,
+      readout: { kind: "rate", value: 4643 / 7263, numerator: 4643, base: 7263 },
+      byKey: new Map([["Doc::Numerator", { subjects: 7380, met: 7380, elements: null, cohort: null }]]) } as unknown as MetricSet;
+    const num = { ...progress, define: "Numerator" } as const;
+    render(<p><Segments segments={[num]} metrics={set} /></p>);
+    const bar = screen.getByRole("img", { name: "Numerator: 63.9% of the Denominator after removals" });
+    expect(bar.querySelector(".fill")?.getAttribute("style")).toContain("width: 63.9");
+    expect(bar.querySelector(".mw-chart-card")?.textContent).toContain("4,643 of 7,263 · the Denominator after removals");
+    expect(bar).toHaveAttribute("tabindex", "0");
   });
 
   it("shows the absence mark for a histogram with no profile scope", () => {
@@ -99,7 +112,36 @@ describe("inline charts are filled from the run (SPEC-INLINE-CHART)", () => {
   });
 });
 
+describe("a histogram reads in axis order (SPEC-INLINE-CHART)", () => {
+  const bin = (label: string, count: number) => ({ label, count, share: count / 1000 });
+  const cut = {
+    id: "age", label: "Age band", grain: "subject", dimension: "age", unit: "patients",
+    bins: [bin("45–65", 574), bin("65–75", 369), bin("18–45", 29), bin("0–18", 15), bin("75+", 13)],
+  } as const;
+
+  it("orders numeric bands low to high, and keeps any other cut as the profile gave it", () => {
+    expect(axisOrder(cut.bins).map((b) => b.label)).toEqual(["0–18", "18–45", "45–65", "65–75", "75+"]);
+    const sex = [bin("female", 1), bin("male", 2)];
+    expect(axisOrder(sex).map((b) => b.label)).toEqual(["female", "male"]);
+  });
+
+  it("draws the bars in that order and lists every bin's count and share in its card", () => {
+    const { container } = render(<p><HistogramChart define="Initial Population" cut={{ ...cut, bins: [...cut.bins] }} /></p>);
+    const chart = screen.getByRole("img", { name: /^Initial Population, Age band: 0–18 1\.5%, 18–45 2\.9%/ });
+    expect(chart).toHaveAttribute("tabindex", "0");
+    const rows = [...container.querySelectorAll(".mw-chart-card .row")].map((r) => r.textContent);
+    expect(rows[0]).toBe("0–18151.5%");
+    expect(rows[2]).toBe("45–6557457.4%");
+    expect(container.querySelector(".mw-chart-card .cap")?.textContent).toBe("1,000 patients");
+  });
+});
+
 describe("line links keep their words (SPEC-INLINE-ANCHOR)", () => {
+  it("labels a citation as a line chip", () => {
+    expect(lineChip("3")).toBe("L3");
+    expect(lineChip("2-5")).toBe("L2–5");
+  });
+
   it("renders the phrase and hands its span to the section's citation", () => {
     const cited: string[] = [];
     render(<p><Segments metrics={null}

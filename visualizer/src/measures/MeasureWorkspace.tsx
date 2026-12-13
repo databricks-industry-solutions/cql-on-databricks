@@ -25,7 +25,10 @@ import { parseElmDefines, type ElmLibraryInfo } from "../authoring/elmDefines.ts
 import type { EnvironmentRecord, RunResult, RunStage, TranslateResult, WarehouseRecord } from "../wire.ts";
 import { MeasureNarrative } from "./MeasureNarrative.tsx";
 import { TopBar, type TopBarChrome } from "./TopBar.tsx";
-import { Navigator } from "./Navigator.tsx";
+import { OpenControl } from "./OpenPalette.tsx";
+import { OpenPage } from "./OpenPage.tsx";
+import { CqlFoldButton, CqlFoldContext, useCqlFoldState } from "./cqlFold.tsx";
+import { CodeView, codeLibraries, type CodeJump } from "./CodeView.tsx";
 import { stageLabel, stageProgress } from "./Inspector.tsx";
 import { Workbench, type ProfileScope } from "./Workbench.tsx";
 import { ComputeMenu, type ExecStatus } from "./ComputeMenu.tsx";
@@ -140,6 +143,10 @@ export function MeasureWorkspace({ chrome, deepLink }: {
   // into the URL in the effect below, so it is not read here as a second source: reading it here would
   // pin the view after the first apply, and a tab press would change the URL while the page stayed put.
   const view: MeasureView = viewFromPath(location.pathname) ?? "define";
+  // APP-HOME — `/measures/open` is the Open page. It keeps `?open=`, so the crumb after it returns to that measure.
+  const atOpenPage = location.pathname.split("/").filter(Boolean)[1] === "open";
+  // SPEC-CQL-FOLD-ALL — every CQL block open or closed at once, remembered in a cookie.
+  const cqlFold = useCqlFoldState();
 
   const [run, setRun] = useState<RunResult | null>(null);
   const [runStage, setRunStage] = useState<RunStage | null>(null);
@@ -149,7 +156,8 @@ export function MeasureWorkspace({ chrome, deepLink }: {
   const [compiled, setCompiled] = useState<Compiled | null>(null);
   const [compiling, setCompiling] = useState(false);
 
-  const [dep, setDep] = useState<{ name: string; source: string | null } | null>(null);
+  // APP-LOGIC-VIEW — a jump the nav asks the Code view for: a define, or the open library's header.
+  const [codeJump, setCodeJump] = useState<CodeJump>({ target: null, n: 0 });
 
   // APP-LOGIC-VIEW / APP-URL-ROUTING — the criterion selected across the nav ↔ Define view.
   //
@@ -176,7 +184,7 @@ export function MeasureWorkspace({ chrome, deepLink }: {
   // synchronously while `useLocation` waits for the router's commit, so this is the one read that is
   // correct even between a write and its render.
   const setParams = useCallback((patch: Record<string, string | null>,
-    opts: { replace?: boolean; view?: MeasureView } = {}) => {
+    opts: { replace?: boolean; view?: MeasureView | "open" } = {}) => {
     const params = new URLSearchParams(window.location.search);
     for (const [k, v] of Object.entries(patch)) { if (v) params.set(k, v); else params.delete(k); }
     const qs = params.toString();
@@ -305,7 +313,6 @@ export function MeasureWorkspace({ chrome, deepLink }: {
   // view is scoped to the artifact that included it, and the last-opened record is how the next
   // session finds its way back (`pickDefault`).
   useEffect(() => {
-    setDep(null);
     if (selectedId) localStorage.setItem(LAST_MEASURE_KEY, selectedId);
   }, [selectedId]);
 
@@ -593,8 +600,15 @@ export function MeasureWorkspace({ chrome, deepLink }: {
   // state and it is already there, so nothing downstream renders, reveals or lands. Scroll directly
   // over the page exactly as it stands.
   const selectFromNav = useCallback((sel: Selection) => {
-    if (dep) setDep(null);
     const token = selectionToken(sel);
+    // APP-LOGIC-VIEW — in the Code view the nav stays in the Code view: the define is selected and its statement
+    // scrolled to, in whichever library declares it.
+    if (view === "cql") {
+      selfSelected.current = null;
+      if (token !== selectedToken) setParams({ crit: token });
+      setCodeJump((j) => ({ target: sel.kind === "define" ? sel.name : null, n: j.n + 1 }));
+      return;
+    }
     if (token === selectedToken && view === "define") {
       requestAnimationFrame(() => scrollToCrit(token));
       return;
@@ -603,7 +617,7 @@ export function MeasureWorkspace({ chrome, deepLink }: {
     // The criterion and, from another view, the view itself: ONE write (`setParams`) — as two they
     // would race and Back would undo half the move.
     setParams({ crit: token }, { view: view !== "define" ? "define" : undefined });
-  }, [dep, selectedToken, view, setParams]);
+  }, [selectedToken, view, setParams]);
 
   // APP-URL-ROUTING — land the reader on a document HEADING from the nav, from any view.
   //
@@ -612,11 +626,13 @@ export function MeasureWorkspace({ chrome, deepLink }: {
   // the scroll has to wait for it when the pane is on another view.
   const pendingAnchor = useRef<string | null>(null);
   const landOnAnchor = useCallback((domId: string) => {
-    if (dep) setDep(null);
     if (view === "define") { document.getElementById(domId)?.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
+    // APP-LOGIC-VIEW — a heading has no statement in the Code view; it lands on the open library's header, where the
+    // Overview's tags live.
+    if (view === "cql") { setCodeJump((j) => ({ target: null, n: j.n + 1 })); return; }
     pendingAnchor.current = domId;
     setView("define");
-  }, [dep, view, setView]);
+  }, [view, setView]);
   const selectInSpec = useCallback((sel: Selection) => (
     setSelected(selectionToken(sel) === selectedToken ? null : sel)
   ), [setSelected, selectedToken]);
@@ -686,11 +702,14 @@ export function MeasureWorkspace({ chrome, deepLink }: {
     return () => { live = false; };
   }, [elmInfo, compiledIncludes, libLocation]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The read-only dependency view still wants name + source.
-  const resolvedIncludes = useMemo(
-    () => (trans?.includes ?? []).map((i) => ({ name: i.name, source: i.source })),
-    [trans],
-  );
+
+  // APP-LOGIC-VIEW — the Code view's libraries: the open one with its compile state, then every include.
+  const codeLibs = useMemo(() => definition ? codeLibraries({
+    name: definition.name, version: definition.version, source, location: definition.location,
+    status: compiling ? "Compiling…" : latest?.result.ok ? "Compiles"
+      : latest ? `${latest.result.diagnostics.length} problem${latest.result.diagnostics.length === 1 ? "" : "s"}` : undefined,
+    diagnostics: latest && !latest.result.ok ? latest.result.diagnostics : undefined,
+  }, trans?.includes ?? []) : [], [definition, source, compiling, latest, trans]);
 
   // The ONE model of what this specification contains. Built once here and handed to BOTH Define-view
   // surfaces, so the left nav and the Specification page can never disagree about which entries exist,
@@ -929,10 +948,6 @@ export function MeasureWorkspace({ chrome, deepLink }: {
     return () => cancelAnimationFrame(frame);
   }, [view, specDoc]);
 
-  function navigateDep(name: string) {
-    setDep({ name, source: resolvedIncludes.find((i) => i.name === name)?.source ?? null });
-    setView("cql");
-  }
 
   // DOC-SCOPE-OPEN — the open scope is the location the catalog lists (`?at=`); its libraries are the catalog.
   const navScope = useMemo<NavScope | null>(() => (openAt && definition ? {
@@ -946,6 +961,8 @@ export function MeasureWorkspace({ chrome, deepLink }: {
   // Content to render in the body — the chrome and toolbar render unconditionally.
   // KNOWLEDGE-FAIL-LOUD — an outage and an empty catalogue are different states and say so. Only
   // a catalogue that really came back empty says which tag declares a knowledge source.
+  // APP-HOME — the Open page replaces the workspace body on its own path, and wherever the location holds nothing.
+  const showOpenPage = atOpenPage || !definitions.length;
   const bodyContent = linkError ? (
     <div style={{ flex: 1, display: "grid", placeItems: "center" }}>
       <div className="mw-empty" style={{ maxWidth: "52ch" }}>
@@ -963,14 +980,12 @@ export function MeasureWorkspace({ chrome, deepLink }: {
     </div>
   ) : !loaded ? (
     <div style={{ flex: 1, display: "grid", placeItems: "center" }}><div className="mw-empty">Loading measures…</div></div>
-  ) : !definitions.length ? (
-    <div style={{ flex: 1, display: "grid", placeItems: "center" }}>
-      <div className="mw-empty" style={{ maxWidth: "44ch" }}>
-        {openAt?.startsWith("folder:")
-          ? <p>This folder holds no CQL.</p>
-          : <p>No measures found. No schema you can read is tagged <code>cql_databricks_knowledge</code>.</p>}
-      </div>
-    </div>
+  ) : showOpenPage ? (
+    /* APP-HOME — the Open page: where the Open button goes, and the screen of a location that holds no library, so
+       that state is not a dead end. It says itself what the location holds. */
+    <OpenPage at={openAt} environment={environment} definitions={definitions} openId={definition?.id ?? null}
+      onOpen={(at, id) => openArtifact(id, { view: "define" }, at)}
+      onClose={definition ? () => setView("define") : undefined} />
   ) : unversioned && !definition ? (
     <div style={{ flex: 1, display: "grid", placeItems: "center" }}>
       <div className="mw-empty"><span className="mw-spin" /> Opening {unversioned}…</div>
@@ -981,8 +996,8 @@ export function MeasureWorkspace({ chrome, deepLink }: {
     <div className="mw" data-mw-theme={themeAttr(chrome.theme)}>
       <div className="mw-app">
 
-        {/* VISUALIZER-TOP-BAR — ONE bar, three zones. The breadcrumb's tail is the artifact selector (which
-            is also the File surface, Navigator); the CENTRE carries the execution context passed below;
+        {/* VISUALIZER-TOP-BAR — ONE bar, three zones. The left zone is the title that opens the Open palette
+            (APP-OPEN-PALETTE); the CENTRE carries the execution context passed below;
             the right end holds the app's own toggles, which this screen does not supply.
 
             APP-ONE-SURFACE — the centre holds no view bar at all.
@@ -994,7 +1009,7 @@ export function MeasureWorkspace({ chrome, deepLink }: {
             (`aria-pressed`). `Sparkle` is the mark for what you can talk to. Rendered only with a measure
             open: the panel's context is the measure. */}
         <TopBar {...chrome}
-          moduleTools={definition && (<>
+          moduleTools={definition && !showOpenPage && (<>
             {/* APP-LOGIC-VIEW — the Specification / Code switch is first in the bar's centre (`context`). */}
             <button className="mw-icon-btn" aria-pressed={genieOpen}
               aria-label="Genie" title="Ask Genie One about this measure"
@@ -1002,41 +1017,36 @@ export function MeasureWorkspace({ chrome, deepLink }: {
               <Sparkle size={16} aria-hidden="true" />
             </button>
           </>)}
-          crumb={definition && (<>
-            <Navigator definition={definition} definitions={definitions}
-              onOpenDefinition={(id) => openArtifact(id, { view: "define" })}
-              dep={dep} onBack={() => { setDep(null); setView("define"); }}
-              /* DOC-OPEN-SAVE — a location lists its libraries; opening one from a folder sets the location. */
-              at={openAt}
-              onOpenAt={(at, id) => {
-                if (id) openArtifact(id, { view: "define" }, at);
-                else setParams({ at, open: null, crit: null });
-              }} />
-          </>)}
-          context={definition && <>
+          crumb={
+            /* APP-HOME, APP-OPEN-PALETTE — the Open button and the breadcrumb, on every screen, with or without a
+               library open, so no state is a dead end. DOC-OPEN-SAVE — opening a library at a location sets the location. */
+            <OpenControl definition={definition ?? null} definitions={definitions} at={openAt} environment={environment}
+              onBack={() => setView("define")}
+              onOpen={(at, id) => openArtifact(id, { view: "define" }, at)}
+              onOpenPage={() => setParams({ crit: null }, { view: "open" })} onPage={showOpenPage} />
+          }
+          context={definition && !showOpenPage && <>
             {/* APP-PANE-TABS / APP-LOGIC-VIEW — the two views of this measure, Specification and Code, as one
                 segmented control first in the bar's centre. In the bar it takes no height from the canvas and
                 never moves: the same size and place in both views. A segment drives `view`, so the URL is the
-                state it shows (`APP-URL-ROUTING`). Code is selected while a dependency is open, because a
-                dependency is shown in the Code view. */}
+                state it shows (`APP-URL-ROUTING`). */}
             <div className="mw-view-switch"
               role="tablist" aria-label="Measure views" data-tabs={2}
               onKeyDown={(e) => {
                 // APG tabs: the arrow keys move between the two tabs and select the one they land on.
                 if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-                const next: MeasureView = (dep ? "cql" : view) === "define" ? "cql" : "define";
+                const next: MeasureView = view === "define" ? "cql" : "define";
                 e.preventDefault();
                 document.getElementById(`mw-view-tab-${next}`)?.focus();
-                if (next !== (dep ? "cql" : view)) { setDep(null); setView(next); }
+                setView(next);
               }}>
               {([["define", "Specification"], ["cql", "Code"]] as const).map(([id, label]) => {
-                const selected = id === (dep ? "cql" : view);
+                const selected = id === view;
                 return (
                   <button key={id} id={`mw-view-tab-${id}`} role="tab" aria-selected={selected}
                     aria-controls="mw-view-panel" tabIndex={selected ? 0 : -1}
                     onClick={() => {
-                      if (!dep && view === id) return;
-                      setDep(null);
+                      if (view === id) return;
                       setView(id);
                     }}>
                     {label}
@@ -1069,19 +1079,21 @@ export function MeasureWorkspace({ chrome, deepLink }: {
               onUpdateModeChange={setUpdateMode}
               runDisabled={running || compiling || !source || !runEnvironment}
               onRefresh={() => { if (runEnvironment) doRunSource(source, runEnvironment, "refresh"); }} />
+            {/* SPEC-CQL-FOLD-ALL — right of the compute menu, while the Specification is the view. */}
+            {view === "define" && <CqlFoldButton fold={cqlFold.state.fold} onToggle={cqlFold.toggle} />}
           </>} />
 
         {/* Loading / empty body — shown while definitions load or when none exist. */}
         {bodyContent}
 
         {/* definition-dependent content: error banner, body, inspector */}
-        {definition ? <>
+        {definition && !showOpenPage ? <>
           {/* APP-ERROR-DISMISS — closing hides this failed read; a new one is a new object and shows. */}
           {derivations.error && derivations !== dismissedDerivations && (
             <ErrorBanner message={derivations.error} onDismiss={() => setDismissedDerivations(derivations)} />
           )}
           {/* The CQL does not compile, so there is no page to read; the CQL view lists the same problems. */}
-          {broken && view === "define" && !dep && broken !== dismissedCompile && (
+          {broken && view === "define" && broken !== dismissedCompile && (
             <ErrorBanner message="The CQL does not compile."
               detail={broken.result.diagnostics.join("\n")} collapsible onDismiss={() => setDismissedCompile(broken)} />
           )}
@@ -1095,7 +1107,7 @@ export function MeasureWorkspace({ chrome, deepLink }: {
           {/* body */}
           <div className="mw-body" data-nav={panes.nav} data-wb={panes.workbench}>
             <NavPane
-              dep={dep} definition={definition} source={source}
+              definition={definition} source={source}
               selected={selected} onSelectDefine={selectFromNav} onAnchor={landOnAnchor}
               specModel={specModel} visibleSpec={visibleSpec} specDoc={specDoc} retrieves={retrieves}
               overviewSections={overviewSections} appendixSections={appendixSections}
@@ -1108,25 +1120,15 @@ export function MeasureWorkspace({ chrome, deepLink }: {
             />
 
             <main className="mw-doc">
-              <div id="mw-view-panel" role="tabpanel" aria-labelledby={`mw-view-tab-${dep ? "cql" : view}`}
-                className={"mw-doc-inner" + (!dep && view === "define" ? " read" : "")}>
-                {dep ? (
-                  <>
-                    <div className="mw-dep-ribbon"><span className="ro">read-only dependency</span>
-                      <span>Viewing <b>{dep.name}</b>, included by {definition.title ?? definition.name}.</span></div>
-                    <div className="mw-embed">
-                      <div className="mw-embed-bar"><span className="fn">{dep.name}.cql</span><span className="st">included library</span></div>
-                      {dep.source
-                        ? <CqlCode className="mw-spec-logic mw-embed-src" source={dep.source} />
-                        : <div className="mw-empty">Source for <b>{dep.name}</b> isn’t in the registry yet.</div>}
-                    </div>
-                  </>
-                ) : view === "define" ? (
+              <div id="mw-view-panel" role="tabpanel" aria-labelledby={`mw-view-tab-${view}`}
+                className={"mw-doc-inner" + (view === "define" ? " read" : view === "cql" ? " code" : "")}>
+                {view === "define" ? (
                   sourceLoading ? (
                     <div className="mw-empty"><span className="mw-spin" /> Loading source…</div>
                   ) : sourceError ? (
                     <div className="mw-empty"><span className="err">{sourceError}</span></div>
                   ) : elmInfo && visibleSpec && specDoc ? (
+                    <CqlFoldContext.Provider value={cqlFold.state}>
                     <MeasureNarrative definition={definition} metrics={dispMetrics} live={computed}
                       readCounts={computed ? readCounts : null}
                       funnel={dispFunnel}
@@ -1140,26 +1142,13 @@ export function MeasureWorkspace({ chrome, deepLink }: {
                       /* SPEC-REF-LENS — the same scope the inspector pane resolves, so a define popped from
                          a sentence and the same define pinned in the pane profile one evaluation. */
                       profileScope={profileScope} />
+                    </CqlFoldContext.Provider>
                   ) : <div className="mw-empty">{compiling ? <><span className="mw-spin" /> Compiling…</> : broken ? "The CQL does not compile." : "Waiting for source…"}</div>
                 ) : view === "cql" ? (
-                  /* APP-LOGIC-VIEW — the whole library's CQL, read-only, with its compile problems. */
+                  /* APP-LOGIC-VIEW — the measure and every library it includes, on the Specification's surface. */
                   sourceLoading ? <div className="mw-empty"><span className="mw-spin" /> Loading source…</div>
                   : sourceError ? <div className="mw-empty"><span className="err">{sourceError}</span></div>
-                  : (
-                    <div className="mw-embed">
-                      <div className="mw-embed-bar">
-                        <span className="fn">{definition.name}-{definition.version}.cql</span>
-                        <span className="at" title={definition.location}>{definition.location.replace(/^(store|folder):/, "")}</span>
-                        <span className="st">{compiling ? "Compiling…" : latest?.result.ok ? "Compiles" : latest ? `${latest.result.diagnostics.length} problem${latest.result.diagnostics.length === 1 ? "" : "s"}` : ""}</span>
-                      </div>
-                      <CqlCode className="mw-spec-logic mw-embed-src" source={source} />
-                      {latest && !latest.result.ok && latest.result.diagnostics.length > 0 && (
-                        <ul className="mw-cql-diags" aria-label="Problems">
-                          {latest.result.diagnostics.map((d, i) => <li key={i}>{d}</li>)}
-                        </ul>
-                      )}
-                    </div>
-                  )
+                  : <CodeView libraries={codeLibs} selected={selected?.kind === "define" ? selected.name : null} jump={codeJump} />
                 ) : null}
               </div>
             </main>
