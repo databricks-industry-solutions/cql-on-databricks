@@ -3,7 +3,7 @@ library Collapse version '1.0.0'
 // `collapse` (LANG-INTERVAL). HL7 CQL 1.5.3 Reference, Interval Operators, Collapse: merges the intervals of a list
 // that overlap or meet into one, in order of their starts; null elements are dropped. A null bound of a closed
 // interval is the point type's minimum or maximum value, which the Java CQF reference returns in its place. The
-// compiler returns the null bound (compiler/docs/known-limitations.md).
+// compiler returns the null bound.
 
 define "CollapseOverlapping": collapse { Interval[1, 5], Interval[3, 8], Interval[10, 12] }          // {[1, 8], [10, 12]}
 define "CollapseMeeting": collapse { Interval[@2026-01-01, @2026-01-10], Interval[@2026-01-11, @2026-01-20] }
@@ -18,7 +18,7 @@ define "CollapseContained": collapse { Interval[1, 10], Interval[2, 3] }        
 
 // `per` (LANG-INTERVAL): the next start and the last merged end are cut to the `per` unit, and they join when the
 // start is on or before the end plus the quantity. A merged interval keeps its own bounds. Only a DateTime list
-// `per 1 <unit>` and a Date list `per 1 day` lower; every other `per` is refused (compiler/docs/known-limitations.md).
+// `per 1 <unit>` and a Date list `per 1 day` lower; every other `per` is refused.
 define "CollapsePerYearDateTime":
   collapse { Interval[@2024-03-01T08:00, @2024-06-01T08:00], Interval[@2025-11-01T08:00, @2025-12-01T08:00],
     Interval[@2027-01-01T08:00, @2027-02-01T08:00] } per 1 year                    // first two join, the third does not

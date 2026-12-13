@@ -117,6 +117,5 @@ Commit messages:
 | Requirements that span features, and where each registry is | `docs/requirements.md` |
 | A feature's requirements | `<feature>/docs/requirements.md` |
 | Decision records | `docs/decisions/` |
-| Known compiler gaps | `compiler/docs/known-limitations.md` |
 | Deploying | `docs/deploy.md` |
 | Writing a measure's narrative tags | `agent/skills/clinical-explain/SKILL.md` |

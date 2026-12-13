@@ -148,7 +148,7 @@ elements and a tuple's elements. The offset is the session time zone's offset at
 date-time keeps no offset, as the reference renders it. The client's `exec()` frames and the conformance harness
 read through it. `DateTimeOffsetReturned` checks it.
 
-A date-time inside a Choice value reads with no offset ([known-limitations.md](known-limitations.md)).
+A date-time inside a Choice value reads with no offset.
 
 ## 4. Quantities and units — `LANG-QUANTITY`
 

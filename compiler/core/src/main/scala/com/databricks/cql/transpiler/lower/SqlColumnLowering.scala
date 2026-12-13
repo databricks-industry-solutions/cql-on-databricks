@@ -1290,7 +1290,7 @@ object SqlColumnLowering {
       // last merged end are cut to that unit's precision, and they join when the start is on or before the end plus
       // the quantity. A merged interval keeps its own bounds. Only the cases where this rule and the CQF reference
       // agree lower: a DateTime list `per 1` year, month, day, hour, minute or second, and a Date list `per 1 day`.
-      // Every other `per` is refused (compiler/docs/known-limitations.md).
+      // Every other `per` is refused.
       // Native only, so it also lowers inside a higher-order function's lambda.
       case c @ Collapse(src, per, _) =>
         val pt = elementOfList(c) match { case IntervalType(p) => p; case _ => AnyType }
@@ -1317,7 +1317,7 @@ object SqlColumnLowering {
             throw UnsupportedNode("Collapse", s"a `per` of $perText over intervals of ${other.show} points is not " +
               "modeled: only a DateTime list per 1 year, month, day, hour, minute or second, or a Date list per 1 day")
         }
-        // A null bound stays null in the result (compiler/docs/known-limitations.md, null interval bound): the Java CQF
+        // A null bound stays null in the result: the Java CQF
         // reference returns the point type's minimum or maximum value in its place.
         val ivType = sparkType(IntervalType(pt))
         val (l, r, acc, x) = (Col("__cl"), Col("__cr"), Col("__ca"), Col("__cx"))
@@ -1342,7 +1342,7 @@ object SqlColumnLowering {
           Call("filter", Seq(Cast(go(src), s"array<$ivType>"), Lambda(Seq("__cx"), x.isNotNull))), byStart))
         Call("aggregate", Seq(sorted, Cast(Call("array", Nil), s"array<$ivType>"), step))
       // CQL Reference, Interval Operators, Start and End: the bound itself. A closed null bound is null here, where the
-      // spec gives the point type's minimum or maximum value (compiler/docs/known-limitations.md, null interval bound).
+      // spec gives the point type's minimum or maximum value.
       // A comparison with `start of` or `end of` still reads a null bound as unbounded ([[pointBnd]]).
       case Start(o)  => lo(o)
       case End(o)    => hi(o)
@@ -1368,8 +1368,8 @@ object SqlColumnLowering {
       // there. Each count grows with its second operand and shrinks with its first, so the low end is at (last first,
       // first second) and the high end at (first first, last second): `months between @1980 and @2024-06-01` is 522
       // to 533. This is what the reference computes. A value is an ISO string whose length is its
-      // precision, read with any offset stripped; the cast to TIMESTAMP reads it in the session time zone
-      // (compiler/docs/known-limitations.md). Native only, so it also lowers inside a higher-order function's lambda.
+      // precision, read with any offset stripped; the cast to TIMESTAMP reads it in the session time zone.
+      // Native only, so it also lowers inside a higher-order function's lambda.
       case UncertainEnd(n, high) =>
         // Duration: the whole periods of the unit from `a` to `b`. Difference: the unit boundaries crossed, the whole
         // periods between the two truncated to the unit (Jan 31 to Feb 1 is 1 month). Age: completed years.
