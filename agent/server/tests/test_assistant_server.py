@@ -177,7 +177,7 @@ class TestSkillSurface:
         catalog = asyncio.run(server.call_tool("list_skills")).structured_content["result"]
         assert {entry["name"] for entry in catalog} == {"clinical-explain", "cql-authoring", "experiment",
                                                         "explain-cql", "import-quality-measures",
-                                                        "population-question"}
+                                                        "measure-job", "population-question"}
         for entry in catalog:
             assert entry["description"], f"{entry['name']} gives an agent nothing to choose on"
 

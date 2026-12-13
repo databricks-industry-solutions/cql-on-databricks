@@ -82,6 +82,7 @@ folder:
 | `explain-cql` | Explaining a define to a clinician from its CQL |
 | `cql-authoring` | Writing and editing CQL a measure author would accept (`APP-AUTHORING-SKILL`) |
 | `import-quality-measures` | Importing a user's measures and value-set codes into Unity Catalog with `import_measures` (`CONTENT-IMPORT-SKILL`) |
+| `measure-job` | Running a measure as a Lakeflow Job, one SQL task per define, and when `materialize()` or a Spark Declarative Pipeline fits better (`AGENT-MEASURE-JOB-SKILL`) |
 
 ## Identity
 

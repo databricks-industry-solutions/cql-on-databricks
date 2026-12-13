@@ -28,10 +28,36 @@ class TestRegistry:
         for skill in skills.list_skills():
             assert len(skill.description) > 80, f"{skill.name}'s description is too thin to choose on"
 
-    def test_the_published_skills_are_the_explain_contract_the_research_workflows_and_the_import(self):
+    def test_the_published_skills_are_the_explain_contract_the_research_workflows_the_import_and_the_job(self):
         assert [s.name for s in skills.list_skills()] == [
             "clinical-explain", "cql-authoring", "experiment", "explain-cql", "import-quality-measures",
-            "population-question"]
+            "measure-job", "population-question"]
+
+    def test_the_measure_job_skill_names_only_api_that_exists(self):
+        """AGENT-MEASURE-JOB-SKILL — the skill's code calls the client and SDK by name, so a rename there breaks
+        the skill silently. Each name it uses must still exist."""
+        from databricks.sdk.service import jobs
+
+        from cql_databricks.compiler.cql import CqlQuery
+        from cql_databricks.compiler.providers import DatasetRecipe, PipelinePlan
+
+        body = skills.get_skill("measure-job")
+        for call in ("compile_pipeline()", "with_measurement_period(", "plan.datasets", "r.name", "r.reads",
+                     "r.query", "jobs.SqlTask(", "jobs.SqlTaskFile(", "jobs.Source.WORKSPACE",
+                     "jobs.TaskDependency(", "w.jobs.create("):
+            assert call in body, call
+        assert hasattr(CqlQuery, "compile_pipeline") and hasattr(CqlQuery, "with_measurement_period")
+        assert "datasets" in PipelinePlan.__dataclass_fields__
+        assert {"name", "reads", "query"} <= set(DatasetRecipe.__dataclass_fields__)
+        assert jobs.Source.WORKSPACE and jobs.SqlTask and jobs.SqlTaskFile and jobs.TaskDependency
+
+    def test_the_measure_job_skill_recommends_the_job_and_names_the_other_paths(self):
+        """AGENT-MEASURE-JOB-SKILL — the Job is the recommended path; materialize() and SDP are named, each with
+        what it does differently."""
+        body = skills.get_skill("measure-job")
+        assert "recommended path" in body
+        assert "materialize()" in body and "Spark Declarative Pipeline" in body
+        assert "show the user" in body.lower()
 
     def test_the_import_skill_carries_no_deployment_placeholder(self):
         """CONTENT-IMPORT-SKILL — served verbatim over MCP, so it finds the deployment's values itself."""
