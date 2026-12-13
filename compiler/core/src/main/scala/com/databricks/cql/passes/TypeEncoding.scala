@@ -234,6 +234,9 @@ object TypeEncoding {
           // An interval's `low`/`high` are its point type (CQL spec, Interval Operators: the bounds),
           // so `(x as Interval<Quantity>).low` is a Quantity and date arithmetic on it lowers as such.
           case IntervalType(p) if path == "low" || path == "high" => p
+          // A System.Quantity's `value` is a Decimal and its `unit` a String (CQL Reference, Types, Quantity).
+          case _: QuantityType if path == "value"         => DecimalType
+          case _: QuantityType if path == "unit"          => StringType
           // The FHIRHelpers `.value` primitive unwrap preserves a temporal source's type (so
           // `Patient.birthDate.value` stays a Date through the unwrap).
           case t if path == "value" && isTemporal(t)      => t
