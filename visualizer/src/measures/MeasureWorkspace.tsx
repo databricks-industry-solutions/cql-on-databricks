@@ -25,7 +25,7 @@ import { parseElmDefines, type ElmLibraryInfo } from "../authoring/elmDefines.ts
 import type { EnvironmentRecord, RunResult, RunStage, TranslateResult, WarehouseRecord } from "../wire.ts";
 import { MeasureNarrative } from "./MeasureNarrative.tsx";
 import { TopBar, type TopBarChrome } from "./TopBar.tsx";
-import { Navigator } from "./Navigator.tsx";
+import { OpenControl } from "./OpenPalette.tsx";
 import { stageLabel, stageProgress } from "./Inspector.tsx";
 import { Workbench, type ProfileScope } from "./Workbench.tsx";
 import { ComputeMenu, type ExecStatus } from "./ComputeMenu.tsx";
@@ -981,8 +981,8 @@ export function MeasureWorkspace({ chrome, deepLink }: {
     <div className="mw" data-mw-theme={themeAttr(chrome.theme)}>
       <div className="mw-app">
 
-        {/* VISUALIZER-TOP-BAR — ONE bar, three zones. The breadcrumb's tail is the artifact selector (which
-            is also the File surface, Navigator); the CENTRE carries the execution context passed below;
+        {/* VISUALIZER-TOP-BAR — ONE bar, three zones. The left zone is the title that opens the Open palette
+            (APP-OPEN-PALETTE); the CENTRE carries the execution context passed below;
             the right end holds the app's own toggles, which this screen does not supply.
 
             APP-ONE-SURFACE — the centre holds no view bar at all.
@@ -1002,17 +1002,13 @@ export function MeasureWorkspace({ chrome, deepLink }: {
               <Sparkle size={16} aria-hidden="true" />
             </button>
           </>)}
-          crumb={definition && (<>
-            <Navigator definition={definition} definitions={definitions}
-              onOpenDefinition={(id) => openArtifact(id, { view: "define" })}
+          crumb={
+            /* APP-OPEN-PALETTE — on every screen, with or without a library open, so no state is a dead end.
+               DOC-OPEN-SAVE — opening a library at a location sets the location. */
+            <OpenControl definition={definition ?? null} definitions={definitions} at={openAt} environment={environment}
               dep={dep} onBack={() => { setDep(null); setView("define"); }}
-              /* DOC-OPEN-SAVE — a location lists its libraries; opening one from a folder sets the location. */
-              at={openAt}
-              onOpenAt={(at, id) => {
-                if (id) openArtifact(id, { view: "define" }, at);
-                else setParams({ at, open: null, crit: null });
-              }} />
-          </>)}
+              onOpen={(at, id) => openArtifact(id, { view: "define" }, at)} />
+          }
           context={definition && <>
             {/* APP-PANE-TABS / APP-LOGIC-VIEW — the two views of this measure, Specification and Code, as one
                 segmented control first in the bar's centre. In the bar it takes no height from the canvas and

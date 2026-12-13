@@ -11,6 +11,8 @@ figures in the document come from the results.
   FHIR `Measure` resource: only the author's words ([narrative-tags.md](docs/narrative-tags.md)).
 - Read-only. It opens a library from an environment's knowledge or a workspace folder, as you, and edits
   nothing. CQL is written elsewhere, such as in Genie Code or a notebook (`APP-READ-ONLY`).
+- Open. The title in the top bar, or ⌘K on macOS and Ctrl+K elsewhere, opens the Open palette: search the
+  environment's knowledge, a store or a workspace folder, then open a library (`APP-OPEN-PALETTE`).
 - Links. The URL opens what it names: `env`, the environment (else the default); `at`, a location; `open`,
   a library as `Name@version`, or `Name` for its newest version; and `crit`, a define. For example
   `/measures/define?env=uat&open=DiabetesHighOrMissingA1c&crit=Numerator`. Whoever opens a link runs it as

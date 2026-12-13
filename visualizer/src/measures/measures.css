@@ -329,42 +329,67 @@
   font-family: var(--f-mono); color: var(--tink); background: var(--panel-2); border: 1px solid var(--tline); }
 .mw-published-picker p { font-size: 12px; line-height: 1.5; }
 .mw-published-picker [role="alert"] { color: var(--tcrit); }
-/* No `.mw-pop-sep` and no `.kbd` shortcut slot: no popover has a divided body or prints a key cap. An unused rule in a 2000-line stylesheet is read as a pattern by the next person to open it, so these are not kept. */
+/* No `.mw-pop-sep`: no popover has a divided body. An unused rule in a 2000-line stylesheet is read as a pattern by the next person to open it, so it is not kept. */
 
 /* ── shared popover language (APP-DESIGN-SYSTEM) ─────────────────────────────────────────────
-   ONE row-list style for the artifact selector (.mw-navpop): a titled
-   head + a list of rows (glyph chip · name/description · trailing tag). Monochrome by default; the accent
-   is reserved for the active row.
-   There is no `.mw-filepop` File menu or `.mw-acctpop` account menu (VISUALIZER-TOP-BAR): the File items live in the Open menu's action row below and in the Validate lens, and the three app toggles are buttons in the bar itself. There is no module switcher popover (VISUALIZER-ONE-MODULE). */
-.mw-navpop { padding: 0; overflow: hidden; }
-.mw-navpop { width: 780px; }
-/* Two-column layout: included libraries (narrow context) | catalog browser (wide, scrollable). */
-.mw-navpop-cols { display: grid; grid-template-columns: 270px 1fr; }
-.mw-navpop-left { padding: 6px; border-right: 1px solid var(--tline-2); overflow: hidden; }
-.mw-navpop-left .mw-pop-row { overflow: hidden; }
-.mw-navpop-left .mw-pop-row .tx { overflow: hidden; }
-.mw-navpop-left .mw-pop-row .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mw-navpop-right { padding: 6px; display: flex; flex-direction: column; min-width: 0; }
-.mw-navpop-scroll { flex: 1; overflow-y: auto; max-height: 320px; }
-/* Filter chips in the catalog column (APP-NAV-FILTER). */
-/* RUN-ADDRESS-LOCATION, DOC-OPEN-SAVE — where the catalog reads from. A row in the popover's own register:
-   a mono key and the location's name, the caret that says it opens a list. */
-.mw .mw-navpop-loc { display: flex; align-items: center; gap: 8px; margin: 0 6px 6px; padding: 5px 8px;
-  border: 1px solid var(--tline); border-radius: 8px; background: none; color: var(--tink-2); font-size: 12px;
-  text-align: left; }
-.mw .mw-navpop-loc:hover { background: var(--tline-2); color: var(--tink); }
-.mw-navpop-loc .k { font-family: var(--f-mono); font-size: 10px; text-transform: uppercase; letter-spacing: .08em;
-  color: var(--tink-3); }
-.mw-navpop-loc .v { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: var(--tink); font-weight: 500; }
-.mw-navpop-path { padding: 2px 8px 6px; font-family: var(--f-mono); font-size: 10.5px; color: var(--tink-3);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
-.mw-rot-right { transform: rotate(-90deg); }
-.mw-navpop-chips { display: flex; gap: 5px; padding: 2px 6px 6px; }
-.mw-navpop-chip { font-size: 11px; font-weight: 500; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--tline); color: var(--tink-2); background: transparent; transition: background .12s, border-color .12s, color .12s; }
-.mw-navpop-chip:hover { background: var(--panel-2); color: var(--tink); }
-.mw-navpop-chip.on { background: var(--tacc-w); border-color: color-mix(in srgb, var(--tacc) 40%, transparent); color: var(--tacc-i); }
-.mw-navpop-chip-sep { width: 1px; height: 16px; background: var(--tline); flex: none; align-self: center; }
+   ONE row-list style for every menu and the Open palette: a titled head + a list of rows (glyph chip ·
+   name/description · trailing tag). Monochrome by default; the accent is reserved for the active row.
+   There is no `.mw-filepop` File menu or `.mw-acctpop` account menu (VISUALIZER-TOP-BAR), and no module switcher
+   popover (VISUALIZER-ONE-MODULE). */
+
+/* APP-OPEN-PALETTE — the Open palette: a centred dialog over a scrim, search first. Fixed, so it centres on the
+   viewport from inside the bar's left zone. */
+.mw-palette-scrim { position: fixed; inset: 0; z-index: 80; background: color-mix(in oklch, var(--navy-900) 28%, transparent);
+  display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; }
+.mw-palette { width: min(680px, calc(100vw - 32px)); max-height: 72vh; display: flex; flex-direction: column;
+  background: var(--panel); border: 1px solid var(--tline); border-radius: 12px; box-shadow: var(--pshadow); overflow: hidden;
+  font-family: var(--f-ui); color: var(--tink); }
+.mw-palette-search { display: flex; align-items: center; gap: 10px; padding: 0 12px 0 16px; height: 50px;
+  border-bottom: 1px solid var(--tline); color: var(--tink-3); flex: none; }
+.mw-palette-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font-size: 15px; color: var(--tink); }
+/* The field is the palette's whole subject and always has focus, so the global focus ring would only box it in. */
+.mw .mw-palette-search input:focus-visible { outline: none; }
+.mw .mw-palette-source { display: inline-flex; align-items: center; gap: 6px; height: 28px; max-width: 240px; padding: 0 9px;
+  border: 1px solid var(--tline); border-radius: 8px; font-size: 12px; color: var(--tink-2); white-space: nowrap; }
+.mw .mw-palette-source:hover, .mw .mw-palette-source[aria-expanded="true"] { background: var(--panel-2); color: var(--tink); }
+.mw-palette-source .v { overflow: hidden; text-overflow: ellipsis; }
+.mw-palette-sources { padding: 6px; border-bottom: 1px solid var(--tline); max-height: 260px; overflow-y: auto; flex: none; }
+.mw-palette-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 8px 16px 0; font-size: 12px; color: var(--tink-3); }
+.mw-palette-crumbs > span { display: inline-flex; align-items: center; gap: 2px; }
+.mw-palette-crumbs b { color: var(--tink); font-weight: 600; }
+.mw-palette-crumbs b:first-child:not([aria-current]) { color: var(--tink-3); font-weight: 400; }
+.mw .mw-palette-crumbs button { color: var(--tink-2); padding: 1px 3px; border-radius: 4px; }
+.mw .mw-palette-crumbs button:hover { background: var(--panel-2); color: var(--tink); }
+.mw-palette-chips { display: flex; gap: 6px; padding: 8px 16px; border-bottom: 1px solid var(--tline-2); flex: none; }
+.mw .mw-palette-chip { font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--tline); color: var(--tink-2); }
+.mw .mw-palette-chip:hover { background: var(--panel-2); color: var(--tink); }
+.mw .mw-palette-chip.on { background: var(--tacc-w); border-color: transparent; color: var(--tacc-i); }
+.mw-palette-chip .n { font-family: var(--f-mono); font-size: 10.5px; opacity: .75; margin-left: 5px; }
+.mw-palette-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 8px 8px; }
+.mw-palette-list .mw-pop-lbl { padding: 10px 8px 4px; }
+.mw-palette-row { cursor: pointer; padding: 7px 9px; }
+.mw-palette-row.cursor { box-shadow: inset 0 0 0 1.5px var(--tinfo); }
+.mw-palette-row.nested { padding-left: 30px; }
+.mw-palette-row .tx { flex: 1; }
+.mw-palette-row .tx .nm { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mw-palette-row .tx .nm .mono { font-family: var(--f-mono); font-size: 12.5px; }
+.mw-palette-row .tx .desc { white-space: nowrap; }
+.mw-palette-row mark { background: color-mix(in oklch, var(--tacc) 18%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+.mw-palette-row .meta { flex: none; font-family: var(--f-mono); font-size: 11px; color: var(--tink-3); }
+.mw-palette-row .tag { margin-left: 0; }
+.mw .mw-palette-row .tag.more { text-transform: none; letter-spacing: 0; cursor: pointer; }
+.mw .mw-palette-row .tag.more:hover { color: var(--tink); border-color: var(--tline); }
+.mw-palette-row .go { color: var(--tink-3); flex: none; }
+.mw-palette-list .mw-pop-foot { padding: 12px 8px; }
+.mw-pop-foot.err { color: var(--tfail); font-family: var(--f-mono); }
+.mw-palette-foot { display: flex; gap: 14px; align-items: center; padding: 8px 16px; border-top: 1px solid var(--tline);
+  font-size: 11.5px; color: var(--tink-3); background: var(--panel-2); flex: none; }
+.mw-palette-foot .sp { margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.mw kbd { font-family: var(--f-mono); font-size: 10.5px; border: 1px solid var(--tline); border-bottom-width: 2px;
+  border-radius: 5px; padding: 0 5px; color: var(--tink-2); background: var(--panel); }
+/* The left zone's trigger when nothing is open. */
+.mw-open-btn { gap: 8px; color: var(--tink-2); }
+.mw-open-btn .nm { font-size: 13px; font-weight: 600; color: var(--tink); }
 
 
 .mw-pop-head { padding: 12px 14px; border-bottom: 1px solid var(--tline-2); }

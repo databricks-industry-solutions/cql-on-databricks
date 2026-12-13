@@ -1,9 +1,9 @@
-// APP-HOME, APP-BROWSE — the Definitions catalog shape.
+// APP-HOME, APP-OPEN-PALETTE — the Definitions catalog shape.
 //
 // UC-backed (KNOWLEDGE-LAKE-DIRECT): the SPA fetches definitions from /api/libraries/discover (which
 // queries UC Knowledge Source tables directly) and maps them to this shape.
 
-/** A card category / pill-filter bucket (APP-BROWSE). */
+/** A library's kind, which the Open palette groups and filters by (APP-OPEN-PALETTE). */
 export type Category = "measure" | "lib";
 /** Publication state of a definition. */
 export type Status = "pub" | "draft" | "lic";
@@ -17,7 +17,7 @@ export interface Definition {
   location: string;
   /** Human-readable title (e.g. "Example Measure"); absent for shared libraries. */
   title?: string;
-  /** Source line, e.g. "eCQM · v1.0.0" or "Shared library · v4.0.1". */
+  /** Source line, e.g. "Measure · v1.0.0 · QI-Core" or "Shared library · v4.0.1". */
   src: string;
   cat: Category;
   status: Status;
@@ -29,8 +29,6 @@ export interface Definition {
   mine: boolean;
   meta: string;
   desc: string;
-  /** Four-digit measurement/publication year, when known (e.g. "2026"). */
-  year?: string;
   /** The CQL source, when the definition is registry-backed (REG-*). */
   source?: string;
 }

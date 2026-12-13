@@ -6,7 +6,7 @@
 // the open library is still compiling or does not compile at all.
 
 import type { Definition } from "../catalog.ts";
-import { locationLabel } from "./Navigator.tsx";
+import { locationLabel } from "./OpenPalette.tsx";
 
 /** The open scope, as the left pane lists it. */
 export interface NavScope {

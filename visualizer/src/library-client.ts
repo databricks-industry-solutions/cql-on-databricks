@@ -50,8 +50,7 @@ export function toDefinition(r: LibraryRecordDto): Definition {
   const status: Status = r.status === "published" ? "pub" : "draft";
   const qualitative =
     r.kind === "library" ? "reusable" : r.status === "published" ? "Ready to run" : "Not calculated";
-  const year = r.updated ? new Date(r.updated).getFullYear().toString() : undefined;
-  const base = `${r.kind === "library" ? "Shared library" : "eCQM"} · v${r.id.version}`;
+  const base = `${r.kind === "library" ? "Shared library" : "Measure"} · v${r.id.version}`;
   return {
     id: `${r.id.name}@${r.id.version}`,
     name: r.id.name,
@@ -66,7 +65,6 @@ export function toDefinition(r: LibraryRecordDto): Definition {
     mine: r.metadata.author === "you",
     meta: `Updated ${shortDate(r.updated)}${r.metadata.author ? ` · ${r.metadata.author}` : ""}`,
     desc: r.metadata.description,
-    year,
     // source omitted — lazy-loaded by fetchLibrarySource (PERF-DISCOVER-LIGHTWEIGHT).
   };
 }

@@ -12,6 +12,8 @@ export {
   // APP-LOGIC-VIEW — the CQL view's toggle.
   CodeXml as ShowCql,
   FolderOpen,
+  // APP-OPEN-PALETTE — a workspace folder in the Open palette.
+  Folder,
   X,
   ChevronDown,
   ChevronLeft,
