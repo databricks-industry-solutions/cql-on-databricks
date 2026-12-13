@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { askGenie, fetchGenieStatus, turnConversation, type GenieStatus, type GenieTurnStart }
   from "../genie-client.ts";
-import { Sparkle, X } from "@cql-databricks/ui-kit/icons.tsx";
+import { Genie, X } from "@cql-databricks/ui-kit/icons.tsx";
 import { contextLabel, withContext, type GenieContext } from "./genieContext.ts";
 import { GenieView } from "./GenieView.tsx";
 
@@ -142,7 +142,7 @@ export function GeniePanel({ open, onClose, context, theme }: GeniePanelProps) {
         )}
         {enabled && turns.length === 0 && (
           <div className="mw-genie-empty">
-            <Sparkle size={18} aria-hidden="true" />
+            <Genie size={18} aria-hidden="true" />
             <p>Ask Genie One about this measure and its data.</p>
             <p className="sub">
               It runs as you, and sees what is open here. It uses the CQL tools when they are connected to Genie One.

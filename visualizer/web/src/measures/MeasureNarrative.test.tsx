@@ -193,22 +193,6 @@ describe("MeasureNarrative — Expand and Collapse all CQL (SPEC-CQL-FOLD-ALL)",
     refold({ fold: "expanded", epoch: 3 });
     expect(denom.querySelector(".mw-cqlblock")!.classList.contains("open")).toBe(true);
   });
-
-  it("puts the workspace's fold button in the document's header, before the title", () => {
-    const lib = measure();
-    const model = buildSpecModel({ root: lib, includes: [] });
-    const doc = buildDoc(model, new Map([["Doc", lib.elm]]));
-    const { container } = render(
-      <MeasureNarrative definition={DEFINITION} metrics={null} funnel={null} live={false}
-        selected={null} onSelect={() => {}} onNavigate={() => {}} onRunCell={() => {}}
-        spec={sortSpecModel(model, "declared")} elmInfo={lib.info} doc={doc}
-        namedTerminology={{ valueSets: new Set(), codes: new Set() }}
-        headTools={<button aria-label="Expand all CQL" />} />);
-    const tools = container.querySelector(".mw-spec > .mw-spec-tools")!;
-    expect(tools).not.toBeNull();
-    expect(tools.querySelector("[aria-label='Expand all CQL']")).not.toBeNull();
-    expect(tools.nextElementSibling?.classList.contains("mw-spec-eyebrow")).toBe(true);
-  });
 });
 
 // ── SPEC-NARRATIVE-TAGS — the author's own tags ──────────────────────────────────────────────────
@@ -724,7 +708,7 @@ describe("MeasureNarrative — the reference lens is the inspector (SPEC-REF-LEN
   });
 
   it("offers no Ask verb at all — the corner is a pair", () => {
-    // No `Sparkle` verb opens the Genie panel scoped to this reference. Asserted as an absence because the reasoning is about the CORNER rather than about the panel:
+    // No `Genie` verb opens the Genie panel scoped to this reference. Asserted as an absence because the reasoning is about the CORNER rather than about the panel:
     // three icons in a 22px header row are a toolbar, and a lens whose chrome has to be read is the
     // "popover that feels like a page" `SPEC-REF-LENS` rejects.
     const { lens } = openDefineLens();

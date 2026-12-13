@@ -99,11 +99,12 @@ Dark uses navy grounds, lighter navy surfaces, and its own semantic hues tuned f
 ## Icons
 
 Icons come from `lucide-react`, re-exported under semantic names in `ui/kit/src/icons.tsx`. Don't use
-Unicode glyphs or ad-hoc SVG. Add a new icon there.
+Unicode glyphs or ad-hoc SVG. Add a new icon there. The one exception is a product's own mark that lucide does
+not have, such as `Genie`: it is copied from the Databricks design system into `icons.tsx`, with its source.
 
 - Sizes: 14px inline with text, 15–16px standalone, 18–22px feature glyph.
 - Dismiss: `X`. Disclosure: `ChevronDown`, rotated when open. Confirmation: `Check`.
-- `Sparkle` marks what you can talk to (the Genie panel).
+- `Genie`, Genie One's own mark from the Databricks design system, marks what opens or asks Genie (the Genie panel).
 
 Icon-only buttons get a `--tline` hairline and a 9px radius at rest, and `--tline-2` on hover. The only
 fill is the icon itself, in the accent when active.

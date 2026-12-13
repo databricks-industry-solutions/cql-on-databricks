@@ -100,14 +100,21 @@
 /* The one bar, THREE ZONES with one question each: what you are reading (the breadcrumb of
    menus, module ▸ artifact) · how it is computed (Explain · Data Source · the compute pill) · the app's
    own toggles. Execution is in the CENTRE, not the right zone: it is the reader's second subject after the measure itself (APP-ONE-SURFACE), and on the right it shared an edge with the controls touched once a session.
-   The `1fr auto 1fr` track list is what keeps the centre centred ON THE BAR rather than between whatever
-   its neighbours happen to be, so opening a measure with a long title does not slide the compute pill.
-   52px, the toolbar's height, with no strip above it. */
-.mw-bar { flex: none; height: 52px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+   52px, the toolbar's height, with no strip above it.
+
+   VISUALIZER-TOP-BAR — THE ZONES NEVER OVERLAP, AT ANY WIDTH. The side zones split the space left by the centre
+   equally (`flex: 1 1 0`), which keeps the centre centred ON THE BAR while both sides fit, so a long title does not
+   slide the compute pill. Neither side shrinks below its own content: when one side needs more than its half, the
+   centre moves over instead of drawn over. A `1fr auto 1fr` grid did not hold that: at half a laptop screen each
+   side's track was narrower than its buttons, which then painted over the centre. The crumb is the one thing that
+   gives way, by its ellipsis (`contain: inline-size` below). Narrower still, the bar's two compact steps take
+   words off controls that keep their glyph (`@container mw-bar`, below). */
+.mw-bar { flex: none; height: 52px; display: flex; align-items: center; gap: 12px;
+  container: mw-bar / inline-size;
   padding: 0 12px 0 10px; background: var(--panel); border-bottom: 1px solid var(--tline); }
-.mw-bz-left { justify-self: start; display: flex; align-items: center; gap: 6px; min-width: 0; }
-.mw-bz-center { justify-self: center; display: flex; align-items: center; gap: 12px; }
-.mw-bz-right { justify-self: end; display: flex; align-items: center; gap: 10px; }
+.mw-bz-left { flex: 1 1 0; display: flex; align-items: center; gap: 6px; }
+.mw-bz-center { flex: none; display: flex; align-items: center; gap: 12px; }
+.mw-bz-right { flex: 1 1 0; display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
 
 /* The bar's icon button (VISUALIZER-TOP-BAR). 30px tall and `radius:9px` like the selector pills beside it.
 
@@ -138,6 +145,9 @@
    these the only objects in the bar that changed altitude when pressed. `--texpl-w` is a 3.5% hueless
    ink, so the accent glyph stays the one unmistakable signal. */
 .mw .mw-icon-btn[aria-pressed="true"] { background: var(--texpl-w); color: var(--tacc); }
+/* A disabled icon button keeps its outline and size, so it holds its place (APP-STABLE-LAYOUT): only the glyph fades
+   and the pointer stops answering. A pressed one that is disabled drops the accent, since it can't be pressed. */
+.mw .mw-icon-btn:disabled { color: var(--tfaint); background: none; cursor: default; }
 /* VISUALIZER-TOP-BAR — the bar's right terminus: tour · appearance, toggles of the APP's own state. Still one cluster, still tighter
    than the zone's own 10px — but 6px, not 2px: each button carries a hairline, and three of them at 2px read as one SEGMENTED CONTROL — near-touching outlines
    are exactly how a segment is drawn — which would say the three are mutually exclusive. They are

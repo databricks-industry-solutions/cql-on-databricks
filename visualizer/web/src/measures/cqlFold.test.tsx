@@ -49,7 +49,7 @@ function Harness() {
   return <><CqlFoldButton fold={state.fold} onToggle={toggle} /><output>{`${state.fold}:${state.epoch}`}</output></>;
 }
 
-describe("the header's button (SPEC-CQL-FOLD-ALL)", () => {
+describe("the bar's button (SPEC-CQL-FOLD-ALL)", () => {
   it("starts from the cookie, says what a press does, and saves each press", () => {
     writeCqlFold("expanded");
     render(<Harness />);
@@ -66,5 +66,14 @@ describe("the header's button (SPEC-CQL-FOLD-ALL)", () => {
     expect(screen.getByRole("button", { name: "Expand all CQL" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Expand all CQL" }));
     expect(readCqlFold()).toBe("expanded");
+  });
+
+  it("keeps its place when disabled, says why, and ignores a press", () => {
+    render(<CqlFoldButton fold={null} onToggle={() => { throw new Error("pressed"); }} disabled />);
+    const button = screen.getByRole("button", { name: "Expand all CQL" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("title", "Expand all CQL: in the Specification view");
+    fireEvent.click(button);
+    expect(readCqlFold()).toBeNull();
   });
 });

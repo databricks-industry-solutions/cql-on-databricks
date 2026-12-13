@@ -41,7 +41,7 @@ import { GeniePanel, useGenieShortcut } from "./GeniePanel.tsx";
 import type { GenieContext } from "./genieContext.ts";
 import { buildFlow, buildFlowRequest } from "./specFlow.ts";
 import { useSelectionDerivations } from "./selection-derivations.ts";
-import { Sparkle } from "@cql-databricks/ui-kit/icons.tsx";
+import { Genie } from "@cql-databricks/ui-kit/icons.tsx";
 import { ErrorBanner } from "./ErrorBanner.tsx";
 import type { NavScope } from "./ScopeNav.tsx";
 import {
@@ -1011,7 +1011,7 @@ export function MeasureWorkspace({ chrome }: {
             Execution sits in the middle of the bar; the compute pill is on the right beside controls
             touched once a session. */}
         {/* APP-GENIE-PANEL — `uiTools` holds the panel's door. A toggle, so it shows its state
-            (`aria-pressed`). `Sparkle` is the mark for what you can talk to. Rendered only with a measure
+            (`aria-pressed`). `Genie`, Genie One's own mark, is the mark for what you can talk to. Rendered only with a measure
             open: the panel's context is the measure. */}
         <TopBar {...chrome}
           uiTools={definition && !showOpenPage && (<>
@@ -1019,7 +1019,7 @@ export function MeasureWorkspace({ chrome }: {
             <button className="mw-icon-btn" aria-pressed={genieOpen}
               aria-label="Genie" title="Ask Genie One about this measure"
               onClick={toggleGenie}>
-              <Sparkle size={16} aria-hidden="true" />
+              <Genie size={16} aria-hidden="true" />
             </button>
           </>)}
           crumb={
@@ -1059,7 +1059,12 @@ export function MeasureWorkspace({ chrome }: {
                 );
               })}
             </div>
-            {/* Show the active Data Source name when the measure belongs to one. */}
+            {/* SPEC-CQL-FOLD-ALL — the view's own options, right after the switch. The same buttons in both views, each
+                disabled where it does nothing, so a switch never resizes the centre and slides the controls beside it
+                (APP-STABLE-LAYOUT). A view that gains an option adds it here, enabled in that view only. */}
+            <div className="mw-view-tools" role="group" aria-label="View options">
+              <CqlFoldButton fold={cqlFold.state.fold} onToggle={cqlFold.toggle} disabled={view !== "define"} />
+            </div>
             {/* APP-EXEC-PARAMS — the execution parameters, dialled in the bar. They scope every count,
                 rate and funnel on the page, and a value a reader changes while reading is right here. */}
             <ExecParamBar params={execParams} />
@@ -1145,9 +1150,7 @@ export function MeasureWorkspace({ chrome }: {
                       parameters={citableParams(execParams)}
                       /* SPEC-REF-LENS — the same scope the inspector pane resolves, so a define popped from
                          a sentence and the same define pinned in the pane profile one evaluation. */
-                      profileScope={profileScope}
-                      /* SPEC-CQL-FOLD-ALL — on the document it acts on, not in the bar. */
-                      headTools={<CqlFoldButton fold={cqlFold.state.fold} onToggle={cqlFold.toggle} />} />
+                      profileScope={profileScope} />
                     </CqlFoldContext.Provider>
                   ) : <div className="mw-empty">{compiling ? <><span className="mw-spin" /> Compiling…</> : broken ? "The CQL does not compile." : "Waiting for source…"}</div>
                 ) : view === "cql" ? (

@@ -33,7 +33,7 @@ import { terminologyAnchor as termAnchor, useSpecLens, type ReadLens, type TermL
   from "./specLens.ts";
 import { Markdown, MarkdownInline } from "../markdown.tsx";
 import { CqlCode, type CqlLinker } from "../authoring/cqlHighlight.tsx";
-import { Play, Copy, Focus, Sparkle, ChevronDown, OpenRef, Pin } from "@cql-databricks/ui-kit/icons.tsx";
+import { Play, Copy, Focus, Genie, ChevronDown, OpenRef, Pin } from "@cql-databricks/ui-kit/icons.tsx";
 import { FunnelView } from "./Funnel.tsx";
 import { cqlBlockOpen, useCqlFold } from "./cqlFold.tsx";
 import { ALL_PATIENTS, isDefineSelected, isRetrieveSelected, periodLabel, selectionToken, type Funnel, type Selection } from "./model.ts";
@@ -56,11 +56,8 @@ import {
 
 type SectionKey = "overview" | "libraries" | "datareq" | "terminology" | "terms" | "howto" | `inc-${string}`;
 
-export function MeasureNarrative({ definition, metrics, readCounts, funnel, live, selected, onSelect, onNavigate, onRunCell, results, spec, elmInfo, overlay, doc, retrieves = [], dataRequirementsError = null, namedTerminology, parameters = {}, profileScope = null, headTools = null }: {
+export function MeasureNarrative({ definition, metrics, readCounts, funnel, live, selected, onSelect, onNavigate, onRunCell, results, spec, elmInfo, overlay, doc, retrieves = [], dataRequirementsError = null, namedTerminology, parameters = {}, profileScope = null }: {
   definition: Definition;
-  /** SPEC-CQL-FOLD-ALL — the document's own controls, at the head's top right. The workspace owns their state
-   *  and passes them in, so the top bar stays the same in both views (`APP-STABLE-LAYOUT`). */
-  headTools?: ReactNode;
   /** SPEC-REF-LENS / APP-DATA-PROFILE — which evaluation a reference lens profiles when a reader opens
    *  one. The lens renders the inspector's own tabs, and a profile is a fact about ONE evaluation, so the
    *  document has to be told which — exactly as the pane is.
@@ -269,7 +266,6 @@ export function MeasureNarrative({ definition, metrics, readCounts, funnel, live
 
   return (
     <article className="mw-spec">
-      {headTools && <div className="mw-spec-tools">{headTools}</div>}
       <div className="mw-spec-eyebrow">
         {isMeasure ? "eCQM measure specification" : "CQL library specification"}
         {!live && <span className="mw-spec-static"> · static</span>}
@@ -868,7 +864,7 @@ function DefineSection({ entry, view, live, metrics, reads, selected, onSelect, 
         onClick={(e) => e.stopPropagation()}>
         <button title="Copy CQL" onClick={copy}><Copy size={15} /></button>
         <button title="Focus" onClick={() => onSelect({ kind: "define", name: entry.name })}><Focus size={15} /></button>
-        <button title="Ask Genie" disabled><Sparkle size={15} /></button>
+        <button title="Ask Genie" disabled><Genie size={15} /></button>
       </div>
       */}
       <div className="mw-define-head">
@@ -2623,7 +2619,7 @@ function SpecCell({ entry, kind, extra, selected, onSelect, onRunCell, defineRes
           <button title="Run this criterion" onClick={stop(() => onRunCell(name))}><Play size={15} /></button>
           <button title="Copy CQL" onClick={stop(copy)}><Copy size={15} /></button>
           <button title="Focus" onClick={stop(() => onSelect({ kind: "define", name }))}><Focus size={15} /></button>
-          <button title="Ask Genie" disabled><Sparkle size={15} /></button>
+          <button title="Ask Genie" disabled><Genie size={15} /></button>
         </div>
         */}
         {children}

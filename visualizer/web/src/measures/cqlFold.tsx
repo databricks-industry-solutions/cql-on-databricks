@@ -2,7 +2,7 @@
 //
 // Two states a reader sets, `expanded` and `collapsed`, and none until they set one: then each block follows
 // `SPEC-CQL-VIEW` (closed under prose, open where a section has none). The state lives in a browser cookie, so it is
-// the reader's own and outlives a reload. A block the reader toggles by hand still toggles. Pressing the header's button
+// the reader's own and outlives a reload. A block the reader toggles by hand still toggles. Pressing the bar's button
 // again sets every block anew.
 
 import { createContext, useCallback, useContext, useState } from "react";
@@ -54,12 +54,16 @@ export function useCqlFoldState() {
   return { state, toggle };
 }
 
-/** SPEC-CQL-FOLD-ALL — the button at the top right of the Specification's header. Pressed while every block is expanded; its label says what a press does. */
-export function CqlFoldButton({ fold, onToggle }: { fold: CqlFold | null; onToggle: () => void }) {
+/** SPEC-CQL-FOLD-ALL — the button in the bar's view options. Pressed while every block is expanded; its label says what
+ *  a press does. In the Code view it stays in its place, disabled, so the bar does not move (`APP-STABLE-LAYOUT`). */
+export function CqlFoldButton({ fold, onToggle, disabled = false }: {
+  fold: CqlFold | null; onToggle: () => void; disabled?: boolean;
+}) {
   const expanded = fold === "expanded";
   const label = expanded ? "Collapse all CQL" : "Expand all CQL";
   return (
-    <button className="mw-icon-btn" aria-pressed={expanded} aria-label={label} title={label} onClick={onToggle}>
+    <button className="mw-icon-btn" aria-pressed={expanded} aria-label={label}
+      title={disabled ? `${label}: in the Specification view` : label} disabled={disabled} onClick={onToggle}>
       {expanded ? <ChevronsDownUp size={16} aria-hidden="true" /> : <ChevronsUpDown size={16} aria-hidden="true" />}
     </button>
   );

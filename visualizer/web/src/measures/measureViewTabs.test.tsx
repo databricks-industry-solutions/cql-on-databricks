@@ -113,26 +113,34 @@ describe("the Specification and Code tabs (APP-PANE-TABS)", () => {
 });
 
 describe("the bar is the same in both views (VISUALIZER-TOP-BAR, APP-STABLE-LAYOUT, SPEC-CQL-FOLD-ALL)", () => {
-  // THE BUG THIS PINS. Expand or Collapse all CQL sat in the bar's centre only while the Specification was the
-  // view. The centre is centred and sized to its content, so a press on Code made it 42px narrower and slid
-  // every centre control 21px. The button now lives on the Specification itself.
+  // THE BUG THIS PINS. Expand or Collapse all CQL once sat in the bar's centre only while the Specification was the
+  // view. The centre is centred and sized to its content, so a press on Code made it 42px narrower and slid every
+  // centre control 21px. The button is now in the bar in both views, and disabled in Code.
   const centre = () => {
     const zone = document.querySelector(".mw-bz-center")!;
     return [...zone.querySelectorAll("button, [role=tab]")].map((b) =>
       b.getAttribute("aria-label") ?? b.getAttribute("title") ?? b.textContent?.trim() ?? "");
   };
+  const fold = () => within(document.querySelector<HTMLElement>(".mw-bz-center")!)
+    .getByRole("button", { name: /all CQL$/ });
 
-  it("holds the same controls in Specification and Code, and no fold button", async () => {
+  it("holds the same controls in Specification and Code, the fold button enabled only in the Specification", async () => {
     renderWorkspace("/visualizer/define?open=Example%401.0.0");
     await screen.findByText("Example Measure");
     const inSpec = centre();
-    expect(inSpec.length).toBeGreaterThan(0);
-    expect(inSpec).not.toContain("Expand all CQL");
-    expect(inSpec).not.toContain("Collapse all CQL");
+    expect(inSpec).toContain("Expand all CQL");
+    expect(fold()).toBeEnabled();
+    // Right after the view switch, in the view's options.
+    expect(fold().closest("[role=group]")?.previousElementSibling?.getAttribute("role")).toBe("tablist");
 
     fireEvent.click(tab("Code"));
     await screen.findByRole("region", { name: "Example 1.0.0" });
     expect(centre()).toEqual(inSpec);
+    expect(fold()).toBeDisabled();
+
+    fireEvent.click(tab("Specification"));
+    await screen.findByText("Example Measure");
+    expect(fold()).toBeEnabled();
   });
 });
 

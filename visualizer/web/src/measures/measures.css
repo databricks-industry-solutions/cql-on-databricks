@@ -1,6 +1,8 @@
 /* VISUALIZER-ONE-MODULE — the Visualizer's styles. Every UI's shared part (the `.mw` tokens, the resets and the bar) is
    the kit's `chrome.css`, which the shell loads first; these are scoped under `.mw` as it is. */
 
+/* SPEC-CQL-FOLD-ALL — the view's options, right after the Specification and Code switch. */
+.mw-view-tools { display: flex; align-items: center; gap: 6px; }
 /* Inputs inside bordered containers signal focus via the container's border-color, not a redundant outline. */
 .mw-pop-search input:focus-visible,
 .mw-lens-search input:focus-visible,
@@ -20,14 +22,17 @@
    The button is a toolbar control (outlined, 30px, 9px radius) and the accent wash when the Open page is the
    screen. The crumb after it names the open measure in two lines, the title over its source line, so the title gets
    the zone's whole width. On the Open page the crumb is a link back to the measure. */
-.mw-nav-anchor { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.mw-nav-anchor { display: inline-flex; align-items: center; gap: 8px; flex: 1 1 auto; }
 .mw .mw-open-btn { display: inline-flex; align-items: center; gap: 7px; flex: none; height: 30px; padding: 0 11px 0 9px;
   border: 1px solid var(--tline); border-radius: 9px; font-family: var(--f-ui); font-size: 13px; font-weight: 600;
   color: var(--tink); white-space: nowrap; transition: background .12s, border-color .12s; }
 .mw .mw-open-btn:hover { background: var(--panel-2); border-color: var(--tline-2); }
 .mw .mw-open-btn.on { background: var(--tacc-w); border-color: transparent; color: var(--tacc-i); }
 .mw-crumbs .mw-crumb-sep { flex: none; color: var(--tfaint); }
-.mw-crumb-here, .mw .mw-crumb-link { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; text-align: left; }
+/* `contain: inline-size` takes the title's own width out of the zone's minimum, so the crumb takes the room the zone
+   has and ellipsizes, rather than holding the bar open (VISUALIZER-TOP-BAR). */
+.mw-crumb-here, .mw .mw-crumb-link { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0;
+  contain: inline-size; line-height: 1.2; text-align: left; }
 .mw-crumb-here .nm, .mw-crumb-link .nm { font-size: 13.5px; font-weight: 600; letter-spacing: -.01em; color: var(--tink);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mw-crumb-here .ver, .mw-crumb-link .ver { font-family: var(--f-mono); font-size: 10px; color: var(--tink-2);
@@ -166,6 +171,23 @@
 .mw-exec-status .hd + .val { -webkit-line-clamp: 1; }
 .mw-exec-status[data-tone="failed"] .val { color: var(--tcrit, #b91c1c); }
 .mw-selpill-trigger .lbl { display: inline-flex; min-width: 0; }
+/* VISUALIZER-TOP-BAR — the bar's COMPACT STEPS, keyed to the bar's own width (`container: mw-bar`), never the
+   viewport's. Each takes the words off a control that keeps its glyph, and the words stay its accessible name and
+   tooltip, hidden by clipping rather than `display: none`. Nothing is removed and nothing moves between zones.
+   1. Below 880px, the width the full bar needs: the run status shows its dot only, and Open its glyph only.
+   2. Below 700px: the centre's gaps tighten, and the view switch's segments narrow.
+   Measured at 1440px with one execution parameter: centre 588px, left zone 104px at its least, right zone 106px. */
+@container mw-bar (max-width: 880px) {
+  .mw-exec-status { width: auto; }
+  .mw-exec-status .tx, .mw-open-btn .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap; }
+  .mw .mw-open-btn { padding: 0 8px; }
+}
+@container mw-bar (max-width: 700px) {
+  .mw-bz-center { gap: 8px; }
+  /* Qualified by the bar to out-rank the switch's own rule, which comes later in this file. */
+  .mw .mw-bar .mw-view-switch [role="tab"] { min-width: 0; padding: 0 10px; }
+}
 /* The status's live region: read by assistive tech, not drawn (the label inside the trigger is). */
 .mw-exec-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
@@ -974,10 +996,6 @@
    header bleeds to the card's edge and cancels it BY NAME — a copy of the number is how a full-bleed
    element comes to be 4px out of alignment after someone re-pads its container. */
 .mw-spec { color: var(--tink); position: relative; }
-/* SPEC-CQL-FOLD-ALL — the document's own controls, out of flow at the head's top right, so they move no text.
-   The title keeps clear of them by its right padding. */
-.mw-spec-tools { position: absolute; top: 0; right: 0; display: flex; gap: 6px; }
-.mw-spec-tools ~ .mw-spec-title { padding-right: 44px; }
 .mw-spec-eyebrow { font-family: var(--f-ui); font-size: 9.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--tink); font-weight: 600; }
 /* WEIGHT 600, for the same reason every heading below it is: at 400 the document's own name
    would be the LIGHTEST text on a page whose every heading is 600, so size would carry the ranking alone and weight would argue against it. This is the page's name rather than a heading inside it, so it keeps its

@@ -305,7 +305,7 @@ export function OpenControl({ definition, definitions, at, environment, onBack, 
       <button className={"mw-open-btn" + (onPage ? " on" : "")} aria-pressed={onPage}
         onClick={onPage && definition && onBack ? onBack : onOpenPage}
         title={`All measures and libraries · quick open ${shortcutLabel()}`}>
-        <LayoutGrid size={15} aria-hidden="true" /><span>Open</span>
+        <LayoutGrid size={15} aria-hidden="true" /><span className="lbl">Open</span>
       </button>
       {definition && <>
         <ChevronRight size={14} className="mw-crumb-sep" aria-hidden="true" />
