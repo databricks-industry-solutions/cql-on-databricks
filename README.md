@@ -101,8 +101,7 @@ CMS68, CMS69 and CMS165. Each computed successfully, and its results were verifi
 reference engine on the measure's published test patients. The same measures were run over synthetic
 populations of more than a million patients and completed in minutes.
 
-We are actively validating against the 2026 draft FHIR dQMs on the eCQI Resource Center, and support over 30% of
-them. If a specific measure gives you a problem, please open a GitHub issue.
+This accelerator supports most of the 2026 draft FHIR dQMs on the eCQI Resource Center. If you encounter any issues with a specific measure, please open a GitHub issue.
 
 ## Components
 
