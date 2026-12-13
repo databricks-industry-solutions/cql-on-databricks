@@ -111,6 +111,10 @@ through every stage, see [pipeline-walkthrough.md](pipeline-walkthrough.md).
 44. `collapse ... per` (`LANG-INTERVAL`): cut the next start and the last merged end to the `per` unit's precision,
     and join when the start is on or before the end plus the quantity (`make_interval`). Only a DateTime list
     `per 1 <unit>` and a Date list `per 1 day` lower. Every other `per` is refused.
+45. Measure observation targets (`BUILD-CLIENT-OBSERVATION`): after Load and before Normalize, a target that names a
+    function gets a define of that name (`MeasureObservation`). An episode function is applied to each member of
+    `"Measure Population" except "Measure Population Exclusions"` with `return all`. A patient function is called
+    with no argument. The function keeps its body under an internal name.
 
 ## Schedule
 

@@ -15,8 +15,13 @@ of a ratio overlap, so inferring the type from them is wrong silently.
 it declares is the wrong number, not a missing one. So the caller names the populations the measure
 declares, and every one must be counted.
 
-Continuous-variable is not scored: its terminal is a distribution of a Measure Observation function,
-which no define materializes (`APP-PROBE`). It is stated as unsupported, never approximated.
+**A CONTINUOUS-VARIABLE SCORE COMBINES THE MEASURE OBSERVATION'S VALUES.** The observation is a function. A
+caller runs it as a target, and the compiler builds a define that applies it to each member of the Measure
+Population less the Measure Population Exclusions (`BUILD-CLIENT-OBSERVATION`): a list of values per patient for
+an episode-based measure, one value for a patient-based one. The score combines the values of the patients in
+the cascade by the declared aggregate method (:func:`parse_observation`, `cqfm-aggregateMethod`). A null value is
+left out, as SQL aggregates leave it out. Without a declared observation the score is stated unsupported, never
+approximated.
 """
 from __future__ import annotations
 
@@ -24,7 +29,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from ..relation import SUBJECT_ID, met_expr, value_column
+from ..relation import ORDINAL, SUBJECT_ID, met_expr, quote, value_column
 from ..results import Execute, PinnedRelation, relation_columns, result_relation
 from .evaluation import ClosureSource, MetricsUnavailable, locate
 from .metrics import cohort_count_sql
@@ -74,8 +79,25 @@ CASCADES: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
 #: Every population name any scoring type uses.
 POPULATIONS = frozenset(name for rules in CASCADES.values() for name in rules)
 
-_CV_UNSUPPORTED = ("A continuous-variable measure reports a distribution of its Measure Observation. The "
-                   "observation is a function rather than a materialized define, so it is not scored here.")
+#: The aggregate methods of `cqfm-aggregateMethod`
+#: (http://hl7.org/fhir/us/cqfmeasures/CodeSystem/aggregate-method), each as the SQL aggregate over the values.
+AGGREGATE_METHODS: dict[str, str] = {
+    "count": "COUNT({v})",
+    "sum": "SUM({v})",
+    "average": "AVG({v})",
+    "median": "percentile({v}, 0.5)",
+    "minimum": "MIN({v})",
+    "maximum": "MAX({v})",
+}
+
+AGGREGATE_METHOD_URL = "http://hl7.org/fhir/us/cqfmeasures/StructureDefinition/cqfm-aggregateMethod"
+_OBSERVATION_CODE = "measure-observation"
+_VALUE = "__value"
+_NUMERIC = ("tinyint", "smallint", "int", "integer", "bigint", "long", "short", "byte", "decimal", "double", "float",
+            "real", "numeric")
+
+_CV_UNSUPPORTED = ("A continuous-variable score combines the values of its Measure Observation, and no observation "
+                   "was given: pass the observation that parse_observation reads from the Measure.")
 
 
 def parse_scoring(resource: Mapping[str, Any] | None) -> str | None:
@@ -97,13 +119,84 @@ def parse_scoring(resource: Mapping[str, Any] | None) -> str | None:
 
 
 @dataclass(frozen=True)
+class MeasureObservation:
+    """RUN-CLIENT-MEASURE-SCORE — a measure's declared observation: the function and its aggregate method."""
+
+    function: str
+    aggregate: str
+
+    def __post_init__(self) -> None:
+        if self.aggregate not in AGGREGATE_METHODS:
+            raise ValueError(f"an aggregate method is one of {sorted(AGGREGATE_METHODS)}; got {self.aggregate!r}")
+
+
+def parse_observation(resource: Mapping[str, Any] | None) -> MeasureObservation | None:
+    """RUN-CLIENT-MEASURE-SCORE — the first group's Measure Observation and its ``cqfm-aggregateMethod``, or None.
+
+    The function is the population's ``criteria.expression``. A population with no function or no recognized
+    aggregate method gives None, as an unrecognized scoring code does in :func:`parse_scoring`: the method is
+    declared, never inferred.
+    """
+    for group in (resource or {}).get("group") or ():
+        for population in (group.get("population") or ()) if isinstance(group, dict) else ():
+            if not isinstance(population, dict):
+                continue
+            codes = {c.get("code") for c in ((population.get("code") or {}).get("coding") or ()) if isinstance(c, dict)}
+            if _OBSERVATION_CODE not in codes:
+                continue
+            function = (population.get("criteria") or {}).get("expression")
+            method = next((e.get("valueCode") for e in population.get("extension") or ()
+                           if isinstance(e, dict) and e.get("url") == AGGREGATE_METHOD_URL), None)
+            if isinstance(function, str) and function.strip() and method in AGGREGATE_METHODS:
+                return MeasureObservation(function=function.strip(), aggregate=method)
+            return None
+        return None
+    return None
+
+
+@dataclass(frozen=True)
+class ObservationValues:
+    """The values of a built observation define (`BUILD-CLIENT-OBSERVATION`), as SQL selecting ``__subject_id``
+    and ``__value``, one row per member. ``episode`` is true when each patient holds a list of values."""
+
+    sql: str
+    episode: bool
+
+
+def observation_values(relation: str, columns: Mapping[str, str]) -> ObservationValues:
+    """RUN-CLIENT-MEASURE-SCORE — SQL over a built observation define's relation, one row per member's value.
+
+    A patient-based observation holds one value per patient. An episode-based one holds a list per patient, which
+    is exploded. Each patient's row is taken once (``DISTINCT``), so a join fan-out repeats no value. Only a numeric
+    value is combined: a Quantity, a duration with its unit, or any other value raises.
+    """
+    col = value_column(columns)
+    if col is None:
+        raise MetricsUnavailable(f"the observation relation {relation} has no value column")
+    if ORDINAL in columns and not _is_list(columns[col]):
+        raise MetricsUnavailable(f"the observation relation {relation} holds one row per element with no populated "
+                                 "element key, so its members cannot be told apart")
+    episode = _is_list(columns[col])
+    element = columns[col].split("<", 1)[1].rsplit(">", 1)[0] if episode else columns[col]
+    if not element.strip().lower().startswith(_NUMERIC):
+        raise MetricsUnavailable(f"the observation's values are {element}; only numeric values are combined")
+    distinct = f"SELECT DISTINCT {SUBJECT_ID}, {quote(col)} AS {_VALUE} FROM {relation}"
+    if episode:
+        return ObservationValues(
+            sql=f"SELECT {SUBJECT_ID}, explode({_VALUE}) AS {_VALUE} FROM ({distinct})", episode=True)
+    return ObservationValues(sql=distinct, episode=False)
+
+
+@dataclass(frozen=True)
 class MeasureScore:
     """RUN-CLIENT-MEASURE-SCORE — what a measure reports, with the counted figures it was taken from.
 
-    ``kind`` is ``rate`` (proportion), ``ratio``, ``count`` (cohort) or ``unsupported``. ``numerator`` and
-    ``base`` are the CASCADED counts the score divides, which are not the populations' own counts: a
-    rate reads "3,100 of 8,150", the Numerator within the Denominator less its removals. ``value`` is
-    None when the base is empty: no patient is in the denominator, so there is no rate to state.
+    ``kind`` is ``rate`` (proportion), ``ratio``, ``count`` (cohort), ``observation`` (continuous-variable)
+    or ``unsupported``. ``numerator`` and ``base`` are the CASCADED counts the score divides, which are not the
+    populations' own counts: a rate reads "3,100 of 8,150", the Numerator within the Denominator less its
+    removals. ``value`` is None when the base is empty: no patient is in the denominator, so there is no rate
+    to state. For an ``observation`` score, ``value`` is the ``aggregate`` of the observation's values and
+    ``base`` is the number of values combined.
     """
 
     scoring: str
@@ -114,11 +207,12 @@ class MeasureScore:
     population: str | None = None
     why: str | None = None
     provenance: str = PROVENANCE_RUN
+    aggregate: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"scoring": self.scoring, "kind": self.kind, "provenance": self.provenance}
         for key, value in (("value", self.value), ("numerator", self.numerator), ("base", self.base),
-                           ("population", self.population), ("why", self.why)):
+                           ("population", self.population), ("why", self.why), ("aggregate", self.aggregate)):
             if value is not None:
                 out[key] = value
         return out
@@ -135,17 +229,24 @@ def subjects_sql(relation: str, columns: Mapping[str, str]) -> str:
 
 
 def measure_score(*, scoring: str | None, declared: Iterable[str], subjects: Mapping[str, str],
-                  execute: Execute) -> MeasureScore:
+                  execute: Execute, observation: MeasureObservation | None = None,
+                  values: ObservationValues | None = None) -> MeasureScore:
     """RUN-CLIENT-MEASURE-SCORE — score a measure from each declared population's met-subject SQL.
 
     ``declared`` is every define the measure's root library declares; the populations among them are the
     formula's terms. ``subjects`` maps each declared population to SQL selecting its met subjects
-    (:func:`subjects_sql`). One statement counts every term.
+    (:func:`subjects_sql`). One statement counts every term. A continuous-variable score also takes the declared
+    ``observation`` and its ``values`` (:func:`observation_values`).
     """
     if scoring not in SCORING_KINDS:
         raise ValueError(f"a score needs a declared scoring type, one of {sorted(SCORING_KINDS)}; got {scoring!r}")
     if scoring == "continuous-variable":
-        return MeasureScore(scoring=scoring, kind="unsupported", why=_CV_UNSUPPORTED)
+        if observation is None:
+            return MeasureScore(scoring=scoring, kind="unsupported", why=_CV_UNSUPPORTED)
+        if values is None:
+            raise MetricsUnavailable(f"the observation {observation.function!r} has no result to score from "
+                                     "(BUILD-CLIENT-OBSERVATION): run it as a target")
+        return _observation_score(declared, subjects, execute, observation, values)
     rules = CASCADES[scoring]
     present = [name for name in rules if name in set(declared)]
     if INITIAL not in present:
@@ -181,7 +282,8 @@ def selection_score(*, library: str, data_source_id: str, eval_id: str, draft: s
     """RUN-CLIENT-MEASURE-SCORE — score a measure from one complete selection's saved results.
 
     Takes the same options the other derivations do (``**_`` absorbs the ones scoring does not read).
-    The populations are the root library's."""
+    The populations are the root library's. A saved selection holds no observation define, so a
+    continuous-variable measure is stated unsupported here."""
     declared = list(declared)
     libraries = closure.closure(data_source_id, eval_id, root=library, draft=draft)
     located: dict[str, PinnedRelation] = {}
@@ -192,6 +294,39 @@ def selection_score(*, library: str, data_source_id: str, eval_id: str, draft: s
     columns = relation_columns(results_catalog, located.values())
     subjects = {name: subjects_sql(result_relation(ref, eval_id), columns[ref]) for name, ref in located.items()}
     return measure_score(scoring=scoring, declared=declared, subjects=subjects, execute=execute)
+
+
+def _observation_score(declared: Iterable[str], subjects: Mapping[str, str], execute: Execute,
+                       observation: MeasureObservation, values: ObservationValues) -> MeasureScore:
+    """RUN-CLIENT-MEASURE-SCORE — the declared aggregate of the observation's values over the cascade's members.
+
+    A member is a patient in the Initial Population and the Measure Population. For a patient-based measure the
+    patient must also be outside the Measure Population Exclusions. For an episode-based one the built define
+    already left the excluded members out, so a patient with one excluded visit keeps the others.
+    """
+    present = [name for name in CASCADES["continuous-variable"] if name in set(declared)]
+    for required in (INITIAL, MEASURE_POPULATION):
+        if required not in present:
+            raise MetricsUnavailable(f"a continuous-variable measure must declare a {required!r} to be scored")
+    unread = [name for name in present if name not in subjects]
+    if unread:
+        raise MetricsUnavailable(f"the declared population(s) {unread} have no result to score from "
+                                 "(SPEC-POPULATION-CASCADE)")
+    within = [f"{SUBJECT_ID} IN (SELECT {SUBJECT_ID} FROM ({subjects[name]}))" for name in (INITIAL, MEASURE_POPULATION)]
+    if not values.episode and MEASURE_POP_EXCLUSIONS in present:
+        within.append(f"{SUBJECT_ID} NOT IN (SELECT {SUBJECT_ID} FROM ({subjects[MEASURE_POP_EXCLUSIONS]}))")
+    method = AGGREGATE_METHODS[observation.aggregate].format(v=_VALUE)
+    rows = execute(f"SELECT {method}, COUNT({_VALUE}) FROM ({values.sql}) WHERE {' AND '.join(within)}") or []
+    value, combined = (rows[0][0], int(rows[0][1] or 0)) if rows else (None, 0)
+    if observation.aggregate == "count":
+        value = combined
+    return MeasureScore(scoring="continuous-variable", kind="observation", population=MEASURE_POPULATION,
+                        aggregate=observation.aggregate, base=combined,
+                        value=float(value) if value is not None else None)
+
+
+def _is_list(type_name: str | None) -> bool:
+    return bool(type_name) and type_name.strip().lower().split("<", 1)[0] == "array"
 
 
 def _cascaded_counts(scoring: str, present: list[str], subjects: Mapping[str, str],

@@ -459,6 +459,8 @@ object SqlDifferential {
     // closure is comparable. `c.link.roots` still drives PRUNING at compile time (production-faithful);
     // it does not narrow what gets diffed.
     val allNames = lowered.names
+    val unbuilt = c.observations.keys.filterNot(allNames.contains)
+    assert(unbuilt.isEmpty, s"[${c.library}] no define was built for the observation function(s) ${unbuilt.mkString(", ")}")
     val depIds = c.link.map(_.deps.map(_.id).toSet).getOrElse(Set.empty)
     // Split `{depId}.{name}` back to its owning library; anything unqualified belongs to the root.
     val byLibrary: Map[String, Seq[String]] = allNames.groupBy { n =>
@@ -474,7 +476,12 @@ object SqlDifferential {
     // Merge the Java CQF reference's own wall for the SAME authored CQL into the `.sql` row — the
     // side-by-side comparison column, exactly as the proto path does (reported, never gated).
     val refT0 = System.nanoTime()
-    val reference = GroundTruthRunner.evaluateAcross(cqlText, lib.id, byLibrary, refEnv)
+    // BUILD-CLIENT-OBSERVATION: the reference cannot evaluate a function as a define, so it evaluates the define the
+    // fixture writes beside it, and that value is the built define's expected one.
+    val evaluated = GroundTruthRunner.evaluateAcross(cqlText, lib.id,
+      byLibrary.map { case (l, ns) => l -> (if (l == lib.id) ns.filterNot(c.observations.contains) else ns) }, refEnv)
+    val reference = evaluated.map { case (subject, values) =>
+      subject -> (values ++ c.observations.flatMap { case (fn, define) => values.get(define).map(fn -> _) }) }
     if (dumpDir(c).isDefined)
       Timing.recordReference(timingTag, (System.nanoTime() - refT0) / 1e6)
     // DEBUG-PLAN-DUMP: both sides' values per subject and define, so a fixture's expected answers can be read

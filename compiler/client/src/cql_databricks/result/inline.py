@@ -37,7 +37,8 @@ from ._durable import _selected
 from ._durable_delta import table_sql
 from ._durable_plan import PreparedPlan
 from .calculation import bind_resolvers
-from .insights.score import POPULATIONS, MeasureScore, measure_score, subjects_sql
+from .insights.score import (POPULATIONS, MeasureObservation, MeasureScore, measure_score, observation_values,
+                             subjects_sql)
 from .relation import SUBJECT_ID, quote
 
 
@@ -97,11 +98,16 @@ class InlineRun:
         rows = self._run.rows(sql) or []
         return {names[int(r[0])]: int(r[1] or 0) for r in rows}
 
-    def score(self, scoring: str | None) -> MeasureScore:
-        """RUN-CLIENT-MEASURE-SCORE — the score over this run's populations."""
+    def score(self, scoring: str | None, observation: MeasureObservation | None = None) -> MeasureScore:
+        """RUN-CLIENT-MEASURE-SCORE — the score over this run's populations. A continuous-variable score reads the
+        ``observation`` function's built define, which the run must have computed (`BUILD-CLIENT-OBSERVATION`)."""
         present = [d for d in self.defines if d in POPULATIONS]
+        values = None
+        if scoring == "continuous-variable" and observation is not None and observation.function in self._relations:
+            values = observation_values(self.relation(observation.function), self.columns(observation.function))
         return measure_score(scoring=scoring, declared=self.defines,
-                             subjects={d: self.subjects(d) for d in present}, execute=self._run.rows)
+                             subjects={d: self.subjects(d) for d in present}, execute=self._run.rows,
+                             observation=observation, values=values)
 
     def close(self) -> None:
         """Drop every view and temporary table this run created, last first."""

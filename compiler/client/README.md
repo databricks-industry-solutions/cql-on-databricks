@@ -289,7 +289,12 @@ Numerator.
 
 - `selection_score(...)` scores saved results; `InlineRun.score(...)` scores an inline run.
 - The scoring type is declared: `parse_scoring(measure_resource)` reads `Measure.scoring`. It is never inferred.
-- Proportion, ratio and cohort are scored. Continuous-variable is reported unsupported.
+- Proportion, ratio, cohort and continuous-variable are scored.
+- A continuous-variable score combines the Measure Observation's values by the declared aggregate method.
+  `parse_observation(measure_resource)` reads the function and its `cqfm-aggregateMethod`. Run the function as a
+  target (`exec("<function>")`, `BUILD-CLIENT-OBSERVATION`), then pass the observation to `InlineRun.score(...)`.
+  Without an observation the score is reported unsupported. `selection_score(...)` reports it unsupported, because a
+  saved selection holds no observation define.
 - The score carries its own counted numerator and base, which need not match the population counts.
 
 ## The explicit client

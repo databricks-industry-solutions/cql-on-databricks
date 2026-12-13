@@ -6,7 +6,7 @@ import com.databricks.cql.ir.Library
 import com.databricks.cql.passes.{LibraryLinker, Pipeline}
 import com.databricks.cql.retrieve.{DataProvider, TerminologyProvider}
 import com.databricks.cql.runtime.ResultBuilder
-import com.databricks.cql.service.CompileService
+import com.databricks.cql.service.{CompileService, MeasureObservation}
 import org.scalatest.Assertions._
 
 /** The SHARED differential harness (CONF-GATE-MEASURE, CONF-GROUND-TRUTH): the fixture descriptor, the
@@ -34,7 +34,10 @@ object Differential {
       deviations: Seq[Deviation] = Nil,
       /** Run-time parameter values as CQL expression text (`LANG-PARAMETER`), applied as overrides on the
         * engine side. The reference gets the same map through `refEnv.parameters`. */
-      parameters: Map[String, String] = Map.empty)
+      parameters: Map[String, String] = Map.empty,
+      /** Measure observation functions the engine side runs as targets (BUILD-CLIENT-OBSERVATION), each with the
+        * define written beside it in the fixture that the reference evaluates in its place. */
+      observations: Map[String, String] = Map.empty)
 
   /** A DECLARED, JUSTIFIED divergence from the Java CQF reference (`CONF-REF-DEVIATION`).
     *
@@ -191,12 +194,11 @@ object Differential {
   /** `c`'s library loaded, linked and with its parameter overrides applied, BEFORE `normalize` inlines
     * parameters: the library a parameter scope is read from (`BIND-RETRIEVE-REQUEST`). */
   def loadedLibrary(c: Case): Library = {
+    // BUILD-CLIENT-OBSERVATION: the same build the compile service runs for an observation target.
+    val root = MeasureObservation.build(Pipeline().load(Paths.read(Paths.elm(c.library))), c.observations.keySet)._1
     val loaded = c.link match {
-      case Some(ls) =>
-        val root = Pipeline().load(Paths.read(Paths.elm(c.library)))
-        LibraryLinker.prune(LibraryLinker.link(root, ls.deps.map(d => d.id -> d).toMap), ls.roots)
-      case None =>
-        Pipeline().load(Paths.read(Paths.elm(c.library)))
+      case Some(ls) => LibraryLinker.prune(LibraryLinker.link(root, ls.deps.map(d => d.id -> d).toMap), ls.roots)
+      case None     => root
     }
     CompileService.applyParameterOverrides(loaded, c.parameters)
   }

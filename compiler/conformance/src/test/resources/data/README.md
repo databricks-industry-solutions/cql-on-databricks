@@ -44,7 +44,7 @@ reference (`CONF-REF-ANSWER-KEY`) and `MeasureScoreSpec` against the engine (`CO
 | `measures/<library>/` | One `<Type>.ndjson` per FHIR resource type, and the measure's `answer-key.json`. |
 | `valuesets/valueset-cql-test-<name>.ndjson` | The expansion of one value set used by a fixture: `{valueset_id, system, code, display}` rows in the synthetic code system. |
 | `valuesets/valueset-<name>.ndjson` | The expansion of one example measure value set, copied from `examples/valuesets/`. |
-| `qicore/` | The small QICore fixtures' patients (profile-only retrieve, negation rationale, day-precision `during`, age-coded onsets, abatements of each `abatement[x]` type, `value[x]` off a define, `Coverage` and `Immunization` keyed by `beneficiary` and `patient`). |
+| `qicore/` | The small QICore fixtures' patients (profile-only retrieve, negation rationale, day-precision `during`, age-coded onsets, abatements of each `abatement[x]` type, `value[x]` off a define, `Coverage` and `Immunization` keyed by `beneficiary` and `patient`, visits for a measure observation). |
 | `fhir/` | A small general-purpose data set for operator and language tests, not tied to one measure. |
 
 ## Terminology

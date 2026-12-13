@@ -88,6 +88,24 @@ class SqlRunTests(unittest.TestCase):
         self.assertEqual(provider.seen.target, "Numerator")
         self.assertEqual(df.sql, "SELECT * FROM `Numerator`")
 
+    def test_exec_of_an_observation_function_sends_it_as_a_target_and_returns_its_frame(self):
+        """BUILD-CLIENT-OBSERVATION: the compiler builds the function's define, so exec names it like a define."""
+        fn = "Minutes To First Glucose"
+        result = SqlCompileResult(
+            statements=[SqlStatement(fn, "view", f"CREATE OR REPLACE TEMP VIEW `{fn}` AS SELECT 1"),
+                        SqlStatement("Initial Population", "view",
+                                     "CREATE OR REPLACE TEMP VIEW `Initial Population` AS SELECT 2")],
+            target=fn, defines=[fn, "Initial Population"],
+            shapes=[DefineShape(fn, fn, "relation"),
+                    DefineShape("Initial Population", "Initial Population", "relation")])
+        provider = _FakeProvider(result)
+        df = cql(_FakeLibrary(provider), spark=_FakeSpark()).exec(fn)
+        self.assertEqual(provider.seen.target, fn)
+        self.assertEqual(df.sql, f"SELECT * FROM `{fn}`")
+        frames = cql(_FakeLibrary(provider), spark=_FakeSpark()).exec(fn, "Initial Population")
+        self.assertEqual(tuple(provider.seen.targets), (fn, "Initial Population"))
+        self.assertEqual(frames[fn].sql, f"SELECT * FROM `{fn}`")
+
     def test_script_property_joins_statements(self):
         script = _result().script
         self.assertIn("CREATE OR REPLACE TEMP VIEW Numerator AS SELECT 3;", script)

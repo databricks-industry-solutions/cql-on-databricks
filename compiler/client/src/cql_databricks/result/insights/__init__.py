@@ -29,7 +29,8 @@ from .model import (
 from .evaluation import MetricsUnavailable
 from .metrics import measure_metrics
 from .profile import define_profile
-from .score import MeasureScore, measure_score, parse_scoring, selection_score
+from .score import (MeasureObservation, MeasureScore, ObservationValues, measure_score, observation_values,
+                    parse_observation, parse_scoring, selection_score)
 from .sample import sample_profile
 
 __all__ = [
@@ -41,8 +42,10 @@ __all__ = [
     "DefineMetric",
     "DefineProfile",
     "MeasureMetrics",
+    "MeasureObservation",
     "MeasureScore",
     "MetricsUnavailable",
+    "ObservationValues",
     "Stratum",
     "TemporalBin",
     "ValueProfile",
@@ -51,6 +54,8 @@ __all__ = [
     "define_profile",
     "measure_metrics",
     "measure_score",
+    "observation_values",
+    "parse_observation",
     "parse_scoring",
     "sample_profile",
     "selection_score",

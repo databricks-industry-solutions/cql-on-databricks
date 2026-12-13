@@ -95,7 +95,9 @@ q.exec()             # the populations: {define: DataFrame}
 ```
 
 The result follows the call: one named target gives a DataFrame, and `exec()` with no targets always gives
-a dict. When context and data model are unset, the compiler applies `LANG-CONTEXT-DEFAULT`. The emitted SQL
+a dict. A target may name a measure observation function, such as `q.exec("Minutes To First Glucose")`. The
+compiler then builds a define of that name that applies the function to each member of the Measure Population
+less the Measure Population Exclusions (`BUILD-CLIENT-OBSERVATION`). When context and data model are unset, the compiler applies `LANG-CONTEXT-DEFAULT`. The emitted SQL
 is internal.
 
 ## 7. Library sources — `BUILD-LIBRARY-PROVIDER`

@@ -11,7 +11,15 @@ import sqlite3
 import pytest
 
 from cql_databricks.result.insights.evaluation import MetricsUnavailable
-from cql_databricks.result.insights.score import measure_score, parse_scoring, subjects_sql
+from cql_databricks.result.insights.score import (
+    MeasureObservation,
+    ObservationValues,
+    measure_score,
+    observation_values,
+    parse_observation,
+    parse_scoring,
+    subjects_sql,
+)
 
 DIABETES = {
     "Initial Population": ["p1", "p2", "p3", "p4", "p5"],
@@ -85,7 +93,7 @@ def test_a_cohort_reports_its_initial_population():
     assert (score.kind, score.numerator) == ("count", 2)
 
 
-def test_continuous_variable_is_stated_unsupported_not_approximated():
+def test_continuous_variable_with_no_declared_observation_is_stated_unsupported_not_approximated():
     score = measure_score(scoring="continuous-variable", declared=["Initial Population"], subjects={},
                           execute=lambda sql: pytest.fail("nothing to count"))
     assert score.kind == "unsupported" and score.value is None
@@ -114,3 +122,131 @@ def test_scoring_is_read_from_the_measure_resource():
 def test_the_met_predicate_follows_the_value_type():
     assert "CASE WHEN `__val` THEN" in subjects_sql("t", {"__subject_id": "string", "__val": "boolean"})
     assert "size(`__val`) > 0" in subjects_sql("t", {"__subject_id": "string", "__val": "array<string>"})
+
+
+# RUN-CLIENT-MEASURE-SCORE, BUILD-CLIENT-OBSERVATION — continuous-variable. Patient-based: p1-p4 are in the Initial
+# Population and the Measure Population, p4 is in the Measure Population Exclusions, p5 is only in the Initial
+# Population. Each patient's observation is one value; p3's is null.
+CV_PATIENTS = {
+    "Initial Population": ["p1", "p2", "p3", "p4", "p5"],
+    "Measure Population": ["p1", "p2", "p3", "p4"],
+    "Measure Population Exclusions": ["p4"],
+}
+CV_VALUES = [("p1", 10), ("p2", 30), ("p3", None), ("p4", 500), ("p5", 700), ("p9", 900)]
+
+
+class _Median:
+    """sqlite has no ``percentile``: the median the warehouse's ``percentile(v, 0.5)`` computes."""
+
+    def __init__(self):
+        self.values = []
+
+    def step(self, value, _fraction):
+        if value is not None:
+            self.values.append(value)
+
+    def finalize(self):
+        v = sorted(self.values)
+        if not v:
+            return None
+        mid = len(v) // 2
+        return v[mid] if len(v) % 2 else (v[mid - 1] + v[mid]) / 2
+
+
+def _cv_sqlite(tables, values):
+    db = sqlite3.connect(":memory:")
+    db.create_aggregate("percentile", 2, _Median)
+    names = {}
+    for i, (population, subjects) in enumerate(tables.items()):
+        names[population] = f"t{i}"
+        db.execute(f"CREATE TABLE t{i} (__subject_id TEXT)")
+        db.executemany(f"INSERT INTO t{i} VALUES (?)", [(x,) for x in subjects])
+    db.execute("CREATE TABLE obs (__subject_id TEXT, __value REAL)")
+    db.executemany("INSERT INTO obs VALUES (?, ?)", values)
+    subjects = {p: f"SELECT DISTINCT __subject_id FROM {t} WHERE __subject_id IS NOT NULL" for p, t in names.items()}
+    return subjects, lambda sql: db.execute(sql).fetchall()
+
+
+@pytest.mark.parametrize("method, expected", [
+    ("count", 2), ("sum", 40), ("average", 20), ("median", 20), ("minimum", 10), ("maximum", 30)])
+def test_a_patient_based_observation_is_combined_over_the_cascaded_members_by_each_method(method, expected):
+    """p1 and p2 count: p3's value is null, p4 is excluded, p5 is outside the Measure Population, p9 is in none."""
+    subjects, execute = _cv_sqlite(CV_PATIENTS, CV_VALUES)
+    score = measure_score(scoring="continuous-variable", declared=CV_PATIENTS, subjects=subjects, execute=execute,
+                          observation=MeasureObservation("Obs", method),
+                          values=ObservationValues(sql="SELECT __subject_id, __value FROM obs", episode=False))
+    assert (score.kind, score.aggregate, score.base, score.value) == ("observation", method, 2, expected)
+    assert score.to_dict()["aggregate"] == method
+
+
+def test_an_episode_based_observation_keeps_a_patient_with_an_excluded_member():
+    """The built define already left out the excluded visits, so p4's remaining visit counts, and p1's two equal
+    values both count. The median of {10, 10, 30, 500} is 20."""
+    subjects, execute = _cv_sqlite(CV_PATIENTS, [("p1", 10), ("p1", 10), ("p2", 30), ("p4", 500), ("p5", 700)])
+    score = measure_score(scoring="continuous-variable", declared=CV_PATIENTS, subjects=subjects, execute=execute,
+                          observation=MeasureObservation("Obs", "median"),
+                          values=ObservationValues(sql="SELECT __subject_id, __value FROM obs", episode=True))
+    assert (score.base, score.value) == (4, 20)
+
+
+def test_an_observation_over_no_member_has_no_value_and_counts_zero():
+    subjects, execute = _cv_sqlite(CV_PATIENTS, [])
+    values = ObservationValues(sql="SELECT __subject_id, __value FROM obs", episode=False)
+    average = measure_score(scoring="continuous-variable", declared=CV_PATIENTS, subjects=subjects, execute=execute,
+                            observation=MeasureObservation("Obs", "average"), values=values)
+    count = measure_score(scoring="continuous-variable", declared=CV_PATIENTS, subjects=subjects, execute=execute,
+                          observation=MeasureObservation("Obs", "count"), values=values)
+    assert (average.base, average.value, count.value) == (0, None, 0)
+
+
+def test_a_declared_observation_with_no_result_raises():
+    subjects, execute = _cv_sqlite(CV_PATIENTS, [])
+    with pytest.raises(MetricsUnavailable, match="run it as a target"):
+        measure_score(scoring="continuous-variable", declared=CV_PATIENTS, subjects=subjects, execute=execute,
+                      observation=MeasureObservation("Obs", "sum"))
+    del subjects["Measure Population"]
+    with pytest.raises(MetricsUnavailable, match="Measure Population"):
+        measure_score(scoring="continuous-variable", declared=CV_PATIENTS, subjects=subjects, execute=execute,
+                      observation=MeasureObservation("Obs", "sum"),
+                      values=ObservationValues(sql="SELECT __subject_id, __value FROM obs", episode=False))
+
+
+def test_an_unknown_aggregate_method_is_refused():
+    with pytest.raises(ValueError, match="aggregate method"):
+        MeasureObservation("Obs", "mode")
+
+
+def _measure(population_extensions):
+    return {"group": [{"population": [
+        {"code": {"coding": [{"code": "initial-population"}]}, "criteria": {"expression": "Initial Population"}},
+        {"code": {"coding": [{"system": "http://terminology.hl7.org/CodeSystem/measure-population",
+                              "code": "measure-observation"}]},
+         "criteria": {"language": "text/cql-identifier", "expression": "Minutes To First Glucose"},
+         "extension": population_extensions}]}]}
+
+
+def test_the_observation_and_its_aggregate_method_are_read_from_the_measure_resource():
+    method = {"url": "http://hl7.org/fhir/us/cqfmeasures/StructureDefinition/cqfm-aggregateMethod",
+              "valueCode": "median"}
+    assert parse_observation(_measure([method])) == MeasureObservation("Minutes To First Glucose", "median")
+    assert parse_observation(_measure([])) is None
+    assert parse_observation(_measure([{**method, "valueCode": "mode"}])) is None
+    assert parse_observation({"group": [{"population": []}]}) is None
+    assert parse_observation(None) is None
+
+
+def test_observation_values_read_one_value_or_explode_a_list_per_patient():
+    patient = observation_values("t", {"__subject_id": "string", "Obs": "int"})
+    assert not patient.episode
+    assert patient.sql == "SELECT DISTINCT __subject_id, `Obs` AS __value FROM t"
+    episode = observation_values("t", {"__subject_id": "string", "__val": "array<decimal(28,8)>"})
+    assert episode.episode
+    assert episode.sql == ("SELECT __subject_id, explode(__value) AS __value FROM "
+                           "(SELECT DISTINCT __subject_id, `__val` AS __value FROM t)")
+
+
+def test_observation_values_that_are_not_numbers_or_have_no_member_key_are_refused():
+    with pytest.raises(MetricsUnavailable, match="numeric"):
+        observation_values("t", {"__subject_id": "string", "Obs": "struct<value:decimal(28,8),unit:string>"})
+    with pytest.raises(MetricsUnavailable, match="cannot be told apart"):
+        observation_values("t", {"__subject_id": "string", "__ordinal": "int", "__val": "int"})
