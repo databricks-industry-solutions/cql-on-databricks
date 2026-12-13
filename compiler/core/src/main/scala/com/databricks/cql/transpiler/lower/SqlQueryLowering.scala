@@ -131,6 +131,11 @@ object SqlQueryLowering {
     // numeric/quantity `.value` addition. The context-free `typeOf` gives an alias/let-ref `Any`, so augment
     // it with the query scope (source aliases + folded let types).
     val stypeOf: Expr => CqlType = scopeTypeResolver(q, typeOf)
+    // LANG-QUERY: a source is typed in the ENCLOSING scope, where this query's own aliases are not yet bound. The
+    // translator writes a property of a list as a query over `$this` inside one over `$this`
+    // (`(A union B).category`), so the inner source `$this.category` reads the OUTER `$this`; typed in this query's
+    // scope it would read itself.
+    val sourceTypeOf: Expr => CqlType = scopeTypeResolver(q.copy(sources = Nil, relationships = Nil, lets = q.lets.take(0)), typeOf)
 
     // Force temporalUdf = false: query bodies lower inside higher-order function lambdas
     // (transform/filter/aggregate), and Databricks forbids external catalog UDFs inside lambda
@@ -250,7 +255,7 @@ object SqlQueryLowering {
         q.sources match {
           // LANG-QUERY: a query over one value that is null returns null (CQL Author's Guide, Queries), so a return
           // built from it (a Tuple of its fields) is not read off a null source.
-          case Seq(s) if oneValueSource(s, stypeOf) =>
+          case Seq(s) if oneValueSource(s, sourceTypeOf) =>
             val v = srcOf(s, Map.empty)
             if (q.lets.isEmpty) {
               val binds = Map(s.alias -> v)
@@ -1052,9 +1057,16 @@ object SqlQueryLowering {
     // with each alias's ELEMENT type so a source-alias reference types correctly wherever a clause (and its
     // nested queries) navigates it. A superset of `typeOf` — falls back to it for every non-alias node.
     def elemType(t: CqlType): CqlType = t match { case CqlType.ListType(el) => el; case other => other }
+    // A source the context-free `typeOf` cannot type (a nested query returning a choice element read whole,
+    // `(A union B).effective`) is typed in the enclosing scope ([[scopeTypeResolver]]).
+    val sourceTypeOf: Expr => CqlType =
+      scopeTypeResolver(qr.copy(sources = Nil, relationships = Nil, lets = qr.lets.take(0)), typeOf)
     val aliasElemTypes: Map[String, CqlType] =
       (qr.sources.map(s => s.alias -> s.expr) ++ qr.relationships.map(r => r.alias -> r.expr))
-        .map { case (a, e) => a -> elemType(typeOf(e)) }.toMap
+        .map { case (a, e) => a -> (elemType(typeOf(e)) match {
+          case CqlType.AnyType => elemType(sourceTypeOf(e))
+          case t               => t
+        }) }.toMap
     def aliasTypeOf(a: String): Expr => CqlType = {
       case AliasRef(`a`) => aliasElemTypes(a)
       case other         => typeOf(other)
@@ -1855,6 +1867,31 @@ object SqlQueryLowering {
   }
 
   /** The declared slot for `sysType` on choice element `path` of FHIR type `rt`, or `None`. */
+  /** The System member types a FHIR choice slot can hold, in the order a choice struct lists them. */
+  private val SlotMemberTypes = Seq("DateTime", "Date", "Time", "Quantity", "Interval<DateTime>", "Interval<Quantity>",
+    "Boolean", "Integer", "String", "Concept")
+
+  /** LANG-CHOICE: each declared slot of choice element `p` on FHIR type `rt` with the member type its value reads as:
+    * its System type, an `instant` a DateTime, and a FHIR type with no System member (`Timing`) as that FHIR type. */
+  private[lower] def wholeChoiceMembers(rt: String, p: String): Seq[(String, String)] =
+    ViewSlots.choiceSlots(rt, p).map { s =>
+      s -> SlotMemberTypes.find(m => fhirSlotOn(rt, p, m).contains(s)).getOrElse(
+        FhirModel.elementType(rt, s) match {
+          case Some("instant") => "DateTime"
+          case Some(t)         => s"{http://hl7.org/fhir}$t"
+          case None            => throw UnsupportedNode("ToValue", s"choice slot '$s' of '$rt.$p' is not modeled")
+        })
+    }
+
+  /** The type of choice element `p` on FHIR type `rt` read whole: the choice of its members ([[wholeChoiceMembers]]). */
+  private[lower] def wholeChoiceType(rt: String, p: String): Option[CqlType] =
+    if (!FhirModel.isChoiceElement(p)) None
+    else wholeChoiceMembers(rt, p).map(m => CqlType.parse(m._2)).distinct match {
+      case Seq()    => None
+      case Seq(one) => Some(one)
+      case many     => Some(CqlType.ChoiceType(many))
+    }
+
   private def fhirSlotOn(rt: String, path: String, sysType: String): Option[String] = {
     val declared = ViewSlots.choiceSlots(rt, path)
     fhirSlotSuffixes(sysType).map(path + _).find(declared.contains)
@@ -1999,9 +2036,6 @@ object SqlQueryLowering {
         CaseItem(Not(IsNull(prop(a, s))), As(valueXConverter(m, prop(a, s)), asType, strict, cts))
       }, NullExpr())
     }
-    // The System member types a FHIR choice slot can hold, in the order the choice struct lists them.
-    val slotMemberTypes = Seq("DateTime", "Date", "Time", "Quantity", "Interval<DateTime>", "Interval<Quantity>",
-      "Boolean", "Integer", "String", "Concept")
 
     def rwValueX(e: Expr): Expr = Expr.coerce(e.transformDown {
       // LANG-CHOICE: the choice element itself cast to a choice, as a function's choice parameter used whole is
@@ -2063,13 +2097,18 @@ object SqlQueryLowering {
           case None    => NullExpr()
         }
       // LANG-CHOICE: the choice element read whole, where no test, cast or bound read above takes it (a function's
-      // choice parameter returned, the translator having dropped the cast to the parameter's type). Its value is the
-      // choice of the members its slots hold. A slot of a type with no System member here is left as it is, so its
-      // read still fails loudly.
-      case ToValueChoice(a, p) if aliasTypes.contains(a) && FhirModel.isChoiceElement(p) &&
-          choiceSlots(a, p).forall(s => slotMemberTypes.exists(m => slot(a, p, m).contains(s))) =>
+      // choice parameter returned, the translator having dropped the cast to the parameter's type, or a property of
+      // a list read whole). Its value is the choice of the members its slots hold (CQL Author's Guide, Choice Types):
+      // each slot converted to its System type, an `instant` a DateTime, and a slot of a FHIR type with no System
+      // member (`Timing`) kept as that FHIR type.
+      case ToValueChoice(a, p) if aliasTypes.contains(a) && FhirModel.isChoiceElement(p) && choiceSlots(a, p).nonEmpty =>
+        val bySlot = wholeChoiceMembers(aliasTypes(a), p).filter { case (s, _) => choiceSlots(a, p).contains(s) }
         // A choice-constructing cast keeps its members in `cts` and an empty `asType`, as the loader builds it.
-        choiceFromSlots(a, p, slotMemberTypes.filter(m => slot(a, p, m).isDefined), "", strict = false)
+        val cts = bySlot.map(_._2).distinct
+        CqlCase(None, bySlot.map { case (s, m) =>
+          val read = if (m.startsWith("{")) As(prop(a, s), m, false, Nil) else valueXConverter(m, prop(a, s))
+          CaseItem(Not(IsNull(prop(a, s))), As(read, "", false, cts))
+        }, NullExpr())
     })
 
     def clause(e: Expr): Expr = foldConstants(fuseChoiceProjection(rwValueX(e)))
@@ -2094,7 +2133,9 @@ object SqlQueryLowering {
     def nav(t: CqlType, p: String): CqlType = t match {
       // navType resolves a plain element; a navigation ALREADY dispatched to a value[x] slot
       // (`doseAndRate.doseQuantity`) is typed by slotType (navType skips choice slots).
-      case CqlType.NamedType(n) => FhirModel.navType(n, p).orElse(FhirModel.slotType(n, p)).getOrElse(CqlType.AnyType)
+      // A choice base read whole (`$this.effective` in `(A union B).effective`) is the choice of its slots' members.
+      case CqlType.NamedType(n) => FhirModel.navType(n, p).orElse(FhirModel.slotType(n, p))
+        .orElse(if (FhirModel.isModeled(n)) wholeChoiceType(FhirModel.localName(n), p) else None).getOrElse(CqlType.AnyType)
       case _                    => CqlType.AnyType
     }
     def resolve(e: Expr, scope: Map[String, CqlType]): CqlType = e match {
