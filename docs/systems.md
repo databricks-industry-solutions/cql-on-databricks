@@ -85,7 +85,7 @@ An arrow means "depends on".
 
 ## installer
 
-`installer/`, the `cql-databricks-installer` wheel on PyPI.
+`installer/`, the `cql-databricks-installer` package, attached to each GitHub Release.
 
 - **Owns:** installing a sandbox from a Databricks notebook, as its user (`DEPLOY-WORKSPACE-INSTALLER`): the release it
   carries, the answers it asks for, and making the bundle's resources through the SDK.

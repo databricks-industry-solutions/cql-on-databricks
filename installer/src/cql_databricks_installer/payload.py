@@ -23,12 +23,17 @@ class PayloadError(RuntimeError):
     """The wheel carries no usable release; the message says how to get one."""
 
 
+#: The newest release's installer (DEPLOY-WORKSPACE-INSTALLER).
+_LATEST = ("https://github.com/databricks-industry-solutions/cql-on-databricks/releases/latest/download/"
+           "cql-databricks-installer.tar.gz")
+
+
 def root(path: Path | None = None) -> Path:
-    """The payload's root: ``path`` when given (a test, a checkout), else the one in this wheel."""
+    """The payload's root: ``path`` when given (a test, a checkout), else the one in this package."""
     found = path or PAYLOAD
     if not (found / "databricks.yml").is_file() or not (found / "build/release/manifest.json").is_file():
         raise PayloadError(f"{found} holds no release: this installer was built without one. Build it with "
-                           f"installer/build.sh, or install a published one with %pip install cql-databricks-installer")
+                           f"installer/build.sh, or install a published one with %pip install {_LATEST}")
     return found
 
 

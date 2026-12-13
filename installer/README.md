@@ -5,7 +5,7 @@
 ask it to install the accelerator, as [INSTALL.md](../INSTALL.md) tells it to.
 
 ```python
-%pip install cql-databricks-installer
+%pip install https://github.com/databricks-industry-solutions/cql-on-databricks/releases/latest/download/cql-databricks-installer.tar.gz
 dbutils.library.restartPython()
 ```
 
@@ -41,16 +41,18 @@ maintenance Job. A resource kind, key or reference it does not make stops it (`S
 | `src/cql_databricks_installer/deploy.py` | `install()` and `uninstall()`: the answers, the steps, the result |
 | `src/cql_databricks_installer/bundle.py` | `databricks.yml` read and made through the SDK |
 | `src/cql_databricks_installer/payload.py` | The carried release, copied to local disk, with the deploy's modules importable |
-| `build.sh` | Builds the wheel over `build/release/` into `build/installer/` |
+| `build.sh` | Builds the installer over `build/release/` as `build/installer/cql-databricks-installer.tar.gz` |
 
 ## Build and test
 
 ```bash
 scripts/release/build.sh      # or a release tag's scripts/release/prepare.sh
-installer/build.sh            # build/installer/cql_databricks_installer-<version>-py3-none-any.whl
+installer/build.sh            # build/installer/cql-databricks-installer.tar.gz
 scripts/test.sh               # includes installer/tests
 ```
 
-A tag `v<version>` publishes the wheel to PyPI through the release workflow (`.github/workflows/release.yml`). A
-pre-release tag, such as `v0.4.0rc1`, attaches it to a GitHub pre-release and skips PyPI. To test a branch, install
-that asset in a notebook with `%pip install <the wheel's asset URL>`.
+A tag `v<version>` attaches it to that tag's GitHub Release through the release workflow
+(`.github/workflows/release.yml`). It is published nowhere else. `releases/latest/download/cql-databricks-installer.tar.gz`
+is the newest release's, and `releases/download/v<version>/cql-databricks-installer.tar.gz` is one release's. A
+pre-release tag, such as `v0.4.0rc1`, makes a GitHub pre-release, which `latest` skips: to test a branch, install its
+installer by the tag's URL.
