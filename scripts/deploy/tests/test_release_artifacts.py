@@ -232,6 +232,15 @@ def test_the_staging_scripts_read_the_release_and_build_nothing(script):
         assert tool not in body, f"{script} runs {tool}"
 
 
+def test_the_function_ddl_comes_from_the_release_and_no_deploy_runs_gradle():
+    """SVC-RUNTIME-UDF-UC, DEPLOY-RELEASE-ARTIFACTS — the release build writes the DDL template the deploy fills in."""
+    build = (_ROOT / "scripts/release/build.sh").read_text()
+    script = "\n".join(l for l in (_ROOT / "scripts/deploy/register-uc-udfs.sh").read_text().splitlines()
+                       if not l.lstrip().startswith("#"))
+    assert 'printUcDdl' in build and '"$out/runtime/uc-ddl.json"' in build
+    assert "gradlew" not in script and '--release "$here/build/release"' in script
+
+
 def test_the_deploy_prepares_the_release_before_it_stages():
     deploy = (_ROOT / "scripts/deploy/deploy.sh").read_text()
     assert deploy.index("scripts/release/prepare.sh") < deploy.index("stage-compiler.sh\"")
@@ -249,7 +258,9 @@ def test_a_source_build_leaves_the_maven_jars_in_the_deploys_cache_not_the_relea
     build = (_ROOT / "scripts/release/build.sh").read_text()
     runtime = (_ROOT / "scripts/deploy/deploy-runtime-artifacts.sh").read_text()
     assert 'cache="$here/compiler/server/build/runtime-artifacts/maven"' in build and 'mv "$out/compiler-app/lib/$jar" "$cache/$jar"' in build
-    assert 'cache="$svc/build/runtime-artifacts"' in runtime and '--dest "$cache/maven"' in runtime
+    module = (_ROOT / "scripts/deploy/runtime_artifacts.py").read_text()
+    assert 'cache="$svc/build/runtime-artifacts"' in runtime and '--cache "$cache"' in runtime
+    assert 'cache / "maven"' in module
 
 
 def test_the_release_build_checks_the_sources_under_python_311():

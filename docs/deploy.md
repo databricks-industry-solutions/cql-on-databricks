@@ -11,6 +11,18 @@ A deploy is one of two kinds, the `audience` setting (`DEPLOY-SANDBOX`):
 
 ## Try it on your own
 
+In Databricks, ask Genie Code to install it, or run three cells in a serverless notebook (`DEPLOY-WORKSPACE-INSTALLER`):
+
+```python
+%pip install cql-databricks-installer
+dbutils.library.restartPython()
+from cql_databricks_installer import install; install()   # then install(catalog=, sandbox_name=, warehouse=)
+```
+
+It needs no CLI, profile or token, and installs the same sandbox the terminal installer does ([INSTALL.md](../INSTALL.md)).
+
+From a terminal:
+
 ```bash
 databricks auth login --host <workspace-url> --profile <name>   # once
 scripts/install.sh

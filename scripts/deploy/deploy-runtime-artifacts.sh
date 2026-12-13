@@ -33,49 +33,17 @@ echo "==> volume=$volume"
 cache="$svc/build/runtime-artifacts"   # under build/ (gitignored); reused across deploys to avoid re-download
 mkdir -p "$cache"
 
-up() {  # <local file> <volume-relative path>
-  local rel="$2"; local dir; dir="$(dirname "$rel")"
-  if [ "$dir" != "." ]; then databricks fs mkdir "dbfs:$volume/$dir" ${profile_args[@]+"${profile_args[@]}"} || return 1; fi
-  databricks fs cp "$1" "dbfs:$volume/$rel" --overwrite ${profile_args[@]+"${profile_args[@]}"} || return 1
-  echo "    uploaded $rel"
-}
-
 # DEPLOY-RELEASE-ARTIFACTS — everything uploaded here comes from build/release/, which scripts/release/prepare.sh made
 # and checked. Nothing is built. The Java runtime is not uploaded: the compiler App installs jdk4py (SVC-PACKAGING).
+# scripts/deploy/runtime_artifacts.py uploads, the same step the workspace installer runs (DEPLOY-WORKSPACE-INSTALLER).
+# The three Maven jars are fetched, pinned by the release's sha256, from CQL_DATABRICKS_MAVEN_URL, else the workspace's
+# default Maven repository, else Maven Central (scripts/deploy/maven_jars.py), into "$cache/maven".
 release="$here/build/release"
 python3 "$here/scripts/release/manifest.py" verify "$release" >/dev/null \
   || { echo "!!! build/release/ is not a checked release; scripts/release/prepare.sh makes it"; exit 1; }
 venv_py="$here/.venv/bin/python"
 [ -x "$venv_py" ] || { echo "!!! venv absent — run scripts/setup.sh"; exit 1; }
-
-echo "==> [a] the compiler App's three oversized public jars -> volume maven/ (SVC-PACKAGING)"
-# Fetched by the deploy, pinned by the release's sha256, from CQL_DATABRICKS_MAVEN_URL, else the workspace's default
-# Maven repository, else Maven Central (scripts/deploy/maven_jars.py). Any failure stops the deploy: an App started
-# without them fails at boot.
-jars="$( [ ${#profile_args[@]} -eq 0 ] || export DATABRICKS_CONFIG_PROFILE="${profile_args[1]}"
-         "$venv_py" "$here/scripts/deploy/maven_jars.py" --release "$release" --dest "$cache/maven" )" || exit 1
-for j in $jars; do up "$j" "maven/$(basename "$j")" || { echo "!!! upload failed: maven/$(basename "$j")"; exit 1; }; done
-
-echo "==> [b] the runtime jars -> volume udf/ (the java_dependencies of the cql_* UC functions, SVC-RUNTIME-UDF)"
-jar="$(ls "$release"/runtime/cql-databricks-runtime-udf-*.jar 2>/dev/null | head -1)"
-rtjar="$(ls "$release"/runtime/cql-databricks-runtime-uc-*.jar 2>/dev/null | head -1)"
-[ -n "$jar" ] && [ -n "$rtjar" ] || { echo "!!! the release holds no runtime udf or uc jar"; exit 1; }
-base="$(basename "$jar")"; rtbase="$(basename "$rtjar")"
-up "$jar" "udf/$base"
-up "$rtjar" "udf/$rtbase"
-
-echo "==> [c] the release's wheels -> volume wheels/ (SVC-PACKAGING, SVC-EXAMPLE-NOTEBOOKS)"
 . "$here/scripts/lib/client-wheel-version.sh"
-client_ver="$(client_wheel_version)"
-[ -f "$release/wheels/cql_databricks-$client_ver-py3-none-any.whl" ] \
-  || { echo "!!! the release holds no cql_databricks-$client_ver wheel; CQL_CLIENT_WHEEL_VERSION and the release disagree (SVC-WHEEL-VERSION)"; exit 1; }
-echo "    pruning stale wheels (the notebooks install by glob, so one build per package)"
-for old in $(databricks fs ls "dbfs:$volume/wheels" ${profile_args[@]+"${profile_args[@]}"} 2>/dev/null | grep '\.whl$' || true); do
-  if [ ! -f "$release/wheels/$old" ]; then
-    echo "    removing wheels/$old"
-    databricks fs rm "dbfs:$volume/wheels/$old" ${profile_args[@]+"${profile_args[@]}"} || true
-  fi
-done
-for w in "$release"/wheels/*.whl; do [ -f "$w" ] && up "$w" "wheels/$(basename "$w")"; done
-
-echo "==> done. Volume populated from release $client_ver; $base + $rtbase uploaded to $volume/udf/."
+( [ ${#profile_args[@]} -eq 0 ] || export DATABRICKS_CONFIG_PROFILE="${profile_args[1]}"
+  "$venv_py" "$here/scripts/deploy/runtime_artifacts.py" --release "$release" --volume "$volume" --cache "$cache" \
+    --version "$(client_wheel_version)" )

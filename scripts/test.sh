@@ -62,11 +62,14 @@ if [ "$mode" = "unit" ] || [ "$mode" = "all" ]; then
     run "result pytest" "$here/compiler/client" "$venv_py" -m pytest -q tests/result
     run "shipped sources pytest" "$here/scripts/deploy/shipped_sources" "$venv_py" -m pytest -q
     run "deploy pytest" "$here" "$venv_py" -m pytest -q scripts/deploy/tests
+    # DEPLOY-WORKSPACE-INSTALLER — the notebook installer, against the repository's own databricks.yml and deploy.
+    run "installer pytest" "$here" "$venv_py" -m pytest -q installer/tests
   else
     skip "data-bindings pytest" "venv absent — run: scripts/setup.sh"
     skip "result pytest" "venv absent — run: scripts/setup.sh"
     skip "shipped sources pytest" "venv absent — run: scripts/setup.sh"
     skip "deploy pytest" "venv absent — run: scripts/setup.sh"
+    skip "installer pytest" "venv absent — run: scripts/setup.sh"
   fi
 
   # ---------------------------------------------------------------------------- 3. app frontend (tsc + vitest)

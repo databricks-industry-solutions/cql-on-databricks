@@ -1,0 +1,36 @@
+# DEPLOY-WORKSPACE-INSTALLER — the installer wheel: CQL on Databricks installed from a Databricks notebook.
+# installer/build.sh builds it over a checked release, which it carries (`payload/`), at the release's version.
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cql-databricks-installer"
+# installer/build.sh writes the release's version here in its copy; the wheel and the release it carries agree.
+version = "0.0.0"
+description = "Install CQL on Databricks from a Databricks notebook: one call, as the notebook's user."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Databricks License" }
+authors = [{ name = "Databricks, Inc." }]
+dependencies = [
+    # The workspace, the Apps, Unity Catalog and Jobs, as the notebook's user (`runtime` auth).
+    "databricks-sdk>=0.122",
+    # The release's client, installed without its dependencies, runs its warehouse statements through this.
+    "databricks-sql-connector>=4.0",
+    "requests>=2.25",
+    # databricks.yml, the one resource definition the installer reads.
+    "pyyaml>=6",
+]
+
+[project.urls]
+Homepage = "https://github.com/databricks-industry-solutions/cql-on-databricks"
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+cql_databricks_installer = ["payload/**/*"]

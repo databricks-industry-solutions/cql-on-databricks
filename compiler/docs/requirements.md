@@ -340,7 +340,7 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 | `SVC-RESOURCE-SCHEMA` | Compiler exposes POST /resource-schema to query the modeled structure of FHIR types. |
 | `SVC-RUNTIME-UDF` | Deploy cql_* UC catalog and register on the runtime cluster as cluster-scoped libraries. |
 | `SVC-RUNTIME-UDF-IDENTITY` | Tracks which build of the engine's `cql_*` UC functions is registered, triggering full refresh when UDFs are re-registered despite unchanged compilation output. |
-| `SVC-RUNTIME-UDF-UC` | CQL operators register as UC Scala functions on serverless, SQL warehouses, and all compute types via manifest-derived DDL and dependencies staged in a runtime volume. |
+| `SVC-RUNTIME-UDF-UC` | CQL operators register as UC Scala functions on serverless, SQL warehouses, and all compute types via manifest-derived DDL and dependencies staged in a runtime volume. The release carries the DDL as a template (`DEPLOY-RELEASE-ARTIFACTS`), which `scripts/deploy/register_uc_udfs.py` fills in and runs, so no deploy runs Gradle. |
 | `SVC-SPLIT` | Authoring compile is Spark-free and interactive; runtime compile is Spark-free and per-pipeline-update. |
 | `SVC-STATELESS` | The Compiler Service is a pure function: no session, no user data, no state held between requests. |
 | `SVC-ZERO-CONFIG-NOTEBOOK` | Open a notebook and run cql("...") with no configuration when a single deployment matches the default naming. |

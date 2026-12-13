@@ -1,5 +1,7 @@
 # Overview
 
+**Install:** in Databricks, ask Genie Code to install it, or follow [INSTALL.md](INSTALL.md).
+
 Clinical Quality Language (CQL) is how healthcare writes clinical logic so a computer can run it. CMS publishes its quality measures in it, and the same definitions can drive care management, analytics and AI agents. Today they mostly stop at the quality report, because running CQL needs a separate engine, an export of the data, or a hand port to another language that drifts from the spec.
 
 CQL on Databricks makes that clinical knowledge compute where your data already lives. It compiles published CQL to run natively on Spark, over your whole population, in your own workspace, under your Unity Catalog governance. The results are ordinary governed
@@ -103,8 +105,8 @@ populations of more than a million patients and completed in minutes.
 
 ## Get started
 
-To try it on your own, follow [INSTALL.md](INSTALL.md): one command, no admin rights. A coding agent can
-run it for you.
+To try it on your own, follow [INSTALL.md](INSTALL.md), with no admin rights: in Databricks, ask Genie Code to install
+it or run three notebook cells, or run one command from a terminal. A coding agent can run either for you.
 
 After the bundle is deployed ([deploy guide](docs/deploy.md)), open a serverless notebook and pick the
 **CQL on Databricks** base environment in its Environment pane. The client is in it, so there is nothing to

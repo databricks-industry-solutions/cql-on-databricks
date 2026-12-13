@@ -57,3 +57,15 @@ def test_the_client_it_runs_is_imported_when_the_module_loads():
     load, here, and not step 9 of a deploy."""
     from cql_databricks.compiler import RemoteProvider
     assert first_run.RemoteProvider is RemoteProvider
+
+
+def test_the_run_reaches_the_compiler_by_the_sign_in_its_caller_names():
+    """DEPLOY-FIRST-RUN, DEPLOY-WORKSPACE-INSTALLER — a laptop's profile or a notebook's token exchange, nothing else."""
+    from types import SimpleNamespace as NS
+    workspace = NS(apps=NS(get=lambda name: NS(url="https://compiler.example.databricksapps.com")),
+                   config=NS(authenticate=lambda: {"Authorization": "Bearer synthetic"}))
+    url, creds = first_run.compiler_endpoint(workspace, "cql-databricks-compiler", "profile")
+    assert url == "https://compiler.example.databricksapps.com"
+    assert creds.auth_headers() == {"Authorization": "Bearer synthetic"}
+    with pytest.raises(ValueError, match="sign_in must be one of profile, notebook"):
+        first_run.compiler_endpoint(workspace, "cql-databricks-compiler", "token")
