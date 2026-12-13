@@ -52,6 +52,11 @@ CONF_UDF_JAR = "spark.cqldatabricks.runtime.udfJar"
 # EMIT-UDF-QUALIFY: the schema qualifying emitted `cql_*` UDF calls (`runtime.schema` on the wire),
 # for a session whose search path does not include the schema the catalog was registered in.
 CONF_UDF_SCHEMA = "spark.cqldatabricks.udfSchema"
+# DATA-MATERIALIZE-STORAGE: how the compiler stores each barrier (`materialize.as` on the wire: `temp_table` or
+# `table`), and the schema or catalog.schema a `table` barrier goes in (`materialize.schema`). Unset, the compiler
+# applies its own default. The compiler checks both values.
+CONF_MATERIALIZE_AS = "spark.cqldatabricks.materializeAs"
+CONF_MATERIALIZE_SCHEMA = "spark.cqldatabricks.materializeSchema"
 
 # Auth (all standard; the provider is auth-mechanism-agnostic — it just gets headers).
 CONF_AUTH_KIND = "spark.cqldatabricks.auth.kind"            # none | bearer | oauth2-token-exchange | <plugin>
@@ -84,6 +89,8 @@ ENV_MEASUREMENT_PERIOD = "CQL_DATABRICKS_MEASUREMENT_PERIOD"
 ENV_RECOMPUTE = "CQL_DATABRICKS_RECOMPUTE"
 ENV_UDF_JAR = "CQL_DATABRICKS_UDF_JAR"
 ENV_UDF_SCHEMA = "CQL_DATABRICKS_UDF_SCHEMA"
+ENV_MATERIALIZE_AS = "CQL_DATABRICKS_MATERIALIZE_AS"
+ENV_MATERIALIZE_SCHEMA = "CQL_DATABRICKS_MATERIALIZE_SCHEMA"
 ENV_AUTH_KIND = "CQL_DATABRICKS_AUTH_KIND"
 ENV_AUTH_TOKEN = "CQL_DATABRICKS_AUTH_TOKEN"
 
@@ -123,6 +130,8 @@ POPULATION_DEFINE_NAMES = (
 OVERRIDE_DATA_MODEL = "data.model"
 OVERRIDE_COMPILER_VERSION = "compiler.version"
 OVERRIDE_TERMINOLOGY_VERSION = "terminology.version"
+OVERRIDE_MATERIALIZE_AS = "materialize.as"
+OVERRIDE_MATERIALIZE_SCHEMA = "materialize.schema"
 
 
 class ConfigResolutionError(ValueError):

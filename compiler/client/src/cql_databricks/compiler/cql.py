@@ -25,6 +25,7 @@ from .binding import bound_request
 from .libraries import identity_of
 from .library import Library
 from .providers import CompileError, CompileRequest, DefineShape, LibraryGraph, PipelinePlan, SqlCompileResult
+from .reshape import quote_name
 
 log = logging.getLogger(__name__)
 
@@ -449,13 +450,15 @@ def _run_statements(spark, result: SqlCompileResult) -> None:
 
 
 def _select(spark, target: str, persist_as: Optional[str], shape: DefineShape):
-    """A lazy DataFrame over the (identifier-quoted) ``target`` object, so a define name with spaces reads
-    correctly. ``persist_as`` (`BUILD-META`) additionally materializes it into a managed table
-    ``CREATE TABLE <persist_as> AS SELECT * FROM <target>`` (dotted, each part quoted) and returns that.
+    """A lazy DataFrame over the ``target`` object, each part of its name quoted. A one-part name is a view or a
+    temporary table. A barrier stored as a table is named ``<schema>.<object>`` or ``<catalog>.<schema>.<object>``
+    (`DATA-MATERIALIZE-STORAGE`), and each part is quoted on its own. ``persist_as`` (`BUILD-META`) also
+    materializes it into a managed table ``CREATE TABLE <persist_as> AS SELECT * FROM <target>`` (dotted, each part
+    quoted) and returns that.
 
     LANG-DATETIME-OFFSET: the frame reads the value through ``shape.value_read``, so each date-time in it carries
     the evaluation offset. A persisted table keeps the plain value, as every stored result does."""
-    return _read_value(_select_relation(spark, _quote(target), persist_as), shape)
+    return _read_value(_select_relation(spark, quote_name(target), persist_as), shape)
 
 
 def _read_value(frame, shape: DefineShape):
@@ -475,7 +478,6 @@ def _quote(identifier: str) -> str:
 def _select_relation(spark, relation: str, persist_as: Optional[str] = None):
     """:func:`_select` over ``relation``, already quoted: a view's name or a table's three parts."""
     if persist_as is not None:
-        dest = ".".join(_quote(p) for p in persist_as.split("."))
-        spark.sql(f"CREATE TABLE {dest} AS SELECT * FROM {relation}")
+        spark.sql(f"CREATE TABLE {quote_name(persist_as)} AS SELECT * FROM {relation}")
         return spark.table(persist_as)
     return spark.sql(f"SELECT * FROM {relation}")

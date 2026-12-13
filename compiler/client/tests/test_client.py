@@ -313,6 +313,69 @@ class ExecTests(unittest.TestCase):
             q.exec("Numerator", "Denominator", persist_as="a.b.c")
 
 
+class _TableBarrierProvider(_FakeProvider):
+    """Publishes each define's object as a table barrier in ``barriers``, as ``materialize.as = table`` does."""
+
+    def compile_sql(self, request: CompileRequest) -> SqlCompileResult:
+        result = super().compile_sql(request)
+        stored = lambda name: f"barriers.cql__{name.replace(' ', '_')}"
+        return SqlCompileResult(statements=result.statements, target=stored(result.target), defines=result.defines,
+                                shapes=[DefineShape(define=s.define, obj=stored(s.obj), kind=s.kind)
+                                        for s in result.shapes])
+
+
+class TableBarrierTests(unittest.TestCase):
+    """DATA-MATERIALIZE-STORAGE, EMIT-SQL-VALUE-COLUMN: a define stored as a table barrier is published as
+    ``<schema>.<object>``, and ``exec`` quotes each part. ``test_table_barrier_exec`` runs the same on Spark."""
+
+    def test_single_target_reads_a_qualified_object(self):
+        df = _client(_TableBarrierProvider()).cql(cql='define "x": 1').exec("Numerator")
+        self.assertEqual(df.sql, "SELECT * FROM `barriers`.`cql__Numerator`")
+
+    def test_several_targets_read_qualified_objects(self):
+        res = _client(_TableBarrierProvider()).cql(cql='define "x": 1').exec("Initial Population", "Numerator")
+        self.assertEqual({name: df.sql for name, df in res.items()},
+                         {"Initial Population": "SELECT * FROM `barriers`.`cql__Initial_Population`",
+                          "Numerator": "SELECT * FROM `barriers`.`cql__Numerator`"})
+
+    def test_persist_as_reads_a_qualified_object(self):
+        spark = _FakeSpark()
+        client = CqlClient.builder().provider(_TableBarrierProvider()).spark(spark).build()
+        client.cql(cql='define "x": 1').exec("Numerator", persist_as="cat.sch.numerator")
+        self.assertIn("CREATE TABLE `cat`.`sch`.`numerator` AS SELECT * FROM `barriers`.`cql__Numerator`",
+                      spark.calls)
+
+
+class BarrierStorageSettingTests(unittest.TestCase):
+    """BUILD-CLIENT-SESSION, DATA-MATERIALIZE-STORAGE: the builder's barrier storage reaches the compiler in the
+    request's overrides, by the BUILD-RESOLVE precedence."""
+
+    def test_builder_settings_are_carried_in_the_overrides(self):
+        prov = _FakeProvider()
+        client = (CqlClient.builder().provider(prov).spark(_FakeSpark())
+                  .materialize_as("table").materialize_schema("main.barriers").build())
+        client.cql(cql='define "x": 1').exec("Numerator")
+        self.assertEqual(prov.seen.overrides[config.OVERRIDE_MATERIALIZE_AS], "table")
+        self.assertEqual(prov.seen.overrides[config.OVERRIDE_MATERIALIZE_SCHEMA], "main.barriers")
+        self.assertEqual(prov.seen.to_json()["overrides"]["materialize.as"], "table")
+
+    def test_unset_storage_is_not_sent(self):
+        prov = _FakeProvider()
+        with mock.patch.dict(os.environ, {}, clear=True):
+            _client(prov).cql(cql='define "x": 1').exec("Numerator")
+        self.assertNotIn(config.OVERRIDE_MATERIALIZE_AS, prov.seen.overrides)
+        self.assertNotIn(config.OVERRIDE_MATERIALIZE_SCHEMA, prov.seen.overrides)
+
+    def test_the_environment_is_the_tier_below_the_builder(self):
+        prov = _FakeProvider()
+        env = {config.ENV_MATERIALIZE_AS: "table", config.ENV_MATERIALIZE_SCHEMA: "env_barriers"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            (CqlClient.builder().provider(prov).spark(_FakeSpark()).materialize_schema("own_barriers").build()
+             .cql(cql='define "x": 1').exec("Numerator"))
+        self.assertEqual(prov.seen.overrides[config.OVERRIDE_MATERIALIZE_AS], "table")
+        self.assertEqual(prov.seen.overrides[config.OVERRIDE_MATERIALIZE_SCHEMA], "own_barriers")
+
+
 class ArtifactTests(unittest.TestCase):
     def test_dag_exposes_defines_and_materialized_barriers(self):
         q = _client(_FakeProvider()).cql(cql='define "x": 1')

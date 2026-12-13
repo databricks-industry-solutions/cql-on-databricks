@@ -100,6 +100,18 @@ compiler then builds a define of that name that applies the function to each mem
 less the Measure Population Exclusions (`BUILD-CLIENT-OBSERVATION`). When context and data model are unset, the compiler applies `LANG-CONTEXT-DEFAULT`. The emitted SQL
 is internal.
 
+The session picks how the compiler stores each barrier (`DATA-MATERIALIZE-STORAGE`, [data-format.md](data-format.md)
+section 6.0). The client carries both settings in the request's overrides. Unset, the compiler stores temporary
+tables.
+
+| Builder | Conf | Env | Override |
+|---|---|---|---|
+| `materialize_as("table")` | `spark.cqldatabricks.materializeAs` | `CQL_DATABRICKS_MATERIALIZE_AS` | `materialize.as` |
+| `materialize_schema("barriers")` | `spark.cqldatabricks.materializeSchema` | `CQL_DATABRICKS_MATERIALIZE_SCHEMA` | `materialize.schema` |
+
+A `table` barrier's object is `<schema>.<object>`, and `exec` quotes each part of it. OSS Spark has no temporary
+tables, so a local run uses `table`.
+
 ## 7. Library sources — `BUILD-LIBRARY-PROVIDER`
 
 Three seams in the client:

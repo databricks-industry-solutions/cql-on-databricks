@@ -345,6 +345,17 @@ def _resolve_overrides(conf: Mapping[str, str], *, data_model, compiler_version,
     if tver:
         out[config.OVERRIDE_TERMINOLOGY_VERSION] = tver
 
+    # DATA-MATERIALIZE-STORAGE: barrier storage, carried as set. The compiler checks the values and applies its
+    # default when they are unset.
+    for name, conf_key, env, key in (
+            ("barrier storage", config.CONF_MATERIALIZE_AS, config.ENV_MATERIALIZE_AS,
+             config.OVERRIDE_MATERIALIZE_AS),
+            ("barrier schema", config.CONF_MATERIALIZE_SCHEMA, config.ENV_MATERIALIZE_SCHEMA,
+             config.OVERRIDE_MATERIALIZE_SCHEMA)):
+        value = config.resolve_setting(name, conf=conf, conf_key=conf_key, env=env)
+        if value:
+            out[key] = value
+
     return out
 
 

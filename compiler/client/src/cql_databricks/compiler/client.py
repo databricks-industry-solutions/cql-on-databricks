@@ -326,6 +326,18 @@ class CqlClientBuilder:
         """RUN-RECOMPUTE-OVERRIDE — on the evaluator engine, run every define even where its rows are current."""
         return self._set(config.CONF_RECOMPUTE, "true" if recompute else "false")
 
+    # -- barrier storage (DATA-MATERIALIZE-STORAGE) ----------------------------------------------
+    def materialize_as(self, storage: str) -> "CqlClientBuilder":
+        """How the compiler stores each barrier (the ``materialize.as`` override): ``temp_table`` (the compiler's
+        default, Databricks only) or ``table`` (any Spark), which needs :meth:`materialize_schema`. The compiler
+        refuses any other value."""
+        return self._set(config.CONF_MATERIALIZE_AS, storage)
+
+    def materialize_schema(self, schema: str) -> "CqlClientBuilder":
+        """The ``schema`` or ``catalog.schema`` that holds each ``table`` barrier (the ``materialize.schema``
+        override). The schema must exist. A ``table`` barrier is dropped and created again at each run."""
+        return self._set(config.CONF_MATERIALIZE_SCHEMA, schema)
+
     # -- determinism pins (single version — KISS) ------------------------------------------------
     def compiler_version(self, version: str) -> "CqlClientBuilder":
         return self._set(config.CONF_COMPILER_VERSION, version)
