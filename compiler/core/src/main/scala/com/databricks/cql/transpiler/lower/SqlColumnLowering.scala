@@ -87,6 +87,9 @@ object SqlColumnLowering {
     case "string"        => "STRING"
     case "boolean"       => "BOOLEAN"
     case "timestamp_ntz" => "TIMESTAMP_NTZ"
+    // A struct or array type keeps its field names as written: upper-casing them renames the fields of the value
+    // (a choice's Quantity member would return `VALUE` and `UNIT`). LANG-CHOICE.
+    case other if other.contains("<") => other
     case other           => other.toUpperCase
   }
 
@@ -157,6 +160,7 @@ object SqlColumnLowering {
     }
     def isInterval(e: Expr): Boolean = typeOf(e) match { case _: IntervalType => true; case _ => false }
     def isRatio(e: Expr): Boolean = typeOf(e) == RatioType
+    def isCode(e: Expr): Boolean = typeOf(e) == NamedType("Code")
     def isChoice(e: Expr): Boolean = typeOf(e) match { case _: ChoiceType => true; case _ => false }
     def isList(e: Expr): Boolean = typeOf(e) match { case _: ListType => true; case _ => false }
     def elementOfList(e: Expr): CqlType = typeOf(e) match { case ListType(t) => t; case _ => AnyType }
@@ -172,7 +176,7 @@ object SqlColumnLowering {
 
     // --- `~` between a FHIR CodeableConcept/Coding and a resolved concept: coding membership. ---
     def conceptEquiv(cc: Expr, codes: Seq[(String, String)]): SqlExpr = {
-      val col = go(cc); val coding = col.getField("coding")
+      val col = asConcept(go(cc), typeOf(cc)); val coding = col.getField("coding")
       val pred =
         if (codes.isEmpty) bool(false)
         else codes.map[SqlExpr] { case (sys, code) =>
@@ -451,8 +455,12 @@ object SqlColumnLowering {
     def boundaryOf(e: Expr): Option[Expr] = e match {
       case Start(iv) if isInterval(iv) => Some(iv); case End(iv) if isInterval(iv) => Some(iv); case _ => None }
     def isBoundary(e: Expr): Boolean = boundaryOf(e).isDefined
-    def pointCmp(a: Expr, b: Expr, dateMode: Boolean)(kind: Cmp): SqlExpr =
-      ivGuard(Seq(a, b).flatMap(boundaryOf): _*)(cmpB(pointBnd(a), pointBnd(b), dateMode)(kind))
+    // A named `precision` (LANG-INTERVAL-PRECISION) truncates both temporal points to it, as [[atPrecision]] does
+    // for interval bounds.
+    def pointCmp(a: Expr, b: Expr, dateMode: Boolean, precision: Option[String] = None)(kind: Cmp): SqlExpr = {
+      val (pa, pb) = if (dateMode) atPrecision(precision)((pointBnd(a), pointBnd(b))) else (pointBnd(a), pointBnd(b))
+      ivGuard(Seq(a, b).flatMap(boundaryOf): _*)(cmpB(pa, pb, dateMode)(kind))
+    }
     def dateScalarCmp(a: Expr, b: Expr)(kind: Cmp): SqlExpr = pointCmp(a, b, dateMode = true)(kind)
 
     def sameAs(a: Expr, b: Expr, precision: Option[String]): SqlExpr = {
@@ -576,13 +584,20 @@ object SqlColumnLowering {
       case t if t.isInstanceOf[DateType] || t.isInstanceOf[DateTimeType] || t.isInstanceOf[TimeType] =>
         val cnt = precVal(p).getOrElse(throw UnsupportedNode("Boundary", "temporal boundary needs an explicit precision"))
         val target = if (t.isInstanceOf[TimeType]) timeRankFromCount(cnt) else dateRankFromCount(cnt)
-        // EMIT-SQL-TEMPORAL-UDF-OPAQUE (opaque): one call folds the step-up/step-down + re-truncate tower.
-        if (temporalUdf) return hoistT(Call(SqlNames.TemporalBoundary, Seq(go(v), int(target), bool(high))))
-        val s = go(v); val ownRank = hoist(rankOfLen(Call("length", Seq(s)))); val baseTs = tsOf(s)
-        val ts = if (!high) baseTs else addUnit(addUnit(baseTs, ownRank, minus = false), int(target), minus = true)
-        hoistT(fmtTrunc(ts, int(lenOfRank(target))))
+        temporalBoundary(go(v), target, high)
       case t => throw UnsupportedNode(if (high) "HighBoundary" else "LowBoundary", s"boundary of ${t.show} is not yet lowered")
     }
+    // The least (or, `high`, the greatest) value of a temporal ISO string `s` at precision rank `target`: its missing
+    // components at their first (or last) value (CQL Reference, Date and Time Operators, LowBoundary, HighBoundary).
+    // `h` binds its repeated parts; a caller inside a lambda that keeps its carrier shallow passes `noHoist`.
+    def temporalBoundary(s: SqlExpr, target: Int, high: Boolean, h: Hoister = hoist, hT: Hoister = hoistT): SqlExpr =
+      // EMIT-SQL-TEMPORAL-UDF-OPAQUE (opaque): one call folds the step-up/step-down + re-truncate tower.
+      if (temporalUdf) hT(Call(SqlNames.TemporalBoundary, Seq(s, int(target), bool(high))))
+      else {
+        val ownRank = h(rankOfLen(Call("length", Seq(s)))); val baseTs = tsOf(s)
+        val ts = if (!high) baseTs else addUnit(addUnit(baseTs, ownRank, minus = false), int(target), minus = true)
+        hT(fmtTrunc(ts, int(lenOfRank(target))))
+      }
 
     // --- Choice (LANG-CHOICE). Discriminated struct(__choice, as<Type>…); scalar members only here. ---
     // A DEGENERATE Choice whose members all share one physical tag (`Choice<Condition, Condition>` — two
@@ -845,6 +860,10 @@ object SqlColumnLowering {
       case NotEqual(a, b)   if isRatio(a) || isRatio(b) => go(a) =!= go(b)
       case Equivalent(a, b) if isRatio(a) || isRatio(b) => go(a) <=> go(b)
 
+      // --- System.Code equality (LANG-TERMINOLOGY): element by element, three-valued ([[codeEq]]). ---
+      case Equal(a, b)    if isCode(a) || isCode(b) => codeEq(go(a), go(b))
+      case NotEqual(a, b) if isCode(a) || isCode(b) => !codeEq(go(a), go(b))
+
       // --- CQL duration-unit comparison (LANG-QUANTITY). ---
       case Equal(a, b)      if isDurationCmp(a, b) => durationEq(a, b, eq = true)
       case NotEqual(a, b)   if isDurationCmp(a, b) => durationEq(a, b, eq = false)
@@ -899,6 +918,10 @@ object SqlColumnLowering {
       // ELM Instance (LANG-INSTANCE): a typed constructor → the canonical struct of its named element
       // slots. A Quantity/Ratio's value fields cast to the canonical DECIMAL(28,8) so downstream
       // quantity ops read the same schema a `Quantity` literal produces.
+      // A System.Code instance builds the struct a declared code lowers to ([[CodeValue]]), its absent elements null.
+      case InstanceExpr(classType, elements) if CqlType.parse(classType) == NamedType("Code") =>
+        val named = elements.map(e => e.name -> go(e.value)).toMap
+        Struct(codeFields.map { case (n, t) => n -> named.getOrElse(n, Cast(Null, t.toUpperCase)) })
       case InstanceExpr(classType, elements) =>
         val isQty = CqlType.parse(classType).isInstanceOf[QuantityType]
         val decimalFields = if (isQty) Set("value") else Set("numerator", "denominator")
@@ -1025,6 +1048,13 @@ object SqlColumnLowering {
       case Coalesce(os)       => Call("coalesce", os.map(go))
       case Convert(o, toType) => castScalar(go(o), toType)
 
+      // LANG-TERMINOLOGY: a declared code as a value, the System.Code struct the reference returns (its code, its
+      // code system's url and version, its display).
+      case CodeValue(system, code, display, version) =>
+        def opt(s: Option[String]): SqlExpr = s.map(str).getOrElse(Cast(Null, "STRING"))
+        Struct(Seq("system" -> str(system), "version" -> opt(version), "code" -> str(code), "display" -> opt(display),
+          "userSelected" -> Cast(Null, "BOOLEAN")))
+
       // --- Choice / FHIR value[x] / As-Is (order mirrors ColumnLowering). ---
       case As(o, _, _, cts) if cts.nonEmpty =>
         val members = cts.map(CqlType.parse)
@@ -1085,15 +1115,21 @@ object SqlColumnLowering {
 
       // --- FHIR property navigation + FHIRHelpers converters (DATA-RETRIEVER). ---
       case Property(None, Some(_), path) => Col(path)
-      // A System.Code field read off `ToCode(<FHIR Coding>)` (e.g. `Encounter.class.code`): FHIRHelpers
-      // ToCode yields a System.Code whose `code`/`system`/`version`/`display` ARE the FHIR Coding's fields
-      // (the `{coding:[…]}` ToCode lowering is the Concept shape for `conceptEquiv`'s `.coding`, which has no
-      // top-level `code`), so read the field straight off the Coding.
-      case Property(Some(FunctionRef("ToCode", Some("FHIRHelpers"), Seq(arg), _)), _, field)
-          if Set("code", "system", "version", "display")(field) => go(arg).getField(field)
       // `.value` on a System.Quantity reads the numeric FIELD (a Quantity is a struct with `value`), not
       // the FHIR-primitive `.value` unwrap that `navigate` applies (which returns the whole struct).
       case Property(Some(src), _, "value") if isQuantityLikeType(typeOf(src)) => go(src).getField("value")
+      // `.value` on a FHIR date or dateTime (the model info's path for some elements, `AdverseEvent.date.value`) is the
+      // System value FHIRHelpers.ToDate or ToDateTime gives, so it is read as they are: at its own precision, with no
+      // offset (LANG-DATETIME-OFFSET).
+      case Property(Some(src), _, "value") if typeOf(src).isInstanceOf[DateTimeType] =>
+        fhirTemporal(go(src), DateTimePrecision.Millisecond.rank, hoist)
+      case Property(Some(src), _, "value") if typeOf(src).isInstanceOf[DateType] =>
+        fhirTemporal(go(src), DateTimePrecision.Day.rank, hoist)
+      // A Concept is kept as the FHIR CodeableConcept it came from (FHIRHelpers.ToConcept lowers as itself), so its
+      // `codes` are its codings, each as a System.Code. FHIRHelpers 4.0.1, ToConcept: `codes: concept.coding C return
+      // ToCode(C)` (LANG-TERMINOLOGY).
+      case Property(Some(src), _, "codes") if typeOf(src) == NamedType("Concept") =>
+        Call("transform", Seq(go(src).getField("coding"), Lambda(Seq("__coding"), codeOfCoding(Col("__coding")))))
       case Property(Some(src), _, path)  => navigate(go(src), path.split("\\.").toList)
       case FunctionRef("ToDateTime", Some("FHIRHelpers"), Seq(arg), _) => fhirTemporal(go(arg), DateTimePrecision.Millisecond.rank, hoist)
       case FunctionRef("ToDate", Some("FHIRHelpers"), Seq(arg), _)     => fhirTemporal(go(arg), DateTimePrecision.Day.rank, hoist)
@@ -1116,7 +1152,9 @@ object SqlColumnLowering {
         ifc(q.isNull, Null,
           Struct(Seq("value" -> q.getField("value").cast("decimal(28,8)"), "unit" -> fhirQuantityUnit(q))))
       case FunctionRef("ToConcept", Some("FHIRHelpers"), Seq(arg), _) => go(arg)
-      case FunctionRef("ToCode", Some("FHIRHelpers"), Seq(arg), _)    => Struct(Seq("coding" -> Call("array", Seq(go(arg)))))
+      // FHIRHelpers.ToCode: the System.Code of a FHIR Coding ([[codeOfCoding]]). A membership test reads it as a Concept
+      // ([[asConcept]]).
+      case FunctionRef("ToCode", Some("FHIRHelpers"), Seq(arg), _) => codeOfCoding(hoist(go(arg)))
       // ToValue on a NON-choice FHIR primitive is an identity unwrap in the bare-primitive model (as the
       // other FHIRHelpers primitive conversions are). The value[x] CHOICE forms are resolved upstream:
       // alias-rooted by `SqlQueryLowering.rewriteChoiceValueXStatic` (relation and Array query paths), and
@@ -1170,8 +1208,9 @@ object SqlColumnLowering {
           Call("array_contains", Seq(keys, Call("concat", Seq(Field(c, "system"), str("|"), Field(c, "code")))))
         def conceptIn(cc: SqlExpr): SqlExpr =
           Call("exists", Seq(Field(cc, "coding"), Lambda(Seq("__vsc"), codingIn(Col("__vsc")))))
-        val test = if (anyOf || isList(code)) Call("exists", Seq(go(code), Lambda(Seq("__vscc"), conceptIn(Col("__vscc")))))
-                   else conceptIn(go(code))
+        val concepts = asConcept(go(code), typeOf(code))
+        val test = if (anyOf || isList(code)) Call("exists", Seq(concepts, Lambda(Seq("__vscc"), conceptIn(Col("__vscc")))))
+                   else conceptIn(concepts)
         Call("coalesce", Seq(test, bool(false)))
       // CQL Reference, String Operators, Concatenate: null if any operand is null, as Spark `concat` is.
       case Concatenate(os)  => Call("concat", os.map(go))
@@ -1187,10 +1226,21 @@ object SqlColumnLowering {
         val (il, ih) = if (dayPoint) (truncBndDay(il0), truncBndDay(ih0)) else (il0, ih0)
         cmpPoints(il.col, il.const, pc, pcc, dm)(Le, il.inf, None) &&
           cmpPoints(pc, pcc, ih.col, ih.const, dm)(Le, None, ih.inf)
-      // List membership uses EQUALITY, not equivalence (LANG-EQUIV) — "the in operator for lists
-      // returns true if the given element is in the given list using equality semantics" — so
-      // `'diabetes' in { 'Diabetes' }` is FALSE. `array_contains` is exactly that.
-      case In(elem, list)   => Call("array_contains", Seq(go(list), go(elem)))
+      // List membership uses EQUALITY, not equivalence (LANG-EQUIV), so `'diabetes' in { 'Diabetes' }` is FALSE. HL7
+      // CQL 1.5.3 Reference, List Operators, In: "true if the given element is in the given list using equality
+      // semantics, with the exception that null elements are considered equal. If the first argument is null, the
+      // result is true if the list contains any null elements, and false otherwise. If the second argument is null,
+      // the result is false." Contains loads as In reversed. Spark `<=>` is that equality on a primitive; `array_contains`
+      // is not, as it answers null for a null element or a list holding a null. A Code compares by [[codeEq]].
+      case In(elem, list) if isCode(elem) || elementOfList(list) == NamedType("Code") =>
+        val e = Cast(go(elem), codeSparkType)
+        listHas(Cast(go(list), s"array<$codeSparkType>"),
+          x => (x.isNull && e.isNull) || Call("coalesce", Seq(codeEq(x, e), bool(false))))
+      case In(elem, list)   =>
+        // A null list or element literal lowers untyped (`NULL`), so type it when the element type is primitive.
+        val t = primitiveSparkType(elementOfList(list))
+        val e = t.fold(go(elem))(Cast(go(elem), _))
+        listHas(t.fold(go(list))(t => Cast(go(list), s"array<$t>")), _ <=> e)
       // ELM `Distinct` — `distinct X`, likewise EQUALITY-based ("duplicates eliminated using equality
       // semantics"), so Spark's `array_distinct` is the faithful lowering. This node previously did not
       // decode at all and failed the Normalize verifier as `UnknownExpr(Distinct)`.
@@ -1276,65 +1326,122 @@ object SqlColumnLowering {
       case End(o)    => hi(o)
       case Width(o)  => hi(o) - lo(o)
       case DateFrom(o) => go(o).substr(int(1), int(10))
+      // LANG-DATETIME-COMPONENT: HL7 CQL 1.5.3 Reference, Date and Time Operators, Component From: "If the argument is
+      // null, or is not specified to the level of precision being extracted, the result is null." A date, date-time or
+      // time is its ISO text cut at its precision (a time after `1970-01-01T`), so the component is the digits at its
+      // place when the text reaches its precision.
+      case DateTimeComponentFrom(o, p) =>
+        val rank = precRank(p)
+        val start = if (rank == 0) 1 else lenOfRank(rank - 1) + 2
+        val t = hoist(go(o))
+        ifc(Call("length", Seq(t)) >= int(lenOfRank(rank)),
+          Cast(Call("substr", Seq(t, int(start), int(lenOfRank(rank) - start + 1))), "INT"), Cast(Null, "INT"))
       case ToDateTimeExpr(o) => go(o)
       case Message(o)        => go(o)
-      case CalculateAgeAt(birth, asOf, prec) =>
-        if (!prec.contains("Year"))
-          throw UnsupportedNode("CalculateAgeAt", s"precision '${prec.getOrElse("?")}' not yet lowered (only Year)")
-        def asTemporal(e0: Expr): SqlExpr = e0 match {
+      // LANG-INTERVAL-UNCERTAINTY: one end of the uncertainty interval of a duration, a difference or an age (CQL
+      // Reference, Date and Time Operators, Duration and Difference; Clinical Operators, CalculateAgeAt). With both
+      // operands at least as precise as the unit it is the one value, a missing component read as its first value
+      // (`years between @1980 and @2024-06-01` is 44, `years between @1980-07-15 and @2024` is 43). Otherwise each
+      // operand is taken at the unit's precision, a finer one cut to it and a coarser one at its first or last value
+      // there. Each count grows with its second operand and shrinks with its first, so the low end is at (last first,
+      // first second) and the high end at (first first, last second): `months between @1980 and @2024-06-01` is 522
+      // to 533. This is what the reference computes. A value is an ISO string whose length is its
+      // precision, read with any offset stripped; the cast to TIMESTAMP reads it in the session time zone
+      // (compiler/docs/known-limitations.md). Native only, so it also lowers inside a higher-order function's lambda.
+      case UncertainEnd(n, high) =>
+        // Duration: the whole periods of the unit from `a` to `b`. Difference: the unit boundaries crossed, the whole
+        // periods between the two truncated to the unit (Jan 31 to Feb 1 is 1 month). Age: completed years.
+        def unitOf(p: String): (String, Int) = p match {
+          case "Week" => ("WEEK", DateTimePrecision.Day.rank)
+          case other  => (other.toUpperCase, precRank(other))
+        }
+        def ts(s: SqlExpr): SqlExpr = Cast(s, "TIMESTAMP")
+        def duration(unit: String)(x: SqlExpr, y: SqlExpr): SqlExpr =
+          Cast(Call("timestampdiff", Seq(Lit(unit), ts(x), ts(y))), "INT")
+        def difference(unit: String)(x: SqlExpr, y: SqlExpr): SqlExpr =
+          Cast(Call("timestampdiff", Seq(Lit(unit), Call("date_trunc", Seq(str(unit), ts(x))),
+            Call("date_trunc", Seq(str(unit), ts(y))))), "INT")
+        // EMIT-SQL-TEMPORAL-UDF-OPAQUE (opaque): one call folds the tsOf/year/month/day age tower.
+        def age(bs: SqlExpr, as_ : SqlExpr): SqlExpr =
+          if (temporalUdf) Call(SqlNames.AgeAt, Seq(bs, as_))
+          else {
+            val bt = hoist(tsOf(bs)); val at = hoist(tsOf(as_))
+            val notYet = (Call("month", Seq(at)) < Call("month", Seq(bt))) ||
+              (Call("month", Seq(at)) === Call("month", Seq(bt)) && Call("dayofmonth", Seq(at)) < Call("dayofmonth", Seq(bt)))
+            ifc(bs.isNull || as_.isNull, Cast(Null, "INT"),
+              (Call("year", Seq(at)) - Call("year", Seq(bt)) - ifc(notYet, int(1), int(0))).cast("int"))
+          }
+        def ageOperand(e0: Expr): SqlExpr = e0 match {
           case _: Property => fhirTemporal(go(e0), DateTimePrecision.Day.rank, hoist)
           case _           => go(e0)
         }
-        // EMIT-SQL-TEMPORAL-UDF-OPAQUE (opaque): one call folds the tsOf/year/month/day age tower.
-        if (temporalUdf) Call(SqlNames.AgeAt, Seq(asTemporal(birth), asTemporal(asOf)))
-        else {
-        val bs = hoist(asTemporal(birth)); val as_ = hoist(asTemporal(asOf))
-        val bt = hoist(tsOf(bs)); val at = hoist(tsOf(as_))
-        val notYet = (Call("month", Seq(at)) < Call("month", Seq(bt))) ||
-          (Call("month", Seq(at)) === Call("month", Seq(bt)) && Call("dayofmonth", Seq(at)) < Call("dayofmonth", Seq(bt)))
-        ifc(bs.isNull || as_.isNull, Cast(Null, "INT"),
-          (Call("year", Seq(at)) - Call("year", Seq(bt)) - ifc(notYet, int(1), int(0))).cast("int"))
+        val (a, b, rank, count, operand): (Expr, Expr, Int, (SqlExpr, SqlExpr) => SqlExpr, Expr => SqlExpr) = n match {
+          case DurationBetween(x, y, p) =>
+            val (unit, r) = unitOf(p); (x, y, r, duration(unit) _, go _)
+          case DifferenceBetween(x, y, p) =>
+            if (p == "Week") throw UnsupportedNode("DifferenceBetween", "a difference in weeks is not modeled")
+            val (unit, r) = unitOf(p); (x, y, r, difference(unit) _, go _)
+          case CalculateAgeAt(birth, asOf, p) =>
+            if (!p.contains("Year"))
+              throw UnsupportedNode("CalculateAgeAt", s"precision '${p.getOrElse("?")}' not yet lowered (only Year)")
+            (birth, asOf, DateTimePrecision.Year.rank, age _, ageOperand _)
+          case other => throw UnsupportedNode("UncertainEnd", s"no uncertainty interval of ${other.elmType}")
         }
-
-      // CQL Reference, Date and Time Operators, Duration: the whole periods of the unit from `a` to `b`. A value is
-      // an ISO string whose length is its precision, read with any offset stripped. A FHIR value arrives with its
-      // offset already dropped (`fhirTemporal`), and the cast to TIMESTAMP reads it in the session time zone
-      // (compiler/docs/known-limitations.md). A value coarser than the unit makes CQL's result an uncertainty
-      // interval, which lowers to null (compiler/docs/known-limitations.md).
-      // Native only, so it also lowers inside a higher-order function's lambda.
-      case DurationBetween(a, b, precision) =>
-        val (unit, rank) = precision match {
-          case "Week" => ("WEEK", DateTimePrecision.Day.rank)
-          case p      => (p.toUpperCase, precRank(p))
+        // The operands are bound only for an end, which reads each several times. The one value reads each twice at
+        // most, and a bound value inside a lambda is one more nested carrier (EMIT-SQL-LAMBDA-CSE).
+        val bind: Hoister = if (high.isDefined && rank != DateTimePrecision.Year.rank) hoist else noHoist
+        val (ca, cb) = (bind(operand(a)), bind(operand(b)))
+        def length(s: SqlExpr): SqlExpr =
+          Call("length", Seq(Call("regexp_replace", Seq(s, str("(Z|[+-][0-9]{2}:[0-9]{2})$"), str("")))))
+        // ARCH-SQL-CSE: only the operands and each end are bound. Inside a lambda each bound value is one more nested
+        // carrier (EMIT-SQL-LAMBDA-CSE), and the boundary branch is the rare one, so it stays inline.
+        val (la, lb) = (length(ca), length(cb))
+        val need = int(lenOfRank(rank))
+        // An operand at the unit's precision: a finer one cut to it, a coarser one its first or last value at it.
+        def atUnit(s: SqlExpr, len: SqlExpr, last: Boolean): SqlExpr =
+          ifc(len >= need, s.substr(int(1), need), temporalBoundary(s, rank, last, noHoist, noHoist))
+        val precise = Call("least", Seq(la, lb)) >= need
+        // Every value is at least as precise as a year, so a count in years is always the one value. The one value
+        // of a finer count is null when an operand is coarser than the unit. An end of a finer count is built once,
+        // as a comparison reads each end twice (ARCH-SQL-CSE).
+        high match {
+          case _ if rank == DateTimePrecision.Year.rank => count(ca, cb)
+          case None       => ifc(precise, count(ca, cb), Cast(Null, "INT"))
+          case Some(last) =>
+            val atBounds =
+              if (last) count(atUnit(ca, la, last = false), atUnit(cb, lb, last = true))
+              else count(atUnit(ca, la, last = true), atUnit(cb, lb, last = false))
+            hoist(ifc(precise, count(ca, cb), atBounds))
         }
-        val (ca, cb) = (go(a), go(b))
-        def precise(s: SqlExpr): SqlExpr =
-          Call("length", Seq(Call("regexp_replace", Seq(s, str("(Z|[+-][0-9]{2}:[0-9]{2})$"), str(""))))) >=
-            int(lenOfRank(rank))
-        ifc(precise(ca) && precise(cb),
-          Cast(Call("timestampdiff", Seq(Lit(unit), Cast(ca, "TIMESTAMP"), Cast(cb, "TIMESTAMP"))), "INT"),
-          Cast(Null, "INT"))
 
       // --- Allen interval relations (LANG-INTERVAL). ---
-      case Before(a, b) if isInterval(a) => ivGuard(a, b){ val (_, ah) = ivOperand(a); val (bl, _) = ivOperand(b); cmpB(ah, bl, ivIsDate(a))(Lt) }
-      case After(a, b)  if isInterval(a) => ivGuard(a, b){ val (al, _) = ivOperand(a); val (_, bh) = ivOperand(b); cmpB(al, bh, ivIsDate(a))(Gt) }
-      case Before(a, b) => pointCmp(a, b, isDate(a))(Lt)
-      case After(a, b)  => pointCmp(a, b, isDate(a))(Gt)
-      case SameOrBefore(a, b) if isInterval(a) => ivGuard(a, b){ val (_, ah) = ivOperand(a); val (bl, _) = ivOperand(b); cmpB(ah, bl, ivIsDate(a))(Le) }
-      case SameOrAfter(a, b)  if isInterval(a) => ivGuard(a, b){ val (al, _) = ivOperand(a); val (_, bh) = ivOperand(b); cmpB(al, bh, ivIsDate(a))(Ge) }
-      case SameOrBefore(a, b) => pointCmp(a, b, isDate(a))(Le)
-      case SameOrAfter(a, b)  => pointCmp(a, b, isDate(a))(Ge)
-      // LANG-INTERVAL-PRECISION: `atPrecision` truncates BOTH operands when the relation names one
-      // (`overlaps day of`, `during day of`); a no-op when it does not.
+      // LANG-INTERVAL-PRECISION: `atPrecision` truncates BOTH operands when the relation names a precision
+      // (`before day of`, `on or after day of`, `overlaps day of`, `during day of`, `starts day of`); a no-op when it
+      // does not. HL7 CQL 1.5.3 Reference, Interval Operators and Comparison Operators: the comparison is performed
+      // at the named precision.
+      case Before(a, b, p) if isInterval(a) => ivGuard(a, b){ val (_, ah) = atPrecision(p)(ivOperand(a)); val (bl, _) = atPrecision(p)(ivOperand(b)); cmpB(ah, bl, ivIsDate(a))(Lt) }
+      case After(a, b, p)  if isInterval(a) => ivGuard(a, b){ val (al, _) = atPrecision(p)(ivOperand(a)); val (_, bh) = atPrecision(p)(ivOperand(b)); cmpB(al, bh, ivIsDate(a))(Gt) }
+      case Before(a, b, p) => pointCmp(a, b, isDate(a), p)(Lt)
+      case After(a, b, p)  => pointCmp(a, b, isDate(a), p)(Gt)
+      case SameOrBefore(a, b, p) if isInterval(a) => ivGuard(a, b){ val (_, ah) = atPrecision(p)(ivOperand(a)); val (bl, _) = atPrecision(p)(ivOperand(b)); cmpB(ah, bl, ivIsDate(a))(Le) }
+      case SameOrAfter(a, b, p)  if isInterval(a) => ivGuard(a, b){ val (al, _) = atPrecision(p)(ivOperand(a)); val (_, bh) = atPrecision(p)(ivOperand(b)); cmpB(al, bh, ivIsDate(a))(Ge) }
+      case SameOrBefore(a, b, p) => pointCmp(a, b, isDate(a), p)(Le)
+      case SameOrAfter(a, b, p)  => pointCmp(a, b, isDate(a), p)(Ge)
       case Overlaps(a, b, p) => ivGuard(a, b){ val dm = ivIsDate(a)
         val (al, ah) = atPrecision(p)(ivOperand(a)); val (bl, bh) = atPrecision(p)(ivOperand(b))
         cmpB(al, bh, dm)(Le) && cmpB(bl, ah, dm)(Le) }
-      case Includes(a, b)  => ivGuard(a, b){ val dm = ivIsDate(a); val (al, ah) = ivOperand(a); val (bl, bh) = ivOperand(b); cmpB(al, bl, dm)(Le) && cmpB(bh, ah, dm)(Le) }
+      case Includes(a, b, p) => ivGuard(a, b){ val dm = ivIsDate(a)
+        val (al, ah) = atPrecision(p)(ivOperand(a)); val (bl, bh) = atPrecision(p)(ivOperand(b))
+        cmpB(al, bl, dm)(Le) && cmpB(bh, ah, dm)(Le) }
       case IncludedIn(a, b, p) => ivGuard(a, b){ val dm = ivIsDate(a)
         val (al, ah) = atPrecision(p)(ivOperand(a)); val (bl, bh) = atPrecision(p)(ivOperand(b))
         cmpB(bl, al, dm)(Le) && cmpB(ah, bh, dm)(Le) }
-      case Starts(a, b)    => ivGuard(a, b){ val dm = ivIsDate(a); val (al, ah) = ivOperand(a); val (bl, bh) = ivOperand(b); cmpB(al, bl, dm)(Eq) && cmpB(ah, bh, dm)(Le) }
-      case Ends(a, b)      => ivGuard(a, b){ val dm = ivIsDate(a); val (al, ah) = ivOperand(a); val (bl, bh) = ivOperand(b); cmpB(ah, bh, dm)(Eq) && cmpB(al, bl, dm)(Ge) }
+      case Starts(a, b, p) => ivGuard(a, b){ val dm = ivIsDate(a)
+        val (al, ah) = atPrecision(p)(ivOperand(a)); val (bl, bh) = atPrecision(p)(ivOperand(b))
+        cmpB(al, bl, dm)(Eq) && cmpB(ah, bh, dm)(Le) }
+      case Ends(a, b, p) => ivGuard(a, b){ val dm = ivIsDate(a)
+        val (al, ah) = atPrecision(p)(ivOperand(a)); val (bl, bh) = atPrecision(p)(ivOperand(b))
+        cmpB(ah, bh, dm)(Eq) && cmpB(al, bl, dm)(Ge) }
 
       case other =>
         val detail = other match { case FunctionRef(n, lib, _, _) => s" ('${lib.map(_ + ".").getOrElse("")}$n')"; case _ => "" }
@@ -1459,6 +1566,16 @@ object SqlColumnLowering {
       SystemColumns.ResourceId   -> Cast(Field(body, "id"), "STRING"))
     val fields = demand.toSeq.sorted.flatMap(d => physSlots(rt, d).map(s => s -> Field(body, s)))
     Struct(identity ++ fields)
+  }
+
+  /** LANG-TERMINOLOGY: a value-set or `~` test reads the codings of a Concept (`{coding: [...]}`). A System.Code is
+    * the Code struct, which is a Concept of its one coding (CQL Reference, Terminology Operators, In and Equivalent),
+    * so a Code, or a list of them, is wrapped as one here. `t` is the operand's CQL type. */
+  private[lower] def asConcept(col: SqlExpr, t: CqlType): SqlExpr = t match {
+    case NamedType("Code") => Struct(Seq("coding" -> Call("array", Seq(col))))
+    case ListType(NamedType("Code")) =>
+      Call("transform", Seq(col, Lambda(Seq("__code"), Struct(Seq("coding" -> Call("array", Seq(Col("__code"))))))))
+    case _ => col
   }
 
   private[lower] def choiceStructOf(value: SqlExpr, tag: String, members: Seq[CqlType]): SqlExpr =
@@ -1672,6 +1789,39 @@ object SqlColumnLowering {
     CqlType.DateTimePrecision.ordered.find(_.toString == name).map(_.rank).getOrElse(
       throw UnsupportedNode("SameAs", s"unsupported temporal precision '$name'"))
 
+  /** The fields of a System.Code struct, in the order [[CodeValue]] and FHIRHelpers.ToCode build them. */
+  private val codeFields: Seq[(String, String)] =
+    Seq("system" -> "string", "version" -> "string", "code" -> "string", "display" -> "string", "userSelected" -> "boolean")
+  private val codeSparkType: String = codeFields.map { case (n, t) => s"$n:$t" }.mkString("struct<", ",", ">")
+
+  /** The System.Code of a FHIR Coding `c`, the struct a declared code lowers to ([[CodeValue]]), and null for a null
+    * Coding (LANG-TERMINOLOGY). FHIRHelpers 4.0.1, ToCode keeps the code, system, version and display, so
+    * `userSelected` is null, as the Java CQF reference returns it. */
+  private def codeOfCoding(c: SqlExpr): SqlExpr =
+    ifc(c.isNull, Null, Struct(codeFields.map {
+      case ("userSelected", t) => "userSelected" -> Cast(Null, t.toUpperCase)
+      case (n, _)              => n -> c.getField(n)
+    }))
+
+  /** CQL equality of two System.Code structs (LANG-TERMINOLOGY). HL7 CQL 1.5.3 Reference, Comparison Operators, Equal:
+    * null if either argument is null, else true when "the values for all elements that have values, by name, are
+    * equal". The code, system, version and display are compared. An element null on both sides is equal. An element
+    * null on one side only makes the result null, as the Java CQF reference answers, even when another element
+    * differs. */
+  private def codeEq(a: SqlExpr, b: SqlExpr): SqlExpr = {
+    val fields = Seq("code", "system", "version", "display")
+    val oneSidedNull = fields.map { f =>
+      val (x, y) = (a.getField(f), b.getField(f))
+      (x.isNull && y.isNotNull) || (x.isNotNull && y.isNull)
+    }.reduce(_ || _)
+    ifc(a.isNull || b.isNull || oneSidedNull, Null, fields.map(f => a.getField(f) <=> b.getField(f)).reduce(_ && _))
+  }
+
+  /** True when some element of `list` satisfies `test`, false for a null or empty list (List Operators, In). `test`
+    * must not answer null. */
+  private def listHas(list: SqlExpr, test: SqlExpr => SqlExpr): SqlExpr =
+    Call("coalesce", Seq(Call("exists", Seq(list, Lambda(Seq("__in"), test(Col("__in"))))), bool(false)))
+
   private def sparkType(t: CqlType): String = t match {
     case CqlType.IntegerType => "int"
     case CqlType.LongType    => "long"
@@ -1681,6 +1831,7 @@ object SqlColumnLowering {
     case _: CqlType.DateType | _: CqlType.DateTimeType | _: CqlType.TimeType => "string"
     case _: CqlType.QuantityType => "struct<value:decimal(28,8),unit:string>"
     case CqlType.IntervalType(p) => s"struct<low:${sparkType(p)},high:${sparkType(p)}>"
+    case NamedType("Code")   => codeSparkType
     case _                   => "string"
   }
 

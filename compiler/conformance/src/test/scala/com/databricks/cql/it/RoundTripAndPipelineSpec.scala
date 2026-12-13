@@ -48,14 +48,14 @@ class RoundTripAndPipelineSpec extends AnyFunSuite {
     assert(normalized.statements.size == 6)
   }
 
-  test("an unmodeled construct fails loudly at the Normalize verifier (CORE-NO-SILENT-MISLOWER)") {
+  test("an unmodeled construct fails loudly right after Load (CORE-NO-SILENT-MISLOWER)") {
     // Unsupported.cql uses `Substring`, which the IR does not model; it becomes UnknownExpr and
-    // MUST trip the OnlyKernelNodes verifier — never silently lowered to a plausible-but-wrong plan.
+    // MUST trip the OnlyKernelNodes check — never silently lowered to a plausible-but-wrong plan.
     val elm = Paths.read(Paths.elm("Unsupported"))
     val loaded = ElmCodec.loadString(elm)
     assert(loaded.collect { case u: UnknownExpr => u }.nonEmpty, "expected unmodeled nodes in Unsupported")
     val ex = intercept[VerifierError](Pipeline().normalize(elm))
-    assert(ex.getMessage.contains("Normalize"))
+    assert(ex.getMessage.contains("Load"))
   }
 
   test("IR snapshot of the trivial measure is stable (CONF-GOLDEN-PLAN)") {

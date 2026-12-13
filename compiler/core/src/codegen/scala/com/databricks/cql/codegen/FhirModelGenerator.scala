@@ -43,7 +43,9 @@ object FhirModelGenerator {
     // referenced `Medication` resource so its `.code` can be matched against the value set.
     "MedicationDispense", "Medication", "Immunization", "AllergyIntolerance", "DiagnosticReport",
     // `DeviceRequest`: a device criterion retrieves `[DeviceRequest: "<VS>"]`.
-    "Specimen", "Device", "DeviceRequest", "Location", "Practitioner", "Organization")
+    "Specimen", "Device", "DeviceRequest", "Location", "Practitioner", "Organization",
+    // QI-Core measures retrieve `[AdverseEvent]` and `[Communication]` (and `[CommunicationNotDone]`).
+    "AdverseEvent", "Communication")
 
   def main(args: Array[String]): Unit = {
     require(args.length == 2, "usage: FhirModelGenerator <xsdDir> <outDir>")

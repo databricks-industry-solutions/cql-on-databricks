@@ -26,7 +26,8 @@ log = logging.getLogger("shipped_sources.population")
 #: The bound type set: every population lands a table for each.
 RESOURCE_TYPES = ["Patient", "Condition", "Encounter", "Observation", "Procedure",
                   "Coverage", "Medication", "MedicationRequest",
-                  "MedicationAdministration", "DeviceRequest", "ServiceRequest", "Immunization"]
+                  "MedicationAdministration", "DeviceRequest", "ServiceRequest", "Immunization",
+                  "AdverseEvent", "Communication"]
 
 
 def load_resource_schemas() -> dict[str, dict]:

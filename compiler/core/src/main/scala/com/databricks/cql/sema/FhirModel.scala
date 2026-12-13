@@ -201,32 +201,4 @@ object FhirModel {
         case Seq(one) => Some(one)
         case _        => None
       }
-
-  // -- Profiled extensions (DATA-MODEL-SCHEMA) -------------------------------
-
-  /** Hand-modeled PROFILED extensions: a CLOSED allow-list of extension URLs → the declared FHIR type
-    * of their `value[x]`. Base FHIR XSD does not carry profile extension definitions (out of XSD scope,
-    * `compiler/docs/data-model.md`), so the engine hand-models the URLs the measures navigate.
-    * This drives TYPED-SLOT DISPATCH for a bare `extension(url).value` (`Patient.sex` → the us-core-sex
-    * extension → `code` → the `valueCode` slot): with a complete/heterogeneous schema the declared type
-    * picks the one slot, instead of coalescing the populated slot (`compiler/docs/data-model.md`).
-    * Widening to another profiled extension is a one-line allow-list change here. */
-  val profiledExtensionValueType: Map[String, String] = Map(
-    "http://hl7.org/fhir/us/core/StructureDefinition/us-core-sex"      -> "code",
-    "http://hl7.org/fhir/us/core/StructureDefinition/us-core-birthsex" -> "code",
-    // QI-Core `recorded` (the instant a resource was recorded): a `dateTime`-valued extension the
-    // QI-Core model surfaces as a first-class element (e.g. `Procedure.recorded`, read by a
-    // denominator exception). Navigated as `extension(url).value` → the `valueDateTime` slot.
-    "http://hl7.org/fhir/us/qicore/StructureDefinition/qicore-recorded" -> "dateTime",
-    // QI-Core negation-rationale extensions, both `CodeableConcept`-valued: the reason a
-    // request was NOT made (`ServiceNotRequested.reasonRefused` → `doNotPerformReason`) or an
-    // observation was cancelled (`ObservationCancelled.notDoneReason` → `notDoneReason`). Navigated as
-    // `extension(url).value` → the `valueCodeableConcept` slot (then value-set membership reads `.coding`).
-    "http://hl7.org/fhir/us/qicore/StructureDefinition/qicore-doNotPerformReason" -> "CodeableConcept",
-    "http://hl7.org/fhir/us/qicore/StructureDefinition/qicore-notDoneReason"      -> "CodeableConcept")
-
-  /** The physical typed value slot a profiled extension's `value[x]` resolves to (`code` → `valueCode`),
-    * if the URL is allow-listed (`profiledExtensionValueType`). */
-  def profiledExtensionSlot(url: String): Option[String] =
-    profiledExtensionValueType.get(url).map(t => "value" + localName(t).capitalize)
 }

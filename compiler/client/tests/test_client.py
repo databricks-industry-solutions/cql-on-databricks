@@ -266,6 +266,47 @@ class ExecTests(unittest.TestCase):
         self.assertIn("CREATE TABLE `cat`.`sch`.`numerator` AS SELECT * FROM `Numerator`", spark.calls)
         self.assertEqual(df.sql, "table:cat.sch.numerator")
 
+    def test_each_exec_compiles_under_a_prefix_of_its_own(self):
+        """EMIT-SQL-OBJECT-PREFIX: a second exec in the session, of this query or another, never replaces the views
+        and temporary tables an earlier frame reads."""
+        prov = _FakeProvider()
+        client = _client(prov)
+        q = client.cql(cql='define "x": 1')
+        prefixes = []
+        for run in (lambda: q.exec("Numerator"), lambda: q.exec("Numerator"), lambda: q.exec(),
+                    lambda: client.cql(cql='define "y": 2').exec("Numerator")):
+            run()
+            prefixes.append(prov.seen.object_prefix)
+        self.assertTrue(all(p and p.startswith("cql_") for p in prefixes), prefixes)
+        self.assertEqual(len(set(prefixes)), len(prefixes))
+        self.assertEqual(prov.seen.to_json()["objectPrefix"], prefixes[-1])
+
+    def test_exec_of_several_targets_sends_exactly_those_targets(self):
+        """BUILD-CLIENT-QUERY: the service prunes to the targets sent, so a non-population define is compiled."""
+        prov = _FakeProvider()
+        q = _client(prov).cql(cql='define "x": 1')
+        q.exec("Numerator", "ConditionList")
+        self.assertIsNone(prov.seen.target)
+        self.assertEqual(prov.seen.targets, ("Numerator", "ConditionList"))
+        self.assertEqual(prov.seen.to_json()["targets"], ["Numerator", "ConditionList"])
+        q.exec()
+        self.assertEqual(prov.seen.targets, ("Initial Population", "Denominator", "Numerator"))
+
+    def test_exec_of_one_target_sends_the_target_and_no_targets(self):
+        prov = _FakeProvider()
+        _client(prov).cql(cql='define "x": 1').exec("Numerator")
+        self.assertEqual(prov.seen.target, "Numerator")
+        self.assertIsNone(prov.seen.targets)
+        self.assertNotIn("targets", prov.seen.to_json())
+
+    def test_a_bound_object_prefix_is_kept_as_given(self):
+        prov = _FakeProvider()
+        client = CqlClient.builder().provider(prov).spark(_FakeSpark()).object_prefix("acme").build()
+        q = client.cql(cql='define "x": 1')
+        q.exec("Numerator")
+        q.exec("Numerator")
+        self.assertEqual(prov.seen.object_prefix, "acme")
+
     def test_persist_as_rejected_for_multi_target(self):
         q = _client(_FakeProvider()).cql(cql='define "x": 1')
         with self.assertRaises(TypeError):

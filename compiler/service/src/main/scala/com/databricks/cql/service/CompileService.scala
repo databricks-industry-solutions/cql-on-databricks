@@ -45,6 +45,10 @@ import scala.collection.mutable
 final case class CompileRequest(
     elmJson: String = "",
     target: Option[String] = None,
+    /** BUILD-CLIENT-QUERY: the defines a whole-library compile is for. The library is pruned to exactly these and
+      * what they read ([[CompileService.linkedRoot]]), each one lowered. Absent, the default slice applies (the
+      * population defines, else every define). Exclusive with [[target]]. */
+    targets: Option[Seq[String]] = None,
     boundaries: Option[Set[String]] = None,
     context: Option[String] = None,
     overrides: Map[String, String] = Map.empty,
@@ -117,6 +121,7 @@ object CompileRequest {
         .map(_.arr.iterator.collect { case v: ujson.Obj => v }
           .flatMap(_.obj.get("cql").filterNot(_.isNull).map(_.str)).toSeq).getOrElse(Seq.empty),
       target = o.obj.get("target").flatMap(v => if (v.isNull) None else Some(v.str)),
+      targets = o.obj.get("targets").filterNot(_.isNull).map(_.arr.map(_.str).toSeq),
       boundaries = o.obj.get("boundaries").filterNot(_.isNull).map(_.arr.map(_.str).toSet),
       context = o.obj.get("context").filterNot(_.isNull).map(_.str),
       overrides = o.obj.get("overrides").filterNot(_.isNull)
@@ -654,7 +659,11 @@ object CompileService {
     * the engine-supplied override seam it left open. */
   def normalizedInput(request: CompileRequest): Library = {
     val req = prepareRequest(request)
-    applyParameterOverrides(linkedRoot(req), req.parameters, req.sessionParameters)
+    val (linked, pruned) = linkedAndPruned(req)
+    // BUILD-CLIENT-SESSION: an override names a parameter of the library the caller wrote, so it is checked against
+    // the linked library's parameters, before pruning drops the ones the targets do not read.
+    applyParameterOverrides(pruned, req.parameters, req.sessionParameters,
+      declared = linked.parameters.map(_.name).toSet)
   }
 
   /** SVC-COMPILE-BATCH — translate once, retain the closure, and type inputs before lowering. */
@@ -680,15 +689,28 @@ object CompileService {
     * does NO source resolution — a `link` over a closure the caller under-supplied fails loudly
     * (`missing dependency library …`, `CORE-NO-SILENT-MISLOWER`).
     */
-  def linkedRoot(request: CompileRequest): Library = {
-    val req = prepareRequest(request)
+  def linkedRoot(request: CompileRequest): Library = linkedAndPruned(prepareRequest(request))._2
+
+  /** The linked library before pruning, and the pruned slice [[linkedRoot]] returns, of a prepared request. A
+    * request with `targets` is pruned to exactly them, with or without dependencies (BUILD-CLIENT-QUERY). */
+  private def linkedAndPruned(req: CompileRequest): (Library, Library) = {
+    require(req.target.isEmpty || req.targets.isEmpty, "a compile request has a target or targets, not both")
+    req.targets.foreach(ts => require(ts.nonEmpty, "a compile request's targets name at least one define"))
     val root = Pipeline().load(elmOf(req))
+    req.targets.foreach { ts =>
+      val defines = root.statements.collect { case e: ExpressionDef => e.name }.toSet
+      val unknown = ts.filterNot(defines.contains).distinct
+      require(unknown.isEmpty, s"targets name no define of ${root.id}: ${unknown.mkString(", ")}")
+    }
     // FHIRHelpers arrives in the closure like any included library (LANG-FHIRHELPERS-FROM-CONTENT), but it
     // is never merged: its calls are lowered directly. A closure of only FHIRHelpers has nothing to link.
     val depsById = (req.deps ++ translatedDepCql(req)).iterator.map(Pipeline().load)
       .filterNot(_.id == LibraryLinker.FhirHelpers).map(d => d.id -> d).toMap
-    if (depsById.isEmpty) root
-    else LibraryLinker.prune(LibraryLinker.link(root, depsById), pruneRoots(req, root))
+    if (depsById.isEmpty && req.targets.isEmpty) (root, root)
+    else {
+      val linked = if (depsById.isEmpty) root else LibraryLinker.link(root, depsById)
+      (linked, LibraryLinker.prune(linked, pruneRoots(req, root)))
+    }
   }
 
   /** The `depCql` closure translated to ELM so it can be LINKED (`BUILD-COMPILE-LINK`).
@@ -709,7 +731,7 @@ object CompileService {
     if (req.depCql.isEmpty) Seq.empty
     else req.depCql.flatMap(d => CqlToElmCli.translateText(d, req.depCql).elmJson)
 
-  /** The prune roots for a linked measure: the explicit `target` when the caller names one, else the
+  /** The prune roots for a linked measure: the explicit `target` or `targets` when the caller names them, else the
     * measure's DEFAULT slice — the well-known population defines present in the root library
     * (`BUILD-CLIENT-POPULATIONS`), falling back to the root library's whole define surface for an ad-hoc
     * library that declares none. This mirrors the client's `populations() or defines()` default and the
@@ -720,7 +742,7 @@ object CompileService {
     * unmodeled node — so the default narrows scope without hiding the gap. */
   private def pruneRoots(req: CompileRequest, root: Library): Set[String] = {
     val rootDefines = root.statements.collect { case e: ExpressionDef => e.name }.toSet
-    req.target.map(Set(_)).getOrElse {
+    req.target.map(Set(_)).orElse(req.targets.map(_.toSet)).getOrElse {
       val populations = PopulationDefineNames.filter(rootDefines.contains)
       if (populations.nonEmpty) populations.toSet else rootDefines
     }
@@ -739,18 +761,22 @@ object CompileService {
     *
     * `sessionParameters` (`BUILD-CLIENT-SESSION-PARAMETERS`) are the client's session-wide values: the ones
     * this library declares are applied, beneath `parameters`; the rest are not this library's and are
-    * dropped. That is a scope, not a silent miss: a session value names no particular library. */
+    * dropped. That is a scope, not a silent miss: a session value names no particular library.
+    *
+    * `declared` is the parameter set an override may name: by default `lib`'s own, and for a pruned slice the
+    * parameters of the library before pruning. An override of a parameter the slice no longer reads is accepted
+    * and has nothing to bind. */
   def applyParameterOverrides(lib: Library, parameters: Map[String, String],
-                              sessionParameters: Map[String, String] = Map.empty): Library = {
-    val declared = lib.parameters.map(_.name).toSet
-    val effective = sessionParameters.filter { case (k, _) => declared.contains(k) } ++ parameters
-    applyExplicitOverrides(lib, effective)
+                              sessionParameters: Map[String, String] = Map.empty,
+                              declared: Set[String] = Set.empty): Library = {
+    val names = if (declared.nonEmpty) declared else lib.parameters.map(_.name).toSet
+    val effective = sessionParameters.filter { case (k, _) => names.contains(k) } ++ parameters
+    applyExplicitOverrides(lib, effective, names)
   }
 
-  private def applyExplicitOverrides(lib: Library, parameters: Map[String, String]): Library = {
+  private def applyExplicitOverrides(lib: Library, parameters: Map[String, String], declared: Set[String]): Library = {
     if (parameters.isEmpty) lib
     else {
-      val declared = lib.parameters.map(_.name).toSet
       val unknown = parameters.keySet -- declared
       if (unknown.nonEmpty)
         throw new IllegalArgumentException(

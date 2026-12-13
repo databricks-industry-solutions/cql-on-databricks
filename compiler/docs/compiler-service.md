@@ -21,7 +21,7 @@ Paths are lowercase kebab-case (`BUILD-URL-KEBAB`).
 
 | Endpoint | Request | Response | Hosts |
 |---|---|---|---|
-| `POST /compile-sql` | `{elm or cql, deps?, target?, boundaries?, context?, overrides?, parameters?, data?, terminology?, …}` | `{statements: [{name, kind, sql}], target, defines}` (`EMIT-SQL-EXECUTE`) | all |
+| `POST /compile-sql` | `{elm or cql, deps?, target? or targets?, boundaries?, context?, overrides?, parameters?, data?, terminology?, …}` | `{statements: [{name, kind, sql}], target, defines}` (`EMIT-SQL-EXECUTE`) | all |
 | `POST /compile-pipeline` | the same, plus `durable?` | `{compilerVersion, datasets: [...]}` ([pipeline-runtime.md](pipeline-runtime.md)) | all |
 | `POST /describe` | `{elm or cql, deps?, context?, …}` | the `LibraryGraph`: defines, dependencies, boundaries, versions, and every retrieved resource type (`EMIT-DESCRIBE-RETRIEVE-TYPES`) | all |
 | `GET /capabilities` | | the compiler version and protocol | all |

@@ -125,7 +125,7 @@ object ElmCodec {
     ValueSetDef(str(d, "name").getOrElse(""), str(d, "id").getOrElse(""), str(d, "version"))
   private def loadCode(d: ujson.Value): CodeDef =
     CodeDef(str(d, "name").getOrElse(""), str(d, "id").getOrElse(""),
-      field(d, "codeSystem").flatMap(cs => str(cs, "name")))
+      field(d, "codeSystem").flatMap(cs => str(cs, "name")), str(d, "display"))
   private def loadConcept(d: ujson.Value): ConceptDef =
     ConceptDef(str(d, "name").getOrElse(""),
       arrField(d, "code").flatMap(c => str(c, "name")), str(d, "display"))
@@ -166,15 +166,9 @@ object ElmCodec {
     "StartsWith" -> (StartsWith(_, _)), "EndsWith" -> (EndsWith(_, _)),
     // List set operators (LANG-LIST) — binary, `operand` array of two lists.
     "Union" -> (Union(_, _)), "Intersect" -> (Intersect(_, _)), "Except" -> (Except(_, _)),
-    // Interval (Allen-relation) operators (LANG-INTERVAL) — binary, `operand` array of two.
-    // `Overlaps`/`IncludedIn` additionally carry an optional `precision` NAME and so are decoded
-    // explicitly below (LANG-INTERVAL-PRECISION), not through this arity-only table.
-    "Before" -> (Before(_, _)), "After" -> (After(_, _)),
-    "Includes" -> (Includes(_, _)),
-    "Starts" -> (Starts(_, _)), "Ends" -> (Ends(_, _)),
-    // Inclusive point-comparison siblings of Before/After (LANG-INTERVAL); precision modifier, when
-    // present, is dropped at lowering as Before/After already do.
-    "SameOrBefore" -> (SameOrBefore(_, _)), "SameOrAfter" -> (SameOrAfter(_, _)),
+    // The Allen relations and the point comparisons that carry an optional `precision` NAME (`Overlaps`,
+    // `IncludedIn`, `Before`, `After`, `SameOrBefore`, `SameOrAfter`, `Includes`, `Starts`, `Ends`) are decoded
+    // explicitly below (LANG-INTERVAL-PRECISION), not through this arity-only table, which would drop the name.
     // Boundary operators (LANG-INTERVAL) — binary, `operand` array of [value, precision].
     "LowBoundary" -> (LowBoundary(_, _)), "HighBoundary" -> (HighBoundary(_, _))
   )
@@ -250,18 +244,38 @@ object ElmCodec {
       // (LANG-INTERVAL-PRECISION). The name is a property of the COMPARISON: lowering truncates BOTH
       // operands to it, so operands at different precisions cannot tie into an UNCERTAIN null. Dropping
       // it here (as the arity-only table above would) silently reintroduces that defect.
-      case t @ ("Overlaps" | "IncludedIn") =>
+      case t @ ("Overlaps" | "IncludedIn" | "Before" | "After" | "SameOrBefore" | "SameOrAfter" | "Includes" |
+                "Starts" | "Ends") =>
         val ops = arrField(v, "operand")
         if (ops.size != 2) throw ElmLoadError(s"binary '$t' expects 2 operands, got ${ops.size}")
         val (l, r, p) = (loadExpr(ops.head), loadExpr(ops(1)), str(v, "precision"))
-        if (t == "Overlaps") Overlaps(l, r, p) else IncludedIn(l, r, p)
+        t match {
+          case "Overlaps"     => Overlaps(l, r, p)
+          case "IncludedIn"   => IncludedIn(l, r, p)
+          case "Before"       => Before(l, r, p)
+          case "After"        => After(l, r, p)
+          case "SameOrBefore" => SameOrBefore(l, r, p)
+          case "SameOrAfter"  => SameOrAfter(l, r, p)
+          case "Includes"     => Includes(l, r, p)
+          case "Starts"       => Starts(l, r, p)
+          case _              => Ends(l, r, p)
+        }
+      // LANG-INTERVAL-PRECISION: HL7 CQL 1.5.3 Reference, Interval Operators, Overlaps Before: true if the first
+      // interval starts before the second and overlaps it; Overlaps After: true if the first interval ends after the
+      // second and overlaps it. Each is that conjunction, both halves at the named precision, so a null interval
+      // gives null as each half does.
+      case t @ ("OverlapsBefore" | "OverlapsAfter") =>
+        val ops = arrField(v, "operand")
+        if (ops.size != 2) throw ElmLoadError(s"binary '$t' expects 2 operands, got ${ops.size}")
+        val (l, r, p) = (loadExpr(ops.head), loadExpr(ops(1)), str(v, "precision"))
+        val edge = if (t == "OverlapsBefore") Before(Start(l), Start(r), p) else After(End(l), End(r), p)
+        And(edge, Overlaps(l, r, p))
 
       // In: two `operand`s plus an optional `precision` NAME. `point during day of X` translates to
       // `In(point, X, Day)` (LANG-INTERVAL-PRECISION), and dropping the name (as the arity-only table above
       // would) compares at full precision, so a day-precision point on the interval's first day reads as
-      // uncertain. A point in an interval at a precision is that point's unit interval included in it at the
-      // precision (CQL spec, Interval Operators: In), so it loads as `IncludedIn`, with a null point kept null.
-      // `In` with a precision over a list is not modeled: fail loudly rather than drop the precision.
+      // uncertain. With a precision it loads as `InAtPrecision`, and Normalize, which types the container, makes it
+      // the point's unit interval included in the interval at the precision (CQL spec, Interval Operators: In).
       case "In" =>
         val ops = arrField(v, "operand")
         if (ops.size != 2) throw ElmLoadError(s"binary 'In' expects 2 operands, got ${ops.size}")
@@ -287,6 +301,17 @@ object ElmCodec {
         if (ops.size != 2) throw ElmLoadError(s"'DurationBetween' expects 2 operands, got ${ops.size}")
         DurationBetween(loadExpr(ops.head), loadExpr(ops(1)),
           str(v, "precision").getOrElse(throw ElmLoadError("'DurationBetween' missing 'precision'")))
+      // DateTimeComponentFrom: one `operand` plus the component's `precision` NAME. LANG-DATETIME-COMPONENT.
+      case "DateTimeComponentFrom" =>
+        DateTimeComponentFrom(
+          field(v, "operand").map(loadExpr).getOrElse(throw ElmLoadError("'DateTimeComponentFrom' missing 'operand'")),
+          str(v, "precision").getOrElse(throw ElmLoadError("'DateTimeComponentFrom' missing 'precision'")))
+      // DifferenceBetween: two `operand`s plus the unit's `precision` NAME, which CQL requires. LANG-INTERVAL.
+      case "DifferenceBetween" =>
+        val ops = arrField(v, "operand")
+        if (ops.size != 2) throw ElmLoadError(s"'DifferenceBetween' expects 2 operands, got ${ops.size}")
+        DifferenceBetween(loadExpr(ops.head), loadExpr(ops(1)),
+          str(v, "precision").getOrElse(throw ElmLoadError("'DifferenceBetween' missing 'precision'")))
 
       // Message: returns its `source`; condition/code/severity/message are logging-only (dropped).
       case "Message" =>
@@ -502,16 +527,18 @@ object ElmCodec {
         InValueSet(field(v, "code").map(loadExpr).getOrElse(NullExpr()), vs)
 
       case "AnyInValueSet" =>
-        // List-valued value-set membership: the QI-Core `<listProp> in "VS"` shape over a
-        // `List<CodeableConcept>` (e.g. `HighInterventionsOrdered.reasonCode in "Overweight or
-        // Obese"`). The translator wraps the list property in a `Query{ source: <listProp>,
-        // return: FHIRHelpers.ToConcept($this) }` and tests whether ANY element is in the set.
-        // Desugar to a list-valued [[InValueSet]] over the underlying property: the retrieve
-        // membership lowering already explodes a list-valued code path (`FhirModel.isListElement`),
-        // reading `.coding` off each CodeableConcept, so "any coding in the set" holds identically —
-        // reusing the whole terminology-pushdown path (LANG-TERMINOLOGY). Only the recognized
-        // single-source, no-`where` codes shape is supported; any other is rejected loudly
-        // (UnknownExpr → Lower-time failure, CORE-NO-SILENT-MISLOWER).
+        // List-valued value-set membership (LANG-TERMINOLOGY): true when ANY element of `codes` is in the set. HL7 CQL
+        // 1.5.3 Reference, Clinical Operators, In (Valueset): a list of codes or concepts is in the value set when any
+        // of its elements is.
+        //
+        // The QI-Core `<listProp> in "VS"` shape over a `List<CodeableConcept>` (`Encounter.type in "VS"`) arrives as
+        // `Query{ source: <listProp> $this, return: FHIRHelpers.ToConcept($this) }`. That one shape, whose return is
+        // the source element itself, loads as a list-valued [[InValueSet]] over the property: the membership lowering
+        // explodes a list-valued code path (`FhirModel.isListElement`), reading `.coding` off each CodeableConcept.
+        //
+        // Every other shape (a define or a list of codes, a query with a `where`, a query whose return projects
+        // another value, such as `[Condition] C return C.code`) loads as `exists (codes X where X in "VS")` over the
+        // whole `codes` expression, so its `where` and `return` apply.
         val vs = field(v, "valuesetExpression").map(loadExpr)
           .orElse(field(v, "valueset").map {
             case s: ujson.Str                  => ValueSetRef(s.value, None)
@@ -519,11 +546,23 @@ object ElmCodec {
             case o                             => ValueSetRef(str(o, "name").getOrElse(""), str(o, "libraryName"))
           })
           .getOrElse(ValueSetRef("", None))
-        val codes = field(v, "codes").getOrElse(ujson.Null)
+        val codes = field(v, "codes").getOrElse(throw ElmLoadError("'AnyInValueSet' missing 'codes'"))
         val srcs  = arrField(codes, "source")
-        if (str(codes, "type").contains("Query") && srcs.size == 1 && field(codes, "where").isEmpty)
+        val alias = srcs.headOption.flatMap(str(_, "alias"))
+        // The return is the source element itself: absent, the alias, or FHIRHelpers.ToConcept of the alias.
+        val returnsElement = field(codes, "return").flatMap(field(_, "expression")).forall { r =>
+          val isAlias = (x: ujson.Value) => str(x, "type").contains("AliasRef") && str(x, "name") == alias
+          isAlias(r) || (str(r, "type").contains("FunctionRef") && str(r, "name").contains("ToConcept") &&
+            str(r, "libraryName").contains("FHIRHelpers") && arrField(r, "operand").toSeq.map(isAlias) == Seq(true))
+        }
+        val bareQuery = Seq("where", "aggregate").forall(k => field(codes, k).isEmpty) &&
+          Seq("let", "relationship").forall(k => arrField(codes, k).isEmpty) &&
+          field(codes, "sort").isEmpty
+        if (str(codes, "type").contains("Query") && srcs.size == 1 && bareQuery && returnsElement)
           InValueSet(field(srcs.head, "expression").map(loadExpr).getOrElse(NullExpr()), vs, anyOf = true)
-        else UnknownExpr("AnyInValueSet", ujson.write(v))
+        else
+          Exists(Query(Seq(QuerySource("__anyInVs", loadExpr(codes))),
+            where = Some(InValueSet(AliasRef("__anyInVs"), vs)), returnExpr = None))
 
       case "Retrieve" =>
         // `datePointConverter` is a pushdown artifact (set by Optimize), never present in source ELM.
@@ -537,18 +576,19 @@ object ElmCodec {
   }
 
   /** `element in container`, from ELM `In(element, container)` or `Contains(container, element)`. With a
-    * precision over an interval, the point's unit interval included in it at that precision, a null point kept
-    * null (CQL spec, Interval Operators: In). A precision over a list is not modeled and fails loudly. */
+    * precision, an [[InAtPrecision]] that keeps whether the ELM types the container as an interval
+    * (LANG-INTERVAL-PRECISION); [[com.databricks.cql.passes.PrecisionInResolver]] decides it. */
   private def loadIn(element: ujson.Value, container: ujson.Value, precision: Option[String]): Expr = {
     val (l, r) = (loadExpr(element), loadExpr(container))
     precision match {
       case None => In(l, r)
-      // An interval container: typed by its ELM result type, or an `Interval` selector, which carries none.
-      case Some(p) if field(container, "resultTypeSpecifier").flatMap(t => str(t, "type")).contains("IntervalTypeSpecifier") ||
-          str(container, "type").contains("Interval") =>
-        If(IsNull(l), NullExpr(), IncludedIn(IntervalExpr(Some(l), Some(l), lowClosed = true, highClosed = true), r, Some(p)))
+      // The ELM types an interval container by its result type, or it is an `Interval` selector, which carries none.
+      // Where it gives no type (a FHIRHelpers or user function call), Normalize types the container itself.
       case Some(p) =>
-        throw ElmLoadError(s"'In' with precision '$p' over a non-interval operand is not modeled")
+        val typedInterval =
+          field(container, "resultTypeSpecifier").flatMap(t => str(t, "type")).contains("IntervalTypeSpecifier") ||
+            str(container, "type").contains("Interval")
+        InAtPrecision(l, r, p, typedInterval)
     }
   }
 
@@ -613,6 +653,7 @@ object ElmCodec {
     val o = scala.collection.mutable.LinkedHashMap[String, ujson.Value](
       "name" -> ujson.Str(c.name), "id" -> ujson.Str(c.id))
     c.codeSystem.foreach(cs => o("codeSystem") = ujson.Obj("name" -> ujson.Str(cs)))
+    c.display.foreach(d => o("display") = ujson.Str(d))
     ujson.Obj.from(o)
   }
   private def emitConcept(c: ConceptDef): ujson.Value = {
@@ -700,6 +741,26 @@ object ElmCodec {
         "type" -> ujson.Str("IncludedIn"), "operand" -> ujson.Arr(emitExpr(left), emitExpr(right)))
       precision.foreach(p => o("precision") = ujson.Str(p))
       ujson.Obj.from(o)
+    // LANG-INTERVAL-PRECISION: emitted as the ELM `In` it loaded from; an interval the ELM typed keeps that type, so a
+    // reload decides alike.
+    case InAtPrecision(element, container, precision, typedInterval) =>
+      val c = emitExpr(container)
+      if (typedInterval && !str(c, "type").contains("Interval"))
+        c.obj("resultTypeSpecifier") = ujson.Obj("type" -> ujson.Str("IntervalTypeSpecifier"))
+      ujson.Obj("type" -> ujson.Str("In"), "operand" -> ujson.Arr(emitExpr(element), c),
+        "precision" -> ujson.Str(precision))
+    case b @ (Before(_, _, _) | After(_, _, _) | SameOrBefore(_, _, _) | SameOrAfter(_, _, _) | Includes(_, _, _) |
+              Starts(_, _, _) | Ends(_, _, _)) =>
+      val precision = b match {
+        case Before(_, _, p) => p; case After(_, _, p) => p; case SameOrBefore(_, _, p) => p
+        case SameOrAfter(_, _, p) => p; case Includes(_, _, p) => p; case Starts(_, _, p) => p
+        case Ends(_, _, p) => p; case _ => None
+      }
+      val bin = b.asInstanceOf[BinaryExpr]
+      val o = scala.collection.mutable.LinkedHashMap[String, ujson.Value](
+        "type" -> ujson.Str(bin.elmType), "operand" -> ujson.Arr(emitExpr(bin.left), emitExpr(bin.right)))
+      precision.foreach(p => o("precision") = ujson.Str(p))
+      ujson.Obj.from(o)
 
     // CalculateAgeAt mirrors SameAs (two operands + a precision name); emit before generic binary.
     case CalculateAgeAt(left, right, precision) =>
@@ -711,6 +772,15 @@ object ElmCodec {
     case DurationBetween(left, right, precision) =>
       ujson.Obj("type" -> ujson.Str("DurationBetween"), "precision" -> ujson.Str(precision),
         "operand" -> ujson.Arr(emitExpr(left), emitExpr(right)))
+    case DateTimeComponentFrom(operand, precision) =>
+      ujson.Obj("type" -> ujson.Str("DateTimeComponentFrom"), "precision" -> ujson.Str(precision),
+        "operand" -> emitExpr(operand))
+    case DifferenceBetween(left, right, precision) =>
+      ujson.Obj("type" -> ujson.Str("DifferenceBetween"), "precision" -> ujson.Str(precision),
+        "operand" -> ujson.Arr(emitExpr(left), emitExpr(right)))
+    // Synthesized at Normalize (UncertaintyResolver), emitted only for post-normalize IR dumps.
+    case UncertainEnd(operand, high) =>
+      ujson.Obj("type" -> ujson.Str("UncertainEnd"), "high" -> high.fold[ujson.Value](ujson.Null)(ujson.Bool(_)), "operand" -> emitExpr(operand))
 
     // Message carries its value in `source` (not `operand`); emit before the generic unary case.
     case Message(source) =>
@@ -908,6 +978,13 @@ object ElmCodec {
       ujson.Obj("type" -> ujson.Str("ConceptValue"),
         "codes" -> ujson.Arr(codes.map { case (sys, code) =>
           ujson.Obj("system" -> ujson.Str(sys), "code" -> ujson.Str(code)): ujson.Value }: _*))
+    // Synthesized at Normalize (ConceptResolver) like ConceptValue, emitted only for post-normalize IR dumps.
+    case CodeValue(system, code, display, version) =>
+      val o = scala.collection.mutable.LinkedHashMap[String, ujson.Value](
+        "type" -> ujson.Str("CodeValue"), "system" -> ujson.Str(system), "code" -> ujson.Str(code))
+      display.foreach(d => o("display") = ujson.Str(d))
+      version.foreach(v => o("version") = ujson.Str(v))
+      ujson.Obj.from(o)
 
     case UnknownExpr(_, rawJson) => ujson.read(rawJson)
   }

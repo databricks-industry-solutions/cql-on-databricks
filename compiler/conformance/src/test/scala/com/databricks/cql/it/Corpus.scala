@@ -77,6 +77,12 @@ object Corpus {
     }.toMap
   }
 
+  /** CONF-REF-DEVIATION: an age interval for a patient with no birth date. The compiler keeps the interval with two null
+    * bounds; the reference collapses it to null. `FhirAgeIntervalBoundaries` gives the reason. */
+  private val noBirthDateSpan =
+    "a5 has no birthDate, so both age bounds are null: the compiler keeps the struct `{low: null, high: null}`, the " +
+      "reference collapses it to null (the FhirAgeIntervalBoundaries deviation)"
+
   /** A scalar/Unfiltered fixture: no data, no terminology, a single synthetic subject. */
   private def scalar(library: String, label: String,
                      deviations: Seq[Differential.Deviation] = Nil): Entry =
@@ -201,6 +207,7 @@ object Corpus {
     scalar("TrivialBoolean", "TrivialBoolean: scalar define DAG (ExpressionRef) diffs clean end-to-end"),
     scalar("Parameters", "Parameters: defaulted parameters bind as broadcast scalars and diff clean (LANG-PARAMETER)"),
     scalar("Lists", "Lists: ordered list operators diff clean (LANG-LIST)"),
+    scalar("CodeEquality", "CodeEquality: equality, contains and in on System.Code values that differ in display or version, and list membership with nulls, diff clean (LANG-TERMINOLOGY/LANG-LIST)"),
     scalar("Strings", "Strings: Upper, Lower, Length, StartsWith and EndsWith on ordinary input, the empty string, null and Unicode edge cases diff clean (LANG-STRING)"),
     scalar("Queries", "Queries: single-source where/return queries diff clean (LANG-QUERY)"),
     scalar("LetQueryInline", "LetQueryInline: correlated singleton-source let-query inlines (body[a:=e]) in Normalize (LANG-QUERY/ARCH-TYPE-ATTR)"),
@@ -227,7 +234,17 @@ object Corpus {
     scalar("Quantities", "Quantities: UCUM cross-unit comparison + arithmetic diff clean (LANG-QUANTITY)"),
     scalar("Temporal", "Temporal: precision-aware date comparison + Measurement-Period math diff clean (LANG-INTERVAL)"),
     scalar("TemporalPartialPrecision", "TemporalPartialPrecision: partial-precision DateTime comparison truth table vs a static bound — coarse prefix-equal -> NULL (alignment-moot), equal-precision decided (LANG-INTERVAL)"),
-    scalar("ChoiceTypes", "ChoiceTypes: heterogeneous if/case + as/is over a discriminated struct diff clean (LANG-CHOICE)"),
+    scalar("UncertainDuration", "UncertainDuration: durations, differences and ages over values coarser than their unit compare as uncertainty intervals diff clean (LANG-INTERVAL-UNCERTAINTY)",
+      // CONF-REF-DEVIATION: an uncertain value a define returns is null (DEC-UNCERTAIN-INTEGER); the reference returns
+      // the uncertainty interval.
+      Seq(Differential.ValueFor("MonthsReturned", SystemColumns.UnfilteredSubject,
+        "an uncertain duration a define returns is null; the reference returns its uncertainty interval (DEC-UNCERTAIN-INTEGER)"),
+        // CONF-REF-DEVIATION: every value of 522 to 533 is at most 533, so `> 533` is false (CQL Reference, Comparison
+        // Operators, Greater, over an uncertainty); CQF 4.8.0 answers null when the interval's high equals the bound.
+        Differential.ValueFor("MonthsOver533", SystemColumns.UnfilteredSubject,
+          "CQF 4.8.0 answers null for `>` when an uncertainty interval's high equals the bound; every value is at most the bound, so it is false"))),
+    scalar("TemporalNamedPrecision","TemporalNamedPrecision: before, after, on or before, on or after, starts, ends, includes and overlaps before or after at a named precision truncate both operands diff clean (LANG-INTERVAL-PRECISION)"),
+    scalar("ChoiceTypes","ChoiceTypes: heterogeneous if/case + as/is over a discriminated struct diff clean (LANG-CHOICE)"),
     scalar("QueryClauses", "QueryClauses: list set-ops + sort/distinct/aggregate diff clean (LANG-QUERY/LANG-LIST)"),
     scalar("MultiSource", "MultiSource: multi-source Cartesian queries + tuple encoding diff clean (LANG-QUERY-MULTISOURCE)"),
     // Operators the larger example measures use.
@@ -249,6 +266,7 @@ object Corpus {
     scalar("IntervalIntersect", "IntervalIntersect: the overlap of two intervals, null when apart or null, diff clean (LANG-INTERVAL)"),
     scalar("StringConcatenate", "StringConcatenate: `+` and `&` on strings, null operands included, diff clean (LANG-STRING)"),
     scalar("DurationBetween", "DurationBetween: whole-unit duration between dates and date-times, and of an interval, diff clean (LANG-INTERVAL)"),
+    scalar("DateTimeComponent", "DateTimeComponent: each component of a date, a date-time and a time, null when less precise or null, diff clean (LANG-DATETIME-COMPONENT)"),
     scalar("Collapse", "Collapse: overlapping and meeting intervals merge, nulls dropped, diff clean (LANG-INTERVAL)",
       // CONF-REF-DEVIATION: the reference returns a closed null bound as the point type's minimum or maximum value;
       // the compiler keeps the null bound (compiler/docs/known-limitations.md).
@@ -330,6 +348,14 @@ object Corpus {
     fhir("FhirNestedQuantityValue", withTerminology = false, "FhirNestedQuantityValue: `( comp.value as Quantity ).value` (comp a let off R.component) — scope-aware body typing + `.value` reading a System.Quantity's numeric FIELD + `as Quantity` normalizing an already-quantity slot to {value,unit}; a medication-request period helper's `dose.value`/`quantity.value` shape (LANG-CHOICE-MODEL/LANG-QUANTITY)"),
     fhir("FhirCorrelatedExistsDisjunction", withTerminology = false, "FhirCorrelatedExistsDisjunction: a correlated `exists` in a DISJUNCTIVE where whose inner where repeats a value[x] Case referencing the inner alias; the outer CSE/hoist must not cross into the exists's alias scope (LANG-QUERY-WHERE)"),
     fhir("FhirPartialPrecision", withTerminology = false, "FhirPartialPrecision: a PARTIAL FHIR date compares at its own per-row precision; year vs day dates flip membership by the window's precision (LANG-INTERVAL)"),
+    fhir("FhirFluentOverloads", withTerminology = false, "FhirFluentOverloads: fluent overloads by operand type, one calling another of the same name and arity, resolve by signature diff clean (LANG-FUNCTION)"),
+    fhir("FhirLetInAggregate", withTerminology = false, "FhirLetInAggregate: a let in a query over a retrieve inside an aggregate diff clean (LANG-QUERY-LET)"),
+    fhir("FhirRetrieveInRelationship", withTerminology = false, "FhirRetrieveInRelationship: a fluent function whose body runs a retrieve, called in a such that, diff clean (LANG-QUERY)"),
+    fhir("FhirSingleValueSource", withTerminology = false, "FhirSingleValueSource: a query over First or Last of a retrieve, with and without a relationship, diff clean (LANG-QUERY)"),
+    fhir("FhirNestedOuterAlias", withTerminology = false, "FhirNestedOuterAlias: an outer alias read two query levels down diff clean (LANG-QUERY)"),
+    fhir("FhirSortKeyFunctionReadsPatient", withTerminology = false, "FhirSortKeyFunctionReadsPatient: a sort key calling a fluent function that reads Patient diff clean (LANG-QUERY-SORT)"),
+    fhir("FhirInAtPrecisionFunction", withTerminology = false, "FhirInAtPrecisionFunction: a point during day of an interval a function returns diff clean (LANG-INTERVAL-PRECISION)"),
+    fhir("FhirCodeAsValue", withTerminology = false, "FhirCodeAsValue: a code declaration returned as a value diff clean (LANG-TERMINOLOGY)"),
     fhir("FhirTemporalDynamic", withTerminology = false, "FhirTemporalDynamic: TWO runtime operands (Condition.recordedDate during Encounter.period) — precision-aware comparison with no static bound diffs clean vs the Java reference (LANG-INTERVAL)"),
     // --- QICore (`data/qicore/`) ---
     qicore("FhirProfileOnlyRetrieve", "FhirProfileOnlyRetrieve: a profile-only retrieve keeps the resources that claim the profile or claim none, and drops one that claims only another (LANG-RETRIEVE-PROFILE)"),
@@ -360,7 +386,39 @@ object Corpus {
         + "(a guard on EVERY interval build)."),
         Differential.ValueFor("Onset Overlaps Period", "a5",
           "Follows from the `Onset Spans` a5 deviation: we read the null bounds of the kept struct as unbounded, "
-            + "so it overlaps the period; the reference has no interval at all, so it does not."))))
+            + "so it overlaps the period; the reference has no interval at all, so it does not."))),
+    qicore("FhirChoiceIntervalBounds", "FhirChoiceIntervalBounds: `low` and `high` read off an uncast choice element in an `if` type-test chain come from the member present diff clean (LANG-CHOICE)",
+      // CONF-REF-DEVIATION: CQF 4.8.0 answers `is Interval<T>` true for an interval of any point type. The CQL spec
+      // says `is` is true only when the value is of the type (Types Operators, Is), so a Range's interval is not an
+      // Interval<DateTime> and a Period's is not an Interval<Quantity>. The reference then takes the Interval<Quantity>
+      // arm for ab4's Period, and its span is null.
+      deviations = {
+        val reason = "CQF 4.8.0 answers `is Interval<T>` true for an interval of any point type; the CQL spec says " +
+          "`is` is true only when the value is of the type (Types Operators, Is)"
+        Seq(Differential.ValueFor("Abatement Is Interval Of DateTime", "ab3", reason)) ++
+          Seq("Abatement Is Interval Of Quantity", "Abatement Spans", "Either Abatement Spans", "Abatement Ends In Period")
+            .map(d => Differential.ValueFor(d, "ab4", reason))
+      }),
+    qicore("FhirChoiceArgumentWide", "FhirChoiceArgumentWide: a choice element passed to a function whose parameter is a choice of date-times and quantities, tested with is, as and is null, passed on and returned whole, diff clean (LANG-CHOICE)",
+      deviations = Seq("Onset Spans", "Onset Spans Passed On").map(d => Differential.ValueFor(d, "a5", noBirthDateSpan)) ++
+        // CONF-REF-DEVIATION: ab2 to ab4 and cm1 to cm3 have no onset. The CQL spec says `null is T` is false (Types
+        // Operators, Is); the reference answers null.
+        Seq("ab2", "ab3", "ab4", "cm1", "cm2", "cm3").map(s => Differential.ValueFor("Onset Returned Whole Is Quantity", s,
+          "CQF 4.8.0 answers null for `is` on a null value; the CQL spec says false (Types Operators, Is)")) ++
+        // CONF-REF-DEVIATION: an Age returned as a value keeps its UCUM code `a`; FHIRHelpers.ToQuantity maps it to the
+        // calendar unit `year`, which the reference returns (compiler/docs/known-limitations.md).
+        Seq("a1", "a2", "a3", "a5").map(s => Differential.ValueFor("Onset Returned Whole", s,
+          "a FHIR Quantity's UCUM calendar code is returned as is (`a`), not as the calendar unit (`year`) (LANG-QUANTITY)"))),
+    qicore("FhirChoiceCaseDispatch", "FhirChoiceCaseDispatch: a case dispatch on a choice parameter reads low and high off the uncast choice, and a singleton query binds its interval, diff clean (LANG-CHOICE)",
+      deviations = Seq(Differential.ValueFor("Onset Spans", "a5", noBirthDateSpan))),
+    qicore("FhirPartialBirthDate", "FhirPartialBirthDate: an age and a duration from a birth date known to the year or month diff clean (LANG-INTERVAL-UNCERTAINTY)"),
+    qicore("FhirRaceEthnicity","FhirRaceEthnicity: QI-Core race and ethnicity read their sub-extensions' typed values diff clean (DATA-MODEL-SCHEMA, BUILD-MODEL-EXTENSIONS)"),
+    qicore("FhirValueSetInRelationship","FhirValueSetInRelationship: value-set membership on a with or without source, for a coded value and an extension-backed element, diff clean (LANG-TERMINOLOGY)"),
+    qicore("FhirCodingMembership", "FhirCodingMembership: a declared code tested with contains, in, = and ~ against the System.Code values of FHIR codings, one user-selected and one with no display, diff clean (LANG-TERMINOLOGY)"),
+    qicore("FhirDateComponent", "FhirDateComponent: year, month, day and hour from FHIR dates and date-times, a partial birth date included, diff clean (LANG-DATETIME-COMPONENT)"),
+    qicore("FhirAnyInValueSet", "FhirAnyInValueSet: a list of codes or concepts in a value set, from a define, a query returning a property, a list property, and a filtered query, diff clean (LANG-TERMINOLOGY)"),
+    qicore("FhirAdverseEventCommunication", "FhirAdverseEventCommunication: QI-Core AdverseEvent, Communication and CommunicationNotDone retrieves filtered by value set, status and date diff clean (DATA-MODEL-SCHEMA/LANG-RETRIEVE-PROFILE)"),
+    qicore("FhirFlattenLocations", "FhirFlattenLocations: flatten over the locations of each encounter, projected, filtered, counted and tested with exists, diff clean (LANG-LIST)"))
 
   /** Every differential fixture the executing suites iterate (SqlDifferentialSpec, the primary gate): the
     * fixtures above, then every discovered measure ([[measureDefs]]).

@@ -115,6 +115,45 @@ class ElmCodecSpec extends AnyFunSuite {
     }
   }
 
+  // LANG-INTERVAL-PRECISION: a relation's named precision is kept at load and emitted again, never dropped.
+  test("ELM point and interval relations keep their named precision through load and emit (LANG-INTERVAL-PRECISION)") {
+    def lib(expr: String) =
+      s"""{"library":{"identifier":{"id":"P","version":"1"},"statements":{"def":[
+         |  {"type":"ExpressionDef","name":"X","context":"Unfiltered","expression":$expr}]}}}""".stripMargin
+    val d = """{"type":"Literal","valueType":"{urn:hl7-org:elm-types:r1}Integer","value":"1"}"""
+    Seq("Before", "After", "SameOrBefore", "SameOrAfter", "Includes", "Starts", "Ends").foreach { t =>
+      val ir = ElmCodec.loadString(lib(s"""{"type":"$t","precision":"Day","operand":[$d,$d]}"""))
+      val precision = ir.collect {
+        case Before(_, _, p) => p; case After(_, _, p) => p; case SameOrBefore(_, _, p) => p
+        case SameOrAfter(_, _, p) => p; case Includes(_, _, p) => p; case Starts(_, _, p) => p; case Ends(_, _, p) => p
+      }
+      assert(precision == Seq(Some("Day")), s"$t lost its precision at load")
+      assert(ElmCodec.loadString(ElmCodec.emitString(ir)) == ir, s"$t lost its precision at emit")
+    }
+  }
+
+  // LANG-INTERVAL-PRECISION: `overlaps before` and `overlaps after` load as an edge test and `overlaps`, both at the
+  // named precision (CQL Reference, Interval Operators).
+  test("ELM OverlapsBefore and OverlapsAfter load as an edge comparison and Overlaps at the named precision") {
+    def lib(expr: String) =
+      s"""{"library":{"identifier":{"id":"O","version":"1"},"statements":{"def":[
+         |  {"type":"ExpressionDef","name":"X","context":"Unfiltered","expression":$expr}]}}}""".stripMargin
+    val iv = """{"type":"Interval","lowClosed":true,"highClosed":true,
+               |"low":{"type":"Literal","valueType":"{urn:hl7-org:elm-types:r1}Integer","value":"1"},
+               |"high":{"type":"Literal","valueType":"{urn:hl7-org:elm-types:r1}Integer","value":"2"}}""".stripMargin
+    def load(t: String) =
+      ElmCodec.loadString(lib(s"""{"type":"$t","precision":"Day","operand":[$iv,$iv]}"""))
+        .statements.collect { case ExpressionDef(_, _, e) => e }.head
+    load("OverlapsBefore") match {
+      case And(Before(Start(_), Start(_), Some("Day")), Overlaps(_, _, Some("Day"))) =>
+      case other => fail(s"OverlapsBefore loaded as $other")
+    }
+    load("OverlapsAfter") match {
+      case And(After(End(_), End(_), Some("Day")), Overlaps(_, _, Some("Day"))) =>
+      case other => fail(s"OverlapsAfter loaded as $other")
+    }
+  }
+
   test("ELM IdentifierRef loads as IdentifierRef and round-trips") {
     val elm =
       """{"library":{"identifier":{"id":"R","version":"1"},
@@ -150,5 +189,47 @@ class ElmCodecSpec extends AnyFunSuite {
     val q = ir1.collect { case q: Query => q }.head
     assert(q.lets.map(_.identifier) == Seq("doubled", "plusOne"))
     assert(ElmCodec.loadString(ElmCodec.emitString(ir1)) == ir1)
+  }
+
+  /** The ELM of `<codes> in "VS"` for a list `codes`, with the value set by name. */
+  private def anyInValueSet(codes: String): Expr = {
+    val elm =
+      s"""{"library":{"identifier":{"id":"A","version":"1"},
+         | "statements":{"def":[
+         |   {"type":"ExpressionDef","name":"E","context":"Patient",
+         |    "expression":{"type":"AnyInValueSet","valueset":{"name":"VS"},"codes":$codes}}
+         | ]}}}""".stripMargin
+    ElmCodec.loadString(elm).statements.collectFirst { case e: ExpressionDef => e.expression }.get
+  }
+
+  test("AnyInValueSet over a list property returned as itself is a list-valued InValueSet (LANG-TERMINOLOGY)") {
+    val e = anyInValueSet(
+      """{"type":"Query","source":[{"alias":"$this","expression":{"type":"Property","path":"type","scope":"E"}}],
+        | "return":{"expression":{"type":"FunctionRef","name":"ToConcept","libraryName":"FHIRHelpers",
+        |   "operand":[{"type":"AliasRef","name":"$this"}]}}}""".stripMargin)
+    assert(e == InValueSet(Property(None, Some("E"), "type"), ValueSetRef("VS", None), anyOf = true))
+  }
+
+  test("AnyInValueSet whose query returns another value tests that value, not the source (LANG-TERMINOLOGY)") {
+    // `([Condition] C return C.code) in "VS"`: the source is the retrieve, the codes are the returned `C.code`.
+    val codes =
+      """{"type":"Query","source":[{"alias":"C","expression":{"type":"ExpressionRef","name":"Conditions"}}],
+        | "return":{"expression":{"type":"Property","path":"code","scope":"C"}}}""".stripMargin
+    val e = anyInValueSet(codes)
+    val inner = Query(Seq(QuerySource("C", ExpressionRef("Conditions", None))), None, Some(Property(None, Some("C"), "code")),
+      returnDistinct = true)
+    assert(e == Exists(Query(Seq(QuerySource("__anyInVs", inner)),
+      where = Some(InValueSet(AliasRef("__anyInVs"), ValueSetRef("VS", None))), returnExpr = None)))
+  }
+
+  test("AnyInValueSet over a define or a filtered query tests each element (LANG-TERMINOLOGY)") {
+    val ref = anyInValueSet("""{"type":"ExpressionRef","name":"Codes"}""")
+    assert(ref == Exists(Query(Seq(QuerySource("__anyInVs", ExpressionRef("Codes", None))),
+      where = Some(InValueSet(AliasRef("__anyInVs"), ValueSetRef("VS", None))), returnExpr = None)))
+    val filtered = anyInValueSet(
+      """{"type":"Query","source":[{"alias":"K","expression":{"type":"ExpressionRef","name":"Codes"}}],
+        | "where":{"type":"Not","operand":{"type":"IsNull","operand":{"type":"Property","path":"display","scope":"K"}}}}"""
+        .stripMargin)
+    assert(filtered.isInstanceOf[Exists])
   }
 }

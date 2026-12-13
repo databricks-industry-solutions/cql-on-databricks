@@ -1,0 +1,2 @@
+{"resourceType":"AdverseEvent","id":"ae1-fall","actuality":"actual","event":{"coding":[{"system":"http://example.org/fhir/CodeSystem/cql-test","code":"code-a","display":"Code A"}]},"subject":{"reference":"Patient/ae1"},"date":"2026-03-10T09:00:00+00:00","recordedDate":"2026-03-11T10:00:00+00:00"}
+{"resourceType":"AdverseEvent","id":"ae1-rash","actuality":"potential","event":{"coding":[{"system":"http://example.org/fhir/CodeSystem/cql-test","code":"code-b"}]},"subject":{"reference":"Patient/ae1"},"date":"2025-11-02T09:00:00+00:00"}

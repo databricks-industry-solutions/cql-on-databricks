@@ -62,7 +62,7 @@ object SqlQueryLowering {
     val hetSources = q0.sources.flatMap(s => hetAliasMembers(s.expr, typeOf).map(s.alias -> _)).toMap
     val qHet = if (hetSources.nonEmpty) rewriteHetUnionNav(q0, hetSources, flat = true) else q0
     val qSub = rewriteChoiceSubfieldValueX(qHet, aliasTypes)
-    val qStat = rewriteExtensionValueX(if (hasToValueExtractor(qSub)) rewriteChoiceValueXStatic(qSub, aliasTypes) else qSub)
+    val qStat = if (hasToValueExtractor(qSub)) rewriteChoiceValueXStatic(qSub, aliasTypes) else qSub
     // NESTED value[x] (LANG-CHOICE-MODEL): a choice reached through a `let`/alias chain (e.g.
     // `timing.repeat.bounds`) has no alias root the by-name rewrites key on — resolve it via the query scope.
     val q1   = rewriteNestedChoiceValueX(qStat, typeOf)
@@ -248,12 +248,15 @@ object SqlQueryLowering {
             lowerWith(a.body, withLets(Map(a.identifier -> Col(acc), s.alias -> Col(x)), hv), hv) })))
       case None =>
         q.sources match {
+          // LANG-QUERY: a query over one value that is null returns null (CQL Author's Guide, Queries), so a return
+          // built from it (a Tuple of its fields) is not read off a null source.
           case Seq(s) if oneValueSource(s, stypeOf) =>
             val v = srcOf(s, Map.empty)
             if (q.lets.isEmpty) {
               val binds = Map(s.alias -> v)
               val result = projectElem(binds, Seq(s.alias), q.returnExpr)
-              q.where.fold(result)(p => SqlExpr.Case(Seq(lowerWith(p, binds) -> result), Some(Null)))
+              val kept = q.where.fold(result)(p => SqlExpr.Case(Seq(lowerWith(p, binds) -> result), Some(Null)))
+              SqlExpr.Case(Seq(Postfix(hoistOut(v), "IS NULL") -> Null), Some(kept))
             } else {
               // The let-DAG carrier (see `letCarrier`): seed a ONE-element array holding the source, thread
               // the lets through it, then evaluate `where`/`return` over the fully-bound carrier and extract
@@ -263,7 +266,8 @@ object SqlQueryLowering {
               val p = fresh("__let")
               val binds = mkBinds(p)
               val result = projectElem(binds, Seq(s.alias), q.returnExpr)
-              val body = q.where.fold(result)(pr => SqlExpr.Case(Seq(lowerWith(pr, binds) -> result), Some(Null)))
+              val kept = q.where.fold(result)(pr => SqlExpr.Case(Seq(lowerWith(pr, binds) -> result), Some(Null)))
+              val body = SqlExpr.Case(Seq(Postfix(binds(s.alias), "IS NULL") -> Null), Some(kept))
               Call("element_at", Seq(hof("transform", arr, Lambda(Seq(p), body)), int(1)))
             }
           case _ =>
@@ -368,45 +372,6 @@ object SqlQueryLowering {
 
   private def bindScopes(e: Expr): Expr =
     Expr.coerce(e.transformDown { case Property(None, Some(sc), p) => Property(Some(AliasRef(sc)), None, p) })
-
-  /** Typed-slot dispatch for a bare `extension(url).value` (e.g. a `Patient.sex` extension): resolve `.value`
-    * to the model-declared typed slot for the profiled URL (us-core-sex → `valueCode`). Copied verbatim
-    * from QueryLowering (pure IR→IR) so the array path never silently mislowers the extension case. */
-  private def rewriteExtensionValueX(q: Query): Query = {
-    def aliasOf(p: Property): Option[String] = p.scope.orElse(p.source match {
-      case Some(AliasRef(a)) => Some(a)
-      case _                 => None
-    })
-    val slots: Map[String, String] = q.where.toSeq.flatMap { w =>
-      def urlAlias(x: Expr): Option[String] = x match {
-        case p @ Property(_, _, "url")                                => aliasOf(p)
-        case FunctionRef("ToString", Some("FHIRHelpers"), Seq(inner), _) => urlAlias(inner)
-        case _                                                        => None
-      }
-      def urlConst(x: Expr): Option[String] = x match {
-        case Literal(t, Some(v)) if t.endsWith("String") => Some(v)
-        case _                                           => None
-      }
-      def pair(l: Expr, r: Expr): Option[(String, String)] =
-        for { a <- urlAlias(l); u <- urlConst(r); s <- FhirModel.profiledExtensionSlot(u) } yield a -> s
-      w.collect {
-        case Equal(l, r)      => pair(l, r).orElse(pair(r, l))
-        case Equivalent(l, r) => pair(l, r).orElse(pair(r, l))
-      }.flatten
-    }.toMap
-    if (slots.isEmpty) q
-    else {
-      def rw(e: Expr): Expr = Expr.coerce(e.transformDown {
-        case p @ Property(src, scope, path)
-            if aliasOf(p).exists(slots.contains) && (path == "value" || path.startsWith("value.")) =>
-          Property(src, scope, slots(aliasOf(p).get) + path.drop("value".length))
-      })
-      q.copy(where = q.where.map(rw), returnExpr = q.returnExpr.map(rw),
-        relationships = q.relationships.map(r => r.copy(suchThat = rw(r.suchThat))),
-        lets = q.lets.map(l => l.copy(expr = rw(l.expr))),
-        sort = q.sort.map(si => si.copy(expr = si.expr.map(rw))))
-    }
-  }
 
   // ===========================================================================
   // Relation realization (EMIT-SQL-EXECUTE): the SQL twin of QueryLowering's `Relation` half — a
@@ -962,16 +927,47 @@ object SqlQueryLowering {
         from = retrieveMount(None, env.context.name, lib, env)))
     else None
 
+  /** LANG-QUERY-WITH: `q` with each relationship as a test in its `where`. HL7 CQL 1.5.3 Author's Guide, Queries,
+    * Relationships: `with R such that c` keeps a row when some `R` satisfies `c`, and `without` keeps it when none
+    * does, which is `exists (R where c)` and `not exists (R where c)`. The Array path, which realizes a query over a
+    * single value or a list held in a row, lowers relationships this way. */
+  private[lower] def relationshipsAsWhere(q: Query): Query = {
+    val tests = q.relationships.map { r =>
+      val related: Expr = Exists(Query(Seq(QuerySource(r.alias, r.expr)), Some(r.suchThat), None))
+      if (r.negated) Not(related) else related
+    }
+    q.copy(relationships = Nil, where = (q.where.toSeq ++ tests).reduceOption(And(_, _)))
+  }
+
+  /** LANG-QUERY-LET: `q` with each `let` substituted for its references, in dependency order. A let is a binding of a
+    * value per row (HL7 CQL 1.5.3 Author's Guide, Queries, Let), so reading its expression in place gives the same
+    * result. A nested query's own let of the same name shadows it. */
+  private[lower] def inlineLets(q: Query): Query = {
+    def subst(e: Expr, lets: Map[String, Expr]): Expr = e match {
+      case QueryLetRef(n) if lets.contains(n) => lets(n)
+      case inner: Query =>
+        val scoped = lets -- inner.lets.map(_.identifier)
+        inner.withNewChildren(inner.children.map { case c: Expr => subst(c, scoped); case c => c }).asInstanceOf[Expr]
+      case other => other.withNewChildren(other.children.map { case c: Expr => subst(c, lets); case c => c }).asInstanceOf[Expr]
+    }
+    val bound = q.lets.foldLeft(Map.empty[String, Expr]) { (m, l) => m + (l.identifier -> subst(l.expr, m)) }
+    q.copy(
+      lets          = Nil,
+      where         = q.where.map(subst(_, bound)),
+      returnExpr    = q.returnExpr.map(subst(_, bound)),
+      sort          = q.sort.map(si => si.copy(expr = si.expr.map(subst(_, bound)))),
+      aggregate     = q.aggregate.map(a => a.copy(body = subst(a.body, bound))),
+      relationships = q.relationships.map(r => r.copy(suchThat = subst(r.suchThat, bound))))
+  }
+
   /** The Cartesian combination of all sources (inner-joined on `__subject_id`), with the value[x] static
     * rewrites applied, then `where` (residual 3VL filter + value-set-membership semi-joins) and each
     * `with`/`without` (semi-/anti-join). The SQL twin of `QueryLowering.combined`, MINUS the proto-tree
     * CSE/hoist/staging machinery (SQL shares natively). */
   private[lower] def combined(q0: Query, env: SqlEvalEnv, lib: Library, typeOf: Expr => CqlType,
                               relDefs: Set[String]): Combined = {
-    // `let` on a RELATION-realized query is not yet lowered (only the Array path binds lets, [[array]]).
-    // Fail loudly rather than silently drop the bindings (CORE-NO-SILENT-MISLOWER).
-    if (q0.lets.nonEmpty)
-      throw UnsupportedNode("Query.let", "let over a relation-realized query is not yet lowered (Array-path only)")
+    // LANG-QUERY-LET: a relation frame has no per-row binding, so each `let` is inlined into the clauses that read it.
+    if (q0.lets.nonEmpty) return combined(inlineLets(q0), env, lib, typeOf, relDefs)
     val aliasTypes = (q0.sources.map(s => s.alias -> s.expr) ++ q0.relationships.map(r => r.alias -> r.expr))
       .flatMap { case (a, e) => aliasResourceType(e, typeOf).map(a -> _) }.toMap
     // Navigation on a HETEROGENEOUS-resource union alias (an inline union, or a relation define typed
@@ -984,8 +980,7 @@ object SqlQueryLowering {
     val demandOf = hetSources.keys.map(a => a -> aliasNavFields(q0, a)).toMap
     val qHet = if (hetSources.nonEmpty) rewriteHetUnionNav(q0, hetSources, flat = true) else q0
     val qs = rewriteChoiceSubfieldValueX(qHet, aliasTypes)
-    val qStat = rewriteExtensionValueX(
-      if (hasToValueExtractor(qs)) rewriteChoiceValueXStatic(qs, aliasTypes) else qs)
+    val qStat = if (hasToValueExtractor(qs)) rewriteChoiceValueXStatic(qs, aliasTypes) else qs
     // NESTED value[x] (LANG-CHOICE-MODEL): a choice reached through a `let`/alias chain — resolve via scope.
     val qr = rewriteNestedChoiceValueX(qStat, typeOf)
 
@@ -1540,7 +1535,7 @@ object SqlQueryLowering {
           // Lower the CODE OPERAND to a SqlExpr (resolving source aliases via `binds`), then semi-join its
           // coding(s) against the value-set expansion — robust to any code shape (Property / SingletonFrom /
           // extension-derived CodeableConcept), unlike the retrieve-scan semi-join which needs `alias.path`.
-          val codeCol = lowerClause(code, binds, typeOf, resolveRef, temporalUdf = true)
+          val codeCol = SqlColumnLowering.asConcept(lowerClause(code, binds, typeOf, resolveRef, temporalUdf = true), typeOf(code))
           joinFlag(c, membershipMatched(codeCol, codeIsList(code), vsId, c)); c
         })
         ExpressionRef(col, None)
@@ -1922,7 +1917,26 @@ object SqlQueryLowering {
       case _                           => None
     }
 
+    // LANG-CHOICE: choice element `p` of alias `a` as a value of choice `cts`: the member present on the row, from its
+    // typed slot converted to the System type. A row with no slot set is null.
+    def choiceFromSlots(a: String, p: String, cts: Seq[String], asType: String, strict: Boolean): Expr = {
+      val live = cts.flatMap(m => slot(a, p, m).map(m -> _))
+      if (live.isEmpty) NullExpr()
+      else CqlCase(None, live.map { case (m, s) =>
+        CaseItem(Not(IsNull(prop(a, s))), As(valueXConverter(m, prop(a, s)), asType, strict, cts))
+      }, NullExpr())
+    }
+    // The System member types a FHIR choice slot can hold, in the order the choice struct lists them.
+    val slotMemberTypes = Seq("DateTime", "Date", "Time", "Quantity", "Interval<DateTime>", "Interval<Quantity>",
+      "Boolean", "Integer", "String", "Concept")
+
     def rwValueX(e: Expr): Expr = Expr.coerce(e.transformDown {
+      // LANG-CHOICE: the choice element itself cast to a choice, as a function's choice parameter used whole is
+      // (returned, or passed on): the value is the element's member present on the row (CQL Author's Guide, Choice
+      // Types). Build it from the typed slots, each converted to its System type, so no read names the bare element.
+      case As(ToValueChoice(a, p), asType, strict, cts)
+          if cts.nonEmpty && aliasTypes.contains(a) && FhirModel.isChoiceElement(p) =>
+        choiceFromSlots(a, p, cts, asType, strict)
       case As(operand, asType, strict, cts) if cts.nonEmpty =>
         underlyingChoiceElement(operand) match {
           case Some((a, p)) if aliasTypes.contains(a) && FhirModel.isChoiceElement(p) =>
@@ -1975,6 +1989,14 @@ object SqlQueryLowering {
                             Seq(Property(Some(prop(a, s)), None, if (lh == "low") "start" else "end")))
           case None    => NullExpr()
         }
+      // LANG-CHOICE: the choice element read whole, where no test, cast or bound read above takes it (a function's
+      // choice parameter returned, the translator having dropped the cast to the parameter's type). Its value is the
+      // choice of the members its slots hold. A slot of a type with no System member here is left as it is, so its
+      // read still fails loudly.
+      case ToValueChoice(a, p) if aliasTypes.contains(a) && FhirModel.isChoiceElement(p) &&
+          choiceSlots(a, p).forall(s => slotMemberTypes.exists(m => slot(a, p, m).contains(s))) =>
+        // A choice-constructing cast keeps its members in `cts` and an empty `asType`, as the loader builds it.
+        choiceFromSlots(a, p, slotMemberTypes.filter(m => slot(a, p, m).isDefined), "", strict = false)
     })
 
     def clause(e: Expr): Expr = foldConstants(fuseChoiceProjection(rwValueX(e)))

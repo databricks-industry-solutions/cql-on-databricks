@@ -46,6 +46,9 @@ CQL lists are ordered and allow duplicates.
   every relation-encoded list carries `__ordinal`, kept by every operator that makes or reads a list.
 - Some constructs force the array encoding ([data-format.md](data-format.md) section 3). The encoding is
   tracked and converted at boundaries with `explode` and `collect_list`.
+- `in` and `contains` test membership with equality, and two nulls are equal. A null element is in a list that
+  holds a null. A null list holds nothing, so the answer is false. An element whose equality with the given one
+  is null is not a match (CQL Reference, List Operators, In).
 
 ### 2.1 Null list and empty list — `LANG-LIST-NULL`, `LANG-LIST-NULL-STATE`
 
@@ -79,9 +82,36 @@ list gives null, unless the whole list shares it. `Product` and `GeometricMean` 
 
 ### 3.1 Named precision — `LANG-INTERVAL-PRECISION`
 
-An interval operator can name a precision: `X during day of Y`. ELM carries it as a `precision`
-attribute. The precision belongs to the comparison, so both operands are truncated to it before
-comparing. Without that, a coarse bound against a fine value returns null.
+An interval operator or a point comparison can name a precision: `X during day of Y`, `X on or before day of Y`.
+ELM carries it as a `precision` attribute on `IncludedIn`, `Overlaps`, `OverlapsBefore`, `OverlapsAfter`,
+`Includes`, `Starts`, `Ends`, `Before`, `After`, `SameOrBefore`, `SameOrAfter` and `SameAs`. The precision belongs to
+the comparison, so both operands are truncated to it before comparing. Without that, a coarse bound against a fine
+value returns null, and two values on the same day compare by their times.
+
+`A overlaps before B` is `A` starting before `B` and overlapping it. `A overlaps after B` is `A` ending after `B` and
+overlapping it. Both halves use the named precision (CQL Reference, Interval Operators).
+
+### 3.1.1 Uncertain durations, differences and ages — `LANG-INTERVAL-UNCERTAINTY`
+
+A date or time known only to some precision stands for every instant in that span (CQL Reference, Date and Time
+Operators, Duration and Difference; Clinical Operators, CalculateAgeAt).
+
+- Operands at least as precise as the unit give one value, a missing component read as its first value.
+  `years between @1980 and @2024-06-01` is 44, and `years between @1980-07-15 and @2024` is 43.
+- An operand less precise than the unit gives an uncertainty interval. Each operand is taken at the unit's
+  precision: a finer one is cut to it, and a coarser one takes its first or last value there.
+  `months between @1980 and @2024-06-01` is 522 to 533.
+- A comparison (`<`, `<=`, `>`, `>=`, `=`) or an `in` with the interval is true or false when every value agrees,
+  and null otherwise. `>= 520` is true, `>= 530` is null.
+- `+` and `-` move both ends. The reference refuses arithmetic on an uncertainty interval, so no conformance test
+  checks this.
+- Any other use, a define's returned value included, gives the one value when the operands are precise enough
+  for the unit, and null otherwise (`DEC-UNCERTAIN-INTEGER`). The reference returns the interval.
+- A count in years is always one value, since every date and time is at least year-precise. So an age in years
+  lowers as it always did.
+
+`UncertaintyResolver` (Normalize) makes each such node its two ends, and lowering computes them from the operands'
+precision at run time.
 
 ### 3.2 Date and time components — `LANG-DATETIME-COMPONENT`
 
@@ -89,7 +119,8 @@ comparing. Without that, a coarse bound against a fine value returns null.
 date-time as an Integer, or null when `X` is null or less precise than the component (CQL Reference, Date and
 Time Operators, "Component From").
 
-Not built: `DateTimeComponentFrom` fails at Normalize (`UnknownExpr`), loudly.
+A date, date-time or time lowers as its ISO text cut at its precision, so a component is the digits at its place
+when the text reaches that precision, and null when it does not.
 
 ### 3.3 Date-time offsets — `LANG-DATETIME-OFFSET`
 
@@ -139,6 +170,10 @@ different branch types, from `union` of differently typed lists, and from FHIR `
 
 A choice is encoded as typed slots, one per type, with one populated per row. `as`, `is` and implicit
 conversions read the slot for the target type and give null on a mismatch.
+
+A FHIR choice element used whole (`Condition.onset` passed to a function whose parameter is a choice, then returned
+or passed on) is the choice of the members its `value[x]` slots hold. Each slot is converted to its System type, and
+the populated one is the value.
 
 - `LANG-CHOICE-MODEL`: `value[x]` slots are used only for genuine FHIR choice elements, as the model says.
   On a single-type element (`Encounter.status`), `as` and `is` are ordinary navigation.
