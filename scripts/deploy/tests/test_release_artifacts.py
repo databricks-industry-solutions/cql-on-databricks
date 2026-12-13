@@ -28,6 +28,7 @@ def _load(name: str, path: str):
 manifest = _load("manifest", "scripts/release/manifest.py")
 fetch_mod = _load("fetch", "scripts/release/fetch.py")
 maven = _load("maven_jars", "scripts/deploy/maven_jars.py")
+channel_mod = _load("channel", "scripts/release/channel.py")
 bootstrap = _load("bootstrap", "compiler/server/deploy/bootstrap.py")
 
 
@@ -127,6 +128,32 @@ def test_an_archive_that_differs_from_its_checksum_is_refused_and_nothing_change
 def test_a_tag_that_is_not_a_release_tag_is_refused():
     with pytest.raises(manifest.ReleaseError, match="v<version>"):
         fetch_mod.version_of("1.0")
+
+
+@pytest.mark.parametrize("tag, kind", [("v0.4.0", "release"), ("v1.2.3.post1", "release"), ("v0.4.0rc1", "prerelease"),
+                                       ("v0.4.0a2", "prerelease"), ("v0.4.0.dev1", "prerelease")])
+def test_a_pre_release_tag_publishes_a_github_pre_release_and_any_other_tag_a_release(tag, kind):
+    """DEPLOY-RELEASE-ARTIFACTS, DEPLOY-WORKSPACE-INSTALLER — the channel decides whether PyPI gets the wheel."""
+    assert channel_mod.channel(tag) == kind
+
+
+@pytest.mark.parametrize("tag, message", [("v0.4.0-rc.1", "normal PEP 440 form"), ("vnext", "PEP 440 version"),
+                                           ("0.4.0", "v<version>")])
+def test_a_tag_whose_version_no_wheel_can_carry_is_refused(tag, message):
+    """DEPLOY-RELEASE-ARTIFACTS — the wheel's file name holds the normal form, so any other spelling stops the run."""
+    with pytest.raises(manifest.ReleaseError, match=message):
+        channel_mod.channel(tag)
+
+
+def test_the_release_workflow_skips_pypi_for_a_pre_release():
+    """DEPLOY-RELEASE-ARTIFACTS, DEPLOY-WORKSPACE-INSTALLER — a pre-release goes only to GitHub, marked as one."""
+    workflow = (_ROOT / ".github/workflows/release.yml").read_text()
+    assert 'scripts/release/channel.py "$GITHUB_REF_NAME"' in workflow
+    assert workflow.index('channel.py "$GITHUB_REF_NAME"') < workflow.index('scripts/release/build.sh\n')
+    publish = workflow[workflow.index("- name: Publish the release"):workflow.index("- name: Publish the installer to PyPI")]
+    assert '"$KIND" = prerelease' in publish and "--prerelease" in publish
+    pypi = workflow[workflow.index("- name: Publish the installer to PyPI"):]
+    assert "if: steps.channel.outputs.kind == 'release'" in pypi.split("uses:")[0]
 
 
 def test_a_download_that_fails_names_the_url_and_the_mirror_setting(tmp_path):

@@ -10,6 +10,10 @@
 # release with `%pip install cql-databricks-installer`. PyPI takes it through trusted publishing: the PyPI project names
 # this repository and this workflow, release.yml, as its trusted publisher, and no token is stored.
 #
+# A tag whose version is a PEP 440 pre-release, such as v0.4.0rc1, publishes the same files as a GitHub pre-release and
+# nothing to PyPI (scripts/release/channel.py). A notebook installs it with `%pip install <the wheel's asset URL>`, so a
+# branch can be tested in a workspace before it is released. A tag whose version is not PEP 440 fails the run.
+#
 # The archive holds only this repository's own build output. The three public Maven jars are pinned in its manifest by
 # sha256 and fetched by the deploy, and the JRE comes from pip, so no third-party binary is redistributed.
 #
@@ -59,6 +63,10 @@ jobs:
       - name: Set up the repository venv
         run: scripts/setup.sh
 
+      - name: Decide where the tag publishes
+        id: channel
+        run: echo "kind=$(.venv/bin/python scripts/release/channel.py "$GITHUB_REF_NAME")" >> "$GITHUB_OUTPUT"
+
       - name: Build the release
         run: |
           version="${GITHUB_REF_NAME#v}"
@@ -80,11 +88,19 @@ jobs:
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
+          KIND: ${{ steps.channel.outputs.kind }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "$GITHUB_REF_NAME" \
-            --notes "Install it in Databricks with %pip install cql-databricks-installer, or deploy it from a checkout of this tag with scripts/install.sh (INSTALL.md)."
+          if [ "$KIND" = prerelease ]; then
+            wheel="$(cd dist && ls cql_databricks_installer-*.whl)"
+            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --prerelease --title "$GITHUB_REF_NAME" \
+              --notes "A pre-release, not on PyPI. Install it in Databricks with %pip install $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$wheel, or deploy it from a checkout of this tag with scripts/install.sh (INSTALL.md)."
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "$GITHUB_REF_NAME" \
+              --notes "Install it in Databricks with %pip install cql-databricks-installer, or deploy it from a checkout of this tag with scripts/install.sh (INSTALL.md)."
+          fi
 
       - name: Publish the installer to PyPI (DEPLOY-WORKSPACE-INSTALLER)
+        if: steps.channel.outputs.kind == 'release'
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: pypi/
