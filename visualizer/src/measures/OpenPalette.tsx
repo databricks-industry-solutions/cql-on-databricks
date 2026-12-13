@@ -1,10 +1,8 @@
-// APP-OPEN-PALETTE — the Open palette: the one way to open a library.
+// APP-OPEN-PALETTE — the quick switcher: open any library without leaving the screen.
 //
-// The title in the top bar opens it, and so does ⌘K on macOS or Ctrl+K elsewhere, on every screen, with or without a library
-// open. It is a centred dialog, search first. A source control inside the search field picks what it reads
-// (`DOC-OPEN-SAVE`, `RUN-ADDRESS-LOCATION`): the picked environment's knowledge, one of its stores, or a
-// workspace folder, browsed one level at a time. Changing the source only browses. Nothing navigates until a
-// library is opened, and opening one at a location sets the location (`?at=`).
+// ⌘K on macOS or Ctrl+K elsewhere opens it on every screen, with or without a library open. It is a centred dialog,
+// search first, over the sources the Open page lists (`APP-HOME`, `openSource.tsx`). "Browse all" goes to the Open
+// page.
 //
 // One list, one cursor: Recent (with no query), then folders, measures and libraries. The input keeps focus
 // and the arrow keys move an active row it points at (`aria-activedescendant`), the listbox pattern.
@@ -12,77 +10,15 @@
 // APP-READ-ONLY — it opens, and never creates, copies or saves.
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import type { Category, Definition } from "../catalog.ts";
-import { fetchDefinitions, fetchFolder, fetchLocations, type FolderListing, type Locations } from "../library-client.ts";
-import { ChevronDown, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Database, FileText, Folder, Library, Search }
+import type { Definition } from "../catalog.ts";
+import { ChevronDown, ChevronRight, Clock, CornerUpLeft, Database, FileText, Folder, LayoutGrid, Library, Search }
   from "../icons.tsx";
+import {
+  FolderCrumbs, isOpenShortcut, locationLabel, marked, readsLabel, recentShown, recordRecent, sameCopy, shortcutLabel,
+  SourceMenu, loadRecent, useLibraryGroups, useLocations, useSourceListing, type Kind, type RecentEntry,
+} from "./openSource.tsx";
 
-/** RUN-ADDRESS-LOCATION — a location's name: the environment for its knowledge, a store by its schema, a folder by
- *  its last segment. */
-export function locationLabel(at: string | null, environment?: string | null): string {
-  if (!at) return environment ? `${environment} environment` : "Environment knowledge";
-  const [kind, ...rest] = at.split(":");
-  const path = rest.join(":");
-  return kind === "folder" ? path.replace(/\/+$/, "").split("/").pop() || path : path;
-}
-
-// ── Recent: each library with the location it was opened at, so a reopen reads the same copy ──
-export interface RecentEntry { id: string; at: string | null; title: string; cat: Category }
-const RECENT_KEY = "cql-databricks:recent";
-const RECENT_MAX = 8;
-const RECENT_SHOWN = 4;
-
-const sameCopy = (a: { id: string; at: string | null }, b: { id: string; at: string | null }) =>
-  a.id === b.id && (a.at ?? null) === (b.at ?? null);
-
-function isEntry(x: unknown): x is RecentEntry {
-  const e = x as RecentEntry;
-  return !!e && typeof e === "object" && typeof e.id === "string" && typeof e.title === "string"
-    && (e.at === null || typeof e.at === "string") && (e.cat === "measure" || e.cat === "lib");
-}
-
-export function loadRecent(): RecentEntry[] {
-  try {
-    const raw: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
-    return Array.isArray(raw) ? raw.filter(isEntry) : [];
-  } catch { return []; }
-}
-
-export function recordRecent(entry: RecentEntry) {
-  const list = [entry, ...loadRecent().filter((e) => !sameCopy(e, entry))].slice(0, RECENT_MAX);
-  try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch { /* quota */ }
-}
-
-/** Order two library versions, newest first: numeric parts compare as numbers. */
-export function compareVersions(a: string, b: string): number {
-  const pa = a.split(/[^0-9]+/).filter(Boolean).map(Number);
-  const pb = b.split(/[^0-9]+/).filter(Boolean).map(Number);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const d = (pb[i] ?? -1) - (pa[i] ?? -1);
-    if (d) return d;
-  }
-  return b.localeCompare(a);
-}
-
-/** APP-OPEN-PALETTE — the shortcut follows the OS: ⌘K on macOS, Ctrl+K elsewhere. */
-export const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
-const shortcutLabel = () => (isMac() ? "⌘K" : "Ctrl K");
-
-/** Whether a key press is the Open shortcut on this OS: the platform's command modifier and K, nothing else. */
-export function isOpenShortcut(e: Pick<globalThis.KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">,
-  mac = isMac()): boolean {
-  if (e.altKey || e.shiftKey || e.key.toLowerCase() !== "k") return false;
-  return mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-}
-
-/** The part of `text` that matches `needle`, marked. */
-function marked(text: string, needle: string): ReactNode {
-  const i = needle ? text.toLowerCase().indexOf(needle) : -1;
-  if (i < 0) return text;
-  return <>{text.slice(0, i)}<mark>{text.slice(i, i + needle.length)}</mark>{text.slice(i + needle.length)}</>;
-}
-
-type Kind = "all" | "measure" | "lib";
+export { compareVersions, isOpenShortcut, loadRecent, locationLabel, recordRecent } from "./openSource.tsx";
 
 type Item =
   | { type: "recent"; key: string; entry: RecentEntry }
@@ -92,14 +28,8 @@ type Item =
 
 interface Section { label: string; items: Item[] }
 
-/** What a source lists: its libraries, and for a folder its subfolders. */
-type Listing =
-  | { state: "loading" }
-  | { state: "error"; error: string }
-  | { state: "ready"; libraries: Definition[]; folder?: FolderListing };
-
 /** APP-OPEN-PALETTE — the dialog. Rendered only while it is open, so each opening starts from a fresh query. */
-export function OpenPalette({ at, environment, definitions, openId, onOpen, onClose }: {
+export function OpenPalette({ at, environment, definitions, openId, onOpen, onClose, onBrowseAll }: {
   /** The location the workspace lists now; the palette starts there. */
   at: string | null;
   /** The picked environment, which names its knowledge. */
@@ -111,15 +41,16 @@ export function OpenPalette({ at, environment, definitions, openId, onOpen, onCl
   /** Open `id` at `location`. */
   onOpen: (location: string | null, id: string) => void;
   onClose: () => void;
+  /** APP-HOME — go to the Open page. */
+  onBrowseAll?: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<Kind>("all");
   const [source, setSource] = useState<string | null>(at);
-  const [listing, setListing] = useState<Listing>({ state: "loading" });
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [active, setActive] = useState(0);
   const [menu, setMenu] = useState(false);
-  const [locations, setLocations] = useState<Locations | { error: string } | null>(null);
+  const locations = useLocations(menu);
   const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const listId = useId();
@@ -127,57 +58,9 @@ export function OpenPalette({ at, environment, definitions, openId, onOpen, onCl
 
   useEffect(() => { inputRef.current?.focus(); }, []);
 
-  // DOC-OPEN-SAVE — read the source. The workspace's own location is already read, so it is never fetched twice.
-  const folderPath = source?.startsWith("folder:") ? source.slice("folder:".length) : null;
-  useEffect(() => {
-    let live = true;
-    const fail = (e: unknown) => { if (live) setListing({ state: "error", error: e instanceof Error ? e.message : String(e) }); };
-    setListing({ state: "loading" });
-    if (folderPath !== null) {
-      fetchFolder(folderPath).then((folder) => {
-        if (live) setListing({ state: "ready", folder, libraries: source === at ? definitions : folder.libraries });
-      }).catch(fail);
-    } else if (source === at) {
-      setListing({ state: "ready", libraries: definitions });
-    } else {
-      fetchDefinitions(source).then((libraries) => { if (live) setListing({ state: "ready", libraries }); }).catch(fail);
-    }
-    return () => { live = false; };
-  }, [source, folderPath, at, definitions]);
-
-  useEffect(() => {
-    if (!menu || locations) return;
-    fetchLocations().then(setLocations)
-      .catch((e) => setLocations({ error: e instanceof Error ? e.message : String(e) }));
-  }, [menu, locations]);
-
+  const { listing, folderPath, sourceAt } = useSourceListing(source, at, definitions);
   const needle = query.trim().toLowerCase();
-  const sourceAt = listing.state === "ready" && listing.folder ? listing.folder.location : source;
-
-  // Every library of the source that matches the query, grouped by name, newest version first.
-  const groups = useMemo(() => {
-    if (listing.state !== "ready") return [];
-    const hit = (d: Definition) => `${d.name} ${d.title ?? ""} ${d.desc}`.toLowerCase().includes(needle);
-    const byName = new Map<string, Definition[]>();
-    for (const d of listing.libraries) {
-      if (needle && !hit(d)) continue;
-      const k = `${d.cat}\0${d.name}`;
-      byName.set(k, [...(byName.get(k) ?? []), d]);
-    }
-    const named = (d: Definition) => `${d.name} ${d.title ?? ""}`.toLowerCase().includes(needle);
-    return [...byName.entries()]
-      .map(([group, defs]) => {
-        const [head, ...older] = defs.sort((a, b) => compareVersions(a.version, b.version));
-        return { group, head: head as Definition, older };
-      })
-      // A match in the name or title ranks above a match in the description only.
-      .sort((a, b) => Number(!named(a.head)) - Number(!named(b.head)));
-  }, [listing, needle]);
-
-  const counts = useMemo(() => ({
-    measure: groups.filter((g) => g.head.cat === "measure").length,
-    lib: groups.filter((g) => g.head.cat === "lib").length,
-  }), [groups]);
+  const { groups, counts } = useLibraryGroups(listing, needle);
 
   const isOpen = useCallback((d: Definition) => openId !== null && sameCopy({ id: d.id, at: sourceAt }, { id: openId, at }),
     [openId, at, sourceAt]);
@@ -185,9 +68,7 @@ export function OpenPalette({ at, environment, definitions, openId, onOpen, onCl
   const sections = useMemo<Section[]>(() => {
     const out: Section[] = [];
     if (!needle) {
-      const items = recent
-        .filter((e) => !(openId && sameCopy(e, { id: openId, at })) && (kind === "all" || e.cat === kind))
-        .slice(0, RECENT_SHOWN)
+      const items = recentShown(recent, openId ? { id: openId, at } : null, kind)
         .map((entry): Item => ({ type: "recent", key: `r:${entry.at ?? ""}:${entry.id}`, entry }));
       if (items.length) out.push({ label: "Recent", items });
     }
@@ -270,7 +151,7 @@ export function OpenPalette({ at, environment, definitions, openId, onOpen, onCl
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   };
 
-  const reads = folderPath ?? (source ? locationLabel(source) : `${environment ?? "the environment's"} knowledge`);
+  const reads = readsLabel(source, environment);
 
   return (
     <div className="mw-palette-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -323,6 +204,11 @@ export function OpenPalette({ at, environment, definitions, openId, onOpen, onCl
         <div className="mw-palette-foot">
           <span><kbd>↑↓</kbd> move</span><span><kbd>↵</kbd> open</span><span><kbd>esc</kbd> close</span>
           <span className="sp">Reads {reads}, as you</span>
+          {onBrowseAll && (
+            <button className="mw-palette-all" onClick={onBrowseAll}>
+              <LayoutGrid size={13} aria-hidden="true" />Browse all
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -372,66 +258,26 @@ function PaletteRow({ id, item, needle, active, open, expanded, onHover, onActiv
   );
 }
 
-/** DOC-OPEN-SAVE — the sources: the environment's knowledge, each store, and the workspace roots. */
-function SourceMenu({ locations, source, environment, onChoose }: {
-  locations: Locations | { error: string } | null;
-  source: string | null;
-  environment: string | null;
-  onChoose: (where: string | null) => void;
-}) {
-  const row = (where: string | null, label: string, desc: string, icon: ReactNode) => (
-    <button key={where ?? "knowledge"} role="option" aria-selected={where === source}
-      className={"mw-pop-row" + (where === source ? " active" : "")} onClick={() => onChoose(where)}>
-      <span className="ic" aria-hidden="true">{icon}</span>
-      <span className="tx"><span className="nm">{label}</span><span className="desc">{desc}</span></span>
-    </button>
-  );
-  return (
-    <div className="mw-palette-sources" role="listbox" aria-label="Sources">
-      {row(null, locationLabel(null, environment), "Every library in its knowledge", <Database size={15} />)}
-      {!locations && <div className="mw-pop-foot"><span className="mw-spin" /> Loading sources…</div>}
-      {locations && "error" in locations && <div className="mw-pop-foot err" role="alert">{locations.error}</div>}
-      {locations && "stores" in locations && <>
-        {locations.stores.map((s) => row(s.location, `${s.catalog}.${s.schema}`, "One knowledge store", <Database size={15} />))}
-        {locations.folders.map((f) => row(f.location, f.label, f.location.slice("folder:".length), <Folder size={15} />))}
-      </>}
-    </div>
-  );
-}
-
-/** The browsed folder as a path: each segment below `/Workspace` opens that folder. */
-function FolderCrumbs({ path, onBrowse }: { path: string; onBrowse: (path: string) => void }) {
-  const parts = path.replace(/\/+$/, "").split("/").filter(Boolean);
-  return (
-    <nav className="mw-palette-crumbs" aria-label="Folder">
-      {parts.map((p, i) => {
-        const at = "/" + parts.slice(0, i + 1).join("/");
-        const last = i === parts.length - 1;
-        return (
-          <span key={at}>
-            {i > 0 && <ChevronRight size={11} aria-hidden="true" />}
-            {last || i === 0 ? <b aria-current={last ? "location" : undefined}>{p}</b>
-              : <button onClick={() => onBrowse(at)}>{p}</button>}
-          </span>
-        );
-      })}
-    </nav>
-  );
-}
-
-/** APP-OPEN-PALETTE, APP-DEP-NAV — the top bar's left zone: the title that opens the palette (or "Open" when
- *  nothing is open), a Back affordance while an included library is shown, and the OS's shortcut (`isOpenShortcut`). */
-export function OpenControl({ definition, definitions, at, environment, dep, onBack, onOpen }: {
+/** APP-HOME, APP-DEP-NAV, VISUALIZER-TOP-BAR — the top bar's left zone: the Open button, which goes to the Open
+ *  page, then where the reader is as a breadcrumb: the open measure, and an included library shown in place after it.
+ *  The measure's crumb is the way back from the Open page and from an included library, so there is no Back button.
+ *  It also owns the quick switcher and its OS shortcut (`APP-OPEN-PALETTE`), and records Recent. */
+export function OpenControl({ definition, definitions, at, environment, dep, onBack, onOpen, onOpenPage, onPage = false }: {
   definition: Definition | null;
   definitions: Definition[];
   at: string | null;
   environment: string | null;
   dep?: { name: string } | null;
+  /** Leave an included library, or the Open page, for the measure. */
   onBack?: () => void;
   onOpen: (location: string | null, id: string) => void;
+  /** APP-HOME — go to the Open page. */
+  onOpenPage: () => void;
+  /** Whether the Open page is the screen. */
+  onPage?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
 
   // Recent records what is open, with its location.
   useEffect(() => {
@@ -442,39 +288,48 @@ export function OpenControl({ definition, definitions, at, environment, dep, onB
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (!isOpenShortcut(e)) return;
       e.preventDefault();
-      setOpen((v) => !v);
+      setOpen((v) => {
+        if (!v) returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        return !v;
+      });
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const close = useCallback(() => { setOpen(false); triggerRef.current?.focus(); }, []);
+  const close = useCallback(() => { setOpen(false); returnFocus.current?.focus(); }, []);
+  const title = definition ? (definition.title ?? definition.name) : "";
 
   return (
-    <div className="mw-nav-anchor">
-      {dep && onBack && (
-        <button className="mw-nav-back" onClick={onBack} aria-label={`Back to ${definition?.name ?? ""}`}
-          title={`Back to ${definition?.name ?? ""}`}><ChevronLeft size={14} aria-hidden="true" />Back</button>
-      )}
-      {definition ? (
-        <button ref={triggerRef} className="mw-artifact-sel" onClick={() => setOpen(true)} aria-haspopup="dialog"
-          aria-expanded={open} title={`Open another library (${shortcutLabel()})`}>
-          <span className="who">
-            <span className="nm">{dep ? dep.name : (definition.title ?? definition.name)}</span>
-            <span className="ver">{dep ? `included by ${definition.title ?? definition.name}` : definition.src}</span>
+    <nav className="mw-nav-anchor mw-crumbs" aria-label="Location">
+      <button className={"mw-open-btn" + (onPage ? " on" : "")} aria-pressed={onPage} onClick={onOpenPage}
+        title={`All measures and libraries · quick open ${shortcutLabel()}`}>
+        <LayoutGrid size={15} aria-hidden="true" /><span>Open</span>
+      </button>
+      {definition && <>
+        <ChevronRight size={14} className="mw-crumb-sep" aria-hidden="true" />
+        {dep || onPage ? (
+          <button className={"mw-crumb-link" + (dep ? " short" : "")} onClick={onBack} title={`Back to ${title}`}>
+            <span className="nm">{title}</span>
+            {!dep && <span className="ver">{definition.src}</span>}
+          </button>
+        ) : (
+          <span className="mw-crumb-here" title={title} aria-current="page">
+            <span className="nm">{title}</span><span className="ver">{definition.src}</span>
           </span>
-          <span className="caret" aria-hidden="true"><ChevronDown size={14} /></span>
-        </button>
-      ) : (
-        <button ref={triggerRef} className="mw-artifact-sel mw-open-btn" onClick={() => setOpen(true)}
-          aria-haspopup="dialog" aria-expanded={open}>
-          <Search size={14} aria-hidden="true" /><span className="nm">Open</span><kbd>{shortcutLabel()}</kbd>
-        </button>
-      )}
+        )}
+      </>}
+      {definition && dep && <>
+        <ChevronRight size={14} className="mw-crumb-sep" aria-hidden="true" />
+        <span className="mw-crumb-here" aria-current="page">
+          <span className="nm mono">{dep.name}</span><span className="ver">Included library</span>
+        </span>
+      </>}
       {open && (
         <OpenPalette at={at} environment={environment} definitions={definitions} openId={definition?.id ?? null}
-          onClose={close} onOpen={(location, id) => { setOpen(false); onOpen(location, id); }} />
+          onClose={close} onOpen={(location, id) => { setOpen(false); onOpen(location, id); }}
+          onBrowseAll={() => { setOpen(false); onOpenPage(); }} />
       )}
-    </div>
+    </nav>
   );
 }

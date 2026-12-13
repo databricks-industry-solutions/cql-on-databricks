@@ -26,6 +26,7 @@ import type { EnvironmentRecord, RunResult, RunStage, TranslateResult, Warehouse
 import { MeasureNarrative } from "./MeasureNarrative.tsx";
 import { TopBar, type TopBarChrome } from "./TopBar.tsx";
 import { OpenControl } from "./OpenPalette.tsx";
+import { OpenPage } from "./OpenPage.tsx";
 import { stageLabel, stageProgress } from "./Inspector.tsx";
 import { Workbench, type ProfileScope } from "./Workbench.tsx";
 import { ComputeMenu, type ExecStatus } from "./ComputeMenu.tsx";
@@ -140,6 +141,8 @@ export function MeasureWorkspace({ chrome, deepLink }: {
   // into the URL in the effect below, so it is not read here as a second source: reading it here would
   // pin the view after the first apply, and a tab press would change the URL while the page stayed put.
   const view: MeasureView = viewFromPath(location.pathname) ?? "define";
+  // APP-HOME — `/measures/open` is the Open page. It keeps `?open=`, so the crumb after it returns to that measure.
+  const atOpenPage = location.pathname.split("/").filter(Boolean)[1] === "open";
 
   const [run, setRun] = useState<RunResult | null>(null);
   const [runStage, setRunStage] = useState<RunStage | null>(null);
@@ -176,7 +179,7 @@ export function MeasureWorkspace({ chrome, deepLink }: {
   // synchronously while `useLocation` waits for the router's commit, so this is the one read that is
   // correct even between a write and its render.
   const setParams = useCallback((patch: Record<string, string | null>,
-    opts: { replace?: boolean; view?: MeasureView } = {}) => {
+    opts: { replace?: boolean; view?: MeasureView | "open" } = {}) => {
     const params = new URLSearchParams(window.location.search);
     for (const [k, v] of Object.entries(patch)) { if (v) params.set(k, v); else params.delete(k); }
     const qs = params.toString();
@@ -946,6 +949,8 @@ export function MeasureWorkspace({ chrome, deepLink }: {
   // Content to render in the body — the chrome and toolbar render unconditionally.
   // KNOWLEDGE-FAIL-LOUD — an outage and an empty catalogue are different states and say so. Only
   // a catalogue that really came back empty says which tag declares a knowledge source.
+  // APP-HOME — the Open page replaces the workspace body on its own path, and wherever the location holds nothing.
+  const showOpenPage = atOpenPage || !definitions.length;
   const bodyContent = linkError ? (
     <div style={{ flex: 1, display: "grid", placeItems: "center" }}>
       <div className="mw-empty" style={{ maxWidth: "52ch" }}>
@@ -963,14 +968,11 @@ export function MeasureWorkspace({ chrome, deepLink }: {
     </div>
   ) : !loaded ? (
     <div style={{ flex: 1, display: "grid", placeItems: "center" }}><div className="mw-empty">Loading measures…</div></div>
-  ) : !definitions.length ? (
-    <div style={{ flex: 1, display: "grid", placeItems: "center" }}>
-      <div className="mw-empty" style={{ maxWidth: "44ch" }}>
-        {openAt?.startsWith("folder:")
-          ? <p>This folder holds no CQL.</p>
-          : <p>No measures found. No schema you can read is tagged <code>cql_databricks_knowledge</code>.</p>}
-      </div>
-    </div>
+  ) : showOpenPage ? (
+    /* APP-HOME — the Open page: where the Open button goes, and the screen of a location that holds no library, so
+       that state is not a dead end. It says itself what the location holds. */
+    <OpenPage at={openAt} environment={environment} definitions={definitions} openId={definition?.id ?? null}
+      onOpen={(at, id) => openArtifact(id, { view: "define" }, at)} />
   ) : unversioned && !definition ? (
     <div style={{ flex: 1, display: "grid", placeItems: "center" }}>
       <div className="mw-empty"><span className="mw-spin" /> Opening {unversioned}…</div>
@@ -994,7 +996,7 @@ export function MeasureWorkspace({ chrome, deepLink }: {
             (`aria-pressed`). `Sparkle` is the mark for what you can talk to. Rendered only with a measure
             open: the panel's context is the measure. */}
         <TopBar {...chrome}
-          moduleTools={definition && (<>
+          moduleTools={definition && !showOpenPage && (<>
             {/* APP-LOGIC-VIEW — the Specification / Code switch is first in the bar's centre (`context`). */}
             <button className="mw-icon-btn" aria-pressed={genieOpen}
               aria-label="Genie" title="Ask Genie One about this measure"
@@ -1003,13 +1005,14 @@ export function MeasureWorkspace({ chrome, deepLink }: {
             </button>
           </>)}
           crumb={
-            /* APP-OPEN-PALETTE — on every screen, with or without a library open, so no state is a dead end.
-               DOC-OPEN-SAVE — opening a library at a location sets the location. */
+            /* APP-HOME, APP-OPEN-PALETTE — the Open button and the breadcrumb, on every screen, with or without a
+               library open, so no state is a dead end. DOC-OPEN-SAVE — opening a library at a location sets the location. */
             <OpenControl definition={definition ?? null} definitions={definitions} at={openAt} environment={environment}
-              dep={dep} onBack={() => { setDep(null); setView("define"); }}
-              onOpen={(at, id) => openArtifact(id, { view: "define" }, at)} />
+              dep={showOpenPage ? null : dep} onBack={() => { setDep(null); setView("define"); }}
+              onOpen={(at, id) => openArtifact(id, { view: "define" }, at)}
+              onOpenPage={() => setParams({ crit: null }, { view: "open" })} onPage={showOpenPage} />
           }
-          context={definition && <>
+          context={definition && !showOpenPage && <>
             {/* APP-PANE-TABS / APP-LOGIC-VIEW — the two views of this measure, Specification and Code, as one
                 segmented control first in the bar's centre. In the bar it takes no height from the canvas and
                 never moves: the same size and place in both views. A segment drives `view`, so the URL is the
@@ -1071,7 +1074,7 @@ export function MeasureWorkspace({ chrome, deepLink }: {
         {bodyContent}
 
         {/* definition-dependent content: error banner, body, inspector */}
-        {definition ? <>
+        {definition && !showOpenPage ? <>
           {/* APP-ERROR-DISMISS — closing hides this failed read; a new one is a new object and shows. */}
           {derivations.error && derivations !== dismissedDerivations && (
             <ErrorBanner message={derivations.error} onDismiss={() => setDismissedDerivations(derivations)} />

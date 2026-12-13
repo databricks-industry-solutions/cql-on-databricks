@@ -137,7 +137,11 @@ height. On hover, `--tline-2`. A two-state control that is on uses the `--texpl-
 A titled head (`subtitle`) and rows (optional glyph, name, trailing tag), on the `--panel` surface with
 `--pshadow`. Row hover fills with `--panel-2`. The active row uses the accent wash only.
 
-The Open palette (`APP-OPEN-PALETTE`) is the one dialog. It is centred over a scrim, 680px wide, with the
+The Open page (`APP-HOME`) is white cards on the oat ground: measure cards in a grid, libraries as a compact
+list, and the open library in the accent once. The bar's Open button takes the accent wash while the page is the
+screen.
+
+The quick switcher (`APP-OPEN-PALETTE`) is the one dialog. It is centred over a scrim, 680px wide, with the
 search field on top and a footer of key caps (`kbd`). It uses the same rows. The open library takes the accent
 wash, and the keyboard cursor is a `--tinfo` inset ring, so the two never look alike.
 

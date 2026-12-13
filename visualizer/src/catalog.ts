@@ -19,6 +19,8 @@ export interface Definition {
   title?: string;
   /** Source line, e.g. "Measure · v1.0.0 · QI-Core" or "Shared library · v4.0.1". */
   src: string;
+  /** The data model the library reads, e.g. "QI-Core", when its record names one (APP-HOME). */
+  model?: string;
   cat: Category;
   status: Status;
   /** Headline stat shown on the card / detail (a rate, "Ready to run", "14 measures"). */

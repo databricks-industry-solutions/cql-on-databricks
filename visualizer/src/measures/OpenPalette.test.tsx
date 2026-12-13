@@ -34,18 +34,22 @@ function serve(routes: Record<string, unknown>) {
 
 function control(over: Partial<Parameters<typeof OpenControl>[0]> = {}) {
   const onOpen = vi.fn();
+  const onOpenPage = vi.fn();
+  const onBack = vi.fn();
   const utils = render(<OpenControl definition={HYPERTENSION} definitions={ALL} at={null} environment="default"
-    onOpen={onOpen} {...over} />);
-  return { onOpen, ...utils };
+    onOpen={onOpen} onOpenPage={onOpenPage} onBack={onBack} {...over} />);
+  return { onOpen, onOpenPage, onBack, ...utils };
 }
 
-const openPalette = () => fireEvent.click(screen.getByRole("button", { name: /Hypertension: blood pressure/ }));
+/** The quick switcher opens from the OS shortcut; the tests run as Windows unless one says otherwise. */
+const openPalette = () => fireEvent.keyDown(window, { key: "k", ctrlKey: true });
 const search = () => screen.getByRole("combobox", { name: "Search measures and libraries" });
 const options = () => screen.getAllByRole("option").filter((o) => o.closest("[aria-label='Libraries']"));
 const groupOf = (label: RegExp) => within(screen.getByRole("group", { name: label }));
 
 // This jsdom setup ships `localStorage` without the Storage API (see `Root.test.tsx`), so each test gets its own.
 beforeEach(() => {
+  vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
   const held = new Map<string, string>();
   vi.stubGlobal("localStorage", {
     getItem: (k: string) => held.get(k) ?? null,
@@ -56,7 +60,7 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe("opening the palette (APP-OPEN-PALETTE)", () => {
-  it("opens from the title as a dialog with the search focused", () => {
+  it("opens from the OS shortcut as a dialog with the search focused", () => {
     control();
     openPalette();
     expect(screen.getByRole("dialog", { name: "Open" })).toBeInTheDocument();
@@ -85,25 +89,33 @@ describe("opening the palette (APP-OPEN-PALETTE)", () => {
     expect(isOpenShortcut({ ...k, ctrlKey: true, shiftKey: true }, false)).toBe(false);
   });
 
-  it("shows the OS's shortcut on the Open button", () => {
-    vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+  it("names the OS's shortcut on the Open button", () => {
     control({ definition: null, definitions: [] });
-    expect(screen.getByRole("button", { name: /Open/ })).toHaveTextContent("Ctrl K");
+    expect(screen.getByRole("button", { name: "Open" })).toHaveAttribute("title", expect.stringContaining("Ctrl K"));
   });
 
-  it("offers Open when nothing is open, so an empty location is not a dead end", () => {
+  it("opens with nothing open, so an empty location is not a dead end", () => {
     control({ definition: null, definitions: [] });
-    fireEvent.click(screen.getByRole("button", { name: /Open/ }));
+    openPalette();
     expect(screen.getByRole("dialog", { name: "Open" })).toBeInTheDocument();
     expect(screen.getByText("This location holds no libraries.")).toBeInTheDocument();
   });
 
-  it("closes on Escape and returns focus to the title", () => {
+  it("closes on Escape and returns focus to where it was", () => {
     control();
+    screen.getByRole("button", { name: "Open" }).focus();
     openPalette();
     fireEvent.keyDown(search(), { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByRole("button", { name: /Hypertension: blood pressure/ })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Open" })).toHaveFocus();
+  });
+
+  it("goes to the Open page from Browse all (APP-HOME)", () => {
+    const { onOpenPage } = control();
+    openPalette();
+    fireEvent.click(screen.getByRole("button", { name: /Browse all/ }));
+    expect(onOpenPage).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("names the environment it reads, never 'All tagged stores'", () => {
@@ -187,6 +199,40 @@ describe("the list (APP-OPEN-PALETTE)", () => {
     for (const label of [/New measure/, /New library/, /Import/, /Save as/, /Publish/]) {
       expect(screen.queryByRole("button", { name: label })).toBeNull();
     }
+  });
+});
+
+describe("the bar's left zone (APP-HOME, APP-DEP-NAV, VISUALIZER-TOP-BAR)", () => {
+  it("leads with the Open button, then names the open measure as where the reader is", () => {
+    const { onOpenPage } = control();
+    const open = screen.getByRole("button", { name: "Open" });
+    expect(open).toHaveAttribute("aria-pressed", "false");
+    const here = screen.getByText("Hypertension: blood pressure below 140/90").closest("[aria-current='page']");
+    expect(here).toHaveTextContent("Measure · v1.0.0");
+    // The title is a label, not a menu.
+    expect(screen.queryByRole("button", { name: /Hypertension/ })).toBeNull();
+    fireEvent.click(open);
+    expect(onOpenPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("on the Open page, presses Open and makes the measure the way back", () => {
+    const { onBack } = control({ onPage: true });
+    expect(screen.getByRole("button", { name: "Open" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: /Hypertension: blood pressure/ }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("extends the breadcrumb with an included library, with no separate Back button", () => {
+    const { onBack } = control({ dep: { name: "MeasureCommon" } });
+    expect(screen.getByText("MeasureCommon").closest("[aria-current='page']")).toHaveTextContent("Included library");
+    expect(screen.queryByRole("button", { name: /^Back$/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Hypertension: blood pressure/ }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows only the Open button with nothing open", () => {
+    control({ definition: null, definitions: [] });
+    expect(screen.getByRole("navigation", { name: "Location" }).textContent).toBe("Open");
   });
 });
 

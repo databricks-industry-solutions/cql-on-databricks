@@ -99,11 +99,12 @@ describe("TopBar (VISUALIZER-TOP-BAR)", () => {
     }
   });
 
-  it("renders the artifact selector first in the left zone, with no separator before it", () => {
+  it("leads the left zone with the Open button, then the open measure (APP-HOME)", () => {
     const { container } = renderBar({
-      crumb: <OpenControl definition={DEFINITION} definitions={[]} at={null} environment={null} onOpen={() => {}} />,
+      crumb: <OpenControl definition={DEFINITION} definitions={[]} at={null} environment={null} onOpen={() => {}} onOpenPage={() => {}} />,
     });
-    expect(container.querySelector(".mw-crumb-sep")).toBeNull();
+    const left = container.querySelector(".mw-bz-left nav")!;
+    expect(left.firstElementChild).toBe(screen.getByRole("button", { name: "Open" }));
     expect(screen.getByText("Example Measure")).toBeTruthy();
   });
 

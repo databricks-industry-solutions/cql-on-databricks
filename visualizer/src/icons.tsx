@@ -14,6 +14,8 @@ export {
   FolderOpen,
   // APP-OPEN-PALETTE — a workspace folder in the Open palette.
   Folder,
+  // APP-HOME — the Open button and the Open page.
+  LayoutGrid,
   X,
   ChevronDown,
   ChevronLeft,

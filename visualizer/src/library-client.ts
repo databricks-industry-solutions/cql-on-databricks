@@ -58,6 +58,7 @@ export function toDefinition(r: LibraryRecordDto): Definition {
     location: r.location,
     title: r.title || undefined,
     src: r.model ? `${base} · ${r.model}` : base,
+    model: r.model || undefined,
     cat,
     status,
     stat: qualitative,

@@ -161,23 +161,29 @@
 .mw-error button { flex: none; background: none; border: none; color: inherit; cursor: pointer; font-size: 13px; padding: 0 2px; opacity: 0.6; }
 .mw-error button:hover { opacity: 1; }
 
-/* The Open menu — the artifact selector, and the app's whole File surface (Navigator). It leads the bar's
-   left zone. A fill step on hover, not a border tint
-   alone. Because it already rests on `--panel-2`, its hover step is `--tline-2` — the same
-   one-past-panel-2 fill the other filled controls in this bar use (the pill's steppers). */
-.mw-artifact-sel { display: flex; align-items: center; gap: 9px; background: var(--panel-2); border: 1px solid var(--tline); border-radius: 9px; padding: 5px 9px 5px 8px; transition: background .12s, border-color .12s; }
-.mw-artifact-sel:hover { background: var(--tline-2); border-color: var(--tink-3); }
-.mw-artifact-sel:hover .caret { color: var(--tink-2); }
-/* No `.kind` chip. An accent-wash MEASURE token beside a measure's own title is wrong on the control whose whole job is naming what is open. Nothing renders it, and there is no rule for it. */
-.mw-artifact-sel .who { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; text-align: left; }
-.mw-artifact-sel .who .nm { font-size: 13px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; }
-.mw-artifact-sel .who .ver { font-family: var(--f-mono); font-size: 9.5px; color: var(--tink-3); }
-.mw-artifact-sel .caret { color: var(--tink-3); font-size: 9.5px; }
-/* APP-DEP-NAV — the Back link sits to the LEFT of the artifact selector when an included library is
-   open; the selector itself shows the dependency as the current context (no repeated parent crumb). */
-.mw-nav-anchor { display: inline-flex; align-items: center; gap: 8px; }
-.mw-nav-back { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--tline); background: var(--panel-2); border-radius: 8px; padding: 6px 10px 6px 8px; color: var(--tink); font-family: var(--f-ui); font-size: 12px; white-space: nowrap; }
-.mw-nav-back:hover { border-color: var(--tacc); color: var(--tacc); }
+/* APP-HOME, APP-DEP-NAV, VISUALIZER-TOP-BAR — the bar's left zone: the Open button, then where the reader is as a
+   breadcrumb. The button is a toolbar control (outlined, 30px, 9px radius) and the accent wash when the Open page is
+   the screen. The crumb after it names the open measure in two lines, the title over its source line, so the title
+   gets the zone's whole width. A crumb that leads back (the measure behind an included library, or behind the Open
+   page) is a link; the last crumb is where the reader is. */
+.mw-nav-anchor { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.mw .mw-open-btn { display: inline-flex; align-items: center; gap: 7px; flex: none; height: 30px; padding: 0 11px 0 9px;
+  border: 1px solid var(--tline); border-radius: 9px; font-family: var(--f-ui); font-size: 13px; font-weight: 600;
+  color: var(--tink); white-space: nowrap; transition: background .12s, border-color .12s; }
+.mw .mw-open-btn:hover { background: var(--panel-2); border-color: var(--tline-2); }
+.mw .mw-open-btn.on { background: var(--tacc-w); border-color: transparent; color: var(--tacc-i); }
+.mw-crumbs .mw-crumb-sep { flex: none; color: var(--tink-3); }
+.mw-crumb-here, .mw .mw-crumb-link { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; text-align: left; }
+.mw-crumb-here .nm, .mw-crumb-link .nm { font-size: 13.5px; font-weight: 600; letter-spacing: -.01em; color: var(--tink);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mw-crumb-here .nm.mono { font-family: var(--f-mono); font-size: 12.5px; }
+.mw-crumb-here .ver, .mw-crumb-link .ver { font-family: var(--f-mono); font-size: 10px; color: var(--tink-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mw .mw-crumb-link { padding: 2px 6px; margin: -2px -6px; border-radius: 7px; }
+.mw .mw-crumb-link .nm { font-weight: 500; color: var(--tink-2); }
+.mw .mw-crumb-link:hover { background: var(--panel-2); }
+.mw .mw-crumb-link:hover .nm { color: var(--tink); text-decoration: underline; text-underline-offset: 3px; }
+.mw .mw-crumb-link.short { max-width: 180px; }
 
 /* The lens bar (UI font; serif is reserved for reading/clinical guidance, not chrome).
    Active differs by color + accent underline only — weight is constant, so selecting never reflows the
@@ -387,9 +393,71 @@
 .mw-palette-foot .sp { margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .mw kbd { font-family: var(--f-mono); font-size: 10.5px; border: 1px solid var(--tline); border-bottom-width: 2px;
   border-radius: 5px; padding: 0 5px; color: var(--tink-2); background: var(--panel); }
-/* The left zone's trigger when nothing is open. */
-.mw-open-btn { gap: 8px; color: var(--tink-2); }
-.mw-open-btn .nm { font-size: 13px; font-weight: 600; color: var(--tink); }
+.mw .mw-palette-all { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 6px;
+  border: 1px solid var(--tline); color: var(--tink-2); font-size: 11.5px; flex: none; }
+.mw .mw-palette-all:hover { background: var(--panel); color: var(--tink); }
+
+/* APP-HOME — the Open page: white panels on the oat ground, a reading column as wide as the Specification's paper.
+   Measure cards carry the description, so a reader chooses by meaning; libraries are a compact list, since a reader
+   opens one by name. The open library takes the accent once. */
+.mw-openpage { flex: 1; min-height: 0; overflow-y: auto; background: var(--canvas); }
+.mw-openpage-inner { max-width: 1120px; margin: 0 auto; padding: 32px 40px 48px; display: flex; flex-direction: column; gap: 14px; }
+.mw-openpage-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.mw-openpage-head h1 { margin: 0 6px 0 0; font-family: var(--f-ui); font-size: 24px; font-weight: 600; letter-spacing: -.02em; color: var(--tink); }
+.mw-openpage-src { position: relative; }
+.mw-openpage-src .mw-palette-source { height: 32px; background: var(--panel); }
+.mw-openpage-sources { position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; width: 340px; max-height: 360px; overflow-y: auto;
+  padding: 6px; background: var(--panel); border: 1px solid var(--tline); border-radius: 12px; box-shadow: var(--pshadow); }
+.mw-openpage-search { margin-left: auto; display: flex; align-items: center; gap: 8px; width: min(380px, 100%); height: 36px;
+  padding: 0 10px 0 12px; background: var(--panel); border: 1px solid var(--tline); border-radius: 10px; color: var(--tink-3); }
+.mw-openpage-search:focus-within { border-color: var(--tink-3); }
+.mw-openpage-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font-size: 13.5px; color: var(--tink); }
+.mw .mw-openpage-search input:focus-visible { outline: none; }
+.mw-openpage-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: 12.5px; color: var(--tink-3); }
+.mw-openpage-crumbs > span { display: inline-flex; align-items: center; gap: 2px; }
+.mw-openpage-crumbs b { color: var(--tink); font-weight: 600; }
+.mw-openpage-crumbs b:first-child:not([aria-current]) { color: var(--tink-3); font-weight: 400; }
+.mw .mw-openpage-crumbs button { color: var(--tink-2); padding: 1px 3px; border-radius: 4px; }
+.mw .mw-openpage-crumbs button:hover { background: var(--panel-2); color: var(--tink); }
+.mw-openpage-chips { padding: 0; border: 0; }
+.mw-openpage-section { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.mw-openpage-section > h2 { margin: 0; padding: 0; font-weight: 400; }
+.mw-openpage-recent, .mw-openpage-folders { display: flex; flex-wrap: wrap; gap: 8px; }
+.mw .mw-recent-pill, .mw .mw-folder-chip { display: inline-flex; align-items: center; gap: 7px; max-width: 360px; height: 30px;
+  padding: 0 12px 0 10px; background: var(--panel); border: 1px solid var(--tline); border-radius: 999px; font-size: 12.5px; color: var(--tink); }
+.mw-recent-pill span, .mw-folder-chip span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mw-recent-pill svg, .mw-folder-chip svg { flex: none; color: var(--tink-3); }
+.mw .mw-recent-pill:hover, .mw .mw-folder-chip:hover { border-color: var(--tink-3); }
+.mw-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.mw-card { display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--tline); border-radius: 12px;
+  box-shadow: var(--tshadow, none); transition: border-color .12s, box-shadow .12s; }
+.mw-card:hover { border-color: var(--tink-3); }
+.mw-card.active { border-color: var(--tacc); box-shadow: 0 0 0 3px var(--tacc-w); }
+.mw .mw-card-main { flex: 1; display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; text-align: left; border-radius: 12px; min-height: 128px; }
+.mw-card-main .t { font-size: 14px; font-weight: 600; line-height: 1.3; letter-spacing: -.01em; color: var(--tink); }
+.mw-card-main .d { font-size: 12.5px; line-height: 1.45; color: var(--tink-2);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.mw-card-main .m { margin-top: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-family: var(--f-mono);
+  font-size: 10.5px; color: var(--tink-3); }
+.mw-card-main .m .mono { color: var(--tink-2); }
+.mw-card-main .m .tag { margin-left: auto; font-size: 9.5px; text-transform: uppercase; letter-spacing: .06em; padding: 2px 6px; border-radius: 5px; }
+.mw-card-main .m .tag.on { color: var(--tacc-i); border: 1px solid color-mix(in srgb, var(--tacc) 40%, transparent); }
+.mw-card-older { display: flex; align-items: center; gap: 6px; padding: 8px 16px 10px; border-top: 1px solid var(--tline-2);
+  font-family: var(--f-mono); font-size: 10.5px; color: var(--tink-3); }
+.mw .mw-card-older button { padding: 1px 7px; border: 1px solid var(--tline); border-radius: 999px; color: var(--tink-2); font-family: var(--f-mono); font-size: 10.5px; }
+.mw .mw-card-older button:hover { border-color: var(--tink-3); color: var(--tink); }
+.mw .mw-card-older button.on { background: var(--tacc-w); border-color: transparent; color: var(--tacc-i); }
+.mw-libgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
+.mw .mw-lib-chip { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; background: var(--panel);
+  border: 1px solid var(--tline); border-radius: 9px; text-align: left; }
+.mw .mw-lib-chip:hover { border-color: var(--tink-3); }
+.mw .mw-lib-chip.active { background: var(--tacc-w); border-color: transparent; }
+.mw-lib-chip svg { flex: none; color: var(--tink-3); }
+.mw-lib-chip .nm { flex: 1; min-width: 0; font-family: var(--f-mono); font-size: 12px; color: var(--tink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mw-lib-chip .v { flex: none; font-family: var(--f-mono); font-size: 10.5px; color: var(--tink-3); }
+.mw-openpage-note { margin: 12px 0; font-size: 13px; color: var(--tink-3); }
+.mw-openpage-note.err { color: var(--tfail); font-family: var(--f-mono); font-size: 12px; }
+.mw-openpage-foot { margin-top: 12px; font-size: 11.5px; color: var(--tink-3); }
 
 
 .mw-pop-head { padding: 12px 14px; border-bottom: 1px solid var(--tline-2); }
