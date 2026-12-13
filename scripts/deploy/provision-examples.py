@@ -31,6 +31,33 @@ from pathlib import Path
 EXAMPLE_VALID_FROM, EXAMPLE_VALID_TO = "2025-01-01", "2027-12-31"
 
 
+def provision(spark, files, *, catalog: str, examples: Path, sandbox_name: str = "", users_group: str = "",
+              maintenance_principal: str = "") -> tuple[str, dict]:
+    """DEPLOY-DEFAULT-ENVIRONMENT — fill the default environment on ``spark``, as its caller, and make a shared deploy's
+    two grants. ``files`` is the Files API of the deployer's workspace client. Returns the environment's name and its
+    counts. The laptop deploy (``main``) and the workspace installer (`DEPLOY-WORKSPACE-INSTALLER`) run this one step."""
+    from cql_databricks.data_bindings.runner import spark_runner
+    from shipped_sources.environment import catalog_grant, fill, maintenance_grant
+    from shipped_sources.examples import load_examples, publish_example_files
+    from shipped_sources.sources import small_environment
+
+    shared = not sandbox_name
+    if shared != bool(users_group and maintenance_principal):
+        raise ValueError("a shared deploy needs users_group and maintenance_principal, and a sandbox grants nobody")
+    prefix = f"{sandbox_name}_" if sandbox_name else ""
+    name = small_environment(sandbox_name)
+    # DEPLOY-DEFAULT-ENVIRONMENT — the files before the tables, so the tags are still written last.
+    counts = publish_example_files(files, catalog=catalog, examples=examples, prefix=prefix)
+    counts.update(fill(spark.sql, spark_runner(spark), catalog=catalog, name=name, default=True, prefix=prefix,
+                       load=lambda: load_examples(spark, catalog=catalog, examples=examples,
+                                                  valid_from=EXAMPLE_VALID_FROM, valid_to=EXAMPLE_VALID_TO,
+                                                  prefix=prefix)))
+    if shared:
+        spark.sql(catalog_grant(catalog, users_group))
+        spark.sql(maintenance_grant(catalog, maintenance_principal))
+    return name, counts
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--catalog", required=True, help="the default environment's catalog (uc_catalog)")
@@ -48,30 +75,18 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("a sandbox grants nobody: pass neither --users-group nor --maintenance-principal")
     if (args.audience == "sandbox") != bool(args.sandbox_name):
         parser.error("a sandbox needs --sandbox-name, and a shared deploy takes none")
-    prefix = f"{args.sandbox_name}_" if args.sandbox_name else ""
     logging.basicConfig(level=logging.INFO, format="    %(message)s")
 
-    from cql_databricks.data_bindings.runner import spark_runner
     from databricks.connect import DatabricksSession
-    from shipped_sources.environment import catalog_grant, fill, maintenance_grant
     from databricks.sdk import WorkspaceClient
-    from shipped_sources.examples import load_examples, publish_example_files
-    from shipped_sources.sources import small_environment
 
     profile = os.environ.get("DATABRICKS_CONFIG_PROFILE")
     builder = DatabricksSession.builder.profile(profile) if profile else DatabricksSession.builder
     spark = builder.serverless(True).getOrCreate()
-    name = small_environment(args.sandbox_name)
-    # DEPLOY-DEFAULT-ENVIRONMENT — the files before the tables, so the tags are still written last.
-    files = publish_example_files(WorkspaceClient(profile=profile).files, catalog=args.catalog, examples=args.examples,
-                                  prefix=prefix)
-    counts = fill(spark.sql, spark_runner(spark), catalog=args.catalog, name=name, default=True, prefix=prefix,
-                  load=lambda: load_examples(spark, catalog=args.catalog, examples=args.examples,
-                                             valid_from=EXAMPLE_VALID_FROM, valid_to=EXAMPLE_VALID_TO, prefix=prefix))
-    if args.audience == "shared":
-        spark.sql(catalog_grant(args.catalog, args.users_group))
-        spark.sql(maintenance_grant(args.catalog, args.maintenance_principal))
-    counts.update(files)
+    name, counts = provision(spark, WorkspaceClient(profile=profile).files, catalog=args.catalog,
+                             examples=args.examples, sandbox_name=args.sandbox_name, users_group=args.users_group,
+                             maintenance_principal=args.maintenance_principal)
+    prefix = f"{args.sandbox_name}_" if args.sandbox_name else ""
     print(f"==> DEPLOY-DEFAULT-ENVIRONMENT: {name} in {args.catalog} (schemas {prefix}*): "
           f"{', '.join(f'{k}={v}' for k, v in sorted(counts.items()))}")
     return 0

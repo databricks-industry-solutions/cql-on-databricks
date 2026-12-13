@@ -104,9 +104,11 @@ class InlineRun:
                              subjects={d: self.subjects(d) for d in present}, execute=self._run.rows)
 
     def close(self) -> None:
-        """Drop every view and temporary table this run created, last first."""
+        """Drop every view and temporary table this run created, last first (CONF-RUN-CLEANUP). A warehouse drops a
+        temporary table only with ``DROP TEMPORARY TABLE``: ``DROP TABLE`` of its name is refused
+        (``TEMP_TABLE_DROP_PERMANENT_NAME_CONFLICT``)."""
         for name, kind in reversed(self._objects):
-            self._run(f"DROP {'TABLE' if kind == 'temp_table' else 'VIEW'} IF EXISTS {quote(name)}")
+            self._run(f"DROP {'TEMPORARY TABLE' if kind == 'temp_table' else 'VIEW'} IF EXISTS {quote(name)}")
         self._objects = ()
 
     def __enter__(self) -> InlineRun:

@@ -57,8 +57,9 @@ tag on a table, or a role that is not one of the four. Two defaults fail, naming
 tag, when a default is needed. An environment that breaks a rule does not hide the others. The Visualizer's picker
 lists it with its problems.
 
-The role tag is what makes this safe. In a shared deploy the three keys are governed tags, which only the project's
-admins can assign (`DEPLOY-ENVIRONMENT-TAG-POLICIES`). Every user may create tables in the draft schema, and each such
+The role tag is what makes this safe. In a shared deploy the role and default keys are governed tags, which only the
+project's admins can assign (`DEPLOY-ENVIRONMENT-TAG-POLICIES`). The name key is a plain tag: names are free-form, and
+a governed tag takes only the values its policy lists. Every user may create tables in the draft schema, and each such
 table inherits the draft role and cannot take another. So no grant a user holds can make their object data,
 knowledge or an official result. Owning a catalog or a schema is not enough to make it part of an environment.
 
@@ -70,8 +71,8 @@ caller can see are found. On a workspace with 24 catalogs and 2,518 tables the s
 warehouse, against about 1 second for the earlier catalog-only query. An App keeps each user's list for 300 seconds
 (`CLIENT-ENVIRONMENT-CACHE`), so a user pays it once per five minutes, not once per call.
 
-The client checks once per process whether the three keys are governed. A shared deploy's Apps refuse every lookup
-while a key is known not to be governed. A sandbox's Apps, notebooks and Jobs warn (`CLIENT-ENVIRONMENT`).
+The client checks once per process whether the role and default keys are governed. A shared deploy's Apps refuse
+every lookup while one of them is known not to be governed. A sandbox's Apps, notebooks and Jobs warn (`CLIENT-ENVIRONMENT`).
 
 ### Members
 

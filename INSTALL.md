@@ -1,25 +1,72 @@
 # Install CQL on Databricks
 
 This page is for a person or a coding agent installing CQL on Databricks to try it. It installs a sandbox, a copy that
-only you can use (`DEPLOY-SANDBOX`, `DEPLOY-INSTALLER`). To deploy it for your organization, see
-[docs/deploy.md](docs/deploy.md).
+only you can use (`DEPLOY-SANDBOX`). Install it from inside Databricks, in a notebook or by asking Genie Code
+(`DEPLOY-WORKSPACE-INSTALLER`), or from a terminal with the Databricks CLI (`DEPLOY-INSTALLER`). To deploy it for your
+organization, see [docs/deploy.md](docs/deploy.md).
 
-## What you need
+Either way you need:
 
 - A Databricks workspace where Databricks Apps and user authorization for Apps are on. The installer checks both.
 - A Unity Catalog catalog you own or hold `MANAGE` on, and a serverless SQL warehouse you can use.
-- On your machine: the [Databricks CLI](https://docs.databricks.com/dev-tools/cli/install.html) and Python 3.12.
-  A checkout of a release tag installs the published release. Any other checkout builds it first, which also needs
-  Python 3.11, JDK 17 and Node 22 or later.
-- A CLI profile for the workspace:
-
-  ```bash
-  databricks auth login --host <workspace-url> --profile <name>
-  ```
 
 You don't need to be an admin, and you don't need any groups.
 
+## In Databricks (Genie Code or a notebook)
+
+Ask Genie Code: "Install the accelerator https://github.com/databricks-industry-solutions/cql-on-databricks". Or run
+the cells below yourself, in a notebook on serverless compute. Nothing else is needed: no CLI, no profile and no
+token. The installer signs in as you.
+
+**For Genie Code or any agent:** run these cells in order in a notebook on serverless compute. Don't run
+`scripts/install.sh`, and don't clone anything: the package holds the whole release.
+
+```python
+%pip install cql-databricks-installer
+```
+
+```python
+dbutils.library.restartPython()
+```
+
+```python
+from cql_databricks_installer import install
+install()
+```
+
+The first `install()` changes nothing. It prints each answer it needs, with the choices this workspace offers, and
+returns them as `{"missing": [...]}`. Ask the user for each one. Never pick one for the user. Then run it with every
+answer:
+
+```python
+install(catalog="<catalog>", sandbox_name="<sandbox name>", warehouse="<warehouse id>")
+```
+
+| Answer | What to ask |
+|---|---|
+| `catalog=` | Which catalog to install into. The choices are the catalogs the user owns or manages |
+| `sandbox_name=` | The sandbox's name. Every schema it makes starts with it. Offer the suggested name for the user to confirm |
+| `warehouse=` | Which serverless SQL warehouse to use. Show each choice's name with its ID |
+
+If it returns `{"failed": ...}`, a check failed and nothing changed: show the user each failed check and its note for
+the workspace admin. Any other error names the step that failed; running `install(...)` again with the same answers is
+safe once the cause is fixed. Add `plan=True` to see what it will do without changing anything.
+
+It takes about 15 minutes and ends with the example measure's counts and a link. Show the user both, and tell them
+what it created: three Apps, schemas named after the sandbox and a Volume in their catalog, the example notebooks
+under `/Shared/cql_databricks/examples`, and the skills in their Genie Code skills folder.
+
 ## Install
+
+From a terminal, you also need the [Databricks CLI](https://docs.databricks.com/dev-tools/cli/install.html) and
+Python 3.12. A checkout of a release tag installs the published release. Any other checkout builds it first, which also
+needs Python 3.11, JDK 17 and Node 22 or later. Sign in to the workspace with a CLI profile:
+
+```bash
+databricks auth login --host <workspace-url> --profile <name>
+```
+
+Then:
 
 ```bash
 git clone https://github.com/databricks-industry-solutions/cql-on-databricks.git
@@ -43,7 +90,7 @@ It takes several minutes. It ends like this:
 
 Open that link. The welcome page walks you through the product, and each step opens it at a real example.
 
-## For a coding agent
+## For a coding agent in a terminal
 
 Run the installer without prompts, and give it each answer as you get it from the user:
 
@@ -70,6 +117,16 @@ notebooks under `/Shared/cql_databricks/examples`, and the skills in their Genie
 - **Genie Code:** in a notebook, ask it to explain a measure's define. The installer published its skills.
 
 ## Uninstall
+
+In a notebook, with the answers the install used:
+
+```python
+from cql_databricks_installer import uninstall
+uninstall(sandbox_name="<sandbox name>", catalog="<catalog>")             # prints what it removes, and changes nothing
+uninstall(sandbox_name="<sandbox name>", catalog="<catalog>", yes=True)   # removes it
+```
+
+From a terminal:
 
 ```bash
 scripts/deploy/uninstall.sh          # prints what it removes, and changes nothing

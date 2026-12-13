@@ -1,21 +1,20 @@
-"""SVC-EXAMPLE-KNOWLEDGE, SVC-EXAMPLE-NOTEBOOKS — what `scripts/deploy/publish-examples.sh` writes beside the notebooks.
+"""SVC-EXAMPLE-KNOWLEDGE, SVC-EXAMPLE-NOTEBOOKS — what `scripts/deploy/publish_examples.py` writes beside the notebooks.
 
-The script runs as it is, against a stand-in `databricks` CLI that records every call and reports a `measures`
-folder an earlier publish left files in, and a published root an earlier layout left notebooks and folders in. No live
-workspace.
+The step runs against a stand-in workspace that records every call and reports a `measures` folder an earlier publish
+left files in, and a published root an earlier layout left notebooks and folders in. No live workspace.
 """
 from __future__ import annotations
 
-import json
-import os
-import subprocess
-import sys
+import importlib.util
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
-SCRIPT = ROOT / "scripts/deploy/publish-examples.sh"
+_spec = importlib.util.spec_from_file_location("publish_examples", ROOT / "scripts/deploy/publish_examples.py")
+publish_examples = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(publish_examples)
 EXAMPLES = ROOT / "examples"
 ROOT_FOLDER = "/Shared/cql_databricks/examples"
 MEASURES = f"{ROOT_FOLDER}/measures"
@@ -27,29 +26,36 @@ LEFT_AT_ROOT = [("01_getting_started", "NOTEBOOK"), ("start-here-hero.png", "FIL
                 ("start_here", "NOTEBOOK"), ("01_overview", "NOTEBOOK"),
                 ("getting_started", "DIRECTORY"), ("scenarios", "DIRECTORY")]
 
-# The stand-in CLI: each call is one JSON line in $CALLS; listing the measures folder answers with $LEFT.
-STUB = f"""#!{sys.executable}
-import json, os, sys
-with open(os.environ["CALLS"], "a") as log:
-    log.write(json.dumps(sys.argv[1:]) + "\\n")
-if sys.argv[1:3] == ["workspace", "list"] and sys.argv[3] == {MEASURES!r}:
-    print(json.dumps([{{"path": f"{MEASURES}/{{n}}", "object_type": "FILE"}} for n in json.loads(os.environ["LEFT"])]))
-if sys.argv[1:3] == ["workspace", "list"] and sys.argv[3] == {ROOT_FOLDER!r}:
-    print(json.dumps([{{"path": f"{ROOT_FOLDER}/{{n}}", "object_type": t}} for n, t in json.loads(os.environ["LEFT_AT_ROOT"])]))
-"""
+
+class _Workspace:
+    """Records each call as the CLI form the earlier script used, so the assertions read the same."""
+
+    def __init__(self):
+        from databricks.sdk.service.workspace import ObjectType
+        self.calls = []
+        left = {MEASURES: [(n, "FILE") for n in LEFT], ROOT_FOLDER: LEFT_AT_ROOT}
+        listing = lambda folder: [SimpleNamespace(path=f"{folder}/{n}", object_type=ObjectType(t))  # noqa: E731
+                                  for n, t in left.get(folder, [])]
+        self.workspace = SimpleNamespace(
+            mkdirs=lambda path: self.calls.append(["workspace", "mkdirs", path]),
+            import_=lambda path, **kw: self.calls.append(["workspace", "import", path, kw["format"].value]),
+            list=listing,
+            delete=lambda path, recursive=False: self.calls.append(
+                ["workspace", "delete", path] + (["--recursive"] if recursive else [])))
 
 
 @pytest.fixture(scope="module")
-def calls(tmp_path_factory):
-    tmp = tmp_path_factory.mktemp("publish")
-    stub = tmp / "databricks"
-    stub.write_text(STUB)
-    stub.chmod(0o755)
-    log = tmp / "calls.jsonl"
-    env = {**os.environ, "PATH": f"{tmp}{os.pathsep}{os.environ['PATH']}", "CALLS": str(log), "LEFT": json.dumps(LEFT),
-           "LEFT_AT_ROOT": json.dumps(LEFT_AT_ROOT)}
-    subprocess.run(["bash", str(SCRIPT), "-p", "synthetic-profile"], check=True, env=env, capture_output=True, text=True)
-    return [json.loads(line) for line in log.read_text().splitlines()]
+def calls():
+    workspace = _Workspace()
+    publish_examples.publish(workspace, EXAMPLES, log=lambda _: None)
+    return workspace.calls
+
+
+def test_the_published_root_is_the_one_the_visualizer_links_to():
+    """SVC-EXAMPLE-NOTEBOOKS: EXAMPLES_PATH in the Visualizer links under the root this step publishes to."""
+    model = (ROOT / "visualizer/src/measures/model.ts").read_text()
+    assert publish_examples.ROOT_FOLDER == ROOT_FOLDER
+    assert f'NOTEBOOKS_PATH = "{ROOT_FOLDER}"' in model
 
 
 def _imported_under(calls, folder):

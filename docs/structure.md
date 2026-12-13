@@ -45,6 +45,7 @@ Lowest first. A feature may depend only on features above it.
 | compiler | Foundation | `core`, `service`, `server`, `runtime/{udf,uc}`, `client`, `conformance`, `cqf` | App, library |
 | agent | app | `service`, `server`, `skills` | App (MCP) |
 | visualizer | app | `web`, `server` | App |
+| installer | deploy | none | library (a PyPI wheel) |
 
 The apps use Foundation only through its public interface: its clients and HTTP API.
 

@@ -11,6 +11,18 @@ A deploy is one of two kinds, the `audience` setting (`DEPLOY-SANDBOX`):
 
 ## Try it on your own
 
+In Databricks, ask Genie Code to install it, or run three cells in a serverless notebook (`DEPLOY-WORKSPACE-INSTALLER`):
+
+```python
+%pip install cql-databricks-installer
+dbutils.library.restartPython()
+from cql_databricks_installer import install; install()   # then install(catalog=, sandbox_name=, warehouse=)
+```
+
+It needs no CLI, profile or token, and installs the same sandbox the terminal installer does ([INSTALL.md](../INSTALL.md)).
+
+From a terminal:
+
 ```bash
 databricks auth login --host <workspace-url> --profile <name>   # once
 scripts/install.sh
@@ -77,7 +89,7 @@ cp databricks.local.yml.example databricks.local.yml
 
 | Setting | What it is |
 |---|---|
-| `audience` | `sandbox` or `shared`, `shared` by default (`DEPLOY-SANDBOX`). A sandbox refuses every group setting below and `admins`, and needs none of them. The deploy writes it into each App as `CQL_DATABRICKS_DEPLOYMENT`, and a shared deploy's Apps refuse environments while the environment tags are not governed |
+| `audience` | `sandbox` or `shared`, `shared` by default (`DEPLOY-SANDBOX`). A sandbox refuses every group setting below and `admins`, and needs none of them. The deploy writes it into each App as `CQL_DATABRICKS_DEPLOYMENT`, and a shared deploy's Apps refuse environments while the role and default tags are not governed |
 | `sandbox_name`, `schema_prefix` | A sandbox's name, a lower-case identifier, and `<sandbox_name>_`, the prefix of every schema it makes. The installer writes both, and the deploy refuses them when they differ. Empty in a shared deploy (`DEPLOY-SANDBOX`) |
 | `environment_readers`, `run_log_readers` | The principals the default environment's and the run log's Unity Catalog grants name. They default to `app_users_group` and `run_log_readers_group`. A sandbox sets both to you, and the installer writes them (`DEPLOY-SANDBOX`) |
 | `workspace.host`, `workspace.profile` | Your workspace and CLI profile. Scripts read the profile from here |
@@ -159,9 +171,10 @@ The script, in order:
     admin; for any other deployer the skills go to `/Shared/cql_databricks/skills`, and the deploy says Genie Code
     won't load them from there. It then registers the agent under Unity Gateway (`scripts/deploy/register_agent_mcp.py`,
     `DEPLOY-AGENT-REGISTRATION`). See [The agent in Genie One](#the-agent-in-genie-one).
-12. Makes the three environment tags governed tags (`scripts/deploy/environment-tag-policies.sh`,
+12. Makes the role and default tags governed tags (`scripts/deploy/environment-tag-policies.sh`,
     `DEPLOY-ENVIRONMENT-TAG-POLICIES`), so only you and `admins` can make an object part of an environment, give it
-    a role, or make an environment the default.
+    a role, or make an environment the default. The name tag stays a plain tag, so you name each environment freely.
+    It deletes a policy on the name tag that an earlier release made.
     Creating a tag policy needs a workspace admin, unless an account admin changed who may.
 13. Fills the default environment's schemas (`scripts/deploy/provision-examples.py`, `DEPLOY-DEFAULT-ENVIRONMENT`):
     the same examples as files in the `files` volumes of `data` and `knowledge`; the example measures and value
@@ -343,8 +356,8 @@ What you write must meet the contract runs read it by:
   either way, because a result's identity covers the codes it read (`CLIENT-RESOLVER-IDENTITY`), but reports and
   people cite a measure by its version.
 
-The deploy makes the environment tags governed where the account allows it (`DEPLOY-ENVIRONMENT-TAG-POLICIES`), so
-only the principals it names can make a catalog an environment.
+The deploy makes the role and default tags governed where the account allows it (`DEPLOY-ENVIRONMENT-TAG-POLICIES`),
+so only the principals it names can make an object part of an environment. The name tag is a plain tag.
 
 Each user consents once to an App's user API scopes. Adding a scope later doesn't prompt again. Until the
 user consents again, calls that need the new scope fail. Restarting the App doesn't help. The Visualizer asks for
