@@ -32,8 +32,8 @@ Commit messages:
 ## Git: always ask first
 
 - Never stage (`git add`), commit, create or switch branches, or push without approval in the current request.
-- By default, work on a branch off `main` in the main checkout. When several sessions work at once, each may use
-  its own git worktree instead.
+- Work in a git worktree on a branch off `main`, one worktree per task. Leave the main checkout on `main`.
+  [Develop locally](docs/getting-started.md#develop-locally) shows how to create and set one up.
 - Approval covers only the action approved. Ask again next time.
 - Leave changes in the working tree and list the files you touched.
 - Never discard or rewrite work (`reset --hard`, `checkout -- .`, `rebase`, `push --force`, `stash drop`)
