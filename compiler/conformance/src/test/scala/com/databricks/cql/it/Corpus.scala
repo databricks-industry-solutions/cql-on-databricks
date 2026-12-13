@@ -440,7 +440,13 @@ object Corpus {
     construct("FhirProfileElementInFluent", "FhirProfileElementInFluent: category and verificationStatus read in fluent functions of a choice of Condition profiles, on one profile and on a union diff clean (LANG-QUERY/LANG-CHOICE-MODEL)"),
     construct("FhirChoiceSortKey", "FhirChoiceSortKey: a choice element passed to a fluent function in sort by, such that and a query used as one value diff clean (LANG-QUERY-SORT/LANG-CHOICE)"),
     construct("FhirPlainToChoiceParam", "FhirPlainToChoiceParam: a plain FHIR element passed to a choice parameter, on a retrieve and on a fluent function over it, diff clean (LANG-CHOICE)"),
-    construct("FhirUnionListProperty", "FhirUnionListProperty: a property read off a union of two lists of resources is the flattened list of each element's property diff clean (LANG-LIST)"))
+    construct("FhirUnionListProperty", "FhirUnionListProperty: a property read off a union of two lists of resources is the flattened list of each element's property diff clean (LANG-LIST)"),
+    construct("FhirUncertaintySingleValue", "FhirUncertaintySingleValue: an uncertain duration a define or a function returns is its one value or null (LANG-INTERVAL-UNCERTAINTY)",
+      // CONF-REF-DEVIATION: DEC-UNCERTAIN-INTEGER keeps a result column one value; the reference returns the interval.
+      // um1 has a birth year only.
+      deviations = for { d <- Seq("Months Old", "Months Old Via Function"); s <- Seq("um1") } yield
+        Differential.ValueFor(d, s,
+          "an uncertain duration returned is null here (DEC-UNCERTAIN-INTEGER); the reference returns its uncertainty interval")))
 
   /** Every differential fixture the executing suites iterate (SqlDifferentialSpec, the primary gate): the
     * fixtures above, then every discovered measure ([[measureDefs]]).
