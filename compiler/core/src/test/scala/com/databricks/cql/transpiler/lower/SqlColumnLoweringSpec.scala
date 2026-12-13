@@ -272,4 +272,36 @@ class SqlColumnLoweringSpec extends AnyFunSuite {
     val out = sql(q, { case `listSrc` => ListType(IntegerType); case _ => IntegerType })
     assert(out == "transform(array(1, 2, 3), N_1 -> ((N_1 * 2) + 1))", out)
   }
+
+  // `collapse ... per` (LANG-INTERVAL): only a DateTime list `per 1 <unit>` and a Date list `per 1 day` lower, where the
+  // successor rule and the CQF reference agree (operators/Collapse.cql checks them). Every other `per` is refused.
+  private def lowerCollapse(point: CqlType, per: Expr): String = {
+    val c = Collapse(ListExpr(Nil), per)
+    sql(c, { case `c` => ListType(IntervalType(point)); case _ => AnyType })
+  }
+
+  test("collapse per 1 <unit> over DateTime intervals, and per 1 day over Date intervals, lowers (LANG-INTERVAL)") {
+    for (u <- Seq("year", "months", "day", "hours", "minute", "seconds"))
+      assert(lowerCollapse(DateTimeType(None), QuantityExpr(BigDecimal(1), Some(u))).contains("make_interval"), u)
+    assert(lowerCollapse(DateType(None), QuantityExpr(BigDecimal(1), Some("day"))).contains("make_interval"))
+  }
+
+  test("collapse per is refused where the successor rule and the CQF reference differ (LANG-INTERVAL)") {
+    val refused: Seq[(String, CqlType, Expr)] = Seq(
+      ("Integer per 1", IntegerType, QuantityExpr(BigDecimal(1), Some("1"))),
+      ("Integer per 2", IntegerType, QuantityExpr(BigDecimal(2), None)),
+      ("Decimal per 0.5", DecimalType, QuantityExpr(BigDecimal("0.5"), Some("1"))),
+      ("Date per 1 month", DateType(None), QuantityExpr(BigDecimal(1), Some("month"))),
+      ("Date per 1 year", DateType(None), QuantityExpr(BigDecimal(1), Some("year"))),
+      ("Date per 1 week", DateType(None), QuantityExpr(BigDecimal(1), Some("week"))),
+      ("Date per 2 days", DateType(None), QuantityExpr(BigDecimal(2), Some("days"))),
+      ("DateTime per 2 days", DateTimeType(None), QuantityExpr(BigDecimal(2), Some("days"))),
+      ("DateTime per 1 week", DateTimeType(None), QuantityExpr(BigDecimal(1), Some("week"))),
+      ("DateTime per 1 millisecond", DateTimeType(None), QuantityExpr(BigDecimal(1), Some("millisecond"))),
+      ("DateTime per a computed quantity", DateTimeType(None), Property(None, Some("P"), "gap")))
+    for ((name, point, per) <- refused) {
+      val ex = intercept[com.databricks.cql.error.UnsupportedNode](lowerCollapse(point, per))
+      assert(ex.getMessage.contains("Collapse") && ex.getMessage.contains("per"), name)
+    }
+  }
 }

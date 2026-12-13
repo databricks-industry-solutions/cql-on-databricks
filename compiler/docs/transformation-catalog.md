@@ -108,6 +108,9 @@ through every stage, see [pipeline-walkthrough.md](pipeline-walkthrough.md).
     component's place in the ISO text, and null when the text is shorter than the component's precision.
 43. A FHIR date's or dateTime's `.value` (`LANG-DATETIME-OFFSET`): read as FHIRHelpers.ToDate or ToDateTime reads
     it, at its own precision and with no offset. The model info reads some elements this way (`AdverseEvent.date`).
+44. `collapse ... per` (`LANG-INTERVAL`): cut the next start and the last merged end to the `per` unit's precision,
+    and join when the start is on or before the end plus the quantity (`make_interval`). Only a DateTime list
+    `per 1 <unit>` and a Date list `per 1 day` lower. Every other `per` is refused.
 
 ## Schedule
 

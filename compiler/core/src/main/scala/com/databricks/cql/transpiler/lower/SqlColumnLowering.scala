@@ -1286,14 +1286,36 @@ object SqlColumnLowering {
       // unbounded. Drop the nulls, sort by start (a null start first), then fold: an interval that starts on or
       // before the successor of the last merged end joins it, else it starts a new one. Without `per`, "meets" is
       // the successor at the point's own unit (Integer + 1; a date or date-time one unit at its own precision).
+      // With `per` (LANG-INTERVAL, `collapse per`), the successor is taken at the `per` unit: the next start and the
+      // last merged end are cut to that unit's precision, and they join when the start is on or before the end plus
+      // the quantity. A merged interval keeps its own bounds. Only the cases where this rule and the CQF reference
+      // agree lower: a DateTime list `per 1` year, month, day, hour, minute or second, and a Date list `per 1 day`.
+      // Every other `per` is refused (compiler/docs/known-limitations.md).
       // Native only, so it also lowers inside a higher-order function's lambda.
       case c @ Collapse(src, per, _) =>
-        if (per != NullExpr()) throw UnsupportedNode("Collapse", "a `per` quantity is not modeled")
         val pt = elementOfList(c) match { case IntervalType(p) => p; case _ => AnyType }
-        def succ(h: SqlExpr): SqlExpr = pt match {
-          case IntegerType                    => h + int(1)
-          case _: DateType | _: DateTimeType  => strStep(h, rankOfLen(Call("length", Seq(h))), minus = false)
-          case other => throw UnsupportedNode("Collapse", s"intervals of ${other.show} points are not modeled")
+        def perStep(rank: Int, slot: Int, n: Int): (SqlExpr => SqlExpr, SqlExpr => SqlExpr) = {
+          def cut(t: SqlExpr): SqlExpr = Call("substr", Seq(t, int(1), int(lenOfRank(rank))))
+          val step = Call("make_interval", (0 to 6).map(i => if (i == slot) int(n) else int(0)))
+          (cut, h => fmtTrunc(Cast(Infix("+", tsOf(cut(h)), step), "TIMESTAMP_NTZ"), Call("length", Seq(cut(h)))))
+        }
+        val (cutLow, succ): (SqlExpr => SqlExpr, SqlExpr => SqlExpr) = (pt, per) match {
+          case (IntegerType, NullExpr()) => (identity, _ + int(1))
+          case (_: DateType | _: DateTimeType, NullExpr()) =>
+            (identity, h => strStep(h, rankOfLen(Call("length", Seq(h))), minus = false))
+          case (_: DateTimeType, QuantityExpr(n, Some(u))) if n == 1 && collapseDateTimeUnit.contains(u) =>
+            val (rank, slot) = collapseDateTimeUnit(u)
+            perStep(rank, slot, 1)
+          case (_: DateType, QuantityExpr(n, Some("day" | "days"))) if n == 1 => perStep(2, 3, 1)
+          case (other, NullExpr()) =>
+            throw UnsupportedNode("Collapse", s"intervals of ${other.show} points are not modeled")
+          case (other, _) =>
+            val perText = per match {
+              case QuantityExpr(n, u) => (n.bigDecimal.toPlainString +: u.toSeq).mkString(" ")
+              case _                  => "a computed quantity"
+            }
+            throw UnsupportedNode("Collapse", s"a `per` of $perText over intervals of ${other.show} points is not " +
+              "modeled: only a DateTime list per 1 year, month, day, hour, minute or second, or a Date list per 1 day")
         }
         // A null bound stays null in the result (compiler/docs/known-limitations.md, null interval bound): the Java CQF
         // reference returns the point type's minimum or maximum value in its place.
@@ -1307,7 +1329,7 @@ object SqlColumnLowering {
           (l.getField("low") > r.getField("low")) -> int(1)), int(0)))
         val last = Call("element_at", Seq(acc, int(-1)))
         val joins = last.getField("high").isNull || x.getField("low").isNull ||
-          (x.getField("low") <= succ(last.getField("high")))
+          (cutLow(x.getField("low")) <= succ(last.getField("high")))
         val high = ifc(last.getField("high").isNull || x.getField("high").isNull, Cast(Null, sparkType(pt)),
           Call("greatest", Seq(last.getField("high"), x.getField("high"))))
         val merged = Call("concat", Seq(
@@ -1633,6 +1655,13 @@ object SqlColumnLowering {
         s"interval over ${other.show} points (continuous boundary algebra) arrives in a later phase")
     }
   }
+
+  /** The precision rank and `make_interval` slot (years, months, weeks, days, hours, minutes, seconds) of each unit a
+    * DateTime `collapse ... per 1 <unit>` supports (LANG-INTERVAL). */
+  private val collapseDateTimeUnit: Map[String, (Int, Int)] = Map(
+    "year" -> (0, 0), "years" -> (0, 0), "month" -> (1, 1), "months" -> (1, 1), "day" -> (2, 3), "days" -> (2, 3),
+    "hour" -> (3, 4), "hours" -> (3, 4), "minute" -> (4, 5), "minutes" -> (4, 5), "second" -> (5, 6),
+    "seconds" -> (5, 6))
 
   private val PrecLen = Vector(4, 7, 10, 13, 16, 19, 23)
   private def lenOfRank(r: Int): Int = if (r >= 6) 23 else PrecLen(r)
