@@ -80,8 +80,8 @@ task.
 - **One demand analysis (not built).** `passes.RetrieveDemand` lists the top-level fields a library navigates.
   Demand would go to full paths (`passes.RetrieveDemand`, `passes.ChoiceDemand`), so one analysis gives
   pruning, the shape check and data requirements (`APP-DATA-REQS`). The shape check uses the path walk
-  (`passes.SchemaPaths`), so the "Field demand off a nested element" gap
-  ([known limitations](../../compiler/docs/known-limitations.md)) does not affect it.
+  (`passes.SchemaPaths`), so a field-demand gap for a field read off a nested element
+  (an extension or a component) does not affect it.
 - **Identity.** The shape of each type a compile retrieves is part of a kept result's identity, so a changed
   view never reuses an old score (`CLIENT-RESOLVER-IDENTITY`).
 

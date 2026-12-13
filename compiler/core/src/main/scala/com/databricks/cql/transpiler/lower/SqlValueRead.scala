@@ -13,7 +13,7 @@ import com.databricks.cql.transpiler.emit.SqlExpr._
   *
   * The projection follows the value's CQL type: a date-time, an interval's bounds, a list's elements and a tuple's
   * elements. A value whose type holds no date-time reads as it is. A date-time inside a Choice value, or inside a
-  * value of a type the compiler does not know, reads with no offset (`compiler/docs/known-limitations.md`). */
+  * value of a type the compiler does not know, reads with no offset. */
 object SqlValueRead {
 
   /** The evaluation request's offset: the session time zone's offset now, as `+hh:mm` (`+00:00` in UTC). */
