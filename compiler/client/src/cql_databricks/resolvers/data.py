@@ -7,8 +7,9 @@
 | :class:`VolumeDataResolver` | per site | the type's ``<Type>.ndjson`` file, or the Bundles, in a volume folder | Warehouse and Spark |
 | :class:`DataFrameDataResolver` | per site | the DataFrame given for its type; for development, never reused or kept | Spark only |
 
-A table or view must return the contract, a ``resource`` struct per row (`BIND-CONTRACT`). A volume folder or
-DataFrame holds FHIR resources, which the client checks and reshapes (`BIND-RELATION`). Each resolver ignores every
+A table or view must return the contract, a ``resource`` struct per row (`BIND-CONTRACT`). So may a DataFrame, which
+then passes through with its own shape, as a table does. A volume folder, or a DataFrame of FHIR's fields as columns,
+holds FHIR resources, which the client checks and reshapes (`BIND-RELATION`). Each resolver ignores every
 request field but the type, which is correct: the engine re-applies the filters (`BIND-CAPABILITY`). There is no
 function resolver: a table function is not a relation.
 
@@ -100,7 +101,8 @@ class VolumeDataResolver(DataResolver):
 
 class DataFrameDataResolver(DataResolver):
     """CLIENT-DATA-RESOLVER: a DataFrame per FHIR type, for developing a mapping on Spark. Its fields are FHIR's as
-    columns, or the contract. It is never reused or kept (``reusable`` is false), and a SQL warehouse run refuses it.
+    columns, which the client reshapes, or the contract, which passes through with its own shape, so a path the CQL
+    reads that it leaves out fails the compile (`BIND-RELATION`, `DATA-PATH-IN-SCHEMA`). It is never reused or kept (``reusable`` is false), and a SQL warehouse run refuses it.
     ``name`` tells two in one session apart."""
 
     reusable = False

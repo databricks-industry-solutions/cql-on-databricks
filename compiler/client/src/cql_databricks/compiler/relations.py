@@ -1,16 +1,17 @@
 """BIND-CALL-SITE: a run's resolvers, turned into the compile request's ``data`` and ``terminology``.
 
 A resolver that binds by rule is sent as its rule; one that binds per site is asked for each call site ``describe``
-reports (`BIND-RETRIEVE-REQUEST`), and its answers are sent by site id. A table relation is sent by name. A volume or
-DataFrame relation is checked (`BIND-SCHEMA-CHECK`), reshaped (`BIND-RESHAPE`) and registered as a temporary view on
-the session that runs the SQL, under a name the client owns (`BIND-RELATION`). A DataFrame on a SQL warehouse run
-fails before the run, naming the resolver. Nothing is materialized.
+reports (`BIND-RETRIEVE-REQUEST`), and its answers are sent by site id. A table relation is sent by name. A DataFrame
+with a `resource` column is on the contract, so it passes through as it is. A volume relation, and a DataFrame of
+FHIR's fields as columns, is checked (`BIND-SCHEMA-CHECK`) and reshaped (`BIND-RESHAPE`). Each is registered as a
+temporary view on the session that runs the SQL, under a name the client owns (`BIND-RELATION`). A DataFrame on a SQL
+warehouse run fails before the run, naming the resolver. Nothing is materialized.
 
 `DATA-MODEL-SUBSET`, `BIND-CONTRACT`: the request also carries each bound type's shape, the type of the columns its
 relation returns (the ``resource`` struct, and optionally ``patient_id``, ``min_date`` and ``max_date``,
 `DATA-SUBJECT-KEY`, `BIND-PREFILTER`), read by the client, since the compiler reads no catalog. A rule's views are read in one query over
 the catalog's ``information_schema``, once per session when the caller keeps a shape cache (a client's binder does); a table bound
-per site has its columns read the same way at each bind; a reshaped volume or DataFrame has the model's shape it was reshaped to. Two
+per site has its columns read the same way at each bind; a DataFrame on the contract has its own columns; a reshaped volume or DataFrame has the model's shape it was reshaped to. Two
 relations of one type with different shapes fail before the compile.
 
 Part of the client core: SQL goes through the caller's :class:`~cql_databricks.data_bindings.runner.SqlRunner`, and
@@ -198,9 +199,16 @@ def _wire(relation: Relation, provider, run, spark, schemas, views: list[str],
             raise ResolverError(f"{provider} returned a DataFrame for {relation.fhir_type}, and a SQL warehouse "
                                 f"cannot read a DataFrame (BIND-RELATION): publish the data to a table, or run on "
                                 f"Spark")
-        schema = schemas([relation.fhir_type])[relation.fhir_type]
         source = _view_name("frame", provider.identity(), relation.fhir_type, str(id(relation.frame)))
         relation.frame.createOrReplaceTempView(source)
+        if reshape.RESOURCE in relation.frame.schema.fieldNames():
+            # BIND-RELATION, DATA-MODEL-SUBSET: a frame with a `resource` column is on the contract already, as a
+            # table is. It passes through, and its own columns are its shape, so the compiler checks them
+            # (`BIND-CONTRACT`) and a path the CQL reads that the frame leaves out fails the compile
+            # (`DATA-PATH-IN-SCHEMA`). It never reads as null.
+            views.append(source)
+            return {"table": source}, _struct([(f.name, f.dataType.simpleString()) for f in relation.frame.schema])
+        schema = schemas([relation.fhir_type])[relation.fhir_type]
         sql, issues = reshape.structured_sql(reshape.quote_name(source), relation.frame.schema, schema)
         reshape.require_ok(issues)
         for issue in issues:
