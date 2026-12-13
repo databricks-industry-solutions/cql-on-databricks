@@ -34,11 +34,14 @@ The resolver returns a relation. It names where the rows are and never carries a
 |---|---|---|
 | `TableRelation` | A Delta table or UC view on the contract | Warehouse and Spark |
 | `VolumeRelation` | A volume folder of `<Type>.ndjson` files or FHIR Bundles, read with `read_files` | Warehouse and Spark |
-| `DataFrameRelation` | A DataFrame | Spark only |
+| `DataFrameRelation` | A DataFrame, on the contract or of FHIR's fields as columns | Spark only |
 
-A volume or DataFrame relation is checked and reshaped (below), then registered as a temporary view
-under a name the client owns, on the session that runs the SQL. So the compiler only ever sees table names. A
-DataFrame relation on a SQL warehouse run fails before the run, naming the resolver. Nothing is materialized.
+A DataFrame with a `resource` column is on the contract, as a table is, and passes through as it is. Its own columns
+are its shape, so the compiler checks them, and a path the CQL reads that the DataFrame leaves out fails the compile
+(`DATA-PATH-IN-SCHEMA`). It never reads as null. A volume relation, and a DataFrame of FHIR's fields as columns, is
+checked and reshaped (below). Each volume or DataFrame relation is registered as a temporary view under a name the
+client owns, on the session that runs the SQL. So the compiler only ever sees table names. A DataFrame relation on a
+SQL warehouse run fails before the run, naming the resolver. Nothing is materialized.
 
 No table function is bound. A relation takes no arguments: the compiled plan applies the request's filters
 above it, and Catalyst pushes them through a view into the scans under it (`BIND-PUSHDOWN`).
@@ -124,8 +127,8 @@ reshape does, or lists them in `delta.dataSkippingStatsColumns`, and clusters on
 ## Reshaping data to the contract — `BIND-RESHAPE`, `BIND-SCHEMA-CHECK`
 
 One implementation turns FHIR data into the contract, `(patient_id, resource)`: `cql_databricks.compiler.reshape`.
-It generates SQL over a named relation, so the same text is the view behind a volume or DataFrame relation, a
-published view's body, and the query the deploy writes the store with. The store holds the contract
+It generates SQL over a named relation, so the same text is the view behind a volume relation or a DataFrame of
+FHIR's fields as columns, a published view's body, and the query the deploy writes the store with. The store holds the contract
 itself, so a published view over it selects its two columns and rebuilds nothing.
 
 | Source | How it is read |
@@ -208,7 +211,8 @@ The data rule binds a retrieve of `Observation` to `acme.data.observation`. A re
 catalog, so the client reads them: every column of an environment's views in one `information_schema` query, once
 per client session
 (about 1.5 s warm on a SQL warehouse, measured 2026-11-03), a table bound per site from its catalog's
-`information_schema` at each bind, and a volume or DataFrame from the stock shape it reshapes it to. `DESCRIBE TABLE`
+`information_schema` at each bind, a DataFrame on the contract from its own columns, and a reshaped volume or
+DataFrame from the stock shape it reshapes it to. `DESCRIBE TABLE`
 is not read: it cuts a struct of many fields short. Two relations of one type with different shapes fail before the
 compile.
 
