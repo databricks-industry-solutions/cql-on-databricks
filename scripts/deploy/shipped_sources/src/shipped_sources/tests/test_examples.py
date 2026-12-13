@@ -155,4 +155,5 @@ def test_the_deploy_writes_both_volumes_of_the_catalog():
     assert {p.split("/")[3] for p in files.held} == {"data", "knowledge"}
     assert all(p.startswith(("/Volumes/c/data/files/fhir/", "/Volumes/c/knowledge/files/valuesets/",
                              "/Volumes/c/knowledge/files/libraries/")) for p in files.held)
-    assert counts == {"data_files": 6, "knowledge_files": len(files.held) - 6}
+    data_files = len(list((EXAMPLES / "data").glob("*.ndjson")))
+    assert counts == {"data_files": data_files, "knowledge_files": len(files.held) - data_files}

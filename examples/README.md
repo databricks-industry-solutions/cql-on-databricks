@@ -9,7 +9,7 @@ The content directories are **your responsibility in a real deployment** — not
 ```
 measures/     the CQL — example measures, the helper libraries they include, and FHIRHelpers
 valuesets/    the example value sets the measures use
-data/         a FHIR NDJSON dataset of 4,000 synthetic patients
+data/         a FHIR NDJSON dataset of 10,000 synthetic patients
 ```
 
 The deploy loads all three into the default environment, as tables and as files in its `files` volumes
@@ -47,8 +47,7 @@ timing, hospice and palliative care. The other six share five:
 | `PayerCategory` | The patient's payer category in the period, for stratifiers |
 
 The compiler compiles these six. Their results match the Java CQF reference engine on the conformance patients,
-apart from the deviations each answer key declares. The example patients in `data/` were synthesized for the first
-four, so the other six find few or no patients there.
+apart from the deviations each answer key declares. The example patients in `data/` were synthesized for all ten.
 
 `FHIRHelpers.cql` is FHIRHelpers 4.0.1, unmodified, from the cqframework `quick` 4.8.0 artifact (Apache License
 2.0). Every library includes it. The compiler bundles no FHIRHelpers, so an include of it resolves from this
@@ -63,9 +62,9 @@ client.cql(library="HypertensionBPControl").exec()
 ```
 
 Over the example patients, for 2026-01-01 to 2026-12-31, `HypertensionBPControl` gives:
-- `Initial Population` and `Denominator`: 590 of 4,000 patients
-- after `Denominator Exclusions`: 543 patients
-- `Numerator` among those 543: 337, a rate of about 62%
+- `Initial Population` and `Denominator`: 600 of 10,000 patients
+- after `Denominator Exclusions`: 552 patients
+- `Numerator` among those 552: 342, a rate of 62%
 
 ## valuesets/
 
@@ -91,14 +90,19 @@ No CPT code is used: it needs a license. Visit types and CT colonography use loc
 
 The synthetic population small (`DATA-SYNTH-SMALL`): FHIR NDJSON, one file per resource type. `mount()` reads it
 against the compiler's FHIR model, and the deploy lands it as the data source `synthetic-population-small`.
-- `Patient.ndjson`: 4,000 synthetic patients
-- `Encounter.ndjson`: 2,422 encounters
-- `Condition.ndjson`: 1,270 conditions
-- `Observation.ndjson`: 1,167 blood pressure readings and laboratory results
-- `Procedure.ndjson`: 295 procedures
-- `Immunization.ndjson`: 332 immunizations, given or not given
+- `Patient.ndjson`: 10,000 synthetic patients
+- `Observation.ndjson`: 16,975 blood pressure readings, laboratory results and screening scores
+- `Immunization.ndjson`: 16,919 immunizations, given or not given
+- `Encounter.ndjson`: 12,180 encounters
+- `Condition.ndjson`: 6,783 conditions
+- `MedicationRequest.ndjson`: 3,935 medication orders, placed or not placed
+- `Procedure.ndjson`: 3,598 procedures
+- `Coverage.ndjson`: 2,010 coverages, for the payer stratifiers
+- `ServiceRequest.ndjson`: 212 service orders
+- `DeviceRequest.ndjson`: 188 device orders
 
-It is generated outside this repository from the example measures: about 1,000 patients for each example measure,
-at realistic rates, with patient ids `pds-<seed>-<n>`. Every resource claims its QI-Core profile in `meta.profile` and
-carries synthetic markers. It ships with no expected results: the answer keys are the conformance tests'
+It is generated outside this repository from the example measures: 1,000 patients for each example measure,
+about 600 of them in its initial population, at realistic rates, with opaque patient ids. Patients built for one
+measure who fall in another's initial population get that measure's care at a realistic rate too. Every resource
+claims its QI-Core profile in `meta.profile` and carries synthetic markers. It ships with no expected results: the answer keys are the conformance tests'
 (`compiler/conformance`). A change to an example measure replaces it in the same pull request (`DATA-SYNTH-SMALL`).

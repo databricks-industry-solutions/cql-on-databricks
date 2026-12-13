@@ -16,7 +16,7 @@ Every path assumes the product is deployed in your workspace. If it isn't, start
 ## Use the default environment
 
 You don't choose a data source. Everything runs in the default environment: its data, value sets and libraries
-(`CLIENT-ENVIRONMENT`). On a fresh deploy that is the example measures over 4,000 synthetic patients. Your
+(`CLIENT-ENVIRONMENT`). On a fresh deploy that is the example measures over 10,000 synthetic patients. Your
 administrator may have made another catalog, such as production, the default.
 
 **In a notebook.** On serverless, pick the **CQL on Databricks** base environment in the notebook's Environment

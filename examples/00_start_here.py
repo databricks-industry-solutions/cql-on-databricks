@@ -96,7 +96,7 @@
 # MAGIC ## Scenarios
 # MAGIC
 # MAGIC ### 07 Quality Measurement
-# MAGIC *Synthetic FHIR · 4,000 patients · nothing authored in the notebook*
+# MAGIC *Synthetic FHIR · 10,000 patients · nothing authored in the notebook*
 # MAGIC
 # MAGIC A published example measure run by name from the environment's knowledge.
 # MAGIC
