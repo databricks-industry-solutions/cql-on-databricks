@@ -1,0 +1,3 @@
+{"resourceType":"Patient","id":"lt1","gender":"female","birthDate":"1975-04-02"}
+{"resourceType":"Patient","id":"lt2","gender":"male","birthDate":"1975-04-02"}
+{"resourceType":"Patient","id":"lt3","gender":"female","birthDate":"1975-04-02"}

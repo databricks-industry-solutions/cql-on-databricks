@@ -1217,13 +1217,16 @@ object SqlQueryLowering {
     // is a join condition, so its value set becomes a constant column of `system|code` keys ([[valueSetKeys]]),
     // cross-joined once; one in the `where` or `return` itself keeps its semi-join.
     val vsCols = scala.collection.mutable.LinkedHashMap.empty[String, String] // value set name -> col
-    // `scope` is the aliases in scope at a node: this query's, and those of the nested queries around it. A relation
-    // query that reads none of them is one per-subject array of its own rows, realized as a relation (its
+    // `scope` is the aliases and lets in scope at a node: this query's, and those of the nested queries around it. A
+    // relation query that reads none of them is one per-subject array of its own rows, realized as a relation (its
     // relationships, value-set semi-joins and pushdowns included), as `SqlFrameLowering.scalarRel` boxes one; a
     // query that reads one, or that a relation frame cannot realize (an aggregate, several sort keys), is descended.
+    // LANG-QUERY-LET: a `let` is in scope in every later clause, a nested query's included (CQL Author's Guide,
+    // Queries), so a query reading an enclosing `let` is correlated as one reading an enclosing alias is.
     def readsScope(x: Expr, scope: Set[String]): Boolean = x.exists {
       case AliasRef(a)             => scope.contains(a)
       case Property(_, Some(a), _) => scope.contains(a)
+      case QueryLetRef(n)          => scope.contains(n)
       case _                       => false
     }
     def rw(e: Expr, inWhere: Boolean, inQuery: Boolean, scope: Set[String]): Expr = e match {
@@ -1256,7 +1259,7 @@ object SqlQueryLowering {
       case other =>
         other.withNewChildren(other.children.map { case c: Expr => rw(c, inWhere, inQuery, scope); case c => c }).asInstanceOf[Expr]
     }
-    val own = qr.sources.map(_.alias).toSet ++ qr.relationships.map(_.alias)
+    val own = qr.sources.map(_.alias).toSet ++ qr.relationships.map(_.alias) ++ qr.lets.map(_.identifier)
     val q2 = qr.copy(
       where      = qr.where.map(rw(_, inWhere = true, inQuery = false, own)),
       returnExpr = qr.returnExpr.map(rw(_, inWhere = false, inQuery = false, own)),

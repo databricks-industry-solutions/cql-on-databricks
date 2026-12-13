@@ -132,10 +132,10 @@ object Corpus {
     * value sets come from [[valueSetDir]]. */
   private def qicore(library: String, label: String,
                      deviations: Seq[Differential.Deviation] = Nil,
-                     observations: Map[String, String] = Map.empty): Entry =
+                     observations: Map[String, String] = Map.empty,
+                     dir: File = qicoreDataDir): Entry =
     Entry(label, () => {
       val spark = SparkConnect.session()
-      val dir = qicoreDataDir
       val resources = Option(dir.listFiles((_, n) => n.endsWith(".ndjson"))).getOrElse(Array.empty[File])
         .map(f => f.getName.stripSuffix(".ndjson") -> Paths.read(f).linesIterator.filter(_.trim.nonEmpty).toSeq)
         .toMap
@@ -154,6 +154,14 @@ object Corpus {
 
   /** The data the small QICore fixtures share. */
   def qicoreDataDir: File = new File(Paths.dataDir.getParentFile, "qicore")
+
+  /** The data the QICore construct fixtures share (fluent functions, unions, choices, Task, linking), kept apart
+    * from [[qicoreDataDir]] so their patients cannot move another fixture's answers. */
+  def qicoreConstructsDataDir: File = new File(Paths.dataDir.getParentFile, "qicore-constructs")
+
+  /** A QICore construct fixture over [[qicoreConstructsDataDir]]. */
+  private def construct(library: String, label: String, deviations: Seq[Differential.Deviation] = Nil): Entry =
+    qicore(library, label, deviations = deviations, dir = qicoreConstructsDataDir)
 
   /** A multi-library measure (CONF-GATE-MEASURE): flatten `md.library` with its `deps` (linked + pruned to
     * `md.roots`) and run the SAME differential. The dependency CQL sources are registered on both sides so
@@ -422,7 +430,8 @@ object Corpus {
     qicore("FhirAdverseEventCommunication", "FhirAdverseEventCommunication: QI-Core AdverseEvent, Communication and CommunicationNotDone retrieves filtered by value set, status and date diff clean (DATA-MODEL-SCHEMA/LANG-RETRIEVE-PROFILE)"),
     qicore("FhirFlattenLocations", "FhirFlattenLocations: flatten over the locations of each encounter, projected, filtered, counted and tested with exists, diff clean (LANG-LIST)"),
     qicore("FhirMeasureObservation", "FhirMeasureObservation: an episode and a patient measure observation function, run as targets, match the reference's value of the same expression written as a define (BUILD-CLIENT-OBSERVATION)",
-      observations = Map("Visit Minutes" -> "Observed Minutes", "Visit Count" -> "Counted")))
+      observations = Map("Visit Minutes" -> "Observed Minutes", "Visit Count" -> "Counted")),
+    construct("FhirFluentLetTimingPoint", "FhirFluentLetTimingPoint: a timing phrase with an hour quantity against a let point inside a fluent function written as a query over its one resource diff clean (LANG-QUERY-LET/LANG-INTERVAL)"))
 
   /** Every differential fixture the executing suites iterate (SqlDifferentialSpec, the primary gate): the
     * fixtures above, then every discovered measure ([[measureDefs]]).

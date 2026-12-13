@@ -18,9 +18,10 @@ import java.io.File
 @RunWith(classOf[JUnitRunner])
 final class DataConformanceSpec extends AnyFunSuite {
 
-  /** The data dirs the suite reads: the default FHIR fixtures, the QICore fixtures and every measure's data. */
+  /** The data dirs the suite reads: the default FHIR fixtures, the QICore and QICore construct fixtures, and every
+    * measure's data. */
   private def dataDirs: Seq[File] =
-    (Seq(Paths.dataDir, Corpus.qicoreDataDir) ++ Corpus.measureDefs.map(_.dataDir)).filter(_.isDirectory)
+    (Seq(Paths.dataDir, Corpus.qicoreDataDir, Corpus.qicoreConstructsDataDir) ++ Corpus.measureDefs.map(_.dataDir)).filter(_.isDirectory)
 
   private def resourceFiles(dir: File): Seq[File] =
     Option(dir.listFiles).getOrElse(Array.empty[File]).toSeq
