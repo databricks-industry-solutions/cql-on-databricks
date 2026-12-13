@@ -51,4 +51,6 @@ installer/build.sh            # build/installer/cql_databricks_installer-<versio
 scripts/test.sh               # includes installer/tests
 ```
 
-A tag `v<version>` publishes the wheel to PyPI through the release workflow (`.github/workflows/release.yml`).
+A tag `v<version>` publishes the wheel to PyPI through the release workflow (`.github/workflows/release.yml`). A
+pre-release tag, such as `v0.4.0rc1`, attaches it to a GitHub pre-release and skips PyPI. To test a branch, install
+that asset in a notebook with `%pip install <the wheel's asset URL>`.
