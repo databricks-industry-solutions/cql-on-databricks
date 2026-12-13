@@ -431,7 +431,10 @@ object Corpus {
     qicore("FhirFlattenLocations", "FhirFlattenLocations: flatten over the locations of each encounter, projected, filtered, counted and tested with exists, diff clean (LANG-LIST)"),
     qicore("FhirMeasureObservation", "FhirMeasureObservation: an episode and a patient measure observation function, run as targets, match the reference's value of the same expression written as a define (BUILD-CLIENT-OBSERVATION)",
       observations = Map("Visit Minutes" -> "Observed Minutes", "Visit Count" -> "Counted")),
-    construct("FhirFluentLetTimingPoint", "FhirFluentLetTimingPoint: a timing phrase with an hour quantity against a let point inside a fluent function written as a query over its one resource diff clean (LANG-QUERY-LET/LANG-INTERVAL)"))
+    construct("FhirFluentLetTimingPoint", "FhirFluentLetTimingPoint: a timing phrase with an hour quantity against a let point inside a fluent function written as a query over its one resource diff clean (LANG-QUERY-LET/LANG-INTERVAL)"),
+    construct("FhirQueryOverFluentValue", "FhirQueryOverFluentValue: a query over the single value a fluent function returns diff clean (LANG-QUERY)"),
+    construct("FhirLetListReturnQuery", "FhirLetListReturnQuery: a fluent function's return clause queries a let's list property and reads another let diff clean (LANG-QUERY-LET)"),
+    construct("FhirRelatedElementFluentCall", "FhirRelatedElementFluentCall: inside such that, a query over the outer alias's list element reads the related alias and calls a fluent function on its element diff clean (LANG-QUERY/LANG-REFERENCE-FOLLOW)"))
 
   /** Every differential fixture the executing suites iterate (SqlDifferentialSpec, the primary gate): the
     * fixtures above, then every discovered measure ([[measureDefs]]).

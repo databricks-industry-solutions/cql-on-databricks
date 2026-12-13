@@ -10,8 +10,8 @@ through every stage, see [pipeline-walkthrough.md](pipeline-walkthrough.md).
 2. Function inlining (`LANG-FUNCTION`): replace each function call with its body, arguments bound. An
    overloaded name resolves to the overload whose operand types are the ELM call's signature
    (`FunctionInliner.resolve`).
-3. Let-query inlining (`LANG-QUERY-LET`): collapse a correlated query over a single source into its body
-   (`LetQueryInliner`).
+3. Let-query inlining (`LANG-QUERY-LET`): collapse a correlated query over a single source into its body, each
+   read of its alias, `P` or `P.rank`, replaced by the source (`LetQueryInliner`).
 4. Parameter binding (`LANG-PARAMETER`): substitute the default or the caller's override, at the
    parameter's declared precision (`ParameterResolver`).
 5. Code and concept resolution (`LANG-TERMINOLOGY`): resolve codes and concepts to literals. A code used as a

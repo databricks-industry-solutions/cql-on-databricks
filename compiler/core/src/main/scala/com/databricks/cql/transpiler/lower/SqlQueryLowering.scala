@@ -1053,13 +1053,18 @@ object SqlQueryLowering {
     // LEFT JOIN that PROJECTS the followed resource per outer row (the value cousin of the with-join above),
     // then rewrite the sub-query node to a reference to the projected struct column so the enclosing
     // navigation (`.class.code`) reads a plain field.
-    val (joinedRF0, bindsRF, qrRF0) = realizeRefFollows(joined, binds0, qr, env, lib, augTypeOf0, resolveRef0, relDefs)
+    val (joinedRF0, bindsRF, qrRF0, followTypes) =
+      realizeRefFollows(joined, binds0, qr, env, lib, augTypeOf0, resolveRef0, relDefs)
+    val augTypeOfRF: Expr => CqlType = {
+      case AliasRef(n) if followTypes.contains(n) => followTypes(n)
+      case other => augTypeOf0(other)
+    }
     // EMIT-SQL-CORRELATED-ARRAY: a relation define or retrieve read in a value position becomes a per-subject array
     // column of the frame, typed as its list and read by name, so the query over it lowers on the Array path.
-    val (joinedRF, qrRF, arrayTypes, arrayReaders) = realizeValueArrays(joinedRF0, qrRF0, env, lib, augTypeOf0, relDefs)
+    val (joinedRF, qrRF, arrayTypes, arrayReaders) = realizeValueArrays(joinedRF0, qrRF0, env, lib, augTypeOfRF, relDefs)
     val augTypeOf: Expr => CqlType = {
       case ExpressionRef(n, None) if arrayTypes.contains(n) => arrayTypes(n)
-      case other => augTypeOf0(other)
+      case other => augTypeOfRF(other)
     }
     val resolveRef: SqlColumnLowering.RefResolver = name => arrayReaders.getOrElse(name, resolveRef0(name))
     val whereFiltered = applyWhere(joinedRF, qrRF, env, lib, bindsRF, augTypeOf, relDefs, resolveRef)
@@ -1175,7 +1180,11 @@ object SqlQueryLowering {
 
   /** One ORDERED array per subject of a grain-first relation's `__val` (`collect_list` of `(ordinal, val)`, sorted by
     * ordinal, so the list keeps the order its relation defines), named `col`; `distinct` dedups it. */
-  private[lower] def perSubjectArray(source: SqlRel, distinct: Boolean, col: String, srcAlias: String): SqlRel = {
+  private[lower] def perSubjectArray(source: SqlRel, distinct: Boolean, col: String, srcAlias: String): SqlRel =
+    orderedArray(source, distinct, col, srcAlias, perSubject = true)
+
+  private def orderedArray(source: SqlRel, distinct: Boolean, col: String, srcAlias: String,
+                           perSubject: Boolean): SqlRel = {
     val ordStruct = Struct(Seq("o" -> Col("__ordinal"), "v" -> Col(ValueCol)))
     val cmp = Lambda(Seq("__l", "__r"), SqlExpr.Case(Seq(
       Infix("<", Field(Col("__l"), "o"), Field(Col("__r"), "o")) -> int(-1),
@@ -1184,9 +1193,16 @@ object SqlQueryLowering {
       Call("array_sort", Seq(Call("collect_list", Seq(ordStruct)), cmp)),
       Lambda(Seq("__e"), Field(Col("__e"), "v"))))
     val arr = if (distinct) Call("array_distinct", Seq(arr0)) else arr0
-    SqlRel.Select(Seq(SqlRel.Proj(Col(SubjectId)), SqlRel.Proj(arr, col)),
-      from = asFrom(source, srcAlias), groupBy = Seq(Col(SubjectId)))
+    if (perSubject)
+      SqlRel.Select(Seq(SqlRel.Proj(Col(SubjectId)), SqlRel.Proj(arr, col)),
+        from = asFrom(source, srcAlias), groupBy = Seq(Col(SubjectId)))
+    else SqlRel.Select(Seq(SqlRel.Proj(arr, col)), from = asFrom(source, srcAlias))
   }
+
+  /** LANG-REFERENCE-FOLLOW: ONE ROW holding one ORDERED array of every row's `__val` of `source`, a context-less
+    * relation that belongs to no subject, named `col`, cross-joined onto a frame. `distinct` dedups it. */
+  private[lower] def everyRowArray(source: SqlRel, distinct: Boolean, col: String, srcAlias: String): SqlRel =
+    orderedArray(source, distinct, col, srcAlias, perSubject = false)
 
   /** EMIT-SQL-CORRELATED-ARRAY, LANG-TERMINOLOGY: a value set's expansion as ONE ROW holding one constant column,
     * the array of its `system|code` keys, which an `InValueSet` on the Array path tests a coding against (a semi-join
@@ -1207,10 +1223,11 @@ object SqlQueryLowering {
     * the reads rewritten to `ExpressionRef`s of the array columns, each array column's list type, and its reader. */
   private def realizeValueArrays(joined: SqlRel, qr: Query, env: SqlEvalEnv, lib: Library, typeOf: Expr => CqlType,
                                  relDefs: Set[String]): (SqlRel, Query, Map[String, CqlType], Map[String, SqlExpr]) = {
-    val cols  = scala.collection.mutable.LinkedHashMap.empty[String, (String, SqlRel, Boolean, CqlType)] // key -> col
-    def arrayRef(key: String, source: => SqlRel, distinct: Boolean, t: CqlType): Expr = {
-      val (col, _, _, _) = cols.getOrElseUpdate(key,
-        (s"__arr_${env.hoistCounter.getAndIncrement()}", source, distinct, t))
+    // key -> (col, source, distinct, type, per subject)
+    val cols  = scala.collection.mutable.LinkedHashMap.empty[String, (String, SqlRel, Boolean, CqlType, Boolean)]
+    def arrayRef(key: String, source: => SqlRel, distinct: Boolean, t: CqlType, perSubject: Boolean = true): Expr = {
+      val (col, _, _, _, _) = cols.getOrElseUpdate(key,
+        (s"__arr_${env.hoistCounter.getAndIncrement()}", source, distinct, t, perSubject))
       ExpressionRef(col, None)
     }
     // A value-set membership INSIDE a nested query lowers on the Array path, and one in a relationship's `such that`
@@ -1233,8 +1250,12 @@ object SqlQueryLowering {
       case ex @ Exists(inner: Query) if inWhere && !inQuery && liftableExists(inner, relDefs) => ex
       case ref @ ExpressionRef(n, None) if relDefs.contains(n) =>
         arrayRef(s"def:$n", env.relRef(n), env.distinctDefs.contains(n), typeOf(ref))
+      // LANG-REFERENCE-FOLLOW: a context-less resource (`Location`, `Medication`) belongs to no patient, so a
+      // retrieve of it is one array of all its rows, the same for every subject.
       case r: Retrieve =>
-        arrayRef(s"ret:${r.toString}", retrieveRelationFrame(r, env, lib, typeOf), distinct = false, typeOf(r))
+        val rt = localName(r.dataType)
+        arrayRef(s"ret:${r.toString}", retrieveRelationFrame(r, env, lib, typeOf), distinct = false, typeOf(r),
+          perSubject = !(FhirModel.isModeled(rt) && !FhirModel.isPatientContext(rt)))
       case InValueSet(code, ValueSetRef(vs, _), anyOf) if inQuery =>
         val col = vsCols.getOrElseUpdate(vs, s"__vs_${env.hoistCounter.getAndIncrement()}")
         InValueSet(rw(code, inWhere, inQuery, scope), ExpressionRef(col, None), anyOf)
@@ -1268,15 +1289,19 @@ object SqlQueryLowering {
       // either, so it reads the value set's keys as one inside a nested query does.
       relationships = qr.relationships.map(r => r.copy(suchThat = rw(r.suchThat, inWhere = false, inQuery = true, own))))
     if (cols.isEmpty && vsCols.isEmpty) return (joined, qr, Map.empty, Map.empty)
-    val withArrays = cols.values.foldLeft(joined) { case (acc, (col, source, distinct, _)) =>
-      SqlRel.Join(acc, SqlRel.AliasRel(perSubjectArray(source, distinct, col, s"${col}_src"), s"${col}_j"),
-        SqlRel.JoinKind.LeftOuter, using = Seq(SubjectId))
+    val withArrays = cols.values.foldLeft(joined) {
+      case (acc, (col, source, distinct, _, true)) =>
+        SqlRel.Join(acc, SqlRel.AliasRel(perSubjectArray(source, distinct, col, s"${col}_src"), s"${col}_j"),
+          SqlRel.JoinKind.LeftOuter, using = Seq(SubjectId))
+      case (acc, (col, source, distinct, _, false)) =>
+        SqlRel.Join(acc, SqlRel.AliasRel(everyRowArray(source, distinct, col, s"${col}_src"), s"${col}_j"),
+          SqlRel.JoinKind.Cross)
     }
     val frame = vsCols.foldLeft(withArrays) { case (acc, (vs, col)) =>
       SqlRel.Join(acc, SqlRel.AliasRel(valueSetKeys(vs, col, lib, env), s"${col}_j"), SqlRel.JoinKind.Cross)
     }
-    val types   = cols.values.map { case (col, _, _, t) => col -> t }.toMap
-    val readers = cols.values.map { case (col, _, _, _) => col -> (Call("coalesce", Seq(Col(col), Call("array", Nil))): SqlExpr) }.toMap ++
+    val types   = cols.values.map { case (col, _, _, t, _) => col -> t }.toMap
+    val readers = cols.values.map { case (col, _, _, _, _) => col -> (Call("coalesce", Seq(Col(col), Call("array", Nil))): SqlExpr) }.toMap ++
       vsCols.values.map(col => col -> (Col(col): SqlExpr))
     (frame, q2, types, readers)
   }
@@ -1288,23 +1313,37 @@ object SqlQueryLowering {
     * return/sort/aggregate/relationship/let is diverted here — a System-list `singleton from` stays on the
     * Array path (its source is an array, not a retrieve, so [[isRelationSource]] is false), and anything
     * else falls through to the Array path and fails loudly (CORE-NO-SILENT-MISLOWER). The join keys on the
-    * subject (the followed retrieve is patient-scoped) plus the inner `where` (`X.id = <outer>.<ref>`); the
+    * subject when the followed retrieve is patient-scoped, plus the inner `where` (`X.id = <outer>.<ref>`); a
+    * context-less one (`Location`, `Medication`) joins on the `where` alone (LANG-REFERENCE-FOLLOW). The
     * followed resource's `__subject_id` is renamed away so the outer frame's columns stay collision-free
-    * under a `SELECT *`. Returns the augmented frame, the binds extended with each projected column, and the
-    * query with the follow sub-queries replaced by their column references. */
+    * under a `SELECT *`. Returns the augmented frame, the binds extended with each projected column, the
+    * query with the follow sub-queries replaced by their column references, and each column's resource type.
+    *
+    * LANG-QUERY: only a follow whose `where` reads nothing but its own alias and this query's names is joined
+    * here. One nested in an inner query that reads that query's alias (`E.location L where
+    * L.location.getLocation() …`) has no value per outer row, so it stays in place and lowers on the Array path
+    * inside the inner query's lambda. */
   private def realizeRefFollows(joined: SqlRel, binds: Map[String, SqlExpr], qr: Query, env: SqlEvalEnv,
                                 lib: Library, typeOf: Expr => CqlType, resolveRef: SqlColumnLowering.RefResolver,
-                                relDefs: Set[String]): (SqlRel, Map[String, SqlExpr], Query) = {
+                                relDefs: Set[String]): (SqlRel, Map[String, SqlExpr], Query, Map[String, CqlType]) = {
     def isRefFollow(q: Query): Boolean =
       q.sources.sizeIs == 1 && q.relationships.isEmpty && q.aggregate.isEmpty && q.sort.isEmpty &&
         q.returnExpr.isEmpty && q.lets.isEmpty && q.where.isDefined && isRelationSource(q.sources.head.expr, relDefs)
 
     val clauseExprs: Seq[Expr] =
       qr.where.toSeq ++ qr.returnExpr.toSeq ++ qr.sort.flatMap(_.expr) ++ qr.relationships.map(_.suchThat)
-    val follows: Seq[Query] = clauseExprs.flatMap(_.collect { case SingletonFrom(q: Query) if isRefFollow(q) => q }).distinct
-    if (follows.isEmpty) return (joined, binds, qr)
+    def readsOnlyThisLevel(q: Query): Boolean = q.where.get.collect {
+      case AliasRef(a)             => a
+      case Property(_, Some(a), _) => a
+      case QueryLetRef(n)          => n
+    }.forall(n => n == q.sources.head.alias || binds.contains(n))
+    val follows: Seq[Query] = clauseExprs.flatMap(_.collect {
+      case SingletonFrom(q: Query) if isRefFollow(q) && readsOnlyThisLevel(q) => q
+    }).distinct
+    if (follows.isEmpty) return (joined, binds, qr, Map.empty)
 
     val subst = scala.collection.mutable.LinkedHashMap.empty[Query, Expr]
+    val types = scala.collection.mutable.LinkedHashMap.empty[String, CqlType]
     var acc   = joined
     var b     = binds
     follows.foreach { fq =>
@@ -1321,10 +1360,12 @@ object SqlQueryLowering {
       // The correlation `where`, with the inner alias bound to the projected struct and the outer aliases to
       // their frame columns; joined onto the subject key (the retrieve is patient-scoped).
       val corr = lowerClause(fq.where.get, b + (src.alias -> Col(followCol)), typeOf, resolveRef)
-      val cond = Infix("AND", Infix("=", Col(SubjectId), Col(subjCol)), corr)
+      val ctxLess = aliasResourceType(src.expr, typeOf).exists(rt => FhirModel.isModeled(rt) && !FhirModel.isPatientContext(rt))
+      val cond = if (ctxLess) corr else Infix("AND", Infix("=", Col(SubjectId), Col(subjCol)), corr)
       acc = SqlRel.Join(acc, SqlRel.AliasRel(relRenamed, s"__rfj_$n"), SqlRel.JoinKind.LeftOuter, on = Some(cond))
       b = b + (followCol -> Col(followCol))
       subst += (fq -> AliasRef(followCol))
+      types += (followCol -> (typeOf(src.expr) match { case CqlType.ListType(el) => el; case t => t }))
     }
     def rw(e: Expr): Expr = Expr.coerce(e.transformDown { case SingletonFrom(q: Query) if subst.contains(q) => subst(q) })
     val qr2 = qr.copy(
@@ -1332,7 +1373,7 @@ object SqlQueryLowering {
       returnExpr    = qr.returnExpr.map(rw),
       sort          = qr.sort.map(si => si.expr.map(e => si.copy(expr = Some(rw(e)))).getOrElse(si)),
       relationships = qr.relationships.map(r => r.copy(suchThat = rw(r.suchThat))))
-    (acc, b, qr2)
+    (acc, b, qr2, types.toMap)
   }
 
   /** Push a value-set-membership conjunct on the RELATED alias (`M.code in vs`) OUT of a reference-follow
@@ -1527,6 +1568,12 @@ object SqlQueryLowering {
       aliasNav.flatMap { case (a, p) =>
         q.sources.collectFirst { case QuerySource(`a`, se) => se }.map(se =>
           flattenUnion(se).flatMap(arm => aliasResourceType(arm, typeOf)).exists(FhirModel.isListElement(_, p)))
+          // A column a clause binds that is no source, a followed resource (LANG-REFERENCE-FOLLOW-VALUE), reads its
+          // cardinality off the resource type the scope gives it.
+          .orElse(typeOf(AliasRef(a)) match {
+            case CqlType.NamedType(rt) if FhirModel.isModeled(rt) => Some(FhirModel.isListElement(rt, p))
+            case _                                                => None
+          })
       }.getOrElse(typeOf(code).isInstanceOf[CqlType.ListType])
     }
 

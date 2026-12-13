@@ -1,3 +1,8 @@
 {"resourceType":"Patient","id":"lt1","gender":"female","birthDate":"1975-04-02"}
 {"resourceType":"Patient","id":"lt2","gender":"male","birthDate":"1975-04-02"}
 {"resourceType":"Patient","id":"lt3","gender":"female","birthDate":"1975-04-02"}
+{"resourceType":"Patient","id":"rk1","gender":"male","birthDate":"1968-09-12"}
+{"resourceType":"Patient","id":"rk2","gender":"female","birthDate":"1968-09-12"}
+{"resourceType":"Patient","id":"rl1","gender":"male","birthDate":"1959-11-30"}
+{"resourceType":"Patient","id":"rl2","gender":"female","birthDate":"1959-11-30"}
+{"resourceType":"Patient","id":"rl3","gender":"male","birthDate":"1959-11-30"}

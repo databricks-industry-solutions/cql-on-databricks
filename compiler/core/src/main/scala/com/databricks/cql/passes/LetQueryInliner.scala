@@ -86,10 +86,13 @@ object LetQueryInliner {
   private def referencesEnclosingAlias(e: Expr, names: Set[String]): Boolean =
     names.nonEmpty && e.exists { case AliasRef(n) => names.contains(n); case _ => false }
 
-  /** Replace `AliasRef(alias)` with `replacement`, stopping at any nested query that re-binds `alias`. */
+  /** Replace every read of `alias` with `replacement`, stopping at any nested query that re-binds `alias`. A read is
+    * an `AliasRef` or a property read scoped to the alias (`P.rank`, which the translator emits as a `Property`
+    * with the alias as its scope); the latter becomes the same property read off `replacement`. */
   private def substituteAlias(expr: Expr, alias: String, replacement: Expr): Expr = expr match {
     case AliasRef(`alias`) => replacement
-    case q: Query if (q.sources.map(_.alias) ++ q.relationships.map(_.alias)).contains(alias) => q
+    case Property(None, Some(`alias`), path) => Property(Some(replacement), None, path)
+    case q: Query if (q.sources.map(_.alias) ++ q.relationships.map(_.alias) ++ q.lets.map(_.identifier)).contains(alias) => q
     case other =>
       other.withNewChildren(other.children.map {
         case e: Expr => substituteAlias(e, alias, replacement)
