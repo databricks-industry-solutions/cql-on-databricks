@@ -8,6 +8,8 @@ The client's own identity decides what can be read. Hand it the signed-in user's
 """
 from __future__ import annotations
 
+import io
+import posixpath
 from typing import Dict, List, Optional
 
 from .libraries import LibraryFiles, glob_match
@@ -61,3 +63,29 @@ class WorkspaceLibraryFiles(LibraryFiles):
             self._listing[root] = [o.path for o in self._workspace.list(root, recursive=True)
                                    if o.object_type == ObjectType.FILE and o.path]
         return self._listing[root]
+
+
+class WorkspaceFolderWriter:
+    """CONTENT-IMPORT-MEASURES, AGENT-SAVE-DRAFT-LIBRARY — the import's writer for ``/Workspace`` folders, through the
+    Workspace API. The client's identity decides where it may write: hand it the signed-in user's client, never the
+    App's. A folder the user can't write fails with the API's own error.
+
+    ``client`` is a ``WorkspaceClient`` or a function returning one, as for [[WorkspaceLibraryFiles]]."""
+
+    def __init__(self, client) -> None:
+        self._client = client
+        self._made: set[str] = set()
+
+    @property
+    def _workspace(self):
+        if callable(self._client):
+            self._client = self._client()
+        return self._client.workspace
+
+    def write_text(self, path: str, text: str) -> None:
+        from databricks.sdk.service.workspace import ImportFormat
+        parent = posixpath.dirname(path)
+        if parent not in self._made:
+            self._workspace.mkdirs(parent)
+            self._made.add(parent)
+        self._workspace.upload(path, io.BytesIO(text.encode("utf-8")), format=ImportFormat.AUTO, overwrite=True)

@@ -4,11 +4,11 @@ description: "How to write and edit CQL that a measure author would accept: smal
 ---
 
 <!--
-  APP-AUTHORING-SKILL, AGENT-CQL-REVIEW — how the agent writes and edits CQL for an experiment.
+  APP-AUTHORING-SKILL, AGENT-CQL-REVIEW — how the agent writes and edits CQL for a what-if scenario.
   A runtime asset: the agent loads it verbatim through get_skill.
 -->
 
-# Writing CQL for an experiment
+# Writing CQL for a what-if scenario
 
 Write CQL a measure author would accept: small, readable, and checked before it runs.
 
@@ -47,8 +47,8 @@ Write CQL a measure author would accept: small, readable, and checked before it 
 
 ## Before running
 
-- Call `check_cql` and fix every diagnostic.
-- Show the user the diff, or offer to (`experiment`, step 3).
+- Call `check_cql` and fix every diagnostic. Then run it, without waiting for the user's review.
+- With the results, offer to show the CQL that ran (`what-if`, step 4).
 
 ## Known compiler gaps
 

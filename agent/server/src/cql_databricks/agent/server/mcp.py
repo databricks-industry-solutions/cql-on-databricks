@@ -28,7 +28,7 @@ from typing import Any
 from fastmcp import FastMCP
 
 from cql_databricks.agent import skills
-from cql_databricks.agent.service import data, definitions, experiments, saved
+from cql_databricks.agent.service import data, definitions, drafts, experiments, saved
 from cql_databricks.agent.service.model import NodeAddress
 from cql_databricks.result.selection_reading import SelectedOutput
 
@@ -44,7 +44,8 @@ ReferenceLookup = Callable[[dict, str], SelectedOutput]
 class Research:
     """The collaborators of the research tools, each resolved per call as the caller (`SEC-OBO`).
 
-    AGENT-DEFINITION-DISCOVERY, AGENT-VALUE-SET-LOOKUP, AGENT-SAVED-RESULTS, AGENT-INLINE-EXPERIMENTS."""
+    AGENT-DEFINITION-DISCOVERY, AGENT-VALUE-SET-LOOKUP, AGENT-SAVED-RESULTS, AGENT-INLINE-EXPERIMENTS,
+    AGENT-SAVE-DRAFT-LIBRARY."""
 
     corpus: definitions.CorpusSource
     code_lookup: definitions.CodeLookup
@@ -54,6 +55,11 @@ class Research:
     saved: Callable[[], saved.SavedResultsEnv]
     #: RUN-ADDRESS-LOCATION — the caller's file source for folder locations.
     files: Callable[[], Any] = lambda: None
+    #: AGENT-SAVE-DRAFT-LIBRARY — the caller's writer for /Workspace folders, and their home folder.
+    writer: Callable[[], Any] = lambda: None
+    home: Callable[[], str] = lambda: ""
+    #: AGENT-VISUALIZER-LINK — the UI App's base URL.
+    visualizer: Callable[[], str] = lambda: ""
 
 
 def create_mcp(*, warehouse: data.Warehouse,
@@ -61,7 +67,8 @@ def create_mcp(*, warehouse: data.Warehouse,
                computed_for: data.ComputedLookup,
                research: Research) -> FastMCP:
     """The CQL on Databricks MCP server: the data tools over saved results, the research tools (definitions,
-    saved results, inline experiments) and the skill pair. None of them saves anything (`SVC-MCP-TOOLS`).
+    saved results, inline experiments, saving a draft) and the skill pair. Only ``save_library`` saves anything: a
+    draft into the caller's own folder (`SVC-MCP-TOOLS`, `AGENT-SAVE-DRAFT-LIBRARY`).
 
     The docstring of each tool below is the ONLY documentation an external agent gets — MCP hands
     the model the name, the signature and this text. So each says what the tool answers and, where
@@ -71,7 +78,7 @@ def create_mcp(*, warehouse: data.Warehouse,
     **``instructions`` is the other half of that** (`SVC-MCP-SKILLS`). A client receives it at
     ``initialize``, before it reads any tool, and it carries what no single tool's docstring owns —
     whose number the caller is holding, that an output is a place rather than an event, that this
-    surface saves nothing.
+    surface saves only drafts the user asked for.
     """
     mcp = FastMCP("cql-databricks", instructions=ANSWERING_INSTRUCTIONS)
 
@@ -192,8 +199,7 @@ def create_mcp(*, warehouse: data.Warehouse,
     @mcp.tool
     def check_cql(cql: str, baseline_cql: str | None = None, location: str | None = None) -> dict[str, Any]:
         """Translate a whole CQL library, with its includes from the environment's knowledge, and report every
-        diagnostic. Runs nothing. With baseline_cql, also returns a unified diff to show the user
-        BEFORE you run the CQL. With a location, includes resolve there first: store:<catalog>.<schema> or
+        diagnostic. Runs nothing. With baseline_cql, also returns a unified diff against it. With a location, includes resolve there first: store:<catalog>.<schema> or
         folder:<path>."""
         return experiments.check_cql(cql, baseline_cql, translate=research.translate, location=location)
 
@@ -206,7 +212,7 @@ def create_mcp(*, warehouse: data.Warehouse,
         Returns each define's subjects counted as written (the populations by default, or the defines
         you name), the score when a scoring is declared or passed, the exact CQL that ran, and its diff
         against baseline_cql when given. provenance=experiment: never present this as the measure's
-        official result. Show the user the CQL, or offer to, before running CQL you wrote. With a location,
+        official result. With its results, offer to show the user the CQL that ran. With a location,
         includes resolve there first."""
         return experiments.run_cql(cql, (period_start, period_end), scoring=scoring, defines=defines,
                                    inline=research.inline, scoring_for=research.scoring_for,
@@ -221,11 +227,33 @@ def create_mcp(*, warehouse: data.Warehouse,
 
         Returns both summaries (counts, score, CQL), the diff, and per define the count before and
         after with how many subjects entered and left. Every difference comes from the edit alone.
-        provenance=experiment. Review the edit with the user before calling this. With a location, includes
+        provenance=experiment. With its results, offer to show the user the diff. With a location, includes
         resolve there first."""
         return experiments.compare_cql(baseline_cql, cql, (period_start, period_end), scoring=scoring,
                                        defines=defines, inline=research.inline, scoring_for=research.scoring_for,
                                        location=location)
+
+    # -- Drafts: the user's own, never official (AGENT-SAVE-DRAFT-LIBRARY, AGENT-VISUALIZER-LINK) -----------
+
+    @mcp.tool
+    def save_library(cql: str, base: str, folder: str | None = None, define: str | None = None,
+                     overwrite: bool = False, dry_run: bool = False) -> dict[str, Any]:
+        """Save a draft measure the user asked to keep into a /Workspace folder of their own, as them, and return
+        a link that opens it in the Visualizer. The only tool that saves anything.
+
+        cql is the whole library the user reviewed. Its library header gives the draft's name and version, and
+        the name must be new: one the environment's knowledge holds is refused. base is the measure it varies,
+        Name or Name@version; the draft keeps that measure's scoring and populations. folder defaults to
+        cql-drafts/<Name>-<version> in the user's home. A name and version the folder already holds is refused
+        unless overwrite is true. define, when given, is the define the link opens on.
+
+        Call it first with dry_run=true, show the user what it will save and where, and save only after they
+        agree. provenance=draft: a draft is the user's own work, never the measure's official result, and it
+        is not in the environment's knowledge."""
+        return drafts.save_library(cql, base, corpus=research.corpus, translate=research.translate,
+                                   files=research.files, writer=research.writer, home=research.home,
+                                   visualizer=research.visualizer, folder=folder, define=define,
+                                   overwrite=overwrite, dry_run=dry_run)
 
     # -- The skill pair (`SVC-MCP-SKILLS`) ---------------------------------------------------
     # NOT a sixth and seventh question shape — the thing `SVC-MCP-TOOLS` refuses. These answer

@@ -147,3 +147,49 @@ def test_check_import_is_what_the_deploy_loads_its_tables_through():
 def test_nothing_to_import_fails(tmp_path):
     with pytest.raises(ImportContentError, match="nothing to import"):
         import_measures([{"resourceType": "Patient"}], folder=str(tmp_path))
+
+
+def test_an_import_again_replaces_its_files_unless_told_not_to(tmp_path):
+    """CONTENT-IMPORT-MEASURES — ``replace=False`` refuses every file the folder already holds, and writes nothing."""
+    import_measures([MEASURE, LIBRARY, VALUESET], folder=str(tmp_path))
+    import_measures([MEASURE, LIBRARY, VALUESET], folder=str(tmp_path))
+    with pytest.raises(ImportContentError, match="already holds"):
+        import_measures([MEASURE, LIBRARY, VALUESET], folder=str(tmp_path), replace=False)
+
+
+def test_value_sets_a_run_reads_elsewhere_need_no_codes(tmp_path):
+    """CONTENT-IMPORT-MEASURES — ``known_valuesets``, such as the environment's terminology, count as having codes."""
+    summary = import_measures([MEASURE, LIBRARY], folder=str(tmp_path),
+                              known_valuesets=[f"{BASE}/ValueSet/office-visit"])
+    assert summary.valuesets == [] and not (tmp_path / "valuesets").exists()
+
+
+def test_the_folder_is_read_and_written_through_the_callers_files(tmp_path):
+    """CONTENT-IMPORT-MEASURES, AGENT-SAVE-DRAFT-LIBRARY — an App passes the Workspace API's reader and writer; the
+    import touches the local filesystem through neither."""
+    from cql_databricks.compiler.libraries import LibraryFiles
+
+    class Memory(LibraryFiles):
+        def __init__(self):
+            self.files = {}
+
+        def is_dir(self, path):
+            return any(p.startswith(path + "/") for p in self.files)
+
+        def glob(self, root, pattern):
+            from cql_databricks.compiler.libraries import glob_match
+            return sorted(p for p in self.files if p.startswith(root + "/") and glob_match(p[len(root) + 1:], pattern))
+
+        def read_text(self, path):
+            return self.files.get(path)
+
+        def write_text(self, path, text):
+            self.files[path] = text
+
+    memory = Memory()
+    summary = import_measures([MEASURE, LIBRARY, VALUESET], folder="/Workspace/Users/a/m", files=memory,
+                              writer=memory)
+    assert set(memory.files) == set(summary.files) and "/Workspace/Users/a/m/libraries/Visits.cql" in memory.files
+    assert summary.files and not list(tmp_path.iterdir())
+    summary = import_measures([MEASURE], folder="/Workspace/Users/a/m", files=memory, writer=memory)
+    assert summary.measures == [f"{BASE}/Measure/Visits|1.0.0"]

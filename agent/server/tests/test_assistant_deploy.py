@@ -94,9 +94,32 @@ def test_every_app_payload_is_actually_uploaded():
             "deploy — after `bundle deploy` has already reported success.")
 
 
-def test_the_mcp_app_takes_no_genie_scope():
-    """The agent-facing App publishes TOOLS; Genie One calls it, and it calls nothing on a reader's behalf but SQL."""
-    assert _BUNDLE["resources"]["apps"]["cql_databricks_agent"]["user_api_scopes"] == ["sql"]
+def test_the_mcp_app_reads_with_sql_and_writes_only_workspace_files():
+    """SEC-OBO, AGENT-SAVE-DRAFT-LIBRARY — the agent App calls nothing on a reader's behalf but SQL, and the
+    Workspace API for the drafts save_library writes."""
+    assert _BUNDLE["resources"]["apps"]["cql_databricks_agent"]["user_api_scopes"] == ["sql", "workspace.workspace"]
+
+
+def test_the_agent_finds_the_visualizer_by_the_ui_apps_name():
+    """AGENT-VISUALIZER-LINK, DEPLOY-APP-GRANTS — the agent declares the UI App as a resource and reads its URL by
+    name, and that reference is the one ordering edge between the two Apps: the UI App names no other App."""
+    agent_yaml = yaml.safe_load((_REPO_ROOT / "agent" / "server" / "deploy" / "app.yaml").read_text())
+    entry = next(e for e in agent_yaml["env"] if e["name"] == "CQL_UI_APP")
+    assert entry == {"name": "CQL_UI_APP", "valueFrom": "ui"}
+    ui = _app_resources("cql_databricks_agent")["ui"]
+    assert ui["app"]["name"] == "${resources.apps.cql_databricks_ui.name}"
+    assert "resources.apps" not in yaml.safe_dump(
+        {k: v for k, v in _BUNDLE["resources"]["apps"]["cql_databricks_ui"].items() if k != "resources"})
+
+
+def test_the_ui_url_is_the_apps_or_the_local_one(monkeypatch):
+    """AGENT-VISUALIZER-LINK — deployed, the UI App's URL from its name; locally, the UI App on :3000."""
+    monkeypatch.delenv("CQL_UI_APP", raising=False)
+    monkeypatch.delenv("CQL_UI_ENDPOINT", raising=False)
+    assert config.ui_endpoint() == "http://localhost:3000"
+    monkeypatch.setenv("CQL_UI_APP", "cql-databricks-ui")
+    monkeypatch.setattr(config, "_APP_URLS", {"cql-databricks-ui": "https://ui.example.org"})
+    assert config.ui_endpoint() == "https://ui.example.org"
 
 
 def test_the_compiler_app_takes_no_user_scope():

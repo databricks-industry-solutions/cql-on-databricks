@@ -30,8 +30,8 @@ class TestRegistry:
 
     def test_the_published_skills_are_the_explain_contract_the_research_workflows_the_import_and_the_job(self):
         assert [s.name for s in skills.list_skills()] == [
-            "clinical-explain", "cql-authoring", "experiment", "explain-cql", "import-quality-measures",
-            "measure-job", "population-question"]
+            "clinical-explain", "cql-authoring", "explain-cql", "import-quality-measures", "measure-job",
+            "population-question", "what-if"]
 
     def test_the_measure_job_skill_names_only_api_that_exists(self):
         """AGENT-MEASURE-JOB-SKILL — the skill's code calls the client and SDK by name, so a rename there breaks
@@ -65,11 +65,18 @@ class TestRegistry:
         assert "__CQL_DATABRICKS_" not in body
         assert "cql_databricks.data_bindings.measure_import" in body
 
-    def test_every_research_skill_tells_the_agent_to_review_its_cql_with_the_user(self):
-        """AGENT-CQL-REVIEW — the skills that lead to running CQL say to show it, or offer to."""
-        for name in ("experiment", "cql-authoring", "population-question"):
-            body = skills.get_skill(name).lower()
-            assert "review" in body and "show" in body, name
+    def test_every_research_skill_runs_without_review_and_offers_the_cql_that_ran(self):
+        """AGENT-CQL-REVIEW — the skills that lead to running CQL run it unreviewed, then offer the CQL that ran."""
+        for name in ("what-if", "cql-authoring", "population-question"):
+            body = " ".join(skills.get_skill(name).lower().split())
+            assert "offer to show" in body and "cql that ran" in body, name
+            for gate in ("review with them before it runs", "run only after the user agrees",
+                         "review the cql with the user before running it"):
+                assert gate not in body, (name, gate)
+
+    def test_the_what_if_skill_is_never_called_an_experiment(self):
+        """The workflow's user-facing name is what-if: "experiment" reads as a beta feature."""
+        assert "experiment" not in skills.get_skill("what-if").lower().replace("agent-inline-experiments", "")
 
 
 class TestSkillFile:
@@ -90,7 +97,7 @@ class TestSkillFile:
             skills._load(path)
 
     def test_a_file_naming_another_skill_fails_loudly(self, tmp_path):
-        path = tmp_path / "experiment" / "SKILL.md"
+        path = tmp_path / "what-if" / "SKILL.md"
         path.parent.mkdir()
         path.write_text('---\nname: explain-cql\ndescription: "x"\n---\n', encoding="utf-8")
         with pytest.raises(skills.SkillFileError, match="its folder's"):

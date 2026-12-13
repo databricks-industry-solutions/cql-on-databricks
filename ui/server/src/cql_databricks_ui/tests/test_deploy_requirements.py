@@ -389,9 +389,10 @@ def test_the_client_wheel_is_checked_under_python_311():
 
 def test_the_apps_that_use_the_compiler_are_created_one_after_the_other():
     """DEPLOY-APP-GRANTS — each App's compiler resource writes the compiler App's permissions; two at once conflict, so
-    the UI App references the agent App, the bundle's only ordering edge between resources."""
+    the agent App declares the UI App (`AGENT-VISUALIZER-LINK`), the bundle's only ordering edge between resources."""
     import yaml
     apps = yaml.safe_load((_ROOT / "databricks.yml").read_text())["resources"]["apps"]
     users = [k for k, a in apps.items() if any("app" in r for r in a.get("resources") or [])]
     assert sorted(users) == ["cql_databricks_agent", "cql_databricks_ui"]
-    assert "${resources.apps.cql_databricks_agent.name}" in apps["cql_databricks_ui"]["description"]
+    agent_apps = [r["app"]["name"] for r in apps["cql_databricks_agent"]["resources"] if "app" in r]
+    assert "${resources.apps.cql_databricks_ui.name}" in agent_apps

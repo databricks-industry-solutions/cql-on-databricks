@@ -5,8 +5,8 @@ folder the caller names (``measures.py``); ``check_import`` is the check it runs
 example tables shares. ``transform.py`` reads the resources into rows. Nothing here writes an environment's
 ``knowledge`` (``DEC-NO-CONTENT-PUBLISHING``).
 """
-from .measures import (CheckedImport, ImportContentError, ImportSummary, check_import, declared_valuesets, flatten,
-                       import_measures)
+from .measures import (CheckedImport, FolderWriter, ImportContentError, ImportSummary, LocalFolderWriter, check_import,
+                       declared_valuesets, flatten, import_measures)
 
-__all__ = ["CheckedImport", "ImportContentError", "ImportSummary", "check_import", "declared_valuesets", "flatten",
-           "import_measures"]
+__all__ = ["CheckedImport", "FolderWriter", "ImportContentError", "ImportSummary", "LocalFolderWriter", "check_import",
+           "declared_valuesets", "flatten", "import_measures"]
