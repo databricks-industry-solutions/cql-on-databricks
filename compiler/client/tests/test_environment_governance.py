@@ -76,6 +76,14 @@ class GovernanceTest(unittest.TestCase):
         cache = EnvironmentCache(require=True)
         self.assertEqual(cache.resolver("a", runner([NAME_TAG, ROLE_TAG, DEFAULT_TAG])).default().name, "example")
 
+    def test_a_shared_deploy_resolves_with_a_free_form_name_tag(self):
+        """An environment's name is free-form, so the name tag is never governed: only the role and default are."""
+        self.assertNotIn(NAME_TAG, environment.GOVERNED_TAGS)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            found = EnvironmentCache(require=True).resolver("a", runner([ROLE_TAG, DEFAULT_TAG])).default()
+        self.assertEqual(found.name, "example")
+
     def test_a_shared_deploy_that_cannot_read_governance_warns_and_resolves(self):
         """DEPLOY-SANDBOX: only a tag known not to be governed refuses; a read refused stays a warning."""
         with self.assertWarnsRegex(UngovernedEnvironmentWarning, "could not check"):

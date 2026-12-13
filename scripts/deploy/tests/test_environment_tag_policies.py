@@ -1,5 +1,5 @@
-"""DEPLOY-ENVIRONMENT-TAG-POLICIES — the environment tags are governed, and only the deployer and the admins assign
-them. A synthetic SDK boundary: no live policies or roles."""
+"""DEPLOY-ENVIRONMENT-TAG-POLICIES — the role and default tags are governed, only the deployer and the admins assign
+them, and the free-form name tag is never governed. A synthetic SDK boundary: no live policies or roles."""
 from __future__ import annotations
 
 import importlib.util
@@ -22,7 +22,7 @@ class Workspace:
         self.config = SimpleNamespace(account_id="synthetic-account")
         self.current_user = SimpleNamespace(me=lambda: SimpleNamespace(user_name="deployer@synthetic.example"))
         self.held = dict(held or {})
-        self.created, self.updated, self.rule_updates = [], [], []
+        self.created, self.updated, self.deleted, self.rule_updates = [], [], [], []
         self.rules = dict(rules or {})
 
         def get(key):
@@ -39,22 +39,28 @@ class Workspace:
         def update(key, policy, update_mask):
             self.updated.append((key, sorted(v.name for v in policy.values), update_mask))
 
+        def delete(key):
+            self.deleted.append(key)
+            del self.held[key]
+
         def get_rule_set(name, etag):
             return SimpleNamespace(grant_rules=self.rules.get(name, []), etag="e1")
 
         def update_rule_set(name, rule_set):
             self.rule_updates.append((name, [(r.role, list(r.principals)) for r in rule_set.grant_rules]))
 
-        self.tag_policies = SimpleNamespace(get_tag_policy=get, create_tag_policy=create, update_tag_policy=update)
+        self.tag_policies = SimpleNamespace(get_tag_policy=get, create_tag_policy=create, update_tag_policy=update,
+                                            delete_tag_policy=delete)
         self.account_access_control_proxy = SimpleNamespace(get_rule_set=get_rule_set, update_rule_set=update_rule_set)
 
 
-def test_each_environment_tag_is_governed_with_its_values():
+def test_the_role_and_default_tags_are_governed_with_their_values():
     workspace = Workspace()
     policies.provision(workspace, [])
     assert {p.tag_key: [v.name for v in p.values] for p in workspace.created} == {
-        "cql_databricks_environment": [], "cql_databricks_role": ["data", "knowledge", "draft", "official"],
+        "cql_databricks_role": ["data", "knowledge", "draft", "official"],
         "cql_databricks_environment_default": ["true"]}
+    assert workspace.deleted == []
     # The policy an earlier release made for the layout version is left in place: another deploy may use it.
     assert "cql_databricks_environment_version" not in policies.POLICIES
 
@@ -63,10 +69,38 @@ def test_the_deployer_and_each_admin_may_assign_them():
     workspace = Workspace()
     policies.provision(workspace, ["admin@synthetic.example", "synthetic-admins"])
     assert workspace.rule_updates[0] == (
-        "accounts/synthetic-account/tagPolicies/id-cql_databricks_environment/ruleSets/default",
+        "accounts/synthetic-account/tagPolicies/id-cql_databricks_role/ruleSets/default",
         [("roles/tagPolicy.assigner", ["users/deployer@synthetic.example", "users/admin@synthetic.example",
                                        "groups/synthetic-admins"])])
-    assert len(workspace.rule_updates) == 3
+    assert len(workspace.rule_updates) == 2
+
+
+def test_the_deploy_governs_exactly_the_tags_the_client_checks():
+    """CLIENT-ENVIRONMENT: the Apps refuse environments while a key the deploy governs is not governed."""
+    from cql_databricks.resolvers.environment import GOVERNED_TAGS, NAME_TAG
+    assert tuple(policies.POLICIES) == GOVERNED_TAGS
+    assert NAME_TAG not in policies.POLICIES
+
+
+def test_the_name_tag_is_never_governed_with_a_value_list():
+    """A governed tag takes only its listed values, and one with none takes no value, so neither may be written."""
+    workspace = Workspace()
+    for key, values in (("cql_databricks_environment", ("synthetic-population-small",)),
+                        ("cql_databricks_environment", ()), ("cql_databricks_role", ())):
+        with pytest.raises(ValueError, match="free-form"):
+            policies.ensure_policy(workspace, key, values)
+    assert (workspace.created, workspace.updated) == ([], [])
+
+
+def test_a_name_policy_an_earlier_deploy_made_is_deleted():
+    from databricks.sdk.service.tags import Value
+
+    name = SimpleNamespace(id="id-cql_databricks_environment", values=[Value(name="synthetic-population-small")])
+    workspace = Workspace({"cql_databricks_environment": name})
+    policies.provision(workspace, [])
+    assert workspace.deleted == ["cql_databricks_environment"]
+    assert all(key != "cql_databricks_environment" for key, *_ in workspace.updated)
+    assert all(p.tag_key != "cql_databricks_environment" for p in workspace.created)
 
 
 def test_a_second_deploy_changes_nothing():

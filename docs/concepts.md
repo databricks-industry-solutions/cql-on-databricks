@@ -39,9 +39,9 @@ found twice, fails when a run uses it, and the failure names each problem.
 
 The deploy builds the default environment in the catalog you configure, as four schemas, `data`, `knowledge`,
 `results` (official) and `draft_results` (draft), with the example measures and synthetic patients
-(`DEPLOY-DEFAULT-ENVIRONMENT`). In a shared deploy the three tags are governed tags, so only the project's admins
-can make an object part of an environment, give it a role or make an environment the default
-(`DEPLOY-ENVIRONMENT-TAG-POLICIES`). A sandbox, a deploy for one person, uses plain tags and prefixes its schemas
+(`DEPLOY-DEFAULT-ENVIRONMENT`). In a shared deploy the role and default tags are governed tags, so only the project's
+admins can make an object part of an environment, give it a role or make an environment the default. The name tag is
+a plain tag, since each customer names its own environments (`DEPLOY-ENVIRONMENT-TAG-POLICIES`). A sandbox, a deploy for one person, uses plain tags and prefixes its schemas
 with its name (`DEPLOY-SANDBOX`).
 
 ### Who uses which environment
