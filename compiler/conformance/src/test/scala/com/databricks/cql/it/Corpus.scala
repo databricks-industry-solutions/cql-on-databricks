@@ -438,7 +438,8 @@ object Corpus {
     construct("FhirUnionRelatedSource", "FhirUnionRelatedSource: a union define, a union with a not-exists member and a define naming the union as the related source of with and without diff clean (LANG-QUERY-WITH)"),
     construct("FhirUnionProfileElement", "FhirUnionProfileElement: a list property read through an alias over a union of two Condition profiles' retrieves diff clean (LANG-QUERY/LANG-RETRIEVE-PROFILE)"),
     construct("FhirProfileElementInFluent", "FhirProfileElementInFluent: category and verificationStatus read in fluent functions of a choice of Condition profiles, on one profile and on a union diff clean (LANG-QUERY/LANG-CHOICE-MODEL)"),
-    construct("FhirChoiceSortKey", "FhirChoiceSortKey: a choice element passed to a fluent function in sort by, such that and a query used as one value diff clean (LANG-QUERY-SORT/LANG-CHOICE)"))
+    construct("FhirChoiceSortKey", "FhirChoiceSortKey: a choice element passed to a fluent function in sort by, such that and a query used as one value diff clean (LANG-QUERY-SORT/LANG-CHOICE)"),
+    construct("FhirPlainToChoiceParam", "FhirPlainToChoiceParam: a plain FHIR element passed to a choice parameter, on a retrieve and on a fluent function over it, diff clean (LANG-CHOICE)"))
 
   /** Every differential fixture the executing suites iterate (SqlDifferentialSpec, the primary gate): the
     * fixtures above, then every discovered measure ([[measureDefs]]).

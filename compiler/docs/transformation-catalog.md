@@ -59,7 +59,8 @@ through every stage, see [pipeline-walkthrough.md](pipeline-walkthrough.md).
 21. Choice type (`LANG-CHOICE`): typed slots, as in FHIR `value[x]`. A FHIR choice element used whole (passed
     to a choice parameter, then returned) is the choice of its populated slot, each converted to its System type.
     A choice cast whose members are all one type, two QI-Core profiles of one resource, is dropped
-    (`ChoiceArgumentCast`).
+    (`ChoiceArgumentCast`). An `is` a static type decides is a constant, and a `case` or `if` branch it rules out is not
+    emitted.
 22. `value[x]` projection (`LANG-CHOICE-MODEL`): only for genuine FHIR choice elements.
 23. Typed-slot dispatch (`LANG-CHOICE-RESOURCE`): a bare `value[x]` reads the slot for the declared type. A
     heterogeneous choice can range over whole resources.

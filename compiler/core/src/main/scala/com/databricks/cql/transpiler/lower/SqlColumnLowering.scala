@@ -1104,6 +1104,10 @@ object SqlColumnLowering {
       case As(o, asType, _, _) => castScalar(go(o), asType)
       case Is(o, isType) if isChoice(o) =>
         Call("coalesce", Seq(hoist(go(o)).getField("__choice") === str(choiceTag(CqlType.parse(isType))), bool(false)))
+      // CQL Reference, Type Operators, Is: decided by the operand's static type. An operand whose type is unknown here
+      // cannot be decided, so it fails loudly rather than reading as false (CORE-NO-SILENT-MISLOWER).
+      case Is(o, isType) if typeOf(o) == AnyType =>
+        throw UnsupportedNode("Is", s"cannot decide `is $isType`: the operand's type is unknown (${o.toString.take(160)})")
       case Is(o, isType) => bool(choiceTag(typeOf(o)) == choiceTag(CqlType.parse(isType)))
 
       // --- EXEC-OPAQUE-UDF: an opaque het-union-nav catalog call the rewrite tagged with the reserved
@@ -1164,13 +1168,20 @@ object SqlColumnLowering {
       case FunctionRef(fn, Some("FHIRHelpers"), Seq(arg), _) if FhirPrimitiveConversions.contains(fn) => go(arg)
 
       // --- Conditionals (ARCH-CONDITIONAL). ---
-      case If(cond, t, e0) => ifc(go(cond), go(t), go(e0))
+      // LANG-CHOICE: a branch a static test rules out (`c is Interval<DateTime>` on a DateTime) is not emitted, and one
+      // a static test takes ends the chain, so a dead branch of another type never meets a live one in the CASE.
+      case If(cond, t, e0) => go(cond) match {
+        case c if c == bool(true)  => go(t)
+        case c if c == bool(false) => go(e0)
+        case c                     => ifc(c, go(t), go(e0))
+      }
       case CqlCase(comparand, items, elseExpr) =>
-        val pairs = items.map { it =>
-          val cond = comparand match { case Some(c) => go(c) === go(it.when); case None => go(it.when) }
-          cond -> go(it.thenExpr)
-        }
-        if (pairs.isEmpty) go(elseExpr) else whenChain(pairs, go(elseExpr))
+        val conds = items.map { it =>
+          it -> (comparand match { case Some(c) => go(c) === go(it.when); case None => go(it.when) })
+        }.filterNot(_._2 == bool(false))
+        val (open, taken) = conds.span(_._2 != bool(true))
+        val tail = taken.headOption.map(t => go(t._1.thenExpr)).getOrElse(go(elseExpr))
+        if (open.isEmpty) tail else whenChain(open.map { case (it, c) => c -> go(it.thenExpr) }, tail)
 
       // --- Scalar lists (LANG-LIST). ---
       case ListExpr(elems)  => Call("array", elems.map(go))
