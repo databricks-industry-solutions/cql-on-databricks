@@ -79,6 +79,19 @@ list gives null, unless the whole list shares it. `Product` and `GeometricMean` 
   (`during`, `overlaps`, `meets`, `before`/`after`, `same X as`, `included in` and the rest) itself, in
   SQL and the runtime UDFs. It doesn't map them onto native Spark date operators.
 - Intervals are typed and can be open or closed at either end.
+- `collapse` merges the intervals of a list that overlap or meet, in order of their starts. Without `per`, two
+  intervals meet when the next start is on or before the successor of the last merged end, at the point's own
+  unit. With `per`, the next start and the last merged end are first cut to the `per` unit's precision, and they
+  join when the start is on or before the end plus the quantity. A merged interval keeps its own bounds.
+- The compiler supports `per` only where that rule and the CQF reference agree: a DateTime list `per 1` year,
+  month, day, hour, minute or second, and a Date list `per 1 day`. It refuses every other `per` with
+  `UnsupportedNode`: any Integer or Decimal `per`, a Date list per months, years, weeks or more than 1 day, a
+  DateTime list per N above 1, per weeks or per milliseconds, and a `per` that is not a literal quantity.
+- The three sources differ outside those cases. The CQL Reference's pseudo-code aligns to `per`-sized partitions
+  from the first start. CQF 4.8.0 adds `per` to each end (Integer `+ n`, a temporal quantity add), merges on
+  overlaps or meets, and can keep the extended end. Only for a temporal `per 1` does it compare the original
+  intervals at the unit's precision. So `collapse {[@2026-01-01, @2026-01-02], [@2026-01-05, @2026-01-06]} per 2
+  days` is one interval in CQF and two by the successor rule.
 
 ### 3.1 Named precision — `LANG-INTERVAL-PRECISION`
 

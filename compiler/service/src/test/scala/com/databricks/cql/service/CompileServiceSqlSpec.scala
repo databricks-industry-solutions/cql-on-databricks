@@ -1,6 +1,7 @@
 package com.databricks.cql.service
 
 import com.databricks.cql.error.UnsupportedNode
+import com.databricks.cql.ir._
 import com.databricks.cql.spark.SystemColumns
 import com.databricks.cql.translate.CqlToElmCli
 import org.junit.runner.RunWith
@@ -383,6 +384,75 @@ class CompileServiceSqlSpec extends AnyFunSuite {
     val unknown = intercept[IllegalArgumentException](
       CompileService.compileSql(request.copy(targets = Some(Seq("A", "Nope")))))
     assert(unknown.getMessage.contains("Nope"))
+  }
+
+  /** An episode-based continuous-variable library: members are encounters, the observation takes one. */
+  private def observationCql(exclusions: Boolean, function: String =
+      "define function \"Length Of Stay\"(Visit Encounter):\n  Count({ Visit.period })\n"): String =
+    s"""library Obs version '1.0.0'
+       |using FHIR version '4.0.1'
+       |context Patient
+       |define "Initial Population": [Encounter]
+       |define "Measure Population": "Initial Population"
+       |${if (exclusions) "define \"Measure Population Exclusions\": \"Measure Population\" E where E.class is null\n" else ""}
+       |$function
+       |${if (function.contains("Length Of Stay")) "define \"Stays\": \"Measure Population\" V return all \"Length Of Stay\"(V)" else ""}
+       |""".stripMargin
+
+  private def observationRequest(cql: String): CompileRequest =
+    CompileRequest(data = TestBindings.Data, terminology = TestBindings.Terminology, elmJson = translate(cql))
+
+  private def builtBody(req: CompileRequest, name: String): Expr =
+    CompileService.linkedRoot(req).statements.collectFirst { case e: ExpressionDef if e.name == name => e.expression }
+      .getOrElse(fail(s"no define '$name' was built"))
+
+  test("a target naming an episode observation function compiles it over the members less the exclusions (BUILD-CLIENT-OBSERVATION)") {
+    val req = observationRequest(observationCql(exclusions = true))
+    val res = CompileService.compileSql(req.copy(targets = Some(Seq("Length Of Stay", "Stays"))))
+    assert(Set("Length Of Stay", "Stays").subsetOf(res.defines.toSet))
+    builtBody(req.copy(targets = Some(Seq("Length Of Stay"))), "Length Of Stay") match {
+      case Query(Seq(QuerySource(alias, Except(ExpressionRef("Measure Population", None),
+          ExpressionRef("Measure Population Exclusions", None)))), None,
+          Some(FunctionRef(fn, None, Seq(AliasRef(arg)), _)), false, Nil, None, Nil, Nil) =>
+        assert(alias == arg && fn == MeasureObservation.internalName("Length Of Stay"))
+      case other => fail(s"unexpected observation define: $other")
+    }
+    // One named target compiles the same define.
+    assert(CompileService.compileSql(req.copy(target = Some("Length Of Stay"))).defines.contains("Length Of Stay"))
+  }
+
+  test("an episode observation with no exclusions runs over the whole Measure Population (BUILD-CLIENT-OBSERVATION)") {
+    val req = observationRequest(observationCql(exclusions = false)).copy(targets = Some(Seq("Length Of Stay")))
+    builtBody(req, "Length Of Stay") match {
+      case Query(Seq(QuerySource(_, ExpressionRef("Measure Population", None))), _, Some(_: FunctionRef), false, _, _, _, _) =>
+      case other => fail(s"unexpected observation define: $other")
+    }
+    assert(CompileService.compileSql(req).defines.contains("Length Of Stay"))
+  }
+
+  test("a target naming a patient observation function compiles a call with no argument (BUILD-CLIENT-OBSERVATION)") {
+    val req = observationRequest(observationCql(exclusions = false,
+      function = "define function \"Visit Count\"():\n  Count(\"Measure Population\")\n"))
+      .copy(targets = Some(Seq("Visit Count")))
+    assert(builtBody(req, "Visit Count") == FunctionRef(MeasureObservation.internalName("Visit Count"), None, Nil, Nil))
+    assert(CompileService.compileSql(req).defines.contains("Visit Count"))
+  }
+
+  test("a function that cannot be a measure observation is refused as a target (BUILD-CLIENT-OBSERVATION)") {
+    def refused(function: String, target: String, population: Boolean = true): String = {
+      val cql = if (population) observationCql(exclusions = true, function = function)
+        else s"library NoPop version '1.0.0'\nusing FHIR version '4.0.1'\ncontext Patient\n$function\n"
+      intercept[IllegalArgumentException](CompileService.compileSql(
+        observationRequest(cql).copy(targets = Some(Seq(target))))).getMessage
+    }
+    val two = "define function \"Gap\"(A Encounter, B Encounter):\n  Count({ A.period, B.period })\n"
+    assert(refused(two, "Gap").contains("2 operands"))
+    val wrongType = "define function \"Onset Days\"(C Condition):\n  1\n"
+    assert(refused(wrongType, "Onset Days").contains("Encounter"))
+    val overloaded = "define function \"Score\"(E Encounter):\n  1\ndefine function \"Score\"(C Condition):\n  2\n"
+    assert(refused(overloaded, "Score").contains("overloads"))
+    val noPopulation = "define function \"Per Visit\"(E Encounter):\n  1\n"
+    assert(refused(noPopulation, "Per Visit", population = false).contains("Measure Population"))
   }
 
   test("CompileRequest.fromJson parses targets, and leaves them unset when absent (BUILD-CLIENT-QUERY)") {

@@ -692,11 +692,14 @@ object CompileService {
   def linkedRoot(request: CompileRequest): Library = linkedAndPruned(prepareRequest(request))._2
 
   /** The linked library before pruning, and the pruned slice [[linkedRoot]] returns, of a prepared request. A
-    * request with `targets` is pruned to exactly them, with or without dependencies (BUILD-CLIENT-QUERY). */
+    * request with `targets` is pruned to exactly them, with or without dependencies (BUILD-CLIENT-QUERY). A target
+    * that names a measure observation function compiles the define [[MeasureObservation]] builds for it
+    * (BUILD-CLIENT-OBSERVATION). */
   private def linkedAndPruned(req: CompileRequest): (Library, Library) = {
     require(req.target.isEmpty || req.targets.isEmpty, "a compile request has a target or targets, not both")
     req.targets.foreach(ts => require(ts.nonEmpty, "a compile request's targets name at least one define"))
-    val root = Pipeline().load(elmOf(req))
+    val requested = req.target.toSet ++ req.targets.getOrElse(Nil)
+    val (root, observations) = MeasureObservation.build(Pipeline().load(elmOf(req)), requested)
     req.targets.foreach { ts =>
       val defines = root.statements.collect { case e: ExpressionDef => e.name }.toSet
       val unknown = ts.filterNot(defines.contains).distinct
@@ -706,11 +709,10 @@ object CompileService {
     // is never merged: its calls are lowered directly. A closure of only FHIRHelpers has nothing to link.
     val depsById = (req.deps ++ translatedDepCql(req)).iterator.map(Pipeline().load)
       .filterNot(_.id == LibraryLinker.FhirHelpers).map(d => d.id -> d).toMap
+    val linked = if (depsById.isEmpty) root else LibraryLinker.link(root, depsById)
+    MeasureObservation.verifyOperandTypes(linked, observations)
     if (depsById.isEmpty && req.targets.isEmpty) (root, root)
-    else {
-      val linked = if (depsById.isEmpty) root else LibraryLinker.link(root, depsById)
-      (linked, LibraryLinker.prune(linked, pruneRoots(req, root)))
-    }
+    else (linked, LibraryLinker.prune(linked, pruneRoots(req, root)))
   }
 
   /** The `depCql` closure translated to ELM so it can be LINKED (`BUILD-COMPILE-LINK`).
