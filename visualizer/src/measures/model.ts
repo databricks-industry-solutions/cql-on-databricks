@@ -337,11 +337,10 @@ export function periodYears(now: Date = new Date()): number[] {
 // bar holds a LIST and renders whatever is in it. Adding the next parameter is appending to that list;
 // it costs no change to the control.
 //
-// A parameter is an ORDERED DOMAIN plus a cursor into it, which is why it is stepped rather than picked
-// from a list: `options` is in display order and the ‹ › arrows move one step along it, so the control
-// says which way is "more" and refuses to leave the domain (no arrow at the ends). Each parameter
-// carries its OWN setter — the array is the whole contract between the workspace and the pill, with no
-// id-dispatch in between.
+// A parameter is a value on a FIXED DOMAIN. `options` is in display order, and the control offers only
+// those options, so a reader cannot pick a value the data does not cover. Each parameter carries its OWN
+// setter — the array is the whole contract between the workspace and the bar, with no id-dispatch in
+// between.
 export interface ExecParamOption {
   id: string;
   label: string;
@@ -355,7 +354,7 @@ export interface ExecParam {
    *  logic's declared parameter is a fact about this control, and a document citing a parameter's value
    *  needs it to be exact. Absent for a control that is not a CQL parameter. */
   cqlName?: string;
-  /** The domain in display order: `‹` steps toward the head, `›` toward the tail. */
+  /** The domain, in display order. The bar offers exactly these and no others. */
   options: ExecParamOption[];
   /** The selected option's id. */
   value: string;
@@ -364,20 +363,26 @@ export interface ExecParam {
 
 export const PERIOD_PARAM_ID = "measurementPeriod";
 
-/** PIPE-MEASUREMENT-PERIOD — the measurement period as an execution parameter. Years run oldest → newest
- *  so that `›` moves FORWARD in time, the direction the arrow points. */
+/** PIPE-MEASUREMENT-PERIOD — the label of a calendar year as a measurement period: `CY 2026`. The bar's
+ *  dropdown and the document's header both print it, so they cannot say two things about one period. */
+export function periodLabel(year: number): string {
+  return `CY ${year}`;
+}
+
+/** PIPE-MEASUREMENT-PERIOD — the measurement period as an execution parameter. Options run newest first,
+ *  the order a reader scans a list of periods in. */
 export function periodParam(year: number, onChange: (year: number) => void): ExecParam {
   return {
     id: PERIOD_PARAM_ID,
     label: "Measurement period",
     cqlName: "Measurement Period",
-    options: [...periodYears()].reverse().map((y) => ({ id: String(y), label: `CY ${y}` })),
+    options: periodYears().map((y) => ({ id: String(y), label: periodLabel(y) })),
     value: String(year),
     onChange: (v) => onChange(Number(v)),
   };
 }
 
-/** The label of a parameter's current value — what the stepper prints between its arrows. */
+/** The label of a parameter's current value — what the bar's dropdown shows. */
 export function paramValueLabel(p: ExecParam): string {
   return p.options.find((o) => o.id === p.value)?.label ?? p.value;
 }
@@ -385,7 +390,7 @@ export function paramValueLabel(p: ExecParam): string {
 /** SPEC-PARAMETER-REF — the values a narration may cite, keyed by CQL PARAMETER NAME.
  *
  *  The raw `value` rather than the display label, and the difference is the whole point of having both:
- *  the stepper prints `CY 2026` because a toolbar control needs to say what kind of thing it is, and a
+ *  the bar prints `CY 2026` because a toolbar control needs to say what kind of thing it is, and a
  *  sentence wants `the 2026 measurement period` because the words either side already say. */
 export function citableParams(params: ExecParam[]): Record<string, string> {
   const out: Record<string, string> = {};

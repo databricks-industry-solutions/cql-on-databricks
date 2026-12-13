@@ -1,13 +1,7 @@
 /*
-@description: Medication supply logic for the larger example measures: how many days a medication order supplies,
-  the span of dates it covers, and how many days of a window a set of orders covers.
-@intent: One definition of medication coverage, so a measure can ask whether a patient was on a therapy, for how
-  long, and for what share of a follow-up window. Written for this repository; not derived from any published
-  measure library.
-@scope: QI-Core 6.0.0 MedicationRequest. The days supplied come from the order's expected supply duration, else
-  from its quantity and dosage. Refills multiply the supply.
-@guidance: Overlapping supply periods count each day once. An order with no start date or no computable supply
-  covers no days.
+@description: Medication supply for the larger example measures: how many days a medication order supplies, the dates it covers, and how many days of a window its orders cover.
+@intent: One definition of medication coverage, so a measure can ask whether a patient was on a therapy, for how long, and for what share of a follow-up window. Written for this repository. Not taken from a published measure.
+@guidance: The days an order supplies come from its expected supply duration when one is given, else from its dispensed quantity and dosage. Refills multiply the supply. Overlapping supply periods count each day once. An order with no start date or no computable supply covers no days.
 */
 library MedicationCoverage version '1.0.0'
 

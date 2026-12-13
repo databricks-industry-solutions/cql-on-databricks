@@ -59,7 +59,9 @@ The patterns a compiler fix or a plan shape depends on are small fixtures, not m
 change without losing them. The QICore fixtures over `src/test/resources/data/qicore/` cover a profile-only
 retrieve (`FhirProfileOnlyRetrieve`), negation rationale (`FhirNegationRationale`), day-precision `during` of
 an interval and of a point (`FhirDayPrecisionDuring`), age-coded onsets on the period boundaries
-(`FhirAgeIntervalBoundaries`, with `AgeIntervalOracleSpec`), `value[x]` read off a define that holds one
+(`FhirAgeIntervalBoundaries`, with `AgeIntervalOracleSpec`), `low` and `high` read off an uncast choice in an `if`
+chain or a `case` (`FhirChoiceIntervalBounds`, `FhirChoiceCaseDispatch`), a choice element passed to a choice
+parameter and used whole (`FhirChoiceArgumentWide`), `value[x]` read off a define that holds one
 resource (`FhirChoiceValueOffDefine`) and resources keyed by `beneficiary` or `patient`
 (`FhirSubjectReferenceFields`). The six-arm disjunctive exclusion is `FhirDisjunctiveTemporalExists`, and the
 decimal `aggregate` fold is `AggregateFold`. The aggregate functions are `AggregateFunctions`, and `Max` over a

@@ -181,6 +181,13 @@ final case class ToConcept(operand: Expr) extends UnaryExpr {
 final case class ConceptValue(codes: Seq[(String, String)]) extends LeafExpr {
   val elmType = "ConceptValue"
 }
+/** A `code` declaration used as a value (LANG-TERMINOLOGY): the System.Code it declares, with its code, its code
+  * system's url and version, and its display (HL7 CQL 1.5.3 Author's Guide, Terminology, Codes). Resolved from a
+  * `CodeRef` by [[com.databricks.cql.passes.ConceptResolver]]. */
+final case class CodeValue(system: String, code: String, display: Option[String], version: Option[String])
+    extends LeafExpr {
+  val elmType = "Code"
+}
 
 // ---------------------------------------------------------------------------
 // Logical (LANG-3VL) — these MUST lower through the library's 3VL primitives,
@@ -342,13 +349,17 @@ final case class Width(operand: Expr) extends UnaryExpr {
   val elmType = "Width"; protected def rebuild(o: Expr) = Width(o)
 }
 
-// Interval (Allen-relation) operators (LANG-INTERVAL). Binary, `operand` array of two intervals;
-// each lowers through the library's boundary-aware algebra, never native Spark date/range ops.
-final case class Before(left: Expr, right: Expr) extends BinaryExpr {
-  val elmType = "Before"; protected def rebuild(l: Expr, r: Expr) = Before(l, r)
+// Interval (Allen-relation) operators (LANG-INTERVAL). Binary, `operand` array of two intervals, or of two points
+// for `before`/`after` and their `on or` siblings; each lowers through the library's boundary-aware algebra, never
+// native Spark date/range ops. Each carries the optional precision NAME (`Year`…`Millisecond`) it compares at
+// (LANG-INTERVAL-PRECISION): `X before day of Y`, `A starts day of B`. BOTH operands truncate to it at lowering,
+// as on [[Overlaps]]. HL7 CQL 1.5.3 Reference, Interval Operators: with a precision, the comparison is performed at
+// that precision.
+final case class Before(left: Expr, right: Expr, precision: Option[String] = None) extends BinaryExpr {
+  val elmType = "Before"; protected def rebuild(l: Expr, r: Expr) = Before(l, r, precision)
 }
-final case class After(left: Expr, right: Expr) extends BinaryExpr {
-  val elmType = "After"; protected def rebuild(l: Expr, r: Expr) = After(l, r)
+final case class After(left: Expr, right: Expr, precision: Option[String] = None) extends BinaryExpr {
+  val elmType = "After"; protected def rebuild(l: Expr, r: Expr) = After(l, r, precision)
 }
 /** ELM `Overlaps` — `a overlaps b` / `a overlaps <precision> of b`. `precision` (LANG-INTERVAL-PRECISION)
   * is the ELM precision NAME (`Year`…`Millisecond`) the relation compares at; BOTH operands truncate to it
@@ -358,9 +369,9 @@ final case class After(left: Expr, right: Expr) extends BinaryExpr {
 final case class Overlaps(left: Expr, right: Expr, precision: Option[String] = None) extends BinaryExpr {
   val elmType = "Overlaps"; protected def rebuild(l: Expr, r: Expr) = Overlaps(l, r, precision)
 }
-/** ELM `Includes` — `a includes b` (every point of b is in a). */
-final case class Includes(left: Expr, right: Expr) extends BinaryExpr {
-  val elmType = "Includes"; protected def rebuild(l: Expr, r: Expr) = Includes(l, r)
+/** ELM `Includes` — `a includes [<precision> of] b` (every point of b is in a). */
+final case class Includes(left: Expr, right: Expr, precision: Option[String] = None) extends BinaryExpr {
+  val elmType = "Includes"; protected def rebuild(l: Expr, r: Expr) = Includes(l, r, precision)
 }
 /** ELM `IncludedIn` — `a included in b` / interval `during [<precision> of] b` (every point of a is in b).
   * `precision` carries the named comparison precision exactly as [[Overlaps]] does
@@ -369,11 +380,11 @@ final case class Includes(left: Expr, right: Expr) extends BinaryExpr {
 final case class IncludedIn(left: Expr, right: Expr, precision: Option[String] = None) extends BinaryExpr {
   val elmType = "IncludedIn"; protected def rebuild(l: Expr, r: Expr) = IncludedIn(l, r, precision)
 }
-final case class Starts(left: Expr, right: Expr) extends BinaryExpr {
-  val elmType = "Starts"; protected def rebuild(l: Expr, r: Expr) = Starts(l, r)
+final case class Starts(left: Expr, right: Expr, precision: Option[String] = None) extends BinaryExpr {
+  val elmType = "Starts"; protected def rebuild(l: Expr, r: Expr) = Starts(l, r, precision)
 }
-final case class Ends(left: Expr, right: Expr) extends BinaryExpr {
-  val elmType = "Ends"; protected def rebuild(l: Expr, r: Expr) = Ends(l, r)
+final case class Ends(left: Expr, right: Expr, precision: Option[String] = None) extends BinaryExpr {
+  val elmType = "Ends"; protected def rebuild(l: Expr, r: Expr) = Ends(l, r, precision)
 }
 /** ELM `SameAs` — `a same as b` / `a same <precision> as b`: precision-aware temporal equality
   * (LANG-INTERVAL). `precision` (when present) is the ELM precision name (`Year`…`Millisecond`)
@@ -382,17 +393,16 @@ final case class Ends(left: Expr, right: Expr) extends BinaryExpr {
 final case class SameAs(left: Expr, right: Expr, precision: Option[String]) extends BinaryExpr {
   val elmType = "SameAs"; protected def rebuild(l: Expr, r: Expr) = SameAs(l, r, precision)
 }
-/** ELM `SameOrBefore` / `SameOrAfter` — `a on or before b` / `a on or after b`: the inclusive
-  * point-comparison siblings of [[Before]]/[[After]] (`<=` / `>=` precision-aware), used by CQL
-  * timing phrases like `X ends on or before end of "Measurement Period"` (the translator extracts
-  * the boundary so both operands arrive as points). Like Before/After these are plain binaries; an
-  * ELM `precision` modifier (rare; absent from the corpus exclusion paths) is dropped at lowering as
-  * Before/After already do — the operands' own per-row precision drives the comparison. LANG-INTERVAL. */
-final case class SameOrBefore(left: Expr, right: Expr) extends BinaryExpr {
-  val elmType = "SameOrBefore"; protected def rebuild(l: Expr, r: Expr) = SameOrBefore(l, r)
+/** ELM `SameOrBefore` / `SameOrAfter` — `a on or before [<precision> of] b` / `a same <precision> or after b`: the
+  * inclusive point-comparison siblings of [[Before]]/[[After]] (`<=` / `>=` precision-aware), used by CQL timing
+  * phrases like `X ends on or before day of end of "Measurement Period"` (the translator extracts the boundary so
+  * both operands arrive as points). A named precision truncates both operands, as on [[Before]]
+  * (LANG-INTERVAL-PRECISION). HL7 CQL 1.5.3 Reference, Comparison Operators, Same Or Before. LANG-INTERVAL. */
+final case class SameOrBefore(left: Expr, right: Expr, precision: Option[String] = None) extends BinaryExpr {
+  val elmType = "SameOrBefore"; protected def rebuild(l: Expr, r: Expr) = SameOrBefore(l, r, precision)
 }
-final case class SameOrAfter(left: Expr, right: Expr) extends BinaryExpr {
-  val elmType = "SameOrAfter"; protected def rebuild(l: Expr, r: Expr) = SameOrAfter(l, r)
+final case class SameOrAfter(left: Expr, right: Expr, precision: Option[String] = None) extends BinaryExpr {
+  val elmType = "SameOrAfter"; protected def rebuild(l: Expr, r: Expr) = SameOrAfter(l, r, precision)
 }
 
 /** ELM `DateFrom` — the date portion of a Date/DateTime (drops any time-of-day), a Date at
@@ -426,6 +436,27 @@ final case class CalculateAgeAt(left: Expr, right: Expr, precision: Option[Strin
   * Duration): the whole periods of the unit from `a` to `b`, negative when `a` is later, null when either is null. */
 final case class DurationBetween(left: Expr, right: Expr, precision: String) extends BinaryExpr {
   val elmType = "DurationBetween"; protected def rebuild(l: Expr, r: Expr) = DurationBetween(l, r, precision)
+}
+/** ELM `DifferenceBetween(a, b)` at a calendar `precision` — `difference in months between a and b` (LANG-INTERVAL;
+  * CQL Reference, Date and Time Operators, Difference): the number of unit boundaries crossed from `a` to `b`,
+  * negative when `a` is later, null when either is null. */
+final case class DifferenceBetween(left: Expr, right: Expr, precision: String) extends BinaryExpr {
+  val elmType = "DifferenceBetween"; protected def rebuild(l: Expr, r: Expr) = DifferenceBetween(l, r, precision)
+}
+/** ELM `DateTimeComponentFrom(x)` at a component `precision` — `year from x`, `month from x` and the others
+  * (LANG-DATETIME-COMPONENT; CQL Reference, Date and Time Operators, Component From): that component of a date, time
+  * or date-time as an Integer, null when `x` is null or less precise than the component. */
+final case class DateTimeComponentFrom(operand: Expr, precision: String) extends UnaryExpr {
+  val elmType = "DateTimeComponentFrom"; protected def rebuild(o: Expr) = DateTimeComponentFrom(o, precision)
+}
+/** An end of the uncertainty interval of a [[DurationBetween]], [[DifferenceBetween]] or [[CalculateAgeAt]]
+  * (LANG-INTERVAL-UNCERTAINTY): `high` is `Some(true)` for the high end, `Some(false)` for the low one, and `None` for
+  * the one value, which is null when the interval is more than one value. When both operands are at least as precise
+  * as the unit, every end is the one value; otherwise each end is the value with the operands taken at the unit's
+  * precision, a coarser one at its first or last value there. Made by
+  * [[com.databricks.cql.passes.UncertaintyResolver]], never loaded from ELM. */
+final case class UncertainEnd(operand: Expr, high: Option[Boolean]) extends UnaryExpr {
+  val elmType = "UncertainEnd"; protected def rebuild(o: Expr) = UncertainEnd(o, high)
 }
 
 final case class Exists(operand: Expr) extends UnaryExpr {
@@ -518,6 +549,15 @@ final case class Concatenate(operands: Seq[Expr]) extends NaryExpr {
 final case class In(element: Expr, list: Expr) extends BinaryExpr {
   val elmType = "In"; def left = element; def right = list
   protected def rebuild(l: Expr, r: Expr) = In(l, r)
+}
+/** ELM `In` (or `Contains`) with a named `precision` (LANG-INTERVAL-PRECISION), as loaded, before its container's type
+  * decides what it means. `containerIsInterval` is true when the ELM itself types the container as an interval. The
+  * Normalize step [[com.databricks.cql.passes.PrecisionInResolver]] rewrites it over an interval container and fails
+  * loudly over any other, so no lowering reads it. */
+final case class InAtPrecision(element: Expr, container: Expr, precision: String, containerIsInterval: Boolean)
+    extends BinaryExpr {
+  val elmType = "In"; def left = element; def right = container
+  protected def rebuild(l: Expr, r: Expr) = InAtPrecision(l, r, precision, containerIsInterval)
 }
 
 /** ELM `Distinct` — `distinct X`, the STANDALONE list operator. Eliminates duplicates using EQUALITY
@@ -864,7 +904,7 @@ final case class ValueSetDef(name: String, id: String, version: Option[String])
   def children: Seq[IrNode] = Nil
   def withNewChildren(n: Seq[IrNode]): IrNode = this
 }
-final case class CodeDef(name: String, id: String, codeSystem: Option[String])
+final case class CodeDef(name: String, id: String, codeSystem: Option[String], display: Option[String] = None)
     extends Definition {
   def children: Seq[IrNode] = Nil
   def withNewChildren(n: Seq[IrNode]): IrNode = this

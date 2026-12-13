@@ -1,12 +1,7 @@
 /*
-@description: Emergency department episode logic for the encounter-based example measures: which encounters are
-  emergency department visits and inpatient admissions, when a visit began and ended, how it ended, and the
-  encounters that followed it.
-@intent: One definition of an emergency department episode, so every encounter-based measure counts the same
-  visits. Written for this repository; not derived from any published measure library.
-@scope: QI-Core 6.0.0 Encounter, ConditionEncounterDiagnosis and Observation.
-@guidance: A visit is admitted when an inpatient admission starts within an hour of the visit's end. Arrival is
-  the start of the visit's first `arrived` status, else the start of the visit.
+@description: Emergency department episodes for the encounter-based example measures: which encounters are emergency department visits and inpatient admissions, when a visit began and ended, how it ended, and the encounters that followed it.
+@intent: One definition of an emergency department episode, so every encounter-based measure counts the same visits. Written for this repository. Not taken from a published measure.
+@guidance: An admission follows a visit when it starts within 1 hour before or after the visit ends, inclusive. Arrival is the start of the visit's first `arrived` status, else the start of the visit.
 */
 library EmergencyEncounters version '1.0.0'
 
@@ -28,28 +23,32 @@ parameter "Measurement Period" Interval<DateTime>
 context Patient
 
 /*
-@description: Finished emergency department visits.
+@description: A [visit to the emergency department](#`Emergency Department Visit`) that is [finished](#L2).
+@guidance: A visit still in progress does not count. The run finds #`Emergency Department Visits`{element} visits.
 */
 define "Emergency Department Visits":
   [Encounter: "Emergency Department Visit"] Visit
     where Visit.status = 'finished'
 
 /*
-@description: Finished emergency department visits that end in the measurement period.
+@description: An [emergency department visit](#`Emergency Department Visits`) that [ended](#L2) during the [](#`Measurement Period`) measurement period.
+@guidance: A visit that ended before the period starts, or after it ends, does not count. The run finds #`Emergency Department Visits In Period`{element} visits.
 */
 define "Emergency Department Visits In Period":
   "Emergency Department Visits" Visit
     where Visit.departure() during "Measurement Period"
 
 /*
-@description: Finished inpatient admissions.
+@description: An [inpatient admission](#`Inpatient Admission`) that is [finished](#L2).
+@guidance: An admission still in progress does not count. The run finds #`Inpatient Admissions`{element} admissions.
 */
 define "Inpatient Admissions":
   [Encounter: "Inpatient Admission"] Stay
     where Stay.status = 'finished'
 
 /*
-@description: Finished outpatient, telehealth and preventive visits.
+@description: An [outpatient visit](#`Outpatient Visit`) that is [finished](#L2).
+@guidance: Follow-up visits after an emergency visit are picked from these. The run finds #`Outpatient Visits`{element} visits.
 */
 define "Outpatient Visits":
   [Encounter: "Outpatient Visit"] Visit

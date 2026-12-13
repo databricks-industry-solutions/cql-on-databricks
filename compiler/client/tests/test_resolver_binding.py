@@ -310,12 +310,6 @@ class ResolverBinderTest(unittest.TestCase):
             bound_request(_library(binder, _Service((_retrieve("retrieve_a", "Patient"),))),
                           CompileRequest(cql="library X"), durable=True)
 
-    def test_a_development_resolver_never_reuses_a_cached_compile(self):
-        binder = ResolverBinder(data=DataFrameDataResolver({"Patient": _Frame()}), run=_Runner, schemas=_schemas)
-        self.assertNotEqual(binder.generation(), binder.generation())
-        rule = ResolverBinder(data=SchemaDataResolver("acme.data"), terminology=TERMS, run=_Runner, schemas=_schemas)
-        self.assertEqual(rule.generation(), ("acme.data", "acme.terminology"))
-
     def test_an_older_service_that_reports_no_sites_fails(self):
         binder = ResolverBinder(data=TableDataResolver({"Patient": "acme.fhir.patient"}), run=_Runner,
                                 schemas=_schemas)

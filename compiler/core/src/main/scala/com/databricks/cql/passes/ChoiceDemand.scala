@@ -121,7 +121,7 @@ object ChoiceDemand {
       case Exists(op) if sourceTarget(op).isDefined                  => // identity only
       case Count(op) if sourceTarget(op).isDefined                   => // identity only
       case In(_, list) if sourceTarget(list).isDefined               => // identity only
-      case Includes(_, right) if sourceTarget(right).isDefined       => // identity only
+      case Includes(_, right, _) if sourceTarget(right).isDefined       => // identity only
 
       // A direct reference to a target in any OTHER position (returned whole, an unclassified
       // operator, a First/Last/SingletonFrom extraction, …) conservatively needs a body.

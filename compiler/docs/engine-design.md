@@ -80,8 +80,8 @@ optimized path against the Java reference, which catches a wrong pushdown (`CONF
    time, never a plausible wrong plan (`CORE-NO-SILENT-MISLOWER`).
 2. CQL semantics (3VL, intervals, quantities) live in a semantic library tested on its own
    (`TECH-SEMANTIC-LIB`).
-3. Verifier checkpoints run between passes (`CONF-VERIFIER`): `WellFormedLibrary` after Load,
-   `DefineGraph.assertAcyclic` in Resolve, `OnlyKernelNodes` and `WellTyped` after Normalize.
+3. Verifier checkpoints run between passes (`CONF-VERIFIER`): `OnlyKernelNodes` (in every build) and
+   `WellFormedLibrary` after Load, `DefineGraph.assertAcyclic` in Resolve, `WellTyped` after Normalize.
 4. Compile-time failures fail the whole measure. CQL-defined runtime conditions become per-row results.
 5. No dependence on hash-map order, the wall clock or shuffle order. `__ordinal` keeps lists
    reproducible (`TECH-DETERMINISM`).

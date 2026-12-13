@@ -116,6 +116,9 @@ text. Run is a button.
 - Lens bar: switches views within an artifact. The active tab has an accent underline only, at constant
   weight, so switching doesn't reflow.
 - Pane tabs: switch the arrangement within a pane. Same style as the lens bar.
+- View switch: Specification and Code as one segmented control, first in the top bar's centre zone. 30px high
+  with the bar's outline and radius, sans `ui` 12.5px at one weight, the active segment in the accent wash.
+  Same size and place in both views, and no height taken from the canvas (`APP-PANE-TABS`, `APP-URL-ROUTING`).
 
 ### Toolbar
 
@@ -125,7 +128,8 @@ height. On hover, `--tline-2`. A two-state control that is on uses the `--texpl-
 - The execution control is segmented: a play button (Refresh), then the status label and a caret that opens
   its menu. The menu picks the environment, the warehouse and Automatic. The status label has a fixed width,
   so a new status never moves the bar.
-- Parameter steppers step the execution parameters. Today the measurement period is the only one.
+- Parameter dropdowns set the execution parameters. The trigger shows the current value, and the popover lists
+  the options. Today the measurement period is the only one (`APP-EXEC-PARAMS`).
 - The top bar holds the theme, help and tour toggles.
 
 ### Menus and popovers

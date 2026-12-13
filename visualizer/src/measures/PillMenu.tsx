@@ -6,6 +6,7 @@
 // reflow the toolbar (APP-STABLE-LAYOUT). The pill does not size it.
 //
 // THE POPOVER IS ONE SHORT MENU OF ITEMS, no section headings. An item is one of:
+//   • LIST    — the options listed in the popover itself, one pick closes it (the measurement period).
 //   • SUBMENU — one row: its label as an eyebrow above the current value, then `›`; its options open
 //               beside the popover. For a choice set once (environment, warehouse).
 //   • CHECK   — one checkable item (`Automatic`) in the shared row language: checked takes the accent
@@ -49,7 +50,19 @@ export interface PillCheckSection {
   onChange: (checked: boolean) => void;
 }
 
-export type PillSection = PillSubmenuSection | PillCheckSection;
+/** LIST — one value chosen from options listed directly in the popover, with no submenu. For a value
+ *  dialled while reading (the measurement period), where opening a second panel would cost the reader a
+ *  click on every change. */
+export interface PillListSection {
+  kind: "list";
+  /** Names the listbox (its accessible name). Not drawn: the trigger carries the value. */
+  label: string;
+  value: string;
+  options: PillOption[];
+  onChange: (id: string) => void;
+}
+
+export type PillSection = PillSubmenuSection | PillCheckSection | PillListSection;
 
 export function PillMenu({
   label, running = false, progress = null, ariaLabel, title, sections,
@@ -100,7 +113,14 @@ export function PillMenu({
       </button>
       {open && (
         <div className="mw-selpill-list" aria-label={ariaLabel}>
-          {sections.map((s) => s.kind === "check" ? (
+          {sections.map((s) => s.kind === "list" ? (
+            <div key={s.label} role="listbox" aria-label={s.label}>
+              {s.options.map((o) => (
+                <PillRow key={o.id} o={o} active={o.id === s.value}
+                  onPick={() => { s.onChange(o.id); setOpen(false); }} />
+              ))}
+            </div>
+          ) : s.kind === "check" ? (
             <button key={s.label} className={"mw-selpill-row mw-selpill-check" + (s.checked ? " on" : "")}
               role="menuitemcheckbox" aria-checked={s.checked}
               onClick={() => { s.onChange(!s.checked); setOpen(false); }}>

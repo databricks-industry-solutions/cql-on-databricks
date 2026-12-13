@@ -22,11 +22,12 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 | `LANG-LIST-NULL-STATE` | A list's null/empty/non-empty state is distinguished only for observing operators; every other consumer conflates null and empty. | `language-semantics.md` |
 | `LANG-AGGREGATE-FUNCTIONS` | The CQL aggregate functions (`Sum`, `Min`, `Max`, `Avg` and the rest) reduce a list per CQL: nulls ignored; null for an empty or all-null list except `Count` (0), `AllTrue` (true) and `AnyTrue` (false); CQL ordering for `Min`/`Max`; quantity units converted. | `language-semantics.md` |
 | `LANG-INTERVAL` | Precision-aware temporal comparison and full interval (Allen-relation) algebra. | `language-semantics.md` |
-| `LANG-INTERVAL-PRECISION` | An Allen relation naming a precision truncates both operands to it before comparing. | `language-semantics.md` |
-| `LANG-DATETIME-COMPONENT` | `year from` and the other component extractors return one component of a date, time or date-time, null when less precise. Not built. | `language-semantics.md` |
+| `LANG-INTERVAL-UNCERTAINTY` | A duration, difference or age whose operands are at least as precise as its unit is one value. One whose operand is less precise is an uncertainty interval: a comparison or `in` with it is true or false only when every value agrees, else null, and a define that returns it gives null (`DEC-UNCERTAIN-INTEGER`). | `language-semantics.md` |
+| `LANG-INTERVAL-PRECISION` | An interval relation or a point comparison naming a precision (`during day of`, `overlaps before day of`, `before day of`, `on or after day of`, `starts day of`) truncates both operands to it before comparing. | `language-semantics.md` |
+| `LANG-DATETIME-COMPONENT` | `year from` and the other component extractors return one component of a date, time or date-time, null when less precise. | `language-semantics.md` |
 | `LANG-DATETIME-OFFSET` | A reader of a define's result reads each millisecond-precision date-time in it with the evaluation request's offset, as the reference renders it, through the read each define shape publishes (`valueRead`). Stored results and define-to-define reads keep the plain value. | `language-semantics.md` |
 | `LANG-PARAM-INSTANT` | A parameter override binds at the precision its declared type calls for. | `language-semantics.md` |
-| `LANG-PARAMETER` | CQL parameters bind to declared defaults or explicit overrides; the compiler inlines bound values as literals. | `language-semantics.md` |
+| `LANG-PARAMETER` | CQL parameters bind to declared defaults or explicit overrides; the compiler inlines bound values as literals. An override may name any parameter of the linked library before it is pruned to the targets, and naming any other fails the compile. | `language-semantics.md` |
 | `LANG-QUANTITY` | Quantities are `(value, unit)` structs; arithmetic/comparison require UCUM conversion. | `language-semantics.md` |
 | `LANG-INSTANCE` | ELM `Instance` types as their declared `classType` lowered to matching canonical structs. | `language-semantics.md` |
 | `LANG-TERMINOLOGY` | Value-set membership is a broadcast/bloom semi-join over pre-expanded tables; expansion is external. | `language-semantics.md` |
@@ -155,7 +156,7 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 | `DATA-SUBJECT-KEY` | A row's patient_id, the key its subject is grouped, joined and filtered by, is set where the engine reads a relation (`BIND-CONTRACT`), never mid-plan, as `__subject_id`: on a Patient or a Patient-compartment type, the relation's root `patient_id` when it returns one, a string or an integer read as a string, else FHIR's own field in `resource`, `id` on a Patient, or the id after the last `/` of the first of `subject`, `patient` and `beneficiary` whose `reference` the relation holds; on a type with no patient context, null, and a `patient_id` its relation returns is not read. A resource is patient-context when it has a `subject`, `patient` or `beneficiary` reference (`FhirModel.SubjectReferenceFields`). `patient_id` is optional on every type, Patient included, and is read only where a type has a patient: an optimization, a stored key the warehouse joins, filters and clusters on. It is a promise: a view's `patient_id` is the id the other views' references name, and one that breaks it breaks joins with no error. A reader of an environment's Patient view outside the engine keys it the same way (`result.relation.patient_rows`). | `data-format.md` |
 | `DATA-VALUE-CARRIER` | Define's output column is `__val` (scalar for primitive, struct for tuple/resource, array only when boxed). | `data-format.md` |
 | `EMIT-SQL-VALUE-COLUMN` | Every define result carries payload in `__val`; scalar is `(__subject_id, __val)`, relation is `(__subject_id, __ordinal, __val)`. | `data-format.md` |
-| `EMIT-SQL-OBJECT-PREFIX` | Emitted session object names may be namespaced by caller-supplied `objectPrefix` (prefixes materialized reads that are content-addressed). | `data-format.md` |
+| `EMIT-SQL-OBJECT-PREFIX` | Emitted session object names may be namespaced by caller-supplied `objectPrefix` (prefixes materialized reads that are content-addressed). The client's `exec` on Spark sends a prefix of each run's own when the caller binds none, so a later run in the session never replaces the views or temporary tables an earlier frame reads. | `data-format.md` |
 | `EMIT-SQL-DROP-REL-PREFIX` | CQL define names are unique within a library so scalar and relation defines never collide when sanitized to the same object name. | `data-format.md` |
 | `DATA-SYSTEM-COLUMNS` | Reserve the `__*` namespace for the engine's own columns and fields; a data relation that returns one, at its root or at the top of `resource`, is refused (`BIND-CONTRACT`). | `data-format.md` |
 | `DATA-DEFINE-DF` | Every `ExpressionDef` produces a result whose schema is unmistakably its CQL type. | `data-format.md` |
@@ -186,6 +187,7 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 | id | statement | source |
 |----|-----------|--------|
 | `BUILD-FHIR-CODEGEN` | FHIR model code-generated at build time from vendored FHIR R4 XSDs (deterministic + incremental). | `data-model.md` |
+| `BUILD-MODEL-EXTENSIONS` | Each supported CQL model's extension values (url and value type) are generated at build time from that model's model info, and an extension value is read from the `value[x]` slot its type names. | `data-model.md` |
 
 ## TECH — technology choices
 
@@ -224,7 +226,7 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 | `CONF-REF-ANSWER-KEY` | Spark-free gate scoring Java CQF reference against each measure's hand-written `answer-key.json` (per patient, per population), the same key `CONF-GATE-SCOREKEY` reads; a mismatch fails rather than cancels. | `testing-and-conformance.md` |
 | `CONF-MEASURE-DISCOVERY` | The measure gates discover the corpus measures; none is listed in code. A measure is a directory `data/measures/<library>/` holding one `<Type>.ndjson` per resource type and an `answer-key.json` that names the library, its version, its measurement period and its populations (population define to population code), and may list the measure's declared deviations (`CONF-REF-DEVIATION`). The include closure comes from the translated ELM. Adding or removing a measure changes no spec. | `testing-and-conformance.md` |
 | `CONF-REF-PROFILE` | Reference retrieve provider honors a retrieve's PROFILE against `meta.profile`. | `testing-and-conformance.md` |
-| `CONF-VERIFIER` | Verifier passes assert post-conditions between compiler stages in test/debug builds. | `testing-and-conformance.md` |
+| `CONF-VERIFIER` | Verifier passes assert post-conditions between compiler stages in test/debug builds. The check that no unmodeled ELM reaches Normalize runs after Load in every build. | `testing-and-conformance.md` |
 | `CONF-TEST-CONVENTIONS` | Conventions for writing tests. | `testing-and-conformance.md` |
 | `CONF-CERTIFICATION` | Certification alignment with external digital quality measure certification programs. On hold: certification runs official measures, which this repository does not ship. | `testing-and-conformance.md` |
 | `CONF-TEST-LAYERS` | Tests tiered by Spark dependency: L1 semantic / L2 plan-shape / L3 result-equivalence / L4 scale. | `testing-and-conformance.md` |
@@ -310,7 +312,7 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 | `BUILD-VERSION-PIN` | Deployed pipeline compiles against pinned compiler + terminology version. | `pipeline-runtime.md` |
 | `BUILD-CLIENT-SESSION` | Session holds endpoint/auth/resolvers/context/data-model resolved through BUILD-RESOLVE. | `pipeline-runtime.md` |
 | `BUILD-CLIENT-SESSION-PARAMETERS` | Client session may set parameter values once, for every query; service applies only those the library declares. | `pipeline-runtime.md` |
-| `BUILD-CLIENT-QUERY` | `cql(source)` returns lazy `CqlQuery` handle; `source` is raw CQL/ELM/resource path or bound `Library`. | `pipeline-runtime.md` |
+| `BUILD-CLIENT-QUERY` | `cql(source)` returns lazy `CqlQuery` handle; `source` is raw CQL/ELM/resource path or bound `Library`. `exec` with one target sends it as `target`; any other `exec` sends the defines it evaluates as `targets`, and `/compile-sql` compiles exactly those and what they read. | `pipeline-runtime.md` |
 | `BUILD-CLIENT-POPULATIONS` | `exec()` with no targets defaults to measure population defines. | `pipeline-runtime.md` |
 | `BUILD-LIBRARY-PROVIDER` | Library source resolution is client-side seam; OSS ships `FileLibraryProvider` over search path. | `pipeline-runtime.md` |
 | `BUILD-RESOLVE-COMPILE` | One resolution for every caller: `cql_databricks.compiler.resolve`. | `compiler-service.md` |

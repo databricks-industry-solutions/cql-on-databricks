@@ -1,12 +1,7 @@
 /*
-@description: Status and timing helpers for the larger example measures: whether a condition, procedure, result or
-  order counts, the span of time each applies to, and whether a resource refers to an encounter.
-@intent: One place for the checks every larger example measure makes, so each measure reads as its own clinical
-  logic. Written for this repository; not derived from any published measure library.
-@scope: QI-Core 6.0.0 resources.
-@guidance: The functions use the CQL operators they need, overloads and choice arguments included. Overloads
-  differ by resource type, never by profile of one resource type: the profiles of one type are the same type when a
-  measure runs, so a call could not choose between them.
+@description: Shared helpers for the larger example measures: whether a condition, procedure, result or order counts, the span of time each applies to, and whether a resource refers to an encounter.
+@intent: One place for the checks that every larger example measure makes, so each measure reads as its own clinical logic. Written for this repository. Not taken from a published measure.
+@guidance: Each check decides one thing about one resource, the same way in every measure that includes these shared definitions.
 */
 library ClinicalStatusHelpers version '1.0.0'
 

@@ -2,6 +2,7 @@
 shared resolution: the closure from the corpus, the root against every include, each include against its own."""
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 
 from typing import Any
@@ -114,3 +115,21 @@ def test_modeled_types_fail_loud_with_the_compilers_message_rather_than_an_empty
     response = _client(_ModeledTypes(None), []).get("/api/modeled-types")
     assert response.status_code == 502
     assert response.json() == {"error": "compiler unreachable listing modeled types"}
+
+
+class _TaggedCompiler(_Compiler):
+    """Answers every library with ELM carrying one root tag, the way the translator writes it."""
+
+    def translate(self, cql: str, includes: list[str] | None = None) -> dict[str, Any]:
+        super().translate(cql, includes)
+        name = cql.split()[1]
+        elm = {"library": {"identifier": {"id": name, "version": "1.0.0"}, "annotation": [
+            {"type": "Annotation", "t": [{"name": "description", "value": f"About {name}."}]}]}}
+        return {"ok": True, "elm": json.dumps(elm), "diagnostics": []}
+
+
+def test_the_narratives_ride_with_the_elm_they_were_parsed_from() -> None:
+    """SPEC-NARRATIVE-NOTATION — every library's tags, parsed on the server, root first, on the response."""
+    body = _client(_TaggedCompiler(), ALL).post("/api/translate", json={"cql": ROOT, "include_elm": True}).json()
+    assert [(n["library"], n["overview"]["description"]["text"]) for n in body["narratives"]] == [
+        ("Root", "About Root."), ("Base", "About Base."), ("Mid", "About Mid.")]

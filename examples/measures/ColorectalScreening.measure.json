@@ -8,9 +8,9 @@
   "status": "active",
   "experimental": true,
   "publisher": "CQL on Databricks examples",
-  "description": "Adults 45 to 75 who are current on colorectal cancer screening. An example measure, written for this repository; not a published measure.",
+  "description": "Adults aged 45 to 75 inclusive at the end of the period who are current on colorectal cancer screening. An example measure, written for this repository. It is not a published measure.",
   "rationale": "Screening finds colorectal cancer early, when it is easier to treat, and can prevent it by removing polyps.",
-  "guidance": "Each test has its own lookback, ending at the end of the measurement period: a colonoscopy in the period or the nine years before, a flexible sigmoidoscopy or CT colonography in the period or the four years before, a stool DNA test in the period or the two years before, or a fecal immunochemical test in the period. Patients in hospice or palliative care, with colorectal cancer, or after a total colectomy are excluded.",
+  "guidance": "A higher rate is better. Each lookback ends at the end of the measurement period. A colonoscopy counts for the period and the nine years before it. A flexible sigmoidoscopy or CT colonography counts for the period and the four years before it. A stool DNA test counts for the period and the two years before it. A fecal immunochemical test counts for the period only. Patients in hospice or palliative care, with colorectal cancer, or after a total colectomy are excluded.",
   "library": [
     "http://example.org/fhir/Library/ColorectalScreening"
   ],

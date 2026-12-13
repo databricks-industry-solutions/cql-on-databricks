@@ -68,6 +68,7 @@ sourceSets {
     // Wire the generated model onto main's scala sources so the engine types against it.
     main {
         scala { srcDir layout.buildDirectory.dir('generated-sources/fhir-model').get().asFile }
+        scala { srcDir layout.buildDirectory.dir('generated-sources/model-extensions').get().asFile }
     }
 }
 // The generator needs only scala-library (it parses XSD via the JDK's built-in DOM).
@@ -88,4 +89,22 @@ tasks.register('generateFhirModel', JavaExec) {
     outputs.dir(fhirModelOut).withPropertyName('fhirModel')
 }
 
-tasks.named('compileScala') { dependsOn 'generateFhirModel' }
+// BUILD-MODEL-EXTENSIONS (compiler/docs/data-model.md): the extension values each supported CQL model declares
+// (`Patient.race` is the us-core-race extension), generated from the model's own model info, read from the
+// translator's `quick` jar on the codegen classpath so it always matches the model the ELM was translated with.
+// Each entry is `<Model>:<version>:<classpath resource>`; supporting another model is one more entry.
+def modelInfos = ['QICore:6.0.0:org/hl7/fhir/qicore-modelinfo-6.0.0.xml']
+def modelExtensionsOut = layout.buildDirectory.dir('generated-sources/model-extensions')
+
+tasks.register('generateModelExtensions', JavaExec) {
+    group = 'cql'
+    description = 'Generate the extension values the supported CQL models declare (sema.generated.ModelExtensions).'
+    classpath = sourceSets.codegen.runtimeClasspath
+    mainClass = 'com.databricks.cql.codegen.ModelExtensionGenerator'
+    args = [modelExtensionsOut.get().asFile.absolutePath] + modelInfos
+    inputs.files(sourceSets.codegen.runtimeClasspath).withPropertyName('generatorAndModelInfos')
+    inputs.property('modelInfos', modelInfos)
+    outputs.dir(modelExtensionsOut).withPropertyName('modelExtensions')
+}
+
+tasks.named('compileScala') { dependsOn 'generateFhirModel', 'generateModelExtensions' }

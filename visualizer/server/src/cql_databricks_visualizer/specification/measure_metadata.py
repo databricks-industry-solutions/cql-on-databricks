@@ -7,10 +7,10 @@ published*. A measure's description, its rationale, the guideline it operational
 guidance are all fields of the `Measure` resource the knowledge corpus reads (`KNOWLEDGE-LAKE-DIRECT`). Paraphrasing
 them was strictly worse than quoting them: an interpretation where an assertion was available.
 
-So the Overview is built from the resource, verbatim, `authored`, attributed to the steward
-(`Measure.publisher`) and stamped with the exact `canonical|version` it was read from. What the
-resource is silent about — typically Scope and Non-Goals, and every Concept and Rule below the
-populations — comes from the CQL's own tags (`SPEC-NARRATIVE-TAGS`) or is absent.
+So this module quotes the resource verbatim, `authored`, attributed to the steward (`Measure.publisher`)
+and stamped with the exact `canonical|version` it was read from. It is the Overview's fallback. A root
+tag in the CQL wins the field it fills (`SPEC-NARRATIVE-TAGS`), and the client applies that precedence
+(`withRootTags` in `specDocument.ts`). Every Concept and Rule comes from the CQL's own tags or is absent.
 
 WHAT IS NOT HERE. Nothing per-define: `Measure` has no vocabulary for "Has Example Condition". External
 measures rarely carry a CQL `@description` outside their helper libraries, which this document renders

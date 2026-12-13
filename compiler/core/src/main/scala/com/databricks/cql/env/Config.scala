@@ -86,7 +86,7 @@ final case class Config(
       * byte-unchanged; the grain-first fixtures turn it on and are checked against the plan-shape
       * goldens. */
     grainFirst: Boolean = false,
-    /** ARCH-COND-UNION (`transformation-catalog.md` section 24, `engine-design.md` section 6). When
+    /** ARCH-COND-UNION (`transformation-catalog.md`, "Conditional as union over relations"; `engine-design.md` section 6). When
       * `true`, a LIST-valued `if`/`case` whose branches are all relation-valued is lowered to a UNION
       * of the branches with `cqlTrue(condition)` / its negation pushed into each branch as a
       * per-subject gate — every branch stays `Relation`-encoded, so NO `collect_list`/`posexplode`

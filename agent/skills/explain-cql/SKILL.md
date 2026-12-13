@@ -5,8 +5,8 @@ description: "How to explain a define to a clinician from its actual CQL, in pla
 
 <!--
   AGENT-DEFINITION-DISCOVERY, AGENT-CQL-REVIEW — explaining a define to a clinician, from its CQL.
-  A runtime asset: the agent loads it verbatim through get_skill. For the Visualizer's narration
-  contract, see clinical-explain instead.
+  A runtime asset: the agent loads it verbatim through get_skill. Writing a measure's narrative tags
+  is clinical-explain instead.
 -->
 
 # Explaining CQL to a clinical audience

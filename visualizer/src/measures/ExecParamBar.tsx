@@ -1,5 +1,6 @@
 // APP-EXEC-PARAMS / PIPE-MEASUREMENT-PERIOD / VISUALIZER-TOP-BAR — the execution PARAMETERS, dialled in
-// the toolbar: one `‹ value ›` stepper per parameter, beside the compute pill.
+// the toolbar: one dropdown per parameter, beside the compute pill. Each shows its current value and lists
+// the options the parameter offers.
 //
 // Parameters are values you dial while reading — unlike Data Source and the Live switch, which are
 // STATES you set once and leave. Every count, rate and funnel on the page is scoped to a parameter,
@@ -8,41 +9,31 @@
 //
 // The bar is written against the LIST, not against the measurement period — nothing here knows what a
 // measurement period is. Today the list holds one; a measure package that declares more gets more
-// steppers, at no change to this file.
+// dropdowns, at no change to this file.
 
-import type { ReactNode } from "react";
-import { ChevronLeft, ChevronRight } from "../icons.tsx";
+import { PillMenu } from "./PillMenu.tsx";
 import { type ExecParam, paramValueLabel } from "./model.ts";
 
 export function ExecParamBar({ params }: { params: ExecParam[] }) {
-  return <>{params.map((p) => <ParamStepper key={p.id} p={p} />)}</>;
+  return <>{params.map((p) => <ParamDropdown key={p.id} p={p} />)}</>;
 }
 
-/** One parameter: its value between a back and a forward arrow.
+/** One parameter: a dropdown whose trigger shows the current value and whose popover lists the options.
  *
- *  A parameter is a value on an ORDERED DOMAIN plus a cursor into it, which is why it is stepped rather
- *  than picked from a list — the arrows say which way is "more", and reading it costs no interaction. The
- *  arrows are DISABLED at the ends of the domain rather than wrapping or running on: the toolbar stepper
- *  this replaces did plain `year ± 1` and would walk into periods that have no data. Where the domain
- *  stops, the control stops, and the disabled arrow says so before it is pressed.
+ *  The options are the parameter's own domain, and the dropdown offers nothing else. A value the data does
+ *  not cover is never listed, so a reader cannot dial the measure to a period with no data (the list is
+ *  built by `periodParam`, which keeps the rule the stepper it replaces had).
  *
- *  The NAME is in the tooltip, not on the control. A parameter's value is what a reader needs at a
- *  glance; its name is what they need once, and a label beside every stepper makes the bar grow by a
- *  word per parameter. */
-function ParamStepper({ p }: { p: ExecParam }) {
-  const i = p.options.findIndex((o) => o.id === p.value);
-  const arrow = (d: -1 | 1, label: string, glyph: ReactNode) => {
-    const next = p.options[i + d];
-    return (
-      <button className="ar" aria-label={`${label} ${p.label.toLowerCase()}`} disabled={!next}
-        onClick={() => next && p.onChange(next.id)}>{glyph}</button>
-    );
-  };
+ *  The NAME is in the trigger's accessible name and tooltip, and the trigger's text is the value. Naming it
+ *  beside the value on the control would make the bar grow by a word per parameter. */
+function ParamDropdown({ p }: { p: ExecParam }) {
+  const value = paramValueLabel(p);
   return (
-    <div className="mw-param" role="group" aria-label={p.label} title={`${p.label}: ${paramValueLabel(p)}`}>
-      {arrow(-1, "Previous", <ChevronLeft size={14} />)}
-      <span className="pv">{p.options[i]?.label ?? p.value}</span>
-      {arrow(1, "Next", <ChevronRight size={14} />)}
+    <div className="mw-param-dd" role="group" aria-label={p.label}>
+      <PillMenu label={value} ariaLabel={`${p.label}: ${value}`} title={`${p.label}: ${value}`}
+        sections={[{
+          kind: "list", label: p.label, value: p.value, options: p.options, onChange: p.onChange,
+        }]} />
     </div>
   );
 }

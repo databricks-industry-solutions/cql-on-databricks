@@ -454,7 +454,9 @@ object SqlFrameLowering {
       case Property(_, Some(a), _) => scope.contains(a)
       case _                       => false
     }
-    def boxable(q: Query): Boolean = q.aggregate.isEmpty && q.sort.sizeIs <= 1
+    // A relation frame binds no `let` (LANG-QUERY-LET), so a query with one is descended and lowered on the Array path,
+    // which binds it per element.
+    def boxable(q: Query): Boolean = q.aggregate.isEmpty && q.sort.sizeIs <= 1 && q.lets.isEmpty
     def rw(e: Expr, scope: Set[String]): Expr = e match {
       case Exists(ExpressionRef(n, None)) if relDefs.contains(n) =>
         ExpressionRef(flagFrom(s"ref:$n", distinctSubjects(n)), None)
@@ -492,6 +494,10 @@ object SqlFrameLowering {
       // enclosing First/Last/where flows through the Array path (LANG-QUERY / DATA-LIST-ENCODING).
       case q: Query if isRelationQuery(q, relDefs) && !readsScope(q, scope) && boxable(q) =>
         boxedInlineQuery(q)
+      // LANG-QUERY-WITH: a query the Array path realizes (its source a single value, not a relation) tests its
+      // relationships in its `where`, so the related retrieves are boxed like any other there.
+      case q: Query if q.relationships.nonEmpty && !isRelationQuery(q, relDefs) =>
+        rw(SqlQueryLowering.relationshipsAsWhere(q), scope)
       case q: Query =>
         val inner = scope ++ q.sources.map(_.alias) ++ q.relationships.map(_.alias) ++ q.lets.map(_.identifier)
         q.copy(

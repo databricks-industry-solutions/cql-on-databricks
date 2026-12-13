@@ -97,8 +97,8 @@ ExpressionDef("Score", None,
       Literal("Integer", Some("3"))))
 ```
 
-The `OnlyKernelNodes` verifier runs after Normalize: no `FunctionRef`, `OperandRef` or `ParameterRef` may
-remain.
+The `OnlyKernelNodes` check runs on the loaded library, before any Normalize pass and in every build: no
+unmodeled ELM (`UnknownExpr`, `UnknownStatement`) may reach Normalize.
 
 ### Lower
 
@@ -218,7 +218,7 @@ that caused it.
 
 | After | Invariant | Check |
 |---|---|---|
-| Load | Every ELM node is lifted. An unmodeled node becomes an explicit unknown, never dropped (`CORE-NO-SILENT-MISLOWER`) | `WellFormedLibrary` |
+| Load | Every ELM node is lifted. An unmodeled node becomes an explicit unknown, never dropped, and fails the compile before Normalize in every build (`CORE-NO-SILENT-MISLOWER`) | `OnlyKernelNodes`, `WellFormedLibrary` |
 | Resolve | No reference cycles | `DefineGraph.assertAcyclic` |
-| Normalize | Only kernel nodes remain, and they type-check | `OnlyKernelNodes`, `WellTyped` |
+| Normalize | The kernel type-checks | `WellTyped` |
 | Lower | Every node emits SQL, or compilation fails with `UnsupportedNode` | the lowering is total by rejection |

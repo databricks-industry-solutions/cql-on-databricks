@@ -12,9 +12,9 @@ import com.databricks.cql.ir._
   * `(codeSystemUrl, code)` set it denotes — a self-contained kernel node lowering can test against a
   * CodeableConcept's `.coding` array with NO runtime terminology lookup or env plumbing.
   *
-  * Bare `CodeRef`s are left untouched: a code only reaches lowering as a `~`/`in` operand wrapped in
-  * `ToConcept` in these measures, while a `CodeRef` can also appear as a `Retrieve` code filter where it
-  * must stay a reference. Runs after function inlining so codes inside inlined fluent-function bodies
+  * A bare `CodeRef` used as a value (a `case` result, a returned code) resolves to its [[CodeValue]]. One under a
+  * `Retrieve` code filter or a value-set membership test stays a reference, as their lowering reads it. Runs after
+  * function inlining so codes inside inlined fluent-function bodies
   * (a helper library's status filters and prevalence interval) are resolved too. */
 object ConceptResolver {
 
@@ -25,6 +25,10 @@ object ConceptResolver {
       lib.codes.map(cd => cd.name -> (cd.codeSystem.flatMap(csUrl.get).getOrElse(""), cd.id)).toMap
     val conceptPairs: Map[String, Seq[(String, String)]] =
       lib.concepts.map(cn => cn.name -> cn.codeNames.flatMap(codePair.get)).toMap
+    // A `code` declaration used as a value is the System.Code it declares (CQL Author's Guide, Terminology, Codes).
+    val csVersion: Map[String, String] = lib.codeSystems.flatMap(cs => cs.version.map(cs.name -> _)).toMap
+    val codeValue: Map[String, CodeValue] = lib.codes.map(cd => cd.name -> CodeValue(
+      cd.codeSystem.flatMap(csUrl.get).getOrElse(""), cd.id, cd.display, cd.codeSystem.flatMap(csVersion.get))).toMap
 
     /** The literal concept a (possibly `ToConcept`-wrapped) code/concept reference denotes, if known. */
     def resolved(e: Expr): Option[ConceptValue] = e match {
@@ -46,8 +50,24 @@ object ConceptResolver {
     def rw(e: Expr): Expr = e match {
       case (_: ToConcept | _: ConceptRef) if resolved(e).isDefined => resolved(e).get
       case Equivalent(l, r)                                        => Equivalent(rwCodeOperand(l), rwCodeOperand(r))
+      // A retrieve's code filter and a value-set membership test read the code by reference, as their lowering does.
+      case r: Retrieve =>
+        r.withNewChildren(r.children.map { case c: Expr => rwKeepingCodeRefs(c); case c => c }).asInstanceOf[Expr]
+      case iv @ InValueSet(code, _, _) =>
+        iv.withNewChildren(iv.children.map {
+          case c: Expr if c eq code => rwKeepingCodeRefs(c)
+          case c: Expr              => rw(c)
+          case c                    => c
+        }).asInstanceOf[Expr]
+      case CodeRef(n, None) if codeValue.contains(n) => codeValue(n)
       case other =>
         other.withNewChildren(other.children.map { case c: Expr => rw(c); case c => c }).asInstanceOf[Expr]
+    }
+    def rwKeepingCodeRefs(e: Expr): Expr = e match {
+      case c: CodeRef                                              => c
+      case (_: ToConcept | _: ConceptRef) if resolved(e).isDefined => resolved(e).get
+      case other =>
+        other.withNewChildren(other.children.map { case c: Expr => rwKeepingCodeRefs(c); case c => c }).asInstanceOf[Expr]
     }
 
     lib.copy(statements = lib.statements.map {

@@ -1,4 +1,5 @@
 import type { ReferenceSet } from "./measures/specRetrieves.ts";
+import type { LibraryNarrative } from "./library-client.ts";
 
 // SVC-PROTOCOL — the CQL on Databricks app backend's /api wire types the SPA consumes.
 //
@@ -33,6 +34,9 @@ export interface TranslateResult {
    *  one compilation and reads resolved from another — the two-determinations failure this exists to
    *  end (`APP-SPEC-MODEL`). Present only with `includeElm`. */
   referenceSets?: ReferenceSet[];
+  /** SPEC-NARRATIVE-NOTATION — every library's tags, parsed on the server from the same ELM. Present
+   *  only with `includeElm`. */
+  narratives?: LibraryNarrative[];
 }
 
 /** RUN-CLIENT-REQUEST-REOPEN — ordinary request context, not a compiled plan or credential.

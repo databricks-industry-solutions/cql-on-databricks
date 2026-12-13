@@ -8,9 +8,9 @@
   "status": "active",
   "experimental": true,
   "publisher": "CQL on Databricks examples",
-  "description": "Adults 21 to 85 with a heart attack, unstable angina or a coronary revascularization in the six months either side of the start of the measurement period who, after that event, started a moderate- or high-intensity statin within 30 days, had statin supply for at least 80% of the days to the end of the period, and had an LDL cholesterol result at least four weeks after the event. An example measure, written for this repository; not a published measure.",
+  "description": "Adults 21 to 85 inclusive at the end of the period with a heart attack, unstable angina or a coronary revascularization in the six months either side of the start of the period. The measure asks whether they started a moderate or high intensity statin within 30 days of that event, had statin supply for at least 80% of the follow-up window, and had an LDL cholesterol result at least four weeks after it. An example measure, written for this repository. Not a published measure.",
   "rationale": "After a heart attack, unstable angina or a coronary procedure, taking a statin without long gaps lowers the risk of another cardiac event.",
-  "guidance": "The index event is the earliest qualifying inpatient discharge or procedure in the intake period, and the follow-up window runs from it to the end of the period and must be at least 180 days. Supply is counted once where orders overlap. Patients in hospice or palliative care, with frailty and advanced illness from age 66, with end-stage kidney disease, or pregnant are excluded. A statin intolerance, active liver disease, or a statin not ordered for a reason is an exception.",
+  "guidance": "The index event is the earliest qualifying inpatient stay or procedure that ends in the intake period. The follow-up window runs from its end date to the last day of the period, and must be at least 180 days. Supply is counted once where orders overlap. Patients in hospice or palliative care, with frailty and advanced illness and aged 66 or older at the end of the period, with end-stage kidney disease, or pregnant are excluded. A statin intolerance, active liver disease, or a statin not ordered for a reason is an exception.",
   "library": [
     "http://example.org/fhir/Library/StatinAfterCardiacEvent"
   ],

@@ -253,9 +253,8 @@ each tool call runs as the person asking (`SEC-OBO`):
    to, whatever its name, because that is the one users have signed in to.
 2. An MCP Service, `<agent_skills_schema>.cql_databricks`, over that connection. `agent_users_group` gets
    `EXECUTE` on it, never `USE CONNECTION`.
-3. The UC skills `population_question`, `experiment`, `explain_cql`, `cql_authoring` and `import_quality_measures`, in
-   the same schema. `agent_users_group` gets `READ VOLUME` on each. `clinical-explain` is not published: it is the Visualizer's
-   narration contract.
+3. The UC skills `population_question`, `experiment`, `explain_cql`, `cql_authoring`, `import_quality_measures` and
+   `clinical_explain`, in the same schema. `agent_users_group` gets `READ VOLUME` on each.
 
 The connection signs users in through an account OAuth app integration, `mcp_cql_databricks_<workspace id>_u2m`.
 The workspace offers no dynamic client registration, so the deploy creates the integration through the account

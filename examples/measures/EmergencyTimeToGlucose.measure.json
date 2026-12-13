@@ -8,9 +8,9 @@
   "status": "active",
   "experimental": true,
   "publisher": "CQL on Databricks examples",
-  "description": "For adults who arrive at the emergency department confused or unresponsive, the minutes from arrival to the first blood glucose result, as a median over their visits. An example measure, written for this repository; not a published measure.",
+  "description": "For adults who arrive at the emergency department with altered mental status, such as confusion or unresponsiveness, the minutes from arrival to the first blood glucose collected, as a median over their visits. An example measure, written for this repository; not a published measure.",
   "rationale": "Low blood sugar is a common, quickly reversible cause of confusion or unresponsiveness. Measuring it early lets treatment start without delay.",
-  "guidance": "Each visit contributes one observation, the minutes from arrival to the first glucose collection. Visits with a glucose measured in the hour before arrival, with no glucose before departure, or where the patient left against advice or died within 30 minutes of arrival, are excluded. Lower is better.",
+  "guidance": "Each visit contributes one observation, the minutes from arrival to the first glucose collection. Visits with a glucose measured in the hour before arrival, with no glucose before departure, or where the patient left against advice or the visit ended in death less than 30 minutes after arrival, are excluded. Lower is better.",
   "library": [
     "http://example.org/fhir/Library/EmergencyTimeToGlucose"
   ],

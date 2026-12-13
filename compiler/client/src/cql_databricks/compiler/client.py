@@ -281,13 +281,10 @@ class CqlClientBuilder:
         return self._set(config.CONF_LIBRARY_LAYOUT, ",".join(layouts))
 
     def object_prefix(self, prefix: str) -> "CqlClientBuilder":
-        """Namespace every emitted session object as ``<prefix>__<name>`` (`EMIT-SQL-OBJECT-PREFIX`).
-        DEFAULT OFF — bare define names are emitted, the long-standing form.
-
-        Turn it on when ONE Spark session lowers MORE THAN ONE library: emitted objects are bare sanitized
-        define names, so two libraries both produce a view named `Numerator`, `CREATE OR REPLACE TEMP VIEW`
-        rebinds silently, and because DataFrames are lazy the first handle then returns the second
-        library's rows. Pass ``"auto"`` to derive a stable prefix from each library's own identity."""
+        """Namespace every emitted session object as ``<prefix>__<name>`` (`EMIT-SQL-OBJECT-PREFIX`), the same
+        prefix on every run. Unset, each ``exec`` runs under a prefix of its own, so a later run in the session never
+        replaces the views an earlier frame reads. Pass ``"auto"`` to derive a stable prefix from each library's own
+        identity."""
         return self._set(config.CONF_OBJECT_PREFIX, prefix)
 
     def udf_schema(self, schema: str) -> "CqlClientBuilder":

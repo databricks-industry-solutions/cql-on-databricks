@@ -1,0 +1,20 @@
+[
+  {"name": "paragraphs", "text": "One line\nwraps here.\n\nSecond paragraph.",
+   "blocks": [{"kind": "p", "text": "One line wraps here."}, {"kind": "p", "text": "Second paragraph."}]},
+  {"name": "bullets", "text": "Lead.\n- one\n- two",
+   "blocks": [{"kind": "p", "text": "Lead."}, {"kind": "ul", "items": ["one", "two"]}]},
+  {"name": "loose list", "text": "- one\n\n- two",
+   "blocks": [{"kind": "ul", "items": ["one", "two"]}]},
+  {"name": "numbered", "text": "1. first\n2) second",
+   "blocks": [{"kind": "ol", "items": ["first", "second"]}]},
+  {"name": "continuation ends a list", "text": "- one\ncontinued",
+   "blocks": [{"kind": "ul", "items": ["one"]}, {"kind": "p", "text": "continued"}]},
+  {"name": "table", "text": "| Code | Display |\n|---|---|\n| 1 | One |",
+   "blocks": [{"kind": "table", "head": ["Code", "Display"], "rows": [["1", "One"]]}]},
+  {"name": "pipe without rule is prose", "text": "a | b",
+   "blocks": [{"kind": "p", "text": "a | b"}]},
+  {"name": "fence", "text": "```cql\n- not a bullet\n```\nAfter.",
+   "blocks": [{"kind": "code", "text": "- not a bullet", "lang": "cql"}, {"kind": "p", "text": "After."}]},
+  {"name": "heading stays text", "text": "# Not a heading",
+   "blocks": [{"kind": "p", "text": "# Not a heading"}]}
+]

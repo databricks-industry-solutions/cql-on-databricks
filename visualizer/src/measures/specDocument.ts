@@ -55,7 +55,7 @@
 
 import { elmReferenceData } from "../authoring/elmDefines.ts";
 import { closureOf, type LogicGraph } from "../authoring/logicGraph.ts";
-import { overlayKey, type NarratedText, type SpecBlock, type SpecSegment,
+import { overlayKey, type LibraryNarrative, type NarratedText, type SpecBlock, type SpecSegment,
   type SpecificationOverlay } from "../library-client.ts";
 import { POPULATIONS } from "./model.ts";
 import type { SpecEntry, SpecModel } from "./specModel.ts";
@@ -315,12 +315,13 @@ const fnId = (name: string) => `fn:${name}`;
  *  wrong words, never a wrong document. */
 export function buildSpecDocument(
   model: SpecModel, elmByLibrary: Map<string, unknown>, overlay?: SpecificationOverlay | null,
+  narratives: readonly LibraryNarrative[] = [],
 ): SpecDocument {
   const entries = entryIndex(model);
   const kinds = kindIndex(model);
   const negated = negatedReferences(elmByLibrary, kinds);
   const contexts = contextIndex(elmByLibrary);
-  const narration = narrationIndex(elmByLibrary, entries, overlay ?? null);
+  const narration = narrationIndex(narratives, entries, overlay ?? null);
 
   // Every population present in the model, in eCQM order.
   const populations = POPULATIONS
@@ -752,56 +753,44 @@ function kindIndex(model: SpecModel): Map<string, "define" | "function"> {
   return out;
 }
 
-/** SPEC-NARRATIVE-TAGS — each define's prose, from its CQL tags first and the overlay second.
+/** SPEC-NARRATIVE-TAGS / SPEC-NARRATIVE-NOTATION — each define's prose, from its CQL tags first and the
+ *  overlay second.
  *
- *  THE PRIORITY PATH IS THE CQL. Tags in the comment above a define (`@description`, `@rationale`,
- *  `@guidance`, …) are emitted into `annotation[].t[]` when `EnableAnnotations` is on, and they travel
- *  with the artifact to anyone else's CQL tooling. That makes them authoritative in a way a file we
- *  own can never be, so they win FIELD BY FIELD: a define with `@description` and no `@guidance` shows
- *  its authored description beside a narrated guidance line, each labelled for what it is.
+ *  THE TAGS ARRIVE PARSED. The server reads `annotation[].t[]` from the ELM, parses the notation once and
+ *  sends each library's narrative with the ELM (`narratives` on `/api/translate`). This only joins it, so
+ *  the page and the narrative check read one parse.
  *
- *  Tags the translator does not recognise are still emitted — the CQL spec allows any identifier — so
- *  unknown tag names are ignored rather than guessed at. `annotation` also carries the `a:s` source
- *  narrative, which is not prose about the define and is skipped. */
+ *  EACH NAME READS ITS OWN LIBRARY'S TAGS. A define's prose is looked up in the library that declares the
+ *  entry the document renders, so a same-named define in another library cannot lend it prose.
+ *
+ *  THE CQL WINS FIELD BY FIELD over the overlay: a tag travels with the artifact to anyone else's CQL
+ *  tooling, which a file we own never does. */
 function narrationIndex(
-  elmByLibrary: Map<string, unknown>, entries: Map<string, SpecEntry>,
+  narratives: readonly LibraryNarrative[], entries: Map<string, SpecEntry>,
   overlay: SpecificationOverlay | null,
 ): Map<string, SpecNarration> {
-  const authored = new Map<string, SpecNarration>();
-  for (const elm of elmByLibrary.values()) {
-    const lib = (elm as Record<string, unknown> | null)?.["library"] as Record<string, unknown> | undefined;
-    for (const stmt of ((lib?.["statements"] as Record<string, unknown[]> | undefined)?.["def"] ?? [])) {
-      const s = stmt as Record<string, unknown>;
-      const name = s["name"];
-      if (typeof name !== "string" || authored.has(name)) continue;
-      const narration = narrationFromTags(tagsOf(s["annotation"]));
-      if (narration) authored.set(name, narration);
-    }
-  }
-  if (!overlay) return authored;
-
-  // Join the overlay by the LIBRARY-QUALIFIED key. The declaring library comes from the entry index,
-  // so `Exclusions."Has Excluded Care"` reads Exclusions' narration and not the root library's.
-  const out = new Map<string, SpecNarration>(authored);
+  const byLibrary = new Map(narratives.map((n) => [n.library, n]));
+  const out = new Map<string, SpecNarration>();
   for (const [name, entry] of entries) {
-    const narrated = overlay.elements[overlayKey(entry.library, name)];
-    if (!narrated) continue;
-    const own = authored.get(name);
-    out.set(name, {
-      title: own?.title ?? prose(narrated.title),
-      text: own?.text ?? prose(narrated.description),
-      // No overlay counterpart, by design: `@comment` is free-form elaboration and the XSD carries the
-      // triple. There is nothing to fall back TO, so the tag's own value passes straight through.
-      comment: own?.comment ?? null,
-      rationale: own?.rationale ?? prose(narrated.rationale),
-      guidance: own?.guidance ?? prose(narrated.guidance),
-    });
+    const tags = byLibrary.get(entry.library)?.elements[name];
+    const narrated = overlay?.elements[overlayKey(entry.library, name)];
+    const pick = (tag: "title" | "description" | "comment" | "rationale" | "guidance",
+                  fallback?: NarratedText): SpecProse | null =>
+      prose(tags?.[tag]) ?? prose(fallback);
+    const narration: SpecNarration = {
+      title: pick("title", narrated?.title),
+      text: pick("description", narrated?.description),
+      // No overlay counterpart, by design: the XSD carries the triple, so `@comment` comes from tags alone.
+      comment: pick("comment"),
+      rationale: pick("rationale", narrated?.rationale),
+      guidance: pick("guidance", narrated?.guidance),
+    };
+    if (isNarrated(narration)) out.set(name, narration);
   }
   return out;
 }
 
-/** One overlay field as prose, or null. `provenance` is the server's — never assumed here, because
- *  an overlay may legitimately carry `authored` text (a measure we own, tags already accepted). */
+/** One wire field as prose, or null. `provenance` is the server's, never assumed here. */
 function prose(field: NarratedText | undefined): SpecProse | null {
   // Prose may be device blocks with no lead sentence — a bare Include/Exclude list is a
   // legitimate answer to "what is this".
@@ -817,44 +806,38 @@ function prose(field: NarratedText | undefined): SpecProse | null {
   };
 }
 
-/** The `{name, value}` tag pairs on an ELM element, flattened across its annotations. */
-function tagsOf(annotation: unknown): Map<string, string> {
-  const out = new Map<string, string>();
-  const entries = Array.isArray(annotation) ? annotation : annotation == null ? [] : [annotation];
-  for (const entry of entries) {
-    if (typeof entry !== "object" || entry === null) continue;
-    const t = (entry as Record<string, unknown>)["t"];
-    if (!Array.isArray(t)) continue;
-    for (const tag of t) {
-      if (typeof tag !== "object" || tag === null) continue;
-      const { name, value } = tag as Record<string, unknown>;
-      if (typeof name === "string" && typeof value === "string" && !out.has(name)) {
-        out.set(name, value.trim());
-      }
-    }
-  }
-  return out;
-}
-
-/** The element-level tags (visualizer/docs/narrative-tags.md), each `authored` because a tag in the CQL
- *  is the author's own assertion.
+/** SPEC-NARRATIVE-TAGS / SPEC-MEASURE-METADATA — the Overview with the root library's tags applied.
  *
- *  `@comment` JOINS THE FOUR. It is not a fifth question — it is the author finishing the answer to
- *  the first one — but it is prose they published with the artifact, and this document carries it.
- *  Shared helper libraries show why: an interval helper documented with a one-line `@description`
- *  and a paragraph of `@comment` saying which timing choice types it covers. The page prints both; the
- *  paragraph. The tag vocabulary is open (`visualizer/docs/narrative-tags.md`), so this list is what we
- *  RENDER, never what an author may write; the unlisted ones are still carried on the wire, unread. */
-function narrationFromTags(tags: Map<string, string>): SpecNarration | null {
-  const authored = (tag: string): SpecProse | null => {
-    const text = tags.get(tag);
-    return text ? { text, provenance: "authored", sourceTag: tag } : null;
+ *  A root tag wins over the measure's FHIR `Measure` field it fills, field by field, and the losing text is
+ *  dropped rather than shown beside it (visualizer/docs/narrative-tags.md, "Precedence"). With no
+ *  resource at all, the tags alone make the overlay, so a library with tags and no `Measure` still has an
+ *  Overview. Null only when neither source says anything. */
+export function withRootTags(
+  overlay: SpecificationOverlay | null, root: LibraryNarrative | null | undefined,
+): SpecificationOverlay | null {
+  const tags = root?.overview;
+  if (!tags || Object.keys(tags).length === 0) return overlay;
+  const base: SpecificationOverlay = overlay ?? {
+    library: root!.library, version: root!.version, overview: {}, elements: {}, libraryOverviews: {},
   };
-  const narration: SpecNarration = {
-    title: authored("title"), text: authored("description"), comment: authored("comment"),
-    rationale: authored("rationale"), guidance: authored("guidance"),
+  const o = base.overview;
+  return {
+    ...base,
+    overview: {
+      description: tags.description ?? o.description,
+      intent: {
+        statement: tags.intent ?? o.intent?.statement,
+        clinicalRationale: tags.clinicalRationale ?? o.intent?.clinicalRationale,
+        recommendation: tags.clinicalRecommendation ?? o.intent?.recommendation,
+      },
+      scope: {
+        inScope: tags.scope ?? o.scope?.inScope,
+        nonGoals: tags.nonGoals?.length ? tags.nonGoals : o.scope?.nonGoals,
+      },
+      guidance: tags.guidance ?? o.guidance,
+      howToRead: tags.howToRead ?? o.howToRead,
+    },
   };
-  return isNarrated(narration) ? narration : null;
 }
 
 /** Each define's ELM context — the metric's unit comes from here, so an episode measure never reports

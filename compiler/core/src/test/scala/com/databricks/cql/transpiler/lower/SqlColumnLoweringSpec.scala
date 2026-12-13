@@ -51,7 +51,7 @@ class SqlColumnLoweringSpec extends AnyFunSuite {
   test("list membership uses EQUALITY, not equivalence (LANG-EQUIV)") {
     val in = In(lit("String", "condition"), ListExpr(Seq(lit("String", "Condition"))))
     val out = sql(in, { case _: ListExpr => ListType(StringType); case _ => StringType })
-    assert(out == "array_contains(array('Condition'), 'condition')")
+    assert(out == "coalesce(exists(CAST(array('Condition') AS array<string>), __in -> (__in <=> CAST('condition' AS string))), false)")
     assert(!out.contains("regexp_replace") && !out.contains("lower("))
   }
 
@@ -80,14 +80,23 @@ class SqlColumnLoweringSpec extends AnyFunSuite {
     assert(out.contains("CASE WHEN"))
   }
 
+  // LANG-INTERVAL-UNCERTAINTY: an age lowers as an end of its uncertainty interval, the one value when both operands
+  // are precise enough for a year.
   test("CalculateAgeAt(Year) renders the completed-age SQL over canonical strings — no UDF") {
     val birth = Property(None, Some("P"), "birthDate")
     val asOf  = DateExpr(Seq(lit("Integer", "2027"), lit("Integer", "1"), lit("Integer", "1")))
-    val out = sql(CalculateAgeAt(birth, asOf, Some("Year")),
+    val out = sql(UncertainEnd(CalculateAgeAt(birth, asOf, Some("Year")), high = None),
       { case _: Property => DateType(None); case _: DateExpr => DateTimeType(None); case _ => AnyType })
     assert(out.contains("year(") && out.contains("month(") && out.contains("dayofmonth("))
-    assert(out.contains("make_interval") == false) // age is field arithmetic, not interval math
     assert(out.startsWith("CASE WHEN (") && out.contains("IS NULL"))
+    assert(!out.contains("least("), "a count in years is always one value: every operand is at least year-precise")
+  }
+
+  test("a bare CalculateAgeAt fails loudly: Normalize makes every age an uncertainty interval end (LANG-INTERVAL-UNCERTAINTY)") {
+    val birth = Property(None, Some("P"), "birthDate")
+    val asOf  = DateExpr(Seq(lit("Integer", "2027"), lit("Integer", "1"), lit("Integer", "1")))
+    intercept[com.databricks.cql.error.UnsupportedNode](sql(CalculateAgeAt(birth, asOf, Some("Year")),
+      { case _: Property => DateType(None); case _: DateExpr => DateTimeType(None); case _ => AnyType }))
   }
 
   test("Date + 1 year lowers to a make_interval step preserving precision (the temporal tower)") {

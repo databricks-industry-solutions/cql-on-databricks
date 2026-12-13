@@ -90,5 +90,6 @@ safe to run concurrently.
 `Config.scala` lists the rest (`lower.*`, `debug.dump_dir`).
 
 The conformance tests write per-fixture artifacts (`cql`, `elm.json`, `ir.txt`, `lowered.txt`,
-`explain.txt`) to `compiler/conformance/build/dump/<fixture>/` (`DEBUG-PLAN-DUMP`).
+`explain.txt`) to `compiler/conformance/build/dump/<fixture>/` (`DEBUG-PLAN-DUMP`). The SQL differential also writes
+`reference.json` and `results.json`: the reference's value and the compiler's value of each define, per subject.
 `-Dcqldatabricks.dumpDir=<dir>` moves them.

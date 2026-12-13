@@ -47,8 +47,8 @@ object TypeEncoding {
   }
 
   /** The result type of an expression under a typing context. Total over the kernel:
-    * throws [[TypeError]] only for an unmodeled node (which the OnlyKernelNodes verifier
-    * should already have rejected). */
+    * throws [[TypeError]] only for an unmodeled node (which the OnlyKernelNodes check after Load
+    * has already rejected). */
   def typeOf(expr: Expr, ctx: TypeCtx): CqlType = infer(expr, ctx, Set.empty)
 
   /** The physical encoding implied by a type (DATA-LIST-ENCODING): **`Relation` is the default for
@@ -106,14 +106,14 @@ object TypeEncoding {
       case _: OperandRef          => AnyType            // bound only inside an un-inlined function body
       case _: ValueSetRef         => NamedType("ValueSet")
       case _: CodeSystemRef       => NamedType("CodeSystem")
-      case _: CodeRef             => NamedType("Code")
+      case _: CodeRef | _: CodeValue => NamedType("Code")
       case _: ConceptRef          => NamedType("Concept")
 
       // -- Boolean-valued operators --
       case _: And | _: Or | _: Xor | _: Implies | _: Not                  => BooleanType
       case _: Equal | _: NotEqual | _: Equivalent                         => BooleanType
       case _: Less | _: Greater | _: LessOrEqual | _: GreaterOrEqual      => BooleanType
-      case _: IsNull | _: Exists | _: In | _: InValueSet | _: Is          => BooleanType
+      case _: IsNull | _: Exists | _: In | _: InAtPrecision | _: InValueSet | _: Is => BooleanType
       case _: IsTrue | _: IsFalse                                         => BooleanType
       // Interval (Allen-relation) operators are boolean-valued (LANG-INTERVAL).
       case _: Before | _: After | _: Overlaps                             => BooleanType
@@ -206,6 +206,9 @@ object TypeEncoding {
       case Message(o)             => go(o)
       case _: CalculateAgeAt      => IntegerType
       case _: DurationBetween     => IntegerType // whole periods of the unit (LANG-INTERVAL)
+      case _: DifferenceBetween   => IntegerType // unit boundaries crossed (LANG-INTERVAL)
+      case _: DateTimeComponentFrom => IntegerType // one component (LANG-DATETIME-COMPONENT)
+      case _: UncertainEnd        => IntegerType // an end of an uncertainty interval (LANG-INTERVAL-UNCERTAINTY)
       // Code->Concept promotion and its resolved literal (LANG-TERMINOLOGY).
       case _: ToConcept | _: ConceptValue => NamedType("Concept")
 
@@ -302,6 +305,11 @@ object TypeEncoding {
       // for the value[x] `Interval<Quantity>` branch of `toInterval`); typed so the enclosing interval
       // is `Interval<Quantity>` (LANG-QUANTITY).
       case FunctionRef("ToQuantity", Some("FHIRHelpers"), _, _) => QuantityType(None)
+      // A FHIR Coding converts to a System.Code (LANG-TERMINOLOGY), so a membership test knows to read it as a
+      // Concept of its one coding.
+      case FunctionRef("ToCode", Some("FHIRHelpers"), _, _)     => NamedType("Code")
+      // A FHIR CodeableConcept converts to a System.Concept, so its `codes` read as System.Code values.
+      case FunctionRef("ToConcept", Some("FHIRHelpers"), _, _)  => NamedType("Concept")
       // -- Other user functions are inlined in Normalize; cross-library (FHIRHelpers) calls reaching
       //    here are conservatively `AnyType` until structural converters are typed. --
       case _: FunctionRef         => AnyType
@@ -309,7 +317,7 @@ object TypeEncoding {
       case u: UnknownExpr =>
         throw TypeError(
           s"cannot type unmodeled node '${u.elmType}' " +
-            "(should have been rejected by the OnlyKernelNodes verifier)")
+            "(the OnlyKernelNodes check after Load rejects it)")
     }
   }
 

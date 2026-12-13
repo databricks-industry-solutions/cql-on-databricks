@@ -70,6 +70,8 @@ final class Pipeline(config: Config) {
     * [[com.databricks.cql.passes.LibraryLinker]] flattens a multi-library measure into one
     * self-contained library (CONF-GATE-MEASURE). Same verifier checkpoints as the ELM-string entry. */
   def normalize(loaded: Library): Library = {
+    // CORE-NO-SILENT-MISLOWER: reject unmodeled ELM before any pass reads the tree, in every build.
+    Verifier.OnlyKernelNodes.verify(loaded)
     if (config.verifiersEnabled) Verifier.runAll(loaded, Seq(Verifier.WellFormedLibrary))
 
     val resolved = resolve(loaded)
@@ -77,9 +79,9 @@ final class Pipeline(config: Config) {
 
     // Type/Encoding is a recomputable attribute (TypeEncoding.typeOf), so its checkpoint runs
     // here on the kernel Lower consumes; it moves ahead of Normalize with type-directed
-    // desugaring (Phase 4). OnlyKernelNodes runs first so unmodeled nodes trip that gate.
+    // desugaring (Phase 4).
     if (config.verifiersEnabled)
-      Verifier.runAll(normalized, Seq(Verifier.OnlyKernelNodes, Verifier.WellTyped))
+      Verifier.runAll(normalized, Seq(Verifier.WellTyped))
     normalized
   }
 
@@ -101,7 +103,16 @@ final class Pipeline(config: Config) {
     val bound = ParameterResolver.normalize(inlined)
     // Resolve code/concept promotions to literal ConceptValues (LANG-TERMINOLOGY) after inlining, so
     // codes inside inlined fluent-function bodies (a status check, an onset interval) are resolved too.
-    val concepts = ConceptResolver.normalize(bound)
+    val concepts0 = ConceptResolver.normalize(bound)
+    // Decide each `In` that names a precision by its container's type (LANG-INTERVAL-PRECISION), after inlining so a
+    // function's interval result is in place.
+    val precisionIn = PrecisionInResolver.normalize(concepts0)
+    // Read each model extension's value from its typed `value[x]` slot (DATA-MODEL-SCHEMA, BUILD-MODEL-EXTENSIONS),
+    // after inlining so an extension read inside a fluent function sees its caller's aliases.
+    val extensions = ExtensionValueResolver.normalize(precisionIn)
+    // Keep a duration, difference or age over imprecise values as a range until a comparison reads it
+    // (LANG-INTERVAL-UNCERTAINTY), after inlining so a fluent age helper's comparison sees the range.
+    val concepts = UncertaintyResolver.normalize(extensions)
     // Eliminate CORRELATED scalar-source let-queries (LANG-QUERY): `(e) a return body` over a singular
     // source that references an enclosing alias is `body[a := e]`. Runs after inlining so a fluent
     // function's let-query (an onset-interval helper's `(end of …abatementSpan()) abatementDate return …`)

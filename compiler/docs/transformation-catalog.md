@@ -7,74 +7,111 @@ through every stage, see [pipeline-walkthrough.md](pipeline-walkthrough.md).
 
 1. Library linking (`CONF-MEASURE-LINK`): flatten the dependency closure into one library, qualify
    cross-library references, drop unreachable definitions (`LibraryLinker`).
-2. Function inlining (`LANG-FUNCTION`): replace each function call with its body, arguments bound
-   (`FunctionInliner`).
+2. Function inlining (`LANG-FUNCTION`): replace each function call with its body, arguments bound. An
+   overloaded name resolves to the overload whose operand types are the ELM call's signature
+   (`FunctionInliner.resolve`).
 3. Let-query inlining (`LANG-QUERY-LET`): collapse a correlated query over a single source into its body
    (`LetQueryInliner`).
 4. Parameter binding (`LANG-PARAMETER`): substitute the default or the caller's override, at the
    parameter's declared precision (`ParameterResolver`).
-5. Code and concept resolution (`LANG-TERMINOLOGY`): resolve codes and concepts to literals
+5. Code and concept resolution (`LANG-TERMINOLOGY`): resolve codes and concepts to literals. A code used as a
+   value becomes its System.Code (`CodeValue`); one in a retrieve filter or a membership test stays a reference
    (`ConceptResolver`).
-6. Type and encoding attribution (`ARCH-TYPE-ATTR`): each node's type, nullability and list encoding,
+6. Precision `In` (`LANG-INTERVAL-PRECISION`): a point `in` (or `during`) a container at a named precision is the
+   point's unit interval included in it at that precision, when the container is an interval. The ELM's type says
+   so where it has one; otherwise the typed IR does. Over any other container it fails loudly
+   (`PrecisionInResolver`).
+7. Model extension values (`BUILD-MODEL-EXTENSIONS`, `DATA-MODEL-SCHEMA`): a model element backed by an extension
+   (`Patient.race`, its `ombCategory`) reads the `value[x]` slots the model's value type names, generated from the
+   model info ([data-model.md](data-model.md) section 3.1, `ExtensionValueResolver`).
+8. Uncertain durations, differences and ages (`LANG-INTERVAL-UNCERTAINTY`, `DEC-UNCERTAIN-INTEGER`): each becomes its
+   low and high end (`UncertainEnd`), one value when its operands are as precise as the unit. A comparison or `in`
+   decides the pair three-valued, `+` and `-` move both ends, and any other use reads its one value, null when an
+   operand is coarser than the unit. A count in years is always one value
+   (`UncertaintyResolver`, [language-semantics.md](language-semantics.md) section 3.1.1).
+9. Type and encoding attribution (`ARCH-TYPE-ATTR`): each node's type, nullability and list encoding,
    computed on demand (`TypeEncoding`).
 
 ## Optimize — retrieve pushdown
 
-7. Terminology pushdown (`ARCH-PUSHDOWN`): move value-set predicates from consumers onto the retrieve
+10. Terminology pushdown (`ARCH-PUSHDOWN`): move value-set predicates from consumers onto the retrieve
    (`TerminologyPushdown`).
-8. Date-range pushdown (`ARCH-PUSHDOWN`): fold date predicates into a literal range on the retrieve
+11. Date-range pushdown (`ARCH-PUSHDOWN`): fold date predicates into a literal range on the retrieve
    (`DateRangePushdown`).
-9. Period-range pushdown (`ARCH-PUSHDOWN`): a coarse Period pre-filter as string comparisons, a
+12. Period-range pushdown (`ARCH-PUSHDOWN`): a coarse Period pre-filter as string comparisons, a
    non-lossy superset (`PeriodRangePushdown`).
 
 ## Lower — IR to Spark SQL
 
-10. Schema from the model (`ARCH-NO-RUNTIME-SCHEMA`): every schema comes from types and the FHIR model,
+13. Schema from the model (`ARCH-NO-RUNTIME-SCHEMA`): every schema comes from types and the FHIR model,
     never from Spark.
-11. Relation or array (`DATA-LIST-ENCODING`, `ARCH-GRAIN`): keep lists as rows with `__ordinal`. Box to
+14. Relation or array (`DATA-LIST-ENCODING`, `ARCH-GRAIN`): keep lists as rows with `__ordinal`. Box to
     an array only at forced boundaries.
-12. Boxing boundaries (`ARCH-CONDITIONAL`): convert between relation and array where the type forces it.
-13. Empty, not null, by default (`LANG-LIST-NULL`): a list with no rows is empty. The `__is_null` sidecar
+15. Boxing boundaries (`ARCH-CONDITIONAL`): convert between relation and array where the type forces it.
+16. Empty, not null, by default (`LANG-LIST-NULL`): a list with no rows is empty. The `__is_null` sidecar
     marks a null list where it can be observed.
-14. Multi-source order (`LANG-QUERY-MULTISOURCE`): carry `__ordinal` through joins and unions.
-15. 3VL (`LANG-3VL`): boolean operations follow CQL's three-valued logic. `WHERE null` drops the row.
-16. Conditionals (`ARCH-CONDITIONAL`): `if` and `case` lower to `UNION ALL` of branches filtered by
+17. Multi-source order (`LANG-QUERY-MULTISOURCE`): carry `__ordinal` through joins and unions.
+18. 3VL (`LANG-3VL`): boolean operations follow CQL's three-valued logic. `WHERE null` drops the row.
+19. Conditionals (`ARCH-CONDITIONAL`): `if` and `case` lower to `UNION ALL` of branches filtered by
     `cqlTrue(condition)` and `not cqlTrue(condition)`.
-17. Singleton query source (`LANG-QUERY`): a query over a one-row source (the context resource)
-    projects columns, with no scan or join.
-18. Choice type (`LANG-CHOICE`): typed slots, as in FHIR `value[x]`.
-19. `value[x]` projection (`LANG-CHOICE-MODEL`): only for genuine FHIR choice elements.
-20. Typed-slot dispatch (`LANG-CHOICE-RESOURCE`): bare `value[x]` and `extension(url).value` read the
-    slot for the declared type. A heterogeneous choice can range over whole resources.
-21. Lineage (`DATA-EXPORT`): a resource's identity is its type and its own `id`; a mixed list's handle carries
+20. Singleton query source (`LANG-QUERY`): a query over a one-row source (the context resource)
+    projects columns, with no scan or join. A query over one value that is null returns null.
+21. Choice type (`LANG-CHOICE`): typed slots, as in FHIR `value[x]`. A FHIR choice element used whole (passed
+    to a choice parameter, then returned) is the choice of its populated slot, each converted to its System type.
+22. `value[x]` projection (`LANG-CHOICE-MODEL`): only for genuine FHIR choice elements.
+23. Typed-slot dispatch (`LANG-CHOICE-RESOURCE`): a bare `value[x]` reads the slot for the declared type. A
+    heterogeneous choice can range over whole resources.
+24. Lineage (`DATA-EXPORT`): a resource's identity is its type and its own `id`; a mixed list's handle carries
     `__resource_type` and `__resource_id`.
-22. Code cardinality: read from the model whether a code element is single or a
+25. Code cardinality: read from the model whether a code element is single or a
     list, and lower membership to match.
-23. Static type tests (`LANG-CHOICE-MODEL`): resolve `as` and `is` on `value[x]` against the model and
+26. Static type tests (`LANG-CHOICE-MODEL`): resolve `as` and `is` on `value[x]` against the model and
     fold the resulting literal tests, so no dead branch reaches the SQL.
-24. Conditional as union over relations (`ARCH-COND-UNION`): a list-valued conditional with
+27. Conditional as union over relations (`ARCH-COND-UNION`): a list-valued conditional with
     relation-valued branches lowers to `UNION ALL` of filtered branches, with no boxing.
-25. Value-set membership (`LANG-TERMINOLOGY`, `DATA-ENVIRONMENT-LAYOUT`): `in ValueSet(…)` is a semi-join
-    against the value-set table.
-26. `with` and `without` (`LANG-QUERY-WITH`): a semi-join or anti-join filtered by `cqlTrue(such that)`.
-27. `return distinct` (`LANG-QUERY-RETURN`): dedupe with equality semantics.
-28. `aggregate` (`LANG-QUERY-AGGREGATE`): fold the starting, step and result expressions in `__ordinal`
+28. Value-set membership (`LANG-TERMINOLOGY`, `DATA-ENVIRONMENT-LAYOUT`): `in ValueSet(…)` is a semi-join
+    against the value-set table. A list in a value set (ELM `AnyInValueSet`) is true when any element is. A list
+    property returned as itself (`Encounter.type in "VS"`) is one membership test over the property. Any other list
+    (a define, a query with a `where`, a query that returns another value) loads as `exists (codes X where X in
+    "VS")`, so its `where` and `return` apply (`ElmCodec`).
+29. System.Code (`LANG-TERMINOLOGY`): one struct, `{system, version, code, display, userSelected}`, for a declared
+    code, a `Code { … }` instance, `ToCode` of a FHIR Coding and each of a Concept's `codes`. `ToCode` leaves
+    `userSelected` null, as FHIRHelpers does. `~` and `in ValueSet` read it as a Concept of its one coding
+    (`asConcept`). `=` compares the code, system, version and display: null on both sides is equal, null on one
+    side makes the answer null (`codeEq`).
+30. `with` and `without` (`LANG-QUERY-WITH`): a semi-join or anti-join filtered by `cqlTrue(such that)`. On the
+    Array path (a query over one value, or a list held in a row) each is `exists` or `not exists` of the related
+    query filtered by `such that`.
+31. `let` (`LANG-QUERY-LET`): on the Array path a carrier field per element. On the relation path each let is
+    inlined into the clauses that read it.
+32. `return distinct` (`LANG-QUERY-RETURN`): dedupe with equality semantics.
+33. `aggregate` (`LANG-QUERY-AGGREGATE`): fold the starting, step and result expressions in `__ordinal`
     order.
-29. Named precision (`LANG-INTERVAL-PRECISION`): truncate both operands to the named precision before
-    comparing.
-30. Discrete interval bounds (`LANG-INTERVAL`): turn open bounds on discrete types into closed ones, so
+34. Mixed-precision comparison (`LANG-INTERVAL`): two dates or times compare at the precision both have. Equal
+    there, and different in precision, is null (CQL Reference, Date and Time Operators).
+35. Named precision (`LANG-INTERVAL-PRECISION`): a relation or point comparison that names a precision (`during
+    day of`, `before day of`, `on or after day of`, `starts day of`) truncates both operands to it, then compares
+    as above. `overlaps before` and `overlaps after` are an edge test and `overlaps`, both at the precision.
+36. Discrete interval bounds (`LANG-INTERVAL`): turn open bounds on discrete types into closed ones, so
     every relation compares closed intervals (`sema/CqlInterval.scala`).
-31. Quantities (`LANG-QUANTITY`): a `(value, unit)` struct. Arithmetic and comparison convert units.
-32. Scan sharing (`ARCH-SCAN-SHARE`): each retrieve and the context frame are built once and read by
+37. Quantities (`LANG-QUANTITY`): a `(value, unit)` struct. Arithmetic and comparison convert units.
+38. Scan sharing (`ARCH-SCAN-SHARE`): each retrieve and the context frame are built once and read by
     name.
-33. Hoisting (`ARCH-HOIST`): reused sub-expressions become named columns or CTEs, which keeps the SQL
+39. Hoisting (`ARCH-HOIST`): reused sub-expressions become named columns or CTEs, which keeps the SQL
     small (`SqlHoist`).
-34. Context frame projection (`ARCH-GRAIN`): a define that reads the context resource projects only the
+40. Context frame projection (`ARCH-GRAIN`): a define that reads the context resource projects only the
     fields it needs.
+41. List membership (`LANG-LIST`): `in` and `contains` on a list are `exists` over it, with `<=>` for a primitive
+    element and `codeEq` for a Code. A null element is in a list that holds a null, a null list holds nothing, and
+    an element whose equality is null is not a match (CQL Reference, List Operators, In).
+42. Date and time components (`LANG-DATETIME-COMPONENT`): `year from` and the others read the digits at the
+    component's place in the ISO text, and null when the text is shorter than the component's precision.
+43. A FHIR date's or dateTime's `.value` (`LANG-DATETIME-OFFSET`): read as FHIRHelpers.ToDate or ToDateTime reads
+    it, at its own precision and with no offset. The model info reads some elements this way (`AdverseEvent.date`).
 
 ## Schedule
 
-35. Deterministic order (`CORE-DETERMINISM`): sort the define graph in a stable order, ties broken by
+41. Deterministic order (`CORE-DETERMINISM`): sort the define graph in a stable order, ties broken by
     name.
-36. Materialization (`DATA-MATERIALIZE`): pick which defines become stored barriers and which stay
+42. Materialization (`DATA-MATERIALIZE`): pick which defines become stored barriers and which stay
     views ([data-format.md](data-format.md) section 6).

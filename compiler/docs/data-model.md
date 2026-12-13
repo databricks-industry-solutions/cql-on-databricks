@@ -45,8 +45,28 @@ second model arrives (`ARCH-DATAMODEL-TRAIT`).
   compile service's `/resource-schema` serves it.
 
 XSDs carry no profile constraints (slicing, fixed codes, extension definitions). Retrieves resolve
-profiles to their base resource, so the base schema is enough for navigation and `value[x]`. Profiled
-extensions, such as us-core-sex for `Patient.sex`, are modeled by hand (`FhirModel.profiledExtensionValueType`).
+profiles to their base resource, so the base schema is enough for navigation and `value[x]`.
+
+### 3.1 Model extensions — `BUILD-MODEL-EXTENSIONS`
+
+A CQL model surfaces FHIR extensions as elements: in QICore, `Patient.race` is the us-core-race extension, and
+its `ombCategory`, `detailed` and `text` are sub-extensions. The model's own model info says each one's url and
+value type. The build reads it and generates the extension values the compiler reads.
+
+| Layer | Where | What it holds |
+|---|---|---|
+| Model info | The translator's `quick` jar, listed in `compiler/core/build.gradle` (`modelInfos`) | Each model's types, as the ELM was translated with |
+| Generated table | `sema.generated.ModelExtensions` (`ModelExtensionGenerator`, task `generateModelExtensions`) | Extension url to value type, a sub-extension's relative url under its owner's url |
+| Value slots | `sema.ExtensionModel` | Value type to the Extension `value[x]` slots that can hold it |
+| Compile | `passes.ExtensionValueResolver` (Normalize) | Each extension value read rewritten to those slots |
+
+- An absolute extension url names one definition, so the table needs no model to look it up. Two models that
+  give one url different value types fail the build.
+- A value with several possible slots for its type (a String in `valueString` or `valueCode`) reads the one
+  that is set. FHIR sets at most one `value[x]`.
+- Supporting another model is one more `modelInfos` entry.
+- An extension target of another shape (an extension on a nested element, or one target per member type) is
+  left out. The generator prints them, and a read of one fails in Spark.
 
 ## 4. The superset and the bound shape — `DATA-MODEL-SUBSET`
 

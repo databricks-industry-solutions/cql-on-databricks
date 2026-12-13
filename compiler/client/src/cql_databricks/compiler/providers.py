@@ -45,6 +45,9 @@ class CompileRequest:
     @2026-12-31]"``) the compiler inlines as a literal (extends `LANG-PARAMETER`)."""
     elm: str = ""
     target: Optional[str] = None
+    # BUILD-CLIENT-QUERY: the defines a whole-library compile is for; the service prunes to exactly these.
+    # Exclusive with ``target``. Sent only when set, so an older service sees the request it always saw.
+    targets: Optional[Sequence[str]] = None
     boundaries: Optional[Set[str]] = None
     context: Optional[str] = None
     overrides: Mapping[str, str] = field(default_factory=dict)
@@ -80,6 +83,7 @@ class CompileRequest:
             "elm": self.elm,
             "cql": self.cql,
             "target": self.target,
+            **({"targets": list(self.targets)} if self.targets is not None else {}),
             "boundaries": sorted(self.boundaries) if self.boundaries is not None else None,
             "context": self.context,
             "overrides": dict(self.overrides),

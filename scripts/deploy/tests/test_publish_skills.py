@@ -86,12 +86,24 @@ def test_each_skill_is_created_uploaded_and_finalized():
     w = Workspace()
     pub.publish(w, **ARGS)
     assert [c[2] for c in w.calls if c[0] == "create"] == [
-        "population_question", "experiment", "explain_cql", "cql_authoring", "import_quality_measures"]
+        "population_question", "experiment", "explain_cql", "cql_authoring", "import_quality_measures",
+        "clinical_explain"]
     assert ("finalize", f"skills/{SCHEMA}.experiment") in w.calls
     document = w.store["/Skills/synthetic/agent/experiment/SKILL.md"].decode()
     assert document.startswith("---\nname: experiment\ndescription: ")
     assert "Review the CQL with the user" in document
-    assert not any("clinical" in c[2] for c in w.calls if c[0] == "create")
+
+
+def test_the_narrative_skill_is_published_like_the_others():
+    """DEPLOY-AGENT-SKILLS — clinical-explain is published to both places, as the file the agent serves."""
+    from cql_databricks.agent import skills
+
+    w = Workspace()
+    pub.publish(w, **ARGS)
+    assert ("finalize", f"skills/{SCHEMA}.clinical_explain") in w.calls
+    assert w.store["/Skills/synthetic/agent/clinical_explain/SKILL.md"].decode() == skills.get_skill("clinical-explain")
+    assert w.folder["/Workspace/.assistant/skills/clinical-explain/SKILL.md"] == \
+        w.store["/Skills/synthetic/agent/clinical_explain/SKILL.md"]
 
 
 def test_the_published_body_is_the_served_skill_verbatim():
