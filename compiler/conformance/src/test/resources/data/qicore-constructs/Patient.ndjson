@@ -8,3 +8,5 @@
 {"resourceType":"Patient","id":"rl3","gender":"male","birthDate":"1959-11-30"}
 {"resourceType":"Patient","id":"un1","gender":"female","birthDate":"1991-07-07"}
 {"resourceType":"Patient","id":"un2","gender":"male","birthDate":"1991-07-07"}
+{"resourceType":"Patient","id":"up1","gender":"female","birthDate":"1972-03-03"}
+{"resourceType":"Patient","id":"up2","gender":"male","birthDate":"1972-03-03"}
