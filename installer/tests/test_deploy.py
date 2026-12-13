@@ -30,12 +30,13 @@ def test_the_install_runs_only_in_a_databricks_notebook(monkeypatch):
 
 
 def test_install_md_gives_genie_code_the_calls_the_package_has():
-    """DEPLOY-INSTALLER — the cells INSTALL.md lists install a release's wheel from GitHub and name install()'s arguments."""
+    """DEPLOY-INSTALLER, DEPLOY-WORKSPACE-INSTALLER — the cells INSTALL.md lists install the newest release's installer from
+    GitHub and name install()'s arguments."""
     guide = (ROOT / "INSTALL.md").read_text()
     section = guide.split("## In Databricks", 1)[1].split("\n## ", 1)[0]
     pip = next(l for l in section.splitlines() if l.startswith("%pip install "))
-    assert pip.startswith("%pip install https://github.com/databricks-industry-solutions/cql-on-databricks/releases/download/v")
-    assert pip.endswith("-py3-none-any.whl") and "/cql_databricks_installer-" in pip
+    assert pip == ("%pip install https://github.com/databricks-industry-solutions/cql-on-databricks/releases/latest/download/"
+                   "cql-databricks-installer.tar.gz")
     assert "dbutils.library.restartPython()" in section
     assert "from cql_databricks_installer import install" in section
     for answer in deploy.ANSWERS:

@@ -1,9 +1,10 @@
 """DEPLOY-RELEASE-ARTIFACTS — say where a release tag publishes: ``release`` or ``prerelease``.
 
 A tag ``v<version>`` whose version is a PEP 440 pre-release or development release (``v0.4.0rc1``, ``v0.4.0.dev1``)
-publishes a GitHub pre-release and nothing to PyPI. Any other PEP 440 version publishes a GitHub Release and the
-installer wheel to PyPI (DEPLOY-WORKSPACE-INSTALLER). A tag whose version is not PEP 440 is refused, because no wheel
-can carry it. The release workflow, ``.github/workflows/release.yml``, runs this with the repository venv's Python.
+publishes a GitHub pre-release, which ``releases/latest/`` skips. Any other PEP 440 version publishes a GitHub
+Release, whose installer ``releases/latest/download/cql-databricks-installer.tar.gz`` then names
+(DEPLOY-WORKSPACE-INSTALLER). A tag whose version is not PEP 440 is refused, because no Python package can carry it.
+The release workflow, ``.github/workflows/release.yml``, runs this with the repository venv's Python.
 
     .venv/bin/python scripts/release/channel.py v0.4.0rc1   # prints: prerelease
 """

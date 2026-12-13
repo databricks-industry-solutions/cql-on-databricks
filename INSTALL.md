@@ -24,7 +24,7 @@ above by hand, and don't ask for the answers first: `install()` checks the works
 needs, with the choices this workspace offers.
 
 ```python
-%pip install https://github.com/databricks-industry-solutions/cql-on-databricks/releases/download/v0.1.1rc1/cql_databricks_installer-0.1.1rc1-py3-none-any.whl
+%pip install https://github.com/databricks-industry-solutions/cql-on-databricks/releases/latest/download/cql-databricks-installer.tar.gz
 ```
 
 ```python

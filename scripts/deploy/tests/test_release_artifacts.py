@@ -133,7 +133,7 @@ def test_a_tag_that_is_not_a_release_tag_is_refused():
 @pytest.mark.parametrize("tag, kind", [("v0.4.0", "release"), ("v1.2.3.post1", "release"), ("v0.4.0rc1", "prerelease"),
                                        ("v0.4.0a2", "prerelease"), ("v0.4.0.dev1", "prerelease")])
 def test_a_pre_release_tag_publishes_a_github_pre_release_and_any_other_tag_a_release(tag, kind):
-    """DEPLOY-RELEASE-ARTIFACTS, DEPLOY-WORKSPACE-INSTALLER — the channel decides whether PyPI gets the wheel."""
+    """DEPLOY-RELEASE-ARTIFACTS, DEPLOY-WORKSPACE-INSTALLER — the channel decides whether releases/latest/ may name it."""
     assert channel_mod.channel(tag) == kind
 
 
@@ -145,15 +145,24 @@ def test_a_tag_whose_version_no_wheel_can_carry_is_refused(tag, message):
         channel_mod.channel(tag)
 
 
-def test_the_release_workflow_skips_pypi_for_a_pre_release():
-    """DEPLOY-RELEASE-ARTIFACTS, DEPLOY-WORKSPACE-INSTALLER — a pre-release goes only to GitHub, marked as one."""
+def test_the_release_workflow_marks_a_pre_release_and_publishes_nowhere_but_github():
+    """DEPLOY-RELEASE-ARTIFACTS, DEPLOY-WORKSPACE-INSTALLER — a pre-release is marked as one, so latest skips it."""
     workflow = (_ROOT / ".github/workflows/release.yml").read_text()
     assert 'scripts/release/channel.py "$GITHUB_REF_NAME"' in workflow
     assert workflow.index('channel.py "$GITHUB_REF_NAME"') < workflow.index('scripts/release/build.sh\n')
-    publish = workflow[workflow.index("- name: Publish the release"):workflow.index("- name: Publish the installer to PyPI")]
+    publish = workflow[workflow.index("- name: Publish the release"):]
     assert '"$KIND" = prerelease' in publish and "--prerelease" in publish
-    pypi = workflow[workflow.index("- name: Publish the installer to PyPI"):]
-    assert "if: steps.channel.outputs.kind == 'release'" in pypi.split("uses:")[0]
+    assert "pypi" not in workflow.lower() and "twine" not in workflow
+
+
+def test_each_release_attaches_the_installer_under_the_fixed_name_install_md_names():
+    """DEPLOY-WORKSPACE-INSTALLER — releases/latest/download/<name> only works while the name never changes."""
+    name = "cql-databricks-installer.tar.gz"
+    build = (_ROOT / "installer/build.sh").read_text()
+    workflow = (_ROOT / ".github/workflows/release.yml").read_text()
+    assert f'archive="$out/{name}"' in build
+    assert f"cp build/installer/{name} dist/" in workflow and f"{name} > SHA256SUMS" in workflow
+    assert f"/releases/latest/download/{name}" in (_ROOT / "INSTALL.md").read_text()
 
 
 def test_a_download_that_fails_names_the_url_and_the_mirror_setting(tmp_path):

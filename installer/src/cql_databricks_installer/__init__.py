@@ -1,6 +1,6 @@
 """CQL on Databricks, installed from a Databricks notebook (DEPLOY-WORKSPACE-INSTALLER).
 
-    %pip install cql-databricks-installer
+    %pip install https://github.com/databricks-industry-solutions/cql-on-databricks/releases/latest/download/cql-databricks-installer.tar.gz
     dbutils.library.restartPython()
 
     from cql_databricks_installer import install

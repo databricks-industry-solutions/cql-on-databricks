@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# DEPLOY-WORKSPACE-INSTALLER — build the installer wheel, `cql-databricks-installer`, over the checked release in
-# build/release/ (DEPLOY-RELEASE-ARTIFACTS), into build/installer/. The wheel carries the release and the repository
-# files the deploy reads, each at its path in the repository (see PAYLOAD below), at the release's version, so a
-# notebook installs exactly that release. Builds nothing else: scripts/release/build.sh or prepare.sh made the release.
+# DEPLOY-WORKSPACE-INSTALLER — build the installer, `cql-databricks-installer`, over the checked release in
+# build/release/ (DEPLOY-RELEASE-ARTIFACTS), as one source archive with a fixed name,
+# build/installer/cql-databricks-installer.tar.gz, which each GitHub Release attaches. The fixed name lets
+# `%pip install .../releases/latest/download/cql-databricks-installer.tar.gz` always mean the newest release: a wheel's
+# file name must hold its version. The archive carries the release and the repository files the deploy reads, each at
+# its path in the repository (see PAYLOAD below), at the release's version, so a notebook installs exactly that
+# release. Builds nothing else: scripts/release/build.sh or prepare.sh made the release.
 #
-#   installer/build.sh        # prints the wheel's path last
+#   installer/build.sh        # prints the archive's path last
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 release="$here/build/release"
@@ -48,11 +51,14 @@ s,n=re.subn(r"^version\s*=\s*\"[^\"]+\"","version = \"%s\""%os.environ["CQL_INST
 sys.exit("!!! no version line in "+p) if n!=1 else open(p,"w").write(s)' "$stage/pyproject.toml"
 out="$here/build/installer"
 rm -rf "$out"; mkdir -p "$out"
-"$venv_py" -m pip wheel -q --no-deps --no-build-isolation -w "$out" "$stage" \
-  || { echo "!!! the installer wheel did not build"; exit 1; }
-wheel="$(ls "$out"/cql_databricks_installer-*.whl)"
-size="$(wc -c < "$wheel")"
-# PyPI takes a file of at most 100 MB unless the project asks for more.
-[ "$size" -lt 100000000 ] || { echo "!!! $wheel is $size bytes, over PyPI's 100 MB file limit"; exit 1; }
-echo "==> built $(basename "$wheel") ($((size / 1000000)) MB) over release $version"
-echo "$wheel"
+# setuptools writes the archive with Python's tarfile, so no macOS metadata (._ files) gets in. pip builds it into a
+# wheel when it installs it.
+( cd "$stage" && "$venv_py" -c 'import sys; from setuptools import build_meta; print(build_meta.build_sdist(sys.argv[1]))' \
+    "$out" >/dev/null ) || { echo "!!! the installer archive did not build"; exit 1; }
+built="$out/cql_databricks_installer-$version.tar.gz"
+[ -f "$built" ] || { echo "!!! setuptools did not write $(basename "$built"); got $(ls "$out" | tr '\n' ' ')"; exit 1; }
+archive="$out/cql-databricks-installer.tar.gz"
+mv "$built" "$archive"
+size="$(wc -c < "$archive")"
+echo "==> built $(basename "$archive") ($((size / 1000000)) MB) over release $version"
+echo "$archive"

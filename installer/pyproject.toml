@@ -1,4 +1,4 @@
-# DEPLOY-WORKSPACE-INSTALLER — the installer wheel: CQL on Databricks installed from a Databricks notebook.
+# DEPLOY-WORKSPACE-INSTALLER — the installer: CQL on Databricks installed from a Databricks notebook.
 # installer/build.sh builds it over a checked release, which it carries (`payload/`), at the release's version.
 [build-system]
 requires = ["setuptools>=68"]
