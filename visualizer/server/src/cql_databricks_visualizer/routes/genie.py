@@ -63,12 +63,12 @@ def router(*, genie: GenieOneClient | None = None) -> APIRouter:
         log.warning("APP-GENIE-PANEL: %s", e)
         return JSONResponse(status_code=e.status, content={"error": str(e)})
 
-    @router.get("/api/genie")
+    @router.get("/api/visualizer/genie")
     def genie_status() -> dict[str, Any]:
         enabled = config.genie_panel()
         return {"enabled": enabled, "reason": None if enabled else NOT_SET_UP}
 
-    @router.post("/api/genie/ask")
+    @router.post("/api/visualizer/genie/ask")
     def genie_ask(req: GenieAskRequest) -> Any:
         if not config.genie_panel():
             return JSONResponse(status_code=409, content={"error": NOT_SET_UP})
@@ -91,7 +91,7 @@ def router(*, genie: GenieOneClient | None = None) -> APIRouter:
             return JSONResponse(status_code=502, content={"error": f"Genie One returned no {VIEW_RESOURCE}"})
         return {"tool": tool, "arguments": arguments, "result": result, "resource": contents[0]}
 
-    @router.post("/api/genie/call")
+    @router.post("/api/visualizer/genie/call")
     def genie_call(req: GenieCallRequest) -> Any:
         if not config.genie_panel():
             return JSONResponse(status_code=409, content={"error": NOT_SET_UP})

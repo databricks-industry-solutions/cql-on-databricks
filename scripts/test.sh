@@ -14,6 +14,7 @@
 set -o pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 visualizer="$here/visualizer"
+ui="$here/ui"
 venv_py="$here/.venv/bin/python"
 
 mode="${1:-unit}"
@@ -42,13 +43,15 @@ if [ "$mode" = "unit" ] || [ "$mode" = "all" ]; then
   fi
 
   # ---------------------------------------------------------------------------- 2. servers and libraries (pytest)
-  # The shared server library (COMMON-LIBRARY), the Visualizer's server and the agent.
+  # The shared server library (COMMON-LIBRARY), the UI App's server, the Visualizer's server and the agent.
   if [ -x "$venv_py" ]; then
     run "common pytest" "$here/common" "$venv_py" -m pytest -q
+    run "ui server pytest" "$ui/server" "$venv_py" -m pytest -q
     run "visualizer server pytest" "$visualizer/server" "$venv_py" -m pytest -q
     run "agent pytest" "$here/agent" "$venv_py" -m pytest -q
   else
     skip "common pytest" "venv absent — run: scripts/setup.sh"
+    skip "ui server pytest" "venv absent — run: scripts/setup.sh"
     skip "visualizer server pytest" "venv absent — run: scripts/setup.sh"
     skip "agent pytest" "venv absent — run: scripts/setup.sh"
   fi
@@ -73,11 +76,12 @@ if [ "$mode" = "unit" ] || [ "$mode" = "all" ]; then
   fi
 
   # ---------------------------------------------------------------------------- 3. app frontend (tsc + vitest)
-  if [ -d "$visualizer/node_modules" ]; then
-    run "visualizer frontend" "$visualizer" npm run typecheck
-    run "visualizer frontend vitest" "$visualizer" npm run test
+  # Every npm workspace (APP-UI-HOST): the shell, the kit and each UI's web package.
+  if [ -d "$here/node_modules" ]; then
+    run "frontend typecheck" "$here" npm run typecheck
+    run "frontend vitest" "$here" npm run test
   else
-    skip "visualizer frontend" "node_modules absent — run: scripts/setup.sh"
+    skip "frontend" "node_modules absent — run: scripts/setup.sh"
   fi
 fi
 

@@ -33,7 +33,7 @@ def router(*, compiler: CompilerClient, contents: EnvironmentContents) -> APIRou
 
     router = APIRouter()
 
-    @router.get("/api/modeled-types")
+    @router.get("/api/visualizer/modeled-types")
     def modeled_types() -> Any:
         # SVC-RESOURCE-SCHEMA — the FHIR resource types the engine actually models, so the Data Sources editor
         # offers only bindable entities (APP-NO-UI-MOCK). A compiler that cannot answer is an error with the
@@ -43,7 +43,7 @@ def router(*, compiler: CompilerClient, contents: EnvironmentContents) -> APIRou
         except CompilerError as e:
             return JSONResponse(status_code=502, content={"error": str(e)})
 
-    @router.post("/api/translate")
+    @router.post("/api/visualizer/translate")
     def translate(req: TranslateRequest) -> dict[str, Any]:
         # KNOWLEDGE-LAKE-DIRECT, BUILD-RESOLVE-COMPILE: when the caller doesn't pass explicit includes, resolve the
         # ``include`` closure from the knowledge corpus with the resolution every compiler caller uses, so

@@ -23,7 +23,7 @@ def _repo_root() -> Path:
 
 _REPO_ROOT = _repo_root()
 _BUNDLE = yaml.safe_load((_REPO_ROOT / "databricks.yml").read_text())
-_APP_YAML = yaml.safe_load((_REPO_ROOT / "visualizer" / "server" / "deploy" / "app.yaml").read_text())
+_APP_YAML = yaml.safe_load((_REPO_ROOT / "ui" / "server" / "deploy" / "app.yaml").read_text())
 
 #: The Apps user-authorization scope the Genie panel's calls to the Genie One MCP server need.
 _GENIE_SCOPE = "ai-gateway"
@@ -41,10 +41,11 @@ def _env(name: str) -> dict | None:
 
 
 def test_genie_one_is_reached_as_the_reader():
-    """APP-GENIE-PANEL, SEC-OBO — the panel's calls carry the reader's token, so the scope is the Visualizer's."""
-    scopes = _BUNDLE["resources"]["apps"]["cql_databricks_visualizer"]["user_api_scopes"]
+    """APP-GENIE-PANEL, SEC-OBO — the panel's calls carry the reader's token, so the scope is the UI App's, which
+    hosts the Visualizer (`APP-UI-SCOPES`)."""
+    scopes = _BUNDLE["resources"]["apps"]["cql_databricks_ui"]["user_api_scopes"]
     assert _GENIE_SCOPE in scopes, (
-        "the Visualizer App must declare `ai-gateway`: the Genie One MCP server takes the forwarded user token "
+        "the UI App must declare `ai-gateway`: the Genie One MCP server takes the forwarded user token "
         "only with it, and every question 403s in the deployed App while local dev keeps working")
     assert "serving.serving-endpoints" not in scopes, "no Model Serving call runs in the Visualizer"
 
@@ -107,7 +108,7 @@ def test_the_compiler_app_takes_no_user_scope():
 
 def test_each_feature_app_grants_its_users_can_use():
     """APP-PER-FEATURE, APP-TO-APP-OBO — a user reached through another App is reached as themselves."""
-    for key in ("cql_databricks_visualizer", "cql_databricks_agent"):
+    for key in ("cql_databricks_ui", "cql_databricks_agent"):
         perms = _BUNDLE["resources"]["apps"][key].get("permissions", [])
         assert {"level": "CAN_USE", "group_name": "${var.app_users_group}"} in perms, key
     assert "app_users_group" in (_REPO_ROOT / "scripts" / "deploy" / "deploy.sh").read_text()
@@ -115,11 +116,11 @@ def test_each_feature_app_grants_its_users_can_use():
 
 def test_feature_apps_find_each_other_by_name():
     """APP-PER-FEATURE — `valueFrom` an `app` resource is that App's NAME; config.py reads its URL."""
-    visualizer = {e["name"]: e for e in _APP_YAML["env"]}
-    # EVALUATOR-REMOVE — no evaluator App to find: the Visualizer serves its routes itself.
-    assert "CQL_EVALUATOR_APP" not in visualizer
-    assert "evaluator" not in _app_resources("cql_databricks_visualizer")
-    for key, path in (("cql_databricks_visualizer", "visualizer/server/deploy/app.yaml"),
+    ui = {e["name"]: e for e in _APP_YAML["env"]}
+    # EVALUATOR-REMOVE — no evaluator App to find: the Visualizer serves its routes itself, in the UI App.
+    assert "CQL_EVALUATOR_APP" not in ui
+    assert "evaluator" not in _app_resources("cql_databricks_ui")
+    for key, path in (("cql_databricks_ui", "ui/server/deploy/app.yaml"),
                       ("cql_databricks_agent", "agent/server/deploy/app.yaml")):
         env = {e["name"]: e for e in yaml.safe_load((_REPO_ROOT / path).read_text())["env"]}
         assert env["CQL_COMPILER_APP"].get("valueFrom") == "compiler", path

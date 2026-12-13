@@ -22,7 +22,7 @@ Not a module-level `APIRouter` with globals behind it, and not `Depends` on a sh
 * It keeps **one app per system** achievable without a second copy of any handler. A Visualizer App
   includes Visualizer's routers and never constructs a `PipelineOrchestrator`.
 
-**Route ORDER is `create_app`'s, not a router's** — and it is load-bearing. The SPA catch-all matches
+**Route ORDER is the UI App's `create_app`'s (`cql_databricks_ui.app`), not a router's**, and it is load-bearing. The SPA catch-all matches
 `/{path:path}`, so anything registered after it is unreachable; that is how `/mcp` ends up answering an
-agent's JSON-RPC with `index.html`. `tests/test_app_routes.py` pins the order for exactly this reason.
+agent's JSON-RPC with `index.html`. The UI App's `tests/test_app_routes.py` pins the order for exactly this reason.
 """

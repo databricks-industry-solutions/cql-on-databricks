@@ -130,7 +130,7 @@ def test_the_entry_script_parses_and_hands_over_to_the_installer():
 
 
 def test_the_preflight_checks_the_app_names_the_bundle_declares():
-    assert install.app_names() == ["cql-databricks-compiler", "cql-databricks-visualizer", "mcp-cql-databricks"]
+    assert install.app_names() == ["cql-databricks-compiler", "cql-databricks-ui", "mcp-cql-databricks"]
 
 
 def test_install_md_names_only_flags_and_exit_codes_the_installer_has():

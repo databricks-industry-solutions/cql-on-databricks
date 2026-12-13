@@ -41,7 +41,7 @@ def router(*, contents: EnvironmentContents) -> APIRouter:
 
     router = APIRouter()
 
-    @router.get("/api/libraries/{name}/{version}/specification")
+    @router.get("/api/visualizer/libraries/{name}/{version}/specification")
     def library_specification(name: str, version: str, location: str | None = None,
                               environment: str | None = None) -> JSONResponse:
         # The Specification's PROSE for a library: the Summary, and the what/why/how-to-read triple
@@ -60,7 +60,7 @@ def router(*, contents: EnvironmentContents) -> APIRouter:
                                 content={"error": f"No Specification for {name}@{version}"})
         return JSONResponse(content=document)
 
-    @router.post("/api/sample-run")
+    @router.post("/api/visualizer/sample-run")
     def sample_run(req: TranslateRequest) -> dict[str, Any]:
         # APP-NO-UI-MOCK / APP-EXEC-MODE: the synthetic Test Deck funnel, computed on the BFF (no
         # embedded data under src/). Offline — no compiler, no Spark session; deterministic + clearly

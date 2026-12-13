@@ -39,18 +39,18 @@ audience="$(jqpy "v=d.get('variables') or {};print((v.get('audience') or {}).get
 # APP-PER-FEATURE — two Python Apps. The compiler App is a JVM host that touches no data (SVC-STATELESS,
 # EXEC-SQL-BACKEND), so it gets no catalog privileges.
 app_name() { jqpy "a=(d.get('resources') or {}).get('apps') or {};x=a.get('$1') or {};print(x.get('name') or '')"; }
-visualizer_app="$(app_name cql_databricks_visualizer)"
+ui_app="$(app_name cql_databricks_ui)"
 agent_app="$(app_name cql_databricks_agent)"
 [ -n "$catalog" ] || { echo "!!! could not resolve uc_catalog from the bundle"; exit 1; }
 case "$audience" in sandbox|shared) ;; *) echo "!!! audience must be sandbox or shared; got '$audience'"; exit 1;; esac
-for v in visualizer_app agent_app; do
+for v in ui_app agent_app; do
   [ -n "${!v}" ] || { echo "!!! could not resolve the ${v%_app} App from the bundle"; exit 1; }
 done
-echo "==> catalog=$catalog audience=$audience apps=$visualizer_app $agent_app"
+echo "==> catalog=$catalog audience=$audience apps=$ui_app $agent_app"
 # DEPLOY-APP-GRANTS — scripts/deploy/app_grants.py makes the changes, the same step the workspace installer runs
 # (DEPLOY-WORKSPACE-INSTALLER).
 venv_py="$here/.venv/bin/python"
 [ -x "$venv_py" ] || { echo "!!! $venv_py is missing — run scripts/setup.sh"; exit 1; }
 ( [ ${#profile_args[@]} -eq 0 ] || export DATABRICKS_CONFIG_PROFILE="${profile_args[1]}"
   "$venv_py" "$here/scripts/deploy/app_grants.py" --catalog "$catalog" --visualizer-catalog "$visualizer_catalog" \
-    --audience "$audience" --visualizer-app "$visualizer_app" --agent-app "$agent_app" )
+    --audience "$audience" --ui-app "$ui_app" --agent-app "$agent_app" )

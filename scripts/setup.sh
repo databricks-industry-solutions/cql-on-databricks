@@ -12,15 +12,15 @@ venv="$here/.venv"
 venv_py="$venv/bin/python"
 
 # ONE venv at the repository root (CI uses the same path), holding every Python component editable.
-echo "==> venv ($venv) over python3.12 + editable client, common, visualizer server[dev], agent (service, skills, server), shipped sources"
+echo "==> venv ($venv) over python3.12 + editable client, common, ui server[dev], visualizer server[dev], agent (service, skills, server), shipped sources"
 python3.12 -m venv "$venv"
 "$venv_py" -m pip install -q --upgrade pip
 # databricks-connect: the Spark sessions of the examples smoke and the shipped sources (SVC-RUN-DBCONNECT).
-"$venv_py" -m pip install -e "$here/compiler/client" -e "$here/common[test]" -e "$here/visualizer/server[dev]" \
+"$venv_py" -m pip install -e "$here/compiler/client" -e "$here/common[test]" -e "$here/ui/server[dev]" -e "$here/visualizer/server[dev]" \
   -e "$here/agent/service[test]" -e "$here/agent/skills" -e "$here/agent/server[test]" \
   -e "$here/scripts/deploy/shipped_sources[dev]" "databricks-connect~=17.3"
 
-echo "==> npm install (CQL on Databricks SPA)"
-( cd "$here/visualizer" && npm install --no-audit --no-fund )
+echo "==> npm install (every npm workspace: the UI App's shell, its kit and each UI, APP-UI-HOST)"
+( cd "$here" && npm install --no-audit --no-fund )
 
 echo "==> setup done — now: scripts/run-app.sh --dev   (or scripts/test.sh)"

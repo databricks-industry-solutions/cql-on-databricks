@@ -1,8 +1,8 @@
 # Design system
 
 The Visualizer's tokens, type scale and component rules (`APP-DESIGN-SYSTEM`, `APP-STYLE-GUIDE`). Token values
-live in `visualizer/src/theme.css`. The workspace's components and its `--t*` tokens live in
-`visualizer/src/measures/measures.css`.
+live in `ui/kit/src/theme.css`. The `--t*` tokens, the resets and the bar every UI shares live in
+`ui/kit/src/chrome.css`. The Visualizer's components live in `visualizer/web/src/measures/measures.css`.
 
 ## Type
 
@@ -98,12 +98,13 @@ Dark uses navy grounds, lighter navy surfaces, and its own semantic hues tuned f
 
 ## Icons
 
-Icons come from `lucide-react`, re-exported under semantic names in `visualizer/src/icons.tsx`. Don't use
-Unicode glyphs or ad-hoc SVG. Add a new icon there.
+Icons come from `lucide-react`, re-exported under semantic names in `ui/kit/src/icons.tsx`. Don't use
+Unicode glyphs or ad-hoc SVG. Add a new icon there. The one exception is a product's own mark that lucide does
+not have, such as `Genie`: it is copied from the Databricks design system into `icons.tsx`, with its source.
 
 - Sizes: 14px inline with text, 15–16px standalone, 18–22px feature glyph.
 - Dismiss: `X`. Disclosure: `ChevronDown`, rotated when open. Confirmation: `Check`.
-- `Sparkle` marks what you can talk to (the Genie panel).
+- `Genie`, Genie One's own mark from the Databricks design system, marks what opens or asks Genie (the Genie panel).
 
 Icon-only buttons get a `--tline` hairline and a 9px radius at rest, and `--tline-2` on hover. The only
 fill is the icon itself, in the accent when active.
@@ -164,5 +165,5 @@ wash, and the keyboard cursor is a `--tinfo` inset ring, so the two never look a
 
 ## Building the HTML page
 
-`npm run doc:design` (in `visualizer/`) builds `visualizer/docs/design-system.html` from this file and
+`npm run doc:design -w @cql-databricks/visualizer` builds `visualizer/docs/design-system.html` from this file and
 `design-system.tmpl.html` (`visualizer/scripts/build-design-doc.mjs`). The output is not gitignored.

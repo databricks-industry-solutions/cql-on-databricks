@@ -44,10 +44,18 @@ Lowest first. A feature may depend only on features above it.
 |---|---|---|---|
 | compiler | Foundation | `core`, `service`, `server`, `runtime/{udf,uc}`, `client`, `conformance`, `cqf` | App, library |
 | agent | app | `service`, `server`, `skills` | App (MCP) |
-| visualizer | app | `web`, `server` | App |
+| ui | app | `server`, `web`, `kit` | App: the UI App, which serves every UI (`APP-UI-HOST`) |
+| visualizer | UI | `web`, `server` | a UI of the UI App |
+| welcome | UI | none | a UI of the UI App, its intro |
 | installer | deploy | none | library (a Python package on each GitHub Release) |
 
 The apps use Foundation only through its public interface: its clients and HTTP API.
+
+A UI is a feature people open in a browser: the Visualizer, the welcome tour, a review UI. Every UI is served by the UI
+App (`ui`), so a UI depends on `ui` (its kit and its contract) and `ui` imports no UI: it lists them as data in
+`uis.json`. A UI's paths and routes carry its id (`/visualizer/...`, `/api/visualizer/...`, `APP-UI-URLS`), and a UI
+reaches another only by a URL (`APP-UI-LINKS`). The root `package.json` holds the npm workspaces: the shell, the kit
+and each UI's web package.
 
 ## Compiler and client
 

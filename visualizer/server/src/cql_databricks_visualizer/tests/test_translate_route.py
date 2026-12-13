@@ -1,4 +1,4 @@
-"""KNOWLEDGE-LAKE-DIRECT, BUILD-RESOLVE-COMPILE, APP-SPEC-MODEL — `/api/translate` and `/api/libraries/resolve` over the
+"""KNOWLEDGE-LAKE-DIRECT, BUILD-RESOLVE-COMPILE, APP-SPEC-MODEL — `/api/visualizer/translate` and `/api/visualizer/libraries/resolve` over the
 shared resolution: the closure from the corpus, the root against every include, each include against its own."""
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ ALL = [_library("Root", "1.0.0", ROOT), _library("Mid", "2.0.0", MID), _library(
 
 def test_the_root_sees_its_closure_and_each_include_only_its_own() -> None:
     compiler = _Compiler()
-    body = _client(compiler, ALL).post("/api/translate", json={"cql": ROOT, "include_elm": True}).json()
+    body = _client(compiler, ALL).post("/api/visualizer/translate", json={"cql": ROOT, "include_elm": True}).json()
     assert body["ok"] is True and body["diagnostics"] == []
     assert compiler.calls == [("Root", ["Base", "Mid"]), ("Base", []), ("Mid", ["Base"])]
     assert [(i["name"], i["version"], i["ok"]) for i in body["includes"]] == [("Base", "1.0.0", True),
@@ -66,27 +66,27 @@ def test_the_root_sees_its_closure_and_each_include_only_its_own() -> None:
 
 
 def test_an_include_not_found_is_a_diagnostic() -> None:
-    body = _client(_Compiler(), ALL[:2]).post("/api/translate", json={"cql": ROOT}).json()
+    body = _client(_Compiler(), ALL[:2]).post("/api/visualizer/translate", json={"cql": ROOT}).json()
     assert body["ok"] is False
     assert body["diagnostics"] == ["Included library \"Base\" version 1.0.0 is not in the environment's knowledge."]
 
 
 def test_an_include_the_compiler_cannot_reach_is_that_includes_diagnostic() -> None:
     body = _client(_Compiler(unreachable={"Mid"}), ALL).post(
-        "/api/translate", json={"cql": ROOT, "include_elm": True}).json()
+        "/api/visualizer/translate", json={"cql": ROOT, "include_elm": True}).json()
     mid = next(i for i in body["includes"] if i["name"] == "Mid")
     assert mid["ok"] is False and "unreachable" in mid["diagnostics"][0]
     assert body["ok"] is True   # the root translated
 
 
 def test_the_root_unreachable_is_a_502() -> None:
-    r = _client(_Compiler(unreachable={"Root"}), ALL).post("/api/translate", json={"cql": ROOT})
+    r = _client(_Compiler(unreachable={"Root"}), ALL).post("/api/visualizer/translate", json={"cql": ROOT})
     assert r.status_code == 502
 
 
 def test_explicit_includes_skip_resolution() -> None:
     compiler = _Compiler()
-    body = _client(compiler, []).post("/api/translate", json={"cql": ROOT, "includes": [MID, BASE]}).json()
+    body = _client(compiler, []).post("/api/visualizer/translate", json={"cql": ROOT, "includes": [MID, BASE]}).json()
     assert body["ok"] is True
     assert compiler.calls == [("Root", ["Mid", "Base"])]
 
@@ -105,14 +105,14 @@ class _ModeledTypes:
 
 def test_modeled_types_are_the_engines_resource_types() -> None:
     """SVC-RESOURCE-SCHEMA — the editor offers the types the engine models, and nothing else rides along."""
-    body = _client(_ModeledTypes(["Encounter", "Patient"]), []).get("/api/modeled-types").json()
+    body = _client(_ModeledTypes(["Encounter", "Patient"]), []).get("/api/visualizer/modeled-types").json()
     assert body == {"types": ["Encounter", "Patient"]}
 
 
 def test_modeled_types_fail_loud_with_the_compilers_message_rather_than_an_empty_list() -> None:
     """SVC-RESOURCE-SCHEMA — an empty list would read as "the engine models nothing", so the failure is an
     error status carrying the compiler's own message."""
-    response = _client(_ModeledTypes(None), []).get("/api/modeled-types")
+    response = _client(_ModeledTypes(None), []).get("/api/visualizer/modeled-types")
     assert response.status_code == 502
     assert response.json() == {"error": "compiler unreachable listing modeled types"}
 
@@ -130,6 +130,6 @@ class _TaggedCompiler(_Compiler):
 
 def test_the_narratives_ride_with_the_elm_they_were_parsed_from() -> None:
     """SPEC-NARRATIVE-NOTATION — every library's tags, parsed on the server, root first, on the response."""
-    body = _client(_TaggedCompiler(), ALL).post("/api/translate", json={"cql": ROOT, "include_elm": True}).json()
+    body = _client(_TaggedCompiler(), ALL).post("/api/visualizer/translate", json={"cql": ROOT, "include_elm": True}).json()
     assert [(n["library"], n["overview"]["description"]["text"]) for n in body["narratives"]] == [
         ("Root", "About Root."), ("Base", "About Base."), ("Mid", "About Mid.")]

@@ -27,7 +27,8 @@ PAYLOAD=(
   scripts/lib
   scripts/jobs
   compiler/server/deploy
-  visualizer/server/deploy
+  ui/server/deploy
+  ui/server/src
   visualizer/server/src
   agent/server/deploy
   common/src
@@ -45,7 +46,7 @@ done
 # Never ship tests, caches or a build of the Apps' payloads: the install stages its own.
 find "$payload" \( -name '__pycache__' -o -name '*.egg-info' -o -name tests -o -name '.pytest_cache' \) -type d \
   -prune -exec rm -rf {} +
-rm -rf "$payload/compiler/server/build" "$payload/visualizer/server/build" "$payload/agent/server/build"
+rm -rf "$payload/compiler/server/build" "$payload/ui/server/build" "$payload/agent/server/build"
 CQL_INSTALLER_VERSION="$version" python3 -c 'import os,re,sys;p=sys.argv[1];s=open(p).read()
 s,n=re.subn(r"^version\s*=\s*\"[^\"]+\"","version = \"%s\""%os.environ["CQL_INSTALLER_VERSION"],s,count=1,flags=re.M)
 sys.exit("!!! no version line in "+p) if n!=1 else open(p,"w").write(s)' "$stage/pyproject.toml"

@@ -53,7 +53,7 @@ the MCP Service as a connector in Genie One ([deploy guide](deploy.md#the-agent-
 question. The tools find the definition, reuse a saved result if one exists, and show you the CQL they ran
 ([agent](../agent/README.md)).
 
-**In the Visualizer.** Open the Visualizer App. The default environment is preselected. Open a measure to read it as
+**In the Visualizer.** Open the UI App and choose the Visualizer. The default environment is preselected. Open a measure to read it as
 a document, run it, and trace a count down to one patient ([Visualizer](../visualizer/README.md)).
 
 ## Work in a named environment
@@ -121,7 +121,7 @@ scripts/install.sh
 ```
 
 It asks for your CLI profile, a catalog you own, a name for your sandbox and a serverless SQL warehouse, checks the
-workspace, and deploys a sandbox, a copy only you can use. It ends by running an example measure and printing the link to the Visualizer's welcome page.
+workspace, and deploys a sandbox, a copy only you can use. It ends by running an example measure and printing the link to the welcome tour.
 An agent runs `scripts/install.sh --yes --json` and asks you for any answer it lists as missing. If the workspace
 needs an admin first, the check says what to ask for.
 

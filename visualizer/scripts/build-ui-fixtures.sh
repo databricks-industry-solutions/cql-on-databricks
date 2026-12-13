@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regenerate the UI test fixtures derived from synthetic CQL (APP-SPEC-MODEL).
 #
-# `src/measures/__fixtures__/spec-patterns/ExampleReadingControl.cql` is the source: a Visualizer test fixture, not a
+# `web/src/measures/__fixtures__/spec-patterns/ExampleReadingControl.cql` is the source: a Visualizer test fixture, not a
 # example measure. This translates it with the compiler's own
 # CqlToElmCli (the translator the conformance corpus uses), then writes, keyed `root`:
 #   spec-patterns-elm.json     {elm, source}: the ELM and the CQL it came from, as spec-model-elm.json does
@@ -9,7 +9,7 @@
 # Both are committed. Edit the CQL, then run this; never edit the JSON by hand.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/../.." && pwd)"
-fixtures="$here/visualizer/src/measures/__fixtures__"
+fixtures="$here/visualizer/web/src/measures/__fixtures__"
 cql="$fixtures/spec-patterns/ExampleReadingControl.cql"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT

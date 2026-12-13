@@ -11,10 +11,10 @@ Genie One reaches the agent's tools through the agent's MCP Service once the use
 (`DEPLOY-AGENT-REGISTRATION`), and loads the agent's skills. So the panel needs no model, no tool loop and no
 chat UI of its own: Genie One does all three, as the user.
 
-## The view runs on the Visualizer's own origin
+## The view runs on the UI App's own origin
 
 **Decision (`DEC-GENIE-VIEW-ORIGIN`):** the view runs in a sandboxed frame of the Visualizer's own page, on the
-Visualizer App's origin, not on a second origin.
+UI App's origin, not on a second origin.
 
 The MCP Apps spec asks web hosts to load a view through a sandbox proxy on a different origin. The rule comes from
 hosts such as Claude and ChatGPT, which render views from any MCP server, and it protects the host from the view.

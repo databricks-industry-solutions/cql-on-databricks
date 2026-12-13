@@ -1,0 +1,27 @@
+{
+  "name": "@cql-databricks/ui-kit",
+  "version": "0.1.0",
+  "private": true,
+  "license": "SEE LICENSE IN LICENSE",
+  "author": "Databricks, Inc.",
+  "homepage": "https://github.com/databricks-industry-solutions/cql-on-databricks",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/databricks-industry-solutions/cql-on-databricks.git"
+  },
+  "type": "module",
+  "description": "APP-UI-CONTRACT \u2014 what every UI of the UI App shares: the UI contract, the bar, the theme, the icons, the design tokens and the data cache. Its own files are its interface: import `@cql-databricks/ui-kit/<file>`.",
+  "exports": {
+    "./*": "./src/*"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "lucide-react": "^1.24.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "react-router-dom": "^7.18.7"
+  }
+}

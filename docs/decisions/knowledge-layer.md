@@ -72,7 +72,7 @@ put content into it, and writing a library into a table is little to maintain.
 
 ## The Visualizer
 
-The Visualizer is the application's name throughout the repository and the deployed App (`RENAME-VISUALIZER`).
+The Visualizer is the Specification UI's name throughout the repository (`RENAME-VISUALIZER`). The UI App serves it (`DEC-UI-HOST`).
 
 - **Read-only.** It opens a library from an environment's `knowledge` or from a workspace folder, and doesn't edit
   it. There is no editor, auto-save, New, Save As or read-only banner.

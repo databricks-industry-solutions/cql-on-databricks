@@ -40,21 +40,21 @@ def _client(monkeypatch, *, enabled=True, fake=None):
 
 def test_off_says_so_and_refuses(monkeypatch):
     client, fake = _client(monkeypatch, enabled=False)
-    assert client.get("/api/genie").json() == {"enabled": False, "reason": genie.NOT_SET_UP}
-    assert client.post("/api/genie/ask", json={"question": "q"}).status_code == 409
-    assert client.post("/api/genie/call", json={"method": "tools/call",
+    assert client.get("/api/visualizer/genie").json() == {"enabled": False, "reason": genie.NOT_SET_UP}
+    assert client.post("/api/visualizer/genie/ask", json={"question": "q"}).status_code == 409
+    assert client.post("/api/visualizer/genie/call", json={"method": "tools/call",
                                                  "params": {"name": "view_poll_response"}}).status_code == 409
     assert fake.calls == []
 
 
 def test_on_reports_enabled(monkeypatch):
     client, _ = _client(monkeypatch)
-    assert client.get("/api/genie").json() == {"enabled": True, "reason": None}
+    assert client.get("/api/visualizer/genie").json() == {"enabled": True, "reason": None}
 
 
 def test_ask_returns_what_the_host_needs_to_render_the_view(monkeypatch):
     client, fake = _client(monkeypatch)
-    body = client.post("/api/genie/ask", json={"question": "How many?", "conversationId": "c0"}).json()
+    body = client.post("/api/visualizer/genie/ask", json={"question": "How many?", "conversationId": "c0"}).json()
     assert body["tool"] == VIEW_ASK
     assert body["arguments"] == {"question": "How many?", "conversation_id": "c0"}
     assert body["result"]["structuredContent"]["conversation_id"] == "c1"
@@ -65,7 +65,7 @@ def test_ask_returns_what_the_host_needs_to_render_the_view(monkeypatch):
 
 def test_an_empty_question_is_refused(monkeypatch):
     client, fake = _client(monkeypatch)
-    assert client.post("/api/genie/ask", json={"question": "  "}).status_code == 400
+    assert client.post("/api/visualizer/genie/ask", json={"question": "  "}).status_code == 400
     assert fake.calls == []
 
 
@@ -81,7 +81,7 @@ def test_the_views_own_requests_are_forwarded(monkeypatch, method, params):
             self.calls.append((method, params))
             return {"ok": True}
     client, fake = _client(monkeypatch, fake=_Echo())
-    assert client.post("/api/genie/call", json={"method": method, "params": params}).json() == {"ok": True}
+    assert client.post("/api/visualizer/genie/call", json={"method": method, "params": params}).json() == {"ok": True}
     assert fake.calls == [(method, params)]
 
 
@@ -93,13 +93,13 @@ def test_the_views_own_requests_are_forwarded(monkeypatch, method, params):
 ])
 def test_anything_else_the_view_asks_for_is_refused(monkeypatch, method, params):
     client, fake = _client(monkeypatch)
-    assert client.post("/api/genie/call", json={"method": method, "params": params}).status_code == 403
+    assert client.post("/api/visualizer/genie/call", json={"method": method, "params": params}).status_code == 403
     assert fake.calls == []
 
 
 def test_genies_refusal_reaches_the_panel_with_its_status(monkeypatch):
     client, _ = _client(monkeypatch, fake=_Genie(error=GenieOneError("missing ai-gateway", status=403)))
-    response = client.post("/api/genie/ask", json={"question": "q"})
+    response = client.post("/api/visualizer/genie/ask", json={"question": "q"})
     assert response.status_code == 403
     assert "ai-gateway" in response.json()["error"]
 

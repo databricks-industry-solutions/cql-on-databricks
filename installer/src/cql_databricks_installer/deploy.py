@@ -5,7 +5,7 @@ It runs the preflight (`DEPLOY-PREFLIGHT`) first. A missing answer comes back as
 ``scripts/install.sh --json`` prints it, and nothing is changed: whoever runs it asks the user to pick one, and runs it
 again. A failed check comes back the same way. Otherwise it runs the deploy's steps, in ``deploy.sh``'s order, each
 the same code the laptop deploy runs except where a notebook cannot (the bundle, `bundle.py`), and ends on the example
-measure's counts and the Visualizer's welcome link (`DEPLOY-FIRST-RUN`). Any other failure raises, naming the step.
+measure's counts and the welcome tour's link (`DEPLOY-FIRST-RUN`). Any other failure raises, naming the step.
 Running it again with the same answers updates the install in place.
 
 ``uninstall(yes=)`` removes what ``install`` made (`DEPLOY-UNINSTALL`): without ``yes`` it only says what that is.
@@ -211,7 +211,7 @@ def _deploy(workspace, work: Path, release_version: str, bundle: dict, *, user: 
         release, catalog=variables["uc_catalog"], schema=variables["uc_schema"], volume=volume))
     step("grant each App's service principal its access (DEPLOY-APP-GRANTS)")
     app_grants.run(workspace, catalog=variables["uc_catalog"], visualizer_catalog=variables["visualizer_catalog"],
-                   audience="sandbox", visualizer_app=app_names["cql_databricks_visualizer"],
+                   audience="sandbox", ui_app=app_names["cql_databricks_ui"],
                    agent_app=app_names["cql_databricks_agent"])
     for key in plan.resources["schemas"]:
         bundle_mod.ensure_schema(workspace, plan.resolved("schemas", key), later=False)
@@ -224,7 +224,7 @@ def _deploy(workspace, work: Path, release_version: str, bundle: dict, *, user: 
             app_names))
     step("every App acts as the signed-in user (DEPLOY-APP-USER-AUTHORIZATION)")
     problems = check_app_user_authorization.check(
-        workspace, [app_names["cql_databricks_visualizer"], app_names["cql_databricks_agent"]])
+        workspace, [app_names["cql_databricks_ui"], app_names["cql_databricks_agent"]])
     if problems:
         raise InstallError("; ".join(problems) + ". Ask your workspace admin to turn on user authorization for "
                            "Databricks Apps, then install again (SEC-OBO).")
@@ -241,8 +241,8 @@ def _deploy(workspace, work: Path, release_version: str, bundle: dict, *, user: 
                                              compiler_app=app_names["cql_databricks_compiler"], sign_in="notebook")
     for line in first_run.summary(measure, seconds):
         print(line)
-    welcome = first_run.welcome_url(workspace.apps.get(app_names["cql_databricks_visualizer"]).url or "")
-    print(f"==> Open the Visualizer's welcome page: {welcome}")
+    welcome = first_run.welcome_url(workspace.apps.get(app_names["cql_databricks_ui"]).url or "")
+    print(f"==> Open the welcome tour: {welcome}")
     shutil.rmtree(work, ignore_errors=True)
     return {"installed": release_version, "sandbox_name": sandbox_name, "catalog": catalog, "environment": name,
             "counts": measure, "seconds": round(seconds), "welcome": welcome}

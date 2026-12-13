@@ -52,9 +52,9 @@ done
     --args="--catalog __CQL_RUNTIME_CATALOG__ --schema __CQL_RUNTIME_SCHEMA__ --jar __CQL_UDF_JAR__" ) > "$out/runtime/uc-ddl.json"
 python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));sys.exit(0 if d and all(isinstance(s,str) for s in d) else "!!! uc-ddl.json is not a list of statements")' "$out/runtime/uc-ddl.json"
 
-echo "==> [2/5] the Visualizer's SPA (npm)"
-( cd "$here/visualizer" && npm install --no-audit --no-fund --silent && npm run -s ui:build )
-cp -R "$here/visualizer/dist" "$out/visualizer-dist"
+echo "==> [2/5] the UI App's shell SPA, with every UI it lists (npm, APP-UI-HOST)"
+( cd "$here" && npm ci --no-audit --no-fund --silent && npm run -s ui:build )
+cp -R "$here/ui/web/dist" "$out/ui-dist"
 
 echo "==> [3/5] the wheels: the client at $version, and the agent's packages"
 client_copy="$(mktemp -d)"
@@ -72,7 +72,7 @@ rm -rf "$client_copy"
 
 echo "==> [4/5] every Python source the Apps run parses under Python 3.11 (SVC-PY311-SYNTAX)"
 PYTHONPYCACHEPREFIX="$(mktemp -d)" python3.11 -m compileall -q "$here/compiler/client/src/cql_databricks" \
-  "$here/visualizer/server/src" "$here/common/src" "$here/agent/service/src" "$here/agent/server/src" \
+  "$here/ui/server/src" "$here/visualizer/server/src" "$here/common/src" "$here/agent/service/src" "$here/agent/server/src" \
   "$here/agent/skills" "$here/compiler/server/deploy" || {
   echo "!!! a source the Apps run does not parse under Python 3.11 (SVC-PY311-SYNTAX). Fix the syntax above."; exit 1; }
 

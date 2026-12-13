@@ -44,7 +44,7 @@ def router(*, contents: EnvironmentContents) -> APIRouter:
     def where(location: str | None) -> Location | None:
         return Location.parse(location) if location else None
 
-    @router.get("/api/locations")
+    @router.get("/api/visualizer/locations")
     def locations(environment: str | None = None) -> dict[str, Any]:
         """DOC-OPEN-SAVE — where a library can be opened from: the environment's knowledge, and the signed-in user's
         own and the shared workspace folders to browse from."""
@@ -58,7 +58,7 @@ def router(*, contents: EnvironmentContents) -> APIRouter:
                         {"location": "folder:/Workspace/Shared", "label": "Shared"}],
         }
 
-    @router.get("/api/folders")
+    @router.get("/api/visualizer/folders")
     def folder(path: str) -> JSONResponse:
         """DOC-OPEN-SAVE — one workspace folder, as the signed-in user sees it: its subfolders, and the libraries it
         holds when it holds any (its own CQL, or a package's ``cql/``). A folder's libraries are read only when it has
@@ -81,7 +81,7 @@ def router(*, contents: EnvironmentContents) -> APIRouter:
             "libraries": libraries,
         })
 
-    @router.get("/api/libraries/discover")
+    @router.get("/api/visualizer/libraries/discover")
     def discover(location: str | None = None, environment: str | None = None) -> JSONResponse:
         # Cached in the browser under revalidation by PERF-CACHE-REVISION; this handler states no
         # cache policy of its own. A failed corpus load raises and answers 500, which is not tagged
@@ -93,7 +93,7 @@ def router(*, contents: EnvironmentContents) -> APIRouter:
         records = contents.get(environment).corpus().discover()
         return JSONResponse(content=records if at is None else [r for r in records if r["location"] == str(at)])
 
-    @router.get("/api/libraries/{name}/current")
+    @router.get("/api/visualizer/libraries/{name}/current")
     def library_current(name: str, location: str | None = None, environment: str | None = None) -> JSONResponse:
         """KNOWLEDGE-LINK-IDENTIFIER — the version a link that names ``name`` alone opens: the newest at the location,
         found as a run finds an unpinned include (`KNOWLEDGE-RESOLVE-API`), or in the environment's knowledge when
@@ -113,7 +113,7 @@ def router(*, contents: EnvironmentContents) -> APIRouter:
             return JSONResponse(status_code=404, content={"error": f"no library {name} in {where_}"})
         return JSONResponse(content={"name": library.name, "version": library.version})
 
-    @router.get("/api/libraries/{name}/{version}/source")
+    @router.get("/api/visualizer/libraries/{name}/{version}/source")
     def library_source(name: str, version: str, location: str | None = None,
                        environment: str | None = None) -> JSONResponse:
         # PERF-DISCOVER-LIGHTWEIGHT — discover omits the CQL; the SPA asks for it on open.
@@ -130,7 +130,7 @@ def router(*, contents: EnvironmentContents) -> APIRouter:
             return JSONResponse(status_code=404, content={"error": f"{name}@{version} not found"})
         return JSONResponse(content={"source": library.source})
 
-    @router.get("/api/libraries/{name}/{version}/data-requirements")
+    @router.get("/api/visualizer/libraries/{name}/{version}/data-requirements")
     def library_data_requirements(name: str, version: str, location: str | None = None,
                                   environment: str | None = None) -> JSONResponse:
         # SPEC-DATA-REQUIREMENTS — what this library READS, from `Library.dataRequirement`. A separate
@@ -157,14 +157,14 @@ def router(*, contents: EnvironmentContents) -> APIRouter:
                                 content={"error": f"{name}@{version}: {e}"})
         return JSONResponse(content={"dataRequirements": requirements})
 
-    @router.post("/api/knowledge/reload")
+    @router.post("/api/visualizer/knowledge/reload")
     def reload_knowledge() -> dict[str, Any]:
         """KNOWLEDGE-LAKE-DIRECT — forget the signed-in user's environments and corpora: content newly written or
         tagged appears after this (or a restart), never silently."""
         contents.reload()
         return {"ok": True}
 
-    @router.post("/api/libraries/resolve")
+    @router.post("/api/visualizer/libraries/resolve")
     def resolve_libraries(req: TranslateRequest) -> dict[str, Any]:
         # KNOWLEDGE-RESOLVE-API: the include closure in compile-safe order (deps before dependents), and
         # unresolved includes.

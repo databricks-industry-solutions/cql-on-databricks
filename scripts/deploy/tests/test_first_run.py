@@ -31,16 +31,18 @@ def test_a_run_with_no_population_fails_the_deploy():
         first_run.summary({"Has Hypertension": 3}, 1.0)
 
 
-def test_the_link_is_the_visualizers_welcome_page():
+def test_the_link_is_the_welcome_tour():
     assert first_run.welcome_url("https://viz.example.databricksapps.com/") == \
         "https://viz.example.databricksapps.com/welcome"
     with pytest.raises(ValueError, match="no URL"):
         first_run.welcome_url("")
 
 
-def test_the_welcome_path_is_the_one_the_visualizer_opens():
-    root = (_ROOT / "visualizer/src/Root.tsx").read_text()
-    assert f'WELCOME_PATH = "{first_run.WELCOME_PATH}"' in root
+def test_the_welcome_path_is_the_ui_apps_intro():
+    """APP-UI-URLS — a UI's path is its id, and the welcome tour is the UI App's intro (`uis.json`)."""
+    import json
+    listing = json.loads((_ROOT / "ui/server/src/cql_databricks_ui/uis.json").read_text())
+    assert first_run.WELCOME_PATH == "/" + listing["intro"]
 
 
 def test_the_compiler_gets_the_deployers_own_sign_in_fresh_on_each_request():

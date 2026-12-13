@@ -1,0 +1,55 @@
+# The UI App's server (APP-UI-HOST): the one Databricks App that serves every UI. It serves the built shell SPA
+# (dist/), the routes every UI shares, and each UI's routes under /api/<id>/ (APP-UI-URLS). The UIs it mounts are
+# `uis.json`'s, each its own package (the Visualizer's is cql-databricks-visualizer).
+#
+# Shared server infrastructure (config, the workspace client, the compiler's HTTP client) comes from
+# `cql-databricks-common` (COMMON-LIBRARY, `DEC-COMMON-HOME`).
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cql-databricks-ui"
+version = "0.1.0"
+description = "CQL on Databricks UI App: the one App that hosts every UI (FastAPI)."
+requires-python = ">=3.10"
+license = { text = "Databricks License" }
+authors = [{ name = "Databricks, Inc." }]
+dependencies = [
+    "fastapi>=0.115",
+    # PERF-RESPONSE-GZIP — the floor is the release that stopped `GZipMiddleware` compressing
+    # `text/event-stream` (starlette 0.46). Declared explicitly: below it the SSE run streams are buffered
+    # until they close, and the App's base image preinstalls an older starlette that `fastapi>=0.115`
+    # would leave alone.
+    "starlette>=0.46",
+    "uvicorn[standard]>=0.30",
+    "requests>=2.25",
+    "python-dotenv>=1.0",
+    "cql-databricks",
+    # COMMON-LIBRARY — config, the workspace client (SEC-OBO), the compiler's HTTP client.
+    "cql-databricks-common",
+    # SEC-OBO — the workspace client, as the signed-in user.
+    "databricks-sdk>=0.122",
+]
+
+[project.urls]
+Homepage = "https://github.com/databricks-industry-solutions/cql-on-databricks"
+Repository = "https://github.com/databricks-industry-solutions/cql-on-databricks"
+
+[project.optional-dependencies]
+# `pyyaml` reads `databricks.yml` and `deploy/app.yaml` in the deploy tests.
+dev = ["pytest>=8", "pyyaml>=6"]
+
+[tool.setuptools.package-data]
+# APP-UI-HOST — the list of UIs ships inside the package, so the App finds it where a local run does.
+cql_databricks_ui = ["uis.json"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["cql_databricks_ui*"]
+# Tests are not part of the distribution.
+exclude = ["*.tests", "*.tests.*"]
+
+[tool.pytest.ini_options]
+testpaths = ["src/cql_databricks_ui/tests"]
+

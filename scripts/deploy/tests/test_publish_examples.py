@@ -51,9 +51,9 @@ def calls():
     return workspace.calls
 
 
-def test_the_published_root_is_the_one_the_visualizer_links_to():
-    """SVC-EXAMPLE-NOTEBOOKS: EXAMPLES_PATH in the Visualizer links under the root this step publishes to."""
-    model = (ROOT / "visualizer/src/measures/model.ts").read_text()
+def test_the_published_root_is_the_one_the_welcome_tour_links_to():
+    """SVC-EXAMPLE-NOTEBOOKS: EXAMPLES_PATH in the welcome tour links under the root this step publishes to."""
+    model = (ROOT / "welcome/src/steps.ts").read_text()
     assert publish_examples.ROOT_FOLDER == ROOT_FOLDER
     assert f'NOTEBOOKS_PATH = "{ROOT_FOLDER}"' in model
 

@@ -28,7 +28,7 @@ def _repo_root() -> Path:
 
 
 #: The SPA fixtures. They live with the Visualizer's SPA, one directory above this component.
-_FIXTURES = _repo_root() / "visualizer" / "src" / "measures" / "__fixtures__"
+_FIXTURES = _repo_root() / "visualizer" / "web" / "src" / "measures" / "__fixtures__"
 
 #: Each ELM fixture beside the reference-set fixture derived from it, one entry per library key.
 _PAIRS = [("spec-model-elm.json", "spec-model-refset.json"), ("spec-patterns-elm.json", "spec-patterns-refset.json")]
