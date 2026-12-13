@@ -12,13 +12,24 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Definition } from "../catalog.ts";
-import { ChevronDown, Clock, CornerUpLeft, Database, Folder, Library, Search } from "../icons.tsx";
+import { Markdown } from "../markdown.tsx";
+import { ChevronDown, Clock, CornerUpLeft, Database, FileText, Folder, Library, Search, X } from "../icons.tsx";
 import {
-  FolderCrumbs, locationLabel, loadRecent, marked, readsLabel, recentShown, sameCopy, shortcutLabel, SourceMenu,
+  FolderCrumbs, locationLabel, loadRecent, marked, readsLabel, sameCopy, shortcutLabel, SourceMenu,
   useLibraryGroups, useLocations, useSourceListing, type Kind, type LibraryGroup,
 } from "./openSource.tsx";
 
-export function OpenPage({ at, environment, definitions, openId, onOpen }: {
+/** APP-HOME — the passage of `text` around the first match of `needle`, so a hit deep in a description is on the card.
+ *  Null when `needle` is not in `text`. */
+export function matchSnippet(text: string, needle: string, radius = 60): string | null {
+  const i = needle ? text.toLowerCase().indexOf(needle) : -1;
+  if (i < 0) return null;
+  const from = Math.max(0, text.lastIndexOf(" ", Math.max(0, i - radius)) + 1);
+  const to = Math.min(text.length, (text.indexOf(" ", i + needle.length + radius) + 1 || text.length + 1) - 1);
+  return `${from > 0 ? "…" : ""}${text.slice(from, to).trim()}${to < text.length ? "…" : ""}`;
+}
+
+export function OpenPage({ at, environment, definitions, openId, onOpen, onClose }: {
   /** The location the workspace lists now; the page starts there. */
   at: string | null;
   /** The picked environment, which names its knowledge. */
@@ -29,21 +40,32 @@ export function OpenPage({ at, environment, definitions, openId, onOpen }: {
   openId: string | null;
   /** Open `id` at `location`. */
   onOpen: (location: string | null, id: string) => void;
+  /** Leave the page for the open measure: the close button and Esc. Absent when no measure is open. */
+  onClose?: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<Kind>("all");
   const [source, setSource] = useState<string | null>(at);
   const [menu, setMenu] = useState(false);
+  const menuOpen = useRef(false);
+  menuOpen.current = menu;
   const locations = useLocations(menu);
   const searchRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const recent = useMemo(() => loadRecent(), []);
 
   useEffect(() => { searchRef.current?.focus(); }, []);
+  // Esc leaves the page for the open measure, as it closes the welcome page; an open source menu closes first.
+  useEffect(() => {
+    if (!onClose) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape" && !menuOpen.current) onClose(); };
+    document.addEventListener("keydown", esc);
+    return () => document.removeEventListener("keydown", esc);
+  }, [onClose]);
   useEffect(() => {
     if (!menu) return;
     const away = (e: MouseEvent) => { if (!menuRef.current?.contains(e.target as Node)) setMenu(false); };
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setMenu(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopImmediatePropagation(); setMenu(false); } };
     document.addEventListener("mousedown", away);
     document.addEventListener("keydown", esc);
     return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
@@ -56,7 +78,7 @@ export function OpenPage({ at, environment, definitions, openId, onOpen }: {
   const libraries = groups.filter((g) => g.head.cat === "lib");
   const showMeasures = kind !== "lib" && measures.length > 0;
   const showLibraries = kind !== "measure" && libraries.length > 0;
-  const shownRecent = needle ? [] : recentShown(recent, openId ? { id: openId, at } : null, kind);
+
   const folder = listing.state === "ready" ? listing.folder : undefined;
   const parent = folder ? folder.path.replace(/\/[^/]+\/?$/, "") : null;
   const subfolders = folder ? folder.folders.filter((f) => !needle || f.name.toLowerCase().includes(needle)) : [];
@@ -69,6 +91,30 @@ export function OpenPage({ at, environment, definitions, openId, onOpen }: {
 
   return (
     <div className="mw-openpage">
+      {onClose && (
+        <button className="mw-openpage-close" onClick={onClose} aria-label="Close" title="Close (Esc)">
+          <X size={18} aria-hidden="true" />
+        </button>
+      )}
+      <div className="mw-openpage-grid">
+      {/* Recent in the page's left space: the libraries this reader opened, each at its own location, with the open
+          one marked. It is navigation, so neither the query nor the kind filter narrows it. */}
+      <aside className="mw-openpage-rail" aria-label="Recent">
+        <h2 className="mw-pop-lbl">Recent</h2>
+        {recent.length === 0 && <p className="mw-openpage-note">Libraries you open show here.</p>}
+        {recent.map((e) => {
+          const open = openId !== null && sameCopy(e, { id: openId, at });
+          return (
+            <button key={`${e.at ?? ""}:${e.id}`} className={"mw-rail-row" + (open ? " active" : "")}
+              aria-current={open || undefined} onClick={() => (open && onClose ? onClose() : onOpen(e.at, e.id))}
+              title={`${e.title} · ${locationLabel(e.at, environment)}`}>
+              {e.cat === "lib" ? <Library size={14} aria-hidden="true" /> : <FileText size={14} aria-hidden="true" />}
+              <span className="tx"><span className="nm">{e.title}</span>
+                <span className="at">{open ? "open" : locationLabel(e.at, environment)}</span></span>
+            </button>
+          );
+        })}
+      </aside>
       <div className="mw-openpage-inner">
         <header className="mw-openpage-head">
           <h1>Open a measure</h1>
@@ -102,19 +148,6 @@ export function OpenPage({ at, environment, definitions, openId, onOpen }: {
             </button>
           ))}
         </div>
-
-        {shownRecent.length > 0 && (
-          <Section label="Recent">
-            <div className="mw-openpage-recent">
-              {shownRecent.map((e) => (
-                <button key={`${e.at ?? ""}:${e.id}`} className="mw-recent-pill" onClick={() => onOpen(e.at, e.id)}
-                  title={`${e.title} · ${locationLabel(e.at, environment)}`}>
-                  <Clock size={13} aria-hidden="true" /><span>{e.title}</span>
-                </button>
-              ))}
-            </div>
-          </Section>
-        )}
 
         {folder && (subfolders.length > 0 || (!needle && parent?.startsWith("/Workspace") && parent !== folder.path)) && (
           <Section label="Folders">
@@ -166,6 +199,7 @@ export function OpenPage({ at, environment, definitions, openId, onOpen }: {
 
         <footer className="mw-openpage-foot">Reads {readsLabel(source, environment)}, as you. Nothing here is written.</footer>
       </div>
+      </div>
     </div>
   );
 }
@@ -179,17 +213,25 @@ function Section({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** One measure: the newest version as the card, older versions as their own buttons on it. */
+/** One measure: the newest version as the card, older versions as their own buttons on it, and More info, which
+ *  opens the card across the row with the whole description and the library's details. A query that matches only
+ *  the description shows the passage around the match, so the reason for the hit is on the card. */
 function MeasureCard({ g, needle, isOpen, onOpen }: {
   g: LibraryGroup; needle: string; isOpen: (d: Definition) => boolean; onOpen: (d: Definition) => void;
 }) {
   const { head, older } = g;
   const open = isOpen(head);
+  const [info, setInfo] = useState(false);
+  const title = head.title ?? head.name;
+  const inTitle = !!needle && `${head.name} ${title}`.toLowerCase().includes(needle);
+  const snippet = needle && !inTitle ? matchSnippet(head.desc, needle) : null;
   return (
-    <article className={"mw-card" + (open ? " active" : "")}>
+    <article className={"mw-card" + (open ? " active" : "") + (info ? " expanded" : "")}>
       <button className="mw-card-main" onClick={() => onOpen(head)} aria-current={open || undefined}>
-        <span className="t">{marked(head.title ?? head.name, needle)}</span>
-        {head.desc && <span className="d">{head.desc}</span>}
+        <span className="t">{marked(title, needle)}</span>
+        {!info && (snippet
+          ? <span className="d match">{marked(snippet, needle)}</span>
+          : head.desc && <span className="d">{head.desc}</span>)}
         <span className="m">
           <span className="mono">{head.name}</span>
           <span>v{head.version}</span>
@@ -197,15 +239,30 @@ function MeasureCard({ g, needle, isOpen, onOpen }: {
           {open && <span className="tag on">open</span>}
         </span>
       </button>
-      {older.length > 0 && (
-        <div className="mw-card-older">
-          <span>Older</span>
-          {older.map((d) => (
-            <button key={d.id} className={isOpen(d) ? "on" : undefined} aria-current={isOpen(d) || undefined}
-              onClick={() => onOpen(d)}>v{d.version}</button>
-          ))}
+      {info && (
+        <div className="mw-card-info">
+          {head.desc && <Markdown className="mw-card-desc" text={head.desc} />}
+          <dl>
+            <dt>CQL library</dt><dd className="mono">{head.name} v{head.version}</dd>
+            {head.model && <><dt>Data model</dt><dd>{head.model}</dd></>}
+            <dt>Read from</dt><dd className="mono">{head.location.replace(/^(store|folder):/, "")}</dd>
+            {older.length > 0 && <><dt>Versions</dt><dd className="mono">{[head, ...older].map((d) => `v${d.version}`).join(", ")}</dd></>}
+          </dl>
         </div>
       )}
+      <div className="mw-card-foot">
+        {older.length > 0 && <>
+          <span>Older</span>
+          {older.map((d) => (
+            <button key={d.id} className={"ver" + (isOpen(d) ? " on" : "")} aria-current={isOpen(d) || undefined}
+              onClick={() => onOpen(d)}>v{d.version}</button>
+          ))}
+        </>}
+        <button className="more" aria-expanded={info} onClick={() => setInfo((v) => !v)}>
+          {info ? "Less info" : "More info"}
+          <ChevronDown size={12} className={info ? "up" : undefined} aria-hidden="true" />
+        </button>
+      </div>
     </article>
   );
 }

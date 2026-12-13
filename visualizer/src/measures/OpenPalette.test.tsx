@@ -222,6 +222,13 @@ describe("the bar's left zone (APP-HOME, APP-DEP-NAV, VISUALIZER-TOP-BAR)", () =
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
+  it("toggles: a press of Open on the Open page returns to the measure", () => {
+    const { onBack, onOpenPage } = control({ onPage: true });
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(onOpenPage).not.toHaveBeenCalled();
+  });
+
   it("shows only the Open button with nothing open", () => {
     control({ definition: null, definitions: [] });
     expect(screen.getByRole("navigation", { name: "Location" }).textContent).toBe("Open");

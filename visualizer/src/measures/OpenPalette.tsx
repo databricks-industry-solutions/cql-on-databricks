@@ -301,7 +301,9 @@ export function OpenControl({ definition, definitions, at, environment, onBack, 
 
   return (
     <nav className="mw-nav-anchor mw-crumbs" aria-label="Location">
-      <button className={"mw-open-btn" + (onPage ? " on" : "")} aria-pressed={onPage} onClick={onOpenPage}
+      {/* A toggle: pressed on the Open page, where a press returns to the open measure, as Esc and Close do. */}
+      <button className={"mw-open-btn" + (onPage ? " on" : "")} aria-pressed={onPage}
+        onClick={onPage && definition && onBack ? onBack : onOpenPage}
         title={`All measures and libraries · quick open ${shortcutLabel()}`}>
         <LayoutGrid size={15} aria-hidden="true" /><span>Open</span>
       </button>

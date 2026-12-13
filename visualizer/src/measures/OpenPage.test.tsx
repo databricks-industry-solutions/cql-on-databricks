@@ -3,7 +3,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Definition } from "../catalog.ts";
-import { OpenPage } from "./OpenPage.tsx";
+import { matchSnippet, OpenPage } from "./OpenPage.tsx";
 import { recordRecent } from "./openSource.tsx";
 
 const def = (name: string, over: Partial<Definition> = {}): Definition => ({
@@ -23,8 +23,10 @@ const FOLDER = `${HOME}/ExamplePackage`;
 
 function page(over: Partial<Parameters<typeof OpenPage>[0]> = {}) {
   const onOpen = vi.fn();
-  render(<OpenPage at={null} environment="default" definitions={ALL} openId={HYPERTENSION.id} onOpen={onOpen} {...over} />);
-  return { onOpen };
+  const onClose = vi.fn();
+  render(<OpenPage at={null} environment="default" definitions={ALL} openId={HYPERTENSION.id} onOpen={onOpen}
+    onClose={onClose} {...over} />);
+  return { onOpen, onClose };
 }
 
 const cards = () => screen.getAllByRole("article");
@@ -105,11 +107,57 @@ describe("the Open page (APP-HOME)", () => {
     expect(screen.getByText("This location holds no libraries.")).toBeInTheDocument();
   });
 
-  it("reopens a Recent library at its own location", () => {
+  it("lists Recent in the left rail, each reopening at its own location, the open one marked", () => {
     recordRecent({ id: "Measure@1.0.0", at: `folder:${FOLDER}`, title: "Folder measure", cat: "measure" });
-    const { onOpen } = page();
-    fireEvent.click(within(screen.getByRole("region", { name: "Recent" })).getByRole("button", { name: /Folder measure/ }));
+    recordRecent({ id: HYPERTENSION.id, at: null, title: HYPERTENSION.title!, cat: "measure" });
+    const { onOpen, onClose } = page();
+    const rail = screen.getByRole("complementary", { name: "Recent" });
+    const open = within(rail).getByRole("button", { name: /Hypertension/ });
+    expect(open).toHaveAttribute("aria-current", "true");
+    fireEvent.click(open);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(rail).getByRole("button", { name: /Folder measure/ }));
     expect(onOpen).toHaveBeenCalledWith(`folder:${FOLDER}`, "Measure@1.0.0");
+  });
+
+  it("keeps Recent whatever the query", () => {
+    recordRecent({ id: "Measure@1.0.0", at: `folder:${FOLDER}`, title: "Folder measure", cat: "measure" });
+    page();
+    fireEvent.change(screen.getByRole("textbox", { name: "Search measures and libraries" }), { target: { value: "zzz" } });
+    expect(within(screen.getByRole("complementary", { name: "Recent" })).getByText("Folder measure")).toBeInTheDocument();
+  });
+
+  it("closes from its Close button and from Esc, back to the open measure", () => {
+    const { onClose } = page();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it("offers no Close with nothing open", () => {
+    page({ onClose: undefined, openId: null });
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+  });
+
+  it("shows the passage a description-only match is in, marked", () => {
+    const deep = def("Deep", { title: "Older adults: preventive care complete",
+      desc: "Adults 65 or older with a finished visit. The measure asks whether care is complete: four vaccines, a cognitive check and a depression screen with follow-up of every positive screen." });
+    page({ definitions: [deep], openId: null });
+    fireEvent.change(screen.getByRole("textbox", { name: "Search measures and libraries" }), { target: { value: "depression" } });
+    const d = card(/Older adults/).querySelector(".d.match")!;
+    expect(d.textContent?.startsWith("…")).toBe(true);
+    expect(d.querySelector("mark")?.textContent).toBe("depression");
+  });
+
+  it("opens More info across the row with the whole description and the library's details", () => {
+    page();
+    const s = card(/Colorectal screening/);
+    fireEvent.click(within(s).getByRole("button", { name: /More info/ }));
+    expect(s.classList.contains("expanded")).toBe(true);
+    expect(within(s).getByText("CQL library").nextElementSibling).toHaveTextContent("Screening v2.0.0");
+    expect(within(s).getByText("Versions").nextElementSibling).toHaveTextContent("v2.0.0, v1.0.0");
+    fireEvent.click(within(s).getByRole("button", { name: /Less info/ }));
+    expect(s.classList.contains("expanded")).toBe(false);
   });
 
   it("offers no file actions (APP-READ-ONLY)", () => {
@@ -117,6 +165,14 @@ describe("the Open page (APP-HOME)", () => {
     for (const label of [/New measure/, /New library/, /Import/, /Save as/, /Publish/]) {
       expect(screen.queryByRole("button", { name: label })).toBeNull();
     }
+  });
+});
+
+describe("matchSnippet", () => {
+  it("returns the words around the match, with ellipses where it cuts", () => {
+    const text = "one two three four five six seven eight nine ten eleven twelve depression thirteen fourteen fifteen";
+    expect(matchSnippet(text, "depression", 12)).toBe("…eleven twelve depression thirteen fourteen…");
+    expect(matchSnippet(text, "absent")).toBeNull();
   });
 });
 

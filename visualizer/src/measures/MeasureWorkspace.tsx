@@ -984,7 +984,8 @@ export function MeasureWorkspace({ chrome, deepLink }: {
     /* APP-HOME — the Open page: where the Open button goes, and the screen of a location that holds no library, so
        that state is not a dead end. It says itself what the location holds. */
     <OpenPage at={openAt} environment={environment} definitions={definitions} openId={definition?.id ?? null}
-      onOpen={(at, id) => openArtifact(id, { view: "define" }, at)} />
+      onOpen={(at, id) => openArtifact(id, { view: "define" }, at)}
+      onClose={definition ? () => setView("define") : undefined} />
   ) : unversioned && !definition ? (
     <div style={{ flex: 1, display: "grid", placeItems: "center" }}>
       <div className="mw-empty"><span className="mw-spin" /> Opening {unversioned}…</div>

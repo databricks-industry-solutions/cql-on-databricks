@@ -398,7 +398,28 @@
    Measure cards carry the description, so a reader chooses by meaning; libraries are a compact list, since a reader
    opens one by name. The open library takes the accent once. */
 .mw-openpage { flex: 1; min-height: 0; overflow-y: auto; background: var(--canvas); }
-.mw-openpage-inner { max-width: 1120px; margin: 0 auto; padding: 32px 40px 48px; display: flex; flex-direction: column; gap: 14px; }
+.mw-openpage-grid { display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: 8px; max-width: 1400px; margin: 0 auto; min-height: 100%; }
+.mw-openpage-inner { min-width: 0; max-width: 1120px; width: 100%; padding: 32px 40px 48px 24px; display: flex; flex-direction: column; gap: 14px; }
+/* Recent, in the page's left space: a quiet rail of rows, sticky while the cards scroll. */
+.mw-openpage-rail { position: sticky; top: 0; align-self: start; display: flex; flex-direction: column; gap: 2px;
+  max-height: 100vh; overflow-y: auto; padding: 40px 0 24px 24px; }
+.mw-openpage-rail > h2 { margin: 0 0 6px; padding: 0 8px; font-weight: 400; }
+.mw-openpage-rail .mw-openpage-note { margin: 4px 8px; font-size: 12px; }
+.mw .mw-rail-row { display: flex; align-items: flex-start; gap: 9px; width: 100%; padding: 7px 8px; border-radius: 8px; text-align: left; }
+.mw .mw-rail-row:hover { background: var(--panel-2); }
+.mw .mw-rail-row.active { background: var(--tacc-w); }
+.mw-rail-row svg { flex: none; margin-top: 2px; color: var(--tink-3); }
+.mw-rail-row.active svg { color: var(--tacc-i); }
+.mw-rail-row .tx { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.mw-rail-row .nm { font-size: 12.5px; font-weight: 500; color: var(--tink); line-height: 1.3;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.mw-rail-row .at { font-family: var(--f-mono); font-size: 10px; color: var(--tink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mw-rail-row.active .at { color: var(--tacc-i); }
+@media (max-width: 1000px) { .mw-openpage-grid { grid-template-columns: minmax(0, 1fr); } .mw-openpage-rail { display: none; } }
+/* Close, as the welcome page has it: Esc does the same. */
+.mw .mw-openpage-close { position: fixed; top: 64px; right: 20px; z-index: 20; display: grid; place-items: center;
+  width: 36px; height: 36px; border-radius: 10px; color: var(--tink-2); background: var(--panel); border: 1px solid var(--tline); }
+.mw .mw-openpage-close:hover { color: var(--tink); border-color: var(--tink-3); }
 .mw-openpage-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .mw-openpage-head h1 { margin: 0 6px 0 0; font-family: var(--f-ui); font-size: 24px; font-weight: 600; letter-spacing: -.02em; color: var(--tink); }
 .mw-openpage-src { position: relative; }
@@ -439,11 +460,26 @@
 .mw-card-main .m .mono { color: var(--tink-2); }
 .mw-card-main .m .tag { margin-left: auto; font-size: 9.5px; text-transform: uppercase; letter-spacing: .06em; padding: 2px 6px; border-radius: 5px; }
 .mw-card-main .m .tag.on { color: var(--tacc-i); border: 1px solid color-mix(in srgb, var(--tacc) 40%, transparent); }
-.mw-card-older { display: flex; align-items: center; gap: 6px; padding: 8px 16px 10px; border-top: 1px solid var(--tline-2);
+.mw-card.expanded { grid-column: 1 / -1; }
+.mw .mw-card.expanded .mw-card-main { min-height: 0; }
+.mw-card-main .d.match { -webkit-line-clamp: 3; }
+.mw-card-main mark, .mw-card-info mark { background: color-mix(in oklch, var(--tacc) 18%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+.mw-card-info { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 300px); gap: 20px; padding: 0 16px 14px; }
+.mw-card-desc { font-size: 13px; line-height: 1.55; color: var(--tink-2); }
+.mw-card-desc p { margin: 0 0 8px; }
+.mw-card-info dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; align-content: start; font-size: 12px; }
+.mw-card-info dt { color: var(--tink-3); }
+.mw-card-info dd { margin: 0; color: var(--tink); min-width: 0; overflow-wrap: anywhere; }
+.mw-card-info dd.mono { font-family: var(--f-mono); font-size: 11px; }
+.mw-card-foot { display: flex; align-items: center; gap: 6px; padding: 8px 12px 10px 16px; border-top: 1px solid var(--tline-2);
   font-family: var(--f-mono); font-size: 10.5px; color: var(--tink-3); }
-.mw .mw-card-older button { padding: 1px 7px; border: 1px solid var(--tline); border-radius: 999px; color: var(--tink-2); font-family: var(--f-mono); font-size: 10.5px; }
-.mw .mw-card-older button:hover { border-color: var(--tink-3); color: var(--tink); }
-.mw .mw-card-older button.on { background: var(--tacc-w); border-color: transparent; color: var(--tacc-i); }
+.mw .mw-card-foot .ver { padding: 1px 7px; border: 1px solid var(--tline); border-radius: 999px; color: var(--tink-2); font-family: var(--f-mono); font-size: 10.5px; }
+.mw .mw-card-foot .ver:hover { border-color: var(--tink-3); color: var(--tink); }
+.mw .mw-card-foot .ver.on { background: var(--tacc-w); border-color: transparent; color: var(--tacc-i); }
+.mw .mw-card-foot .more { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 6px;
+  font-family: var(--f-ui); font-size: 11.5px; color: var(--tink-2); }
+.mw .mw-card-foot .more:hover { background: var(--panel-2); color: var(--tink); }
+.mw-card-foot .more .up { transform: rotate(180deg); }
 .mw-libgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
 .mw .mw-lib-chip { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; background: var(--panel);
   border: 1px solid var(--tline); border-radius: 9px; text-align: left; }
