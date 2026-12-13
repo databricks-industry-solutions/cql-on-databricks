@@ -1,9 +1,7 @@
-// APP-LOGIC-VIEW: a CASCADE test over the Code view's source block.
+// APP-LOGIC-VIEW: a CASCADE test over the Code view's cards.
 //
-// jsdom does no layout, so this asks which DECLARATIONS won. The Code view's `<pre>` carries both
-// `mw-spec-logic` (the define block's style) and `mw-embed-src` (the whole-library view). The define
-// block caps at 68ch with an accent edge. When that cap won, the code filled a third of the card and the
-// empty rest read as a second column.
+// jsdom does no layout, so this asks which DECLARATIONS won. The Code view has ONE vertical scroll, the pane's: a
+// card's source and its problem list never scroll on their own, and the code does not soft-wrap.
 
 import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -14,28 +12,28 @@ beforeAll(() => {
   document.head.appendChild(style);
 });
 
-function codeViewSource(): HTMLElement {
+function codeCard(): { pre: HTMLElement; diags: HTMLElement } {
   const mw = document.createElement("div");
   mw.className = "mw";
-  const embed = document.createElement("div");
-  embed.className = "mw-embed";
-  const pre = document.createElement("pre");
-  pre.className = "mw-cql mw-spec-logic mw-embed-src";
-  embed.appendChild(pre);
-  mw.appendChild(embed);
+  mw.innerHTML = `<section class="mw-code-lib"><div class="mw-code-body"><pre class="mw-cql mw-code-src"></pre></div>
+    <ul class="mw-cql-diags"></ul></section>`;
   document.body.appendChild(mw);
-  return pre;
+  return { pre: mw.querySelector("pre")!, diags: mw.querySelector("ul")! };
 }
 
-describe("the Code view's source fills its card (APP-LOGIC-VIEW)", () => {
-  it("has no reading-measure cap", () => {
-    expect(getComputedStyle(codeViewSource()).maxWidth).toBe("none");
+describe("a Code view card is its full height (APP-LOGIC-VIEW)", () => {
+  it("never scrolls its source vertically, and does not soft-wrap", () => {
+    const s = getComputedStyle(codeCard().pre);
+    expect(s.maxHeight).toBe("none");
+    expect(s.overflowY).toBe("visible");
+    expect(s.whiteSpace).toBe("pre");
+    expect(s.maxWidth).toBe("none");
   });
 
-  it("drops the define block's accent edge and corner", () => {
-    const s = getComputedStyle(codeViewSource());
-    expect(Number.parseFloat(s.borderLeftWidth)).toBe(0);
-    expect(Number.parseFloat(s.borderTopRightRadius)).toBe(0);
+  it("never scrolls its problem list", () => {
+    const s = getComputedStyle(codeCard().diags);
+    expect(s.maxHeight).toBe("none");
+    expect(s.overflowY).toBe("visible");
   });
 });
 

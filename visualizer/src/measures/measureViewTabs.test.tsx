@@ -85,7 +85,7 @@ describe("the Specification and Code tabs (APP-PANE-TABS)", () => {
 
   it("selects the tab the URL names: Specification at /measures/define, Code at /measures/cql", async () => {
     renderWorkspace("/measures/cql?open=Example%401.0.0");
-    await screen.findByText("Example-1.0.0.cql");
+    await screen.findByRole("region", { name: "Example 1.0.0" });
     expect(tab("Code")).toHaveAttribute("aria-selected", "true");
     expect(tab("Specification")).toHaveAttribute("aria-selected", "false");
     expect(tab("Code")).toHaveAttribute("aria-controls", "mw-view-panel");
@@ -95,21 +95,21 @@ describe("the Specification and Code tabs (APP-PANE-TABS)", () => {
     const seen = renderWorkspace("/measures/define?open=Example%401.0.0");
     await screen.findByText("Example Measure");
     fireEvent.click(tab("Code"));
-    await screen.findByText("Example-1.0.0.cql");
+    await screen.findByRole("region", { name: "Example 1.0.0" });
     expect(seen.path).toBe("/measures/cql?open=Example%401.0.0");
     expect(tab("Code")).toHaveAttribute("aria-selected", "true");
 
     fireEvent.click(tab("Specification"));
     expect(seen.path).toBe("/measures/define?open=Example%401.0.0");
     expect(tab("Specification")).toHaveAttribute("aria-selected", "true");
-    expect(screen.queryByText("Example-1.0.0.cql")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Example 1.0.0" })).toBeNull();
   });
 
   it("moves between the tabs with the arrow keys, as a tablist does", async () => {
     const seen = renderWorkspace("/measures/define?open=Example%401.0.0");
     await screen.findByText("Example Measure");
     fireEvent.keyDown(tab("Specification"), { key: "ArrowRight" });
-    await screen.findByText("Example-1.0.0.cql");
+    await screen.findByRole("region", { name: "Example 1.0.0" });
     expect(seen.path).toContain("/measures/cql");
     expect(tab("Code")).toHaveAttribute("aria-selected", "true");
   });
@@ -123,7 +123,7 @@ describe("a deep link does not pin the view (APP-URL-ROUTING)", () => {
     expect(seen.path).toBe("/measures/define?open=Example%401.0.0");
 
     fireEvent.click(tab("Code"));
-    await screen.findByText("Example-1.0.0.cql");
+    await screen.findByRole("region", { name: "Example 1.0.0" });
     expect(seen.path).toBe("/measures/cql?open=Example%401.0.0");
     expect(tab("Code")).toHaveAttribute("aria-selected", "true");
 

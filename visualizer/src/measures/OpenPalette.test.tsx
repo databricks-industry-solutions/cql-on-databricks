@@ -222,14 +222,6 @@ describe("the bar's left zone (APP-HOME, APP-DEP-NAV, VISUALIZER-TOP-BAR)", () =
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
-  it("extends the breadcrumb with an included library, with no separate Back button", () => {
-    const { onBack } = control({ dep: { name: "MeasureCommon" } });
-    expect(screen.getByText("MeasureCommon").closest("[aria-current='page']")).toHaveTextContent("Included library");
-    expect(screen.queryByRole("button", { name: /^Back$/ })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Hypertension: blood pressure/ }));
-    expect(onBack).toHaveBeenCalledTimes(1);
-  });
-
   it("shows only the Open button with nothing open", () => {
     control({ definition: null, definitions: [] });
     expect(screen.getByRole("navigation", { name: "Location" }).textContent).toBe("Open");

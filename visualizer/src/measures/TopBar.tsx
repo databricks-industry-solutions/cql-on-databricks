@@ -39,7 +39,7 @@ export interface TopBarChrome {
 }
 
 export function TopBar({ onToggleWelcome, welcomeOpen, theme, onThemeChange, crumb, context, moduleTools }: TopBarChrome & {
-  /** The left zone — the Open button and the breadcrumb (APP-HOME, APP-DEP-NAV). */
+  /** The left zone — the Open button and the breadcrumb (APP-HOME). */
   crumb?: ReactNode;
   /** The centre zone: execution context (Data Source · the compute pill). */
   context?: ReactNode;

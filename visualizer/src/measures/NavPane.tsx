@@ -36,8 +36,8 @@ export function navTabDefs(scoped: boolean): typeof NAV_TAB_DEFS {
   return scoped ? [...NAV_TAB_DEFS, { id: "scope", label: "Scope", icon: FolderOpen }] : NAV_TAB_DEFS;
 }
 
-export function NavPane({ dep, definition, source, selected, onSelectDefine, onAnchor, defineStatuses, specModel, visibleSpec, specDoc, retrieves, overviewSections, appendixSections, metrics, showEliminated, onShowEliminatedChange, defineSort, onDefineSortChange, navTab: asked, onNavTab, size, onSize, scope = null }: {
-  dep: { name: string } | null; definition: Definition; source: string;
+export function NavPane({ definition, source, selected, onSelectDefine, onAnchor, defineStatuses, specModel, visibleSpec, specDoc, retrieves, overviewSections, appendixSections, metrics, showEliminated, onShowEliminatedChange, defineSort, onDefineSortChange, navTab: asked, onNavTab, size, onSize, scope = null }: {
+  definition: Definition; source: string;
   selected: Selection | null;
   onSelectDefine: (sel: Selection) => void;
   onAnchor: (domId: string) => void;
@@ -69,21 +69,6 @@ export function NavPane({ dep, definition, source, selected, onSelectDefine, onA
   const scrollerRef = useRef<HTMLDivElement>(null);
   // A `?nav=scope` link opened with no scope lands on the outline rather than on a tab that is not there.
   const navTab: NavTab = asked === "scope" && !scope ? "outline" : asked;
-
-  // A dependency is a MODE, not a lens: the pane is showing another library's source, so its own
-  // arrangement of this measure does not apply.
-  if (dep) {
-    return (
-      <nav className="mw-outline" aria-label="Navigator">
-        <div className="mw-opanels">
-          <div>
-            <div className="mw-out-head"><span className="t">Dependency</span></div>
-            <div className="mw-node active"><span className="k">lib</span><span className="lab">{dep.name}</span></div>
-          </div>
-        </div>
-      </nav>
-    );
-  }
 
   if (size === "collapsed") {
     return (

@@ -3,7 +3,7 @@
 // view shows the library's CQL as text, with no editor.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import type { Definition } from "../catalog.ts";
 import { MeasureWorkspace } from "./MeasureWorkspace.tsx";
@@ -68,11 +68,12 @@ describe("the Visualizer edits nothing (APP-READ-ONLY)", () => {
 
   it("shows the CQL as text, with no editor", async () => {
     const { container } = renderWorkspace("/measures/cql?open=Example%401.0.0");
-    await screen.findByText("Example-1.0.0.cql");
-    expect(container.querySelector(".mw-embed-src")?.textContent).toContain('define "Initial Population"');
+    await screen.findByRole("region", { name: "Example 1.0.0" });
+    // The source arrives after the card, so wait for it rather than read it on the card's first render.
+    await waitFor(() => expect(container.querySelector(".mw-code-src")?.textContent).toContain('define "Initial Population"'));
     expect(container.querySelector("textarea, .monaco-editor, [contenteditable='true']")).toBeNull();
     // APP-PANE-TABS — the Specification tab takes the reader back from the Code view.
     fireEvent.click(screen.getByRole("tab", { name: "Specification" }));
-    expect(screen.queryByText("Example-1.0.0.cql")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Example 1.0.0" })).toBeNull();
   });
 });

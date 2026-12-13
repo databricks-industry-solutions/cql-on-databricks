@@ -258,17 +258,16 @@ function PaletteRow({ id, item, needle, active, open, expanded, onHover, onActiv
   );
 }
 
-/** APP-HOME, APP-DEP-NAV, VISUALIZER-TOP-BAR — the top bar's left zone: the Open button, which goes to the Open
- *  page, then where the reader is as a breadcrumb: the open measure, and an included library shown in place after it.
- *  The measure's crumb is the way back from the Open page and from an included library, so there is no Back button.
- *  It also owns the quick switcher and its OS shortcut (`APP-OPEN-PALETTE`), and records Recent. */
-export function OpenControl({ definition, definitions, at, environment, dep, onBack, onOpen, onOpenPage, onPage = false }: {
+/** APP-HOME, VISUALIZER-TOP-BAR — the top bar's left zone: the Open button, which goes to the Open page, then the
+ *  open measure as a breadcrumb. On the Open page the measure's crumb is the way back to it. An included library is
+ *  read in the Code view, on the measure's own page (`APP-DEP-NAV`), so it adds no crumb. It also owns the quick
+ *  switcher and its OS shortcut (`APP-OPEN-PALETTE`), and records Recent. */
+export function OpenControl({ definition, definitions, at, environment, onBack, onOpen, onOpenPage, onPage = false }: {
   definition: Definition | null;
   definitions: Definition[];
   at: string | null;
   environment: string | null;
-  dep?: { name: string } | null;
-  /** Leave an included library, or the Open page, for the measure. */
+  /** Leave the Open page for the measure. */
   onBack?: () => void;
   onOpen: (location: string | null, id: string) => void;
   /** APP-HOME — go to the Open page. */
@@ -308,22 +307,15 @@ export function OpenControl({ definition, definitions, at, environment, dep, onB
       </button>
       {definition && <>
         <ChevronRight size={14} className="mw-crumb-sep" aria-hidden="true" />
-        {dep || onPage ? (
-          <button className={"mw-crumb-link" + (dep ? " short" : "")} onClick={onBack} title={`Back to ${title}`}>
-            <span className="nm">{title}</span>
-            {!dep && <span className="ver">{definition.src}</span>}
+        {onPage ? (
+          <button className="mw-crumb-link" onClick={onBack} title={`Back to ${title}`}>
+            <span className="nm">{title}</span><span className="ver">{definition.src}</span>
           </button>
         ) : (
           <span className="mw-crumb-here" title={title} aria-current="page">
             <span className="nm">{title}</span><span className="ver">{definition.src}</span>
           </span>
         )}
-      </>}
-      {definition && dep && <>
-        <ChevronRight size={14} className="mw-crumb-sep" aria-hidden="true" />
-        <span className="mw-crumb-here" aria-current="page">
-          <span className="nm mono">{dep.name}</span><span className="ver">Included library</span>
-        </span>
       </>}
       {open && (
         <OpenPalette at={at} environment={environment} definitions={definitions} openId={definition?.id ?? null}
