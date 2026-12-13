@@ -115,6 +115,30 @@ describe("the Specification and Code tabs (APP-PANE-TABS)", () => {
   });
 });
 
+describe("the bar is the same in both views (VISUALIZER-TOP-BAR, APP-STABLE-LAYOUT, SPEC-CQL-FOLD-ALL)", () => {
+  // THE BUG THIS PINS. Expand or Collapse all CQL sat in the bar's centre only while the Specification was the
+  // view. The centre is centred and sized to its content, so a press on Code made it 42px narrower and slid
+  // every centre control 21px. The button now lives on the Specification itself.
+  const centre = () => {
+    const zone = document.querySelector(".mw-bz-center")!;
+    return [...zone.querySelectorAll("button, [role=tab]")].map((b) =>
+      b.getAttribute("aria-label") ?? b.getAttribute("title") ?? b.textContent?.trim() ?? "");
+  };
+
+  it("holds the same controls in Specification and Code, and no fold button", async () => {
+    renderWorkspace("/measures/define?open=Example%401.0.0");
+    await screen.findByText("Example Measure");
+    const inSpec = centre();
+    expect(inSpec.length).toBeGreaterThan(0);
+    expect(inSpec).not.toContain("Expand all CQL");
+    expect(inSpec).not.toContain("Collapse all CQL");
+
+    fireEvent.click(tab("Code"));
+    await screen.findByRole("region", { name: "Example 1.0.0" });
+    expect(centre()).toEqual(inSpec);
+  });
+});
+
 describe("a deep link does not pin the view (APP-URL-ROUTING)", () => {
   it("lets a tab change the view after the Welcome deep link has been applied", async () => {
     // The Welcome dialog's "Read the example measure": an open artifact at the Specification.

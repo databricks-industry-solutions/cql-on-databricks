@@ -101,7 +101,18 @@ def _library_row(url, fhir_version, cql, **extra):
 
 HELPERS = "library Helpers version '1.0.0'\nusing FHIR version '4.0.1'"
 BASE = "library Base version '2.0.0'\ninclude Helpers version '1.0.0'"
-MEASURE = "library Measure1 version '1.0.000'\ninclude Base version '2.0.0'"
+MEASURE = ("library Measure1 version '1.0.000'\ninclude Base version '2.0.0'\n"
+           "// define \"Commented\": false\ndefine \"Initial Population\": true\ndefine function F(): 1")
+# BIND-DISCOVER-MEASURE-FACTS — the Measure the edge row carries as JSON.
+MEASURE1 = {
+    "resourceType": "Measure",
+    "scoring": {"coding": [{"system": "http://terminology.hl7.org/CodeSystem/measure-scoring", "code": "proportion"}]},
+    "improvementNotation": {"coding": [{"system": "http://terminology.hl7.org/CodeSystem/measure-improvement-notation",
+                                        "code": "increase"}]},
+    "group": [{"extension": [{"url": "http://hl7.org/fhir/us/cqfmeasures/StructureDefinition/cqfm-populationBasis",
+                              "valueCode": "boolean"}],
+               "stratifier": [{"criteria": {"expression": "Age"}}]}],
+}
 
 
 def _knowledge_runner(measure_resource=None):
@@ -112,7 +123,8 @@ def _knowledge_runner(measure_resource=None):
                      data_requirement=json.dumps([{"type": "Condition"}, "junk"])),
     ]
     edges = [{"measure_url": "http://x/Measure/Measure1", "measure_version": "2026.0.0",
-              "title": "Measure One", "description": "measure desc", "library_url": "http://x/Library/Measure1"}]
+              "title": "Measure One", "description": "measure desc", "library_url": "http://x/Library/Measure1",
+              "measure_json": json.dumps(MEASURE1)}]
     return FakeRunner([
         ("information_schema.columns", KNOWLEDGE_COLUMNS),
         (r"variant_explode\(variant_get\(resource, '\$\.library'\)\)", edges),
@@ -138,6 +150,15 @@ def test_discover_carries_no_source():
     records = load_corpus(_knowledge_runner(), [SOURCE]).discover()
     assert {r["id"]["name"] for r in records} == {"Helpers", "Base", "Measure1"}
     assert all("source" not in r for r in records)
+
+
+def test_discover_gives_a_measure_its_card_facts_and_a_library_none():
+    """BIND-DISCOVER-MEASURE-FACTS — the Measure's facts, its libraries (own plus the closure) and its own definitions."""
+    records = {r["id"]["name"]: r for r in load_corpus(_knowledge_runner(), [SOURCE]).discover()}
+    assert records["Measure1"]["measure"] == {
+        "scoring": "proportion", "improvement": "increase", "subject": "Patient", "basis": "boolean", "strata": 1,
+        "libraries": 3, "definitions": 2}
+    assert "measure" not in records["Helpers"]
 
 
 def test_closure_puts_dependencies_before_dependents():

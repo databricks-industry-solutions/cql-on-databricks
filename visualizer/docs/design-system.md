@@ -46,8 +46,8 @@ Colors come from the Databricks palette in `theme.css`: `--lava #FF3621`, `--nav
 | surface | `#FFFFFF` | navy | card and document surface |
 | surface-2 | `#F1F0EC` | navy-700 | hover fill, insets |
 | ink | navy `#1B3139` | oat-light | primary text |
-| ink-2 | `#5A6F77` | navy-300 | secondary text |
-| ink-3 | navy-400 | navy-400 | labels, placeholders |
+| ink-2 | `#4E636B` | navy-300 | all quiet text: meta, counts, supporting text, placeholders |
+| faint | navy-400 | navy-400 | rules, separators, disabled marks; never text |
 | line | `#DCE0E2` | oat-light at 14% | borders |
 | line-2 | `#EAE9E4` | oat-light at 8% | inner dividers |
 | accent (`--tacc`) | lava `#FF3621` | `#FF5F46` | the one bold accent |
@@ -56,10 +56,25 @@ Colors come from the Databricks palette in `theme.css`: `--lava #FF3621`, `--nav
 | info (`--tinfo`) | blue `#2272B4` | `#4299E0` | denominator, informational |
 | warn (`--twarn`) | `#7D5319` | `#FCBA33` | exceptions, caution |
 | fail (`--tfail`) | maroon `#98102A` | `#BF7080` | exclusions, failure |
-| excluded (`--texcl`) | `#5A6F77` | navy-400 | out of population |
+| excluded (`--texcl`) | `#4E636B` | navy-400 | out of population |
 | explain (`--texpl-w`) | ink at 3.5% | ink at 3.5% | On-state of a two-state bar button |
 
 Most roles have a wash token (`-w`, for example `--tgood-w`) for chip and pill backgrounds.
+
+### Text roles
+
+Text has two inks, `ink` and `ink-2`, so every grey passes 4.5:1 (`APP-STYLE-GUIDE`). A role that must stand out takes
+ink and weight. It never takes a lighter grey, because two greys that both pass look the same.
+
+| Role | Style | Examples |
+|---|---|---|
+| pane title | ink, 600 | Whole document, a selected definition's name |
+| label | ink, 500 or more, uppercase micro | INITIAL POPULATION, LAST DATA REFRESH, table heads |
+| meta | ink-2, mono | Measure · v1.0.0 · QICore |
+| number | ink-2, mono | 8.2%, a nav count |
+| supporting | ink-2, sans | a quiet sentence, an inactive tab |
+
+Separators such as `·` and `›` use `faint`.
 
 - Spend the accent once per view: the one primary action, or the active nav element.
 - Semantic colors encode state, never decoration.
@@ -128,8 +143,8 @@ height. On hover, `--tline-2`. A two-state control that is on uses the `--texpl-
 - The execution control is segmented: a play button (Refresh), then the status label and a caret that opens
   its menu. The menu picks the environment, the warehouse and Automatic. The status label has a fixed width,
   so a new status never moves the bar.
-- Expand or Collapse all CQL is an icon toggle right of the execution control, shown in the Specification. It is
-  pressed while every block is expanded (`SPEC-CQL-FOLD-ALL`).
+- Expand or Collapse all CQL is an icon toggle at the top right of the Specification's header, not in the bar.
+  It is pressed while every block is expanded (`SPEC-CQL-FOLD-ALL`).
 - Parameter dropdowns set the execution parameters. The trigger shows the current value, and the popover lists
   the options. Today the measurement period is the only one (`APP-EXEC-PARAMS`).
 - The top bar holds the theme, help and tour toggles.

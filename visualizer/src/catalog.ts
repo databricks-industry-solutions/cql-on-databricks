@@ -33,6 +33,23 @@ export interface Definition {
   desc: string;
   /** The CQL source, when the definition is registry-backed (REG-*). */
   source?: string;
+  /** BIND-DISCOVER-MEASURE-FACTS — what a measure's FHIR Measure declares and the size of its CQL. Absent for a library. */
+  facts?: MeasureFacts;
+}
+
+/** BIND-DISCOVER-MEASURE-FACTS — a measure's card facts. A field the Measure does not declare is null, never a guess. */
+export interface MeasureFacts {
+  scoring: "proportion" | "ratio" | "continuous-variable" | "cohort" | null;
+  improvement: "increase" | "decrease" | null;
+  /** The resource type the measure is about. FHIR assumes "Patient" when the Measure names none. */
+  subject: string | null;
+  /** "boolean" (one result per subject) or the resource type each result is about, e.g. "Encounter". */
+  basis: string | null;
+  strata: number;
+  /** The measure's own library plus every library it includes. */
+  libraries: number;
+  /** The define statements in the measure's own library. */
+  definitions: number;
 }
 
 /** The label shown for a publication status. */

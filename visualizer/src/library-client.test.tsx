@@ -109,6 +109,13 @@ describe("toDefinition (record → Definition)", () => {
     expect(d.statk).toBe("");
   });
 
+  it("carries a measure's facts and gives a library none (BIND-DISCOVER-MEASURE-FACTS)", () => {
+    const facts = { scoring: "proportion" as const, improvement: "increase" as const, subject: "Patient", basis: "boolean",
+                    strata: 2, libraries: 3, definitions: 13 };
+    expect(toDefinition({ ...measure, measure: facts }).facts).toEqual(facts);
+    expect(toDefinition({ ...measure, kind: "library" }).facts).toBeUndefined();
+  });
+
   it("maps a draft measure's status", () => {
     expect(toDefinition({ ...measure, status: "draft" }).status).toBe("draft");
   });

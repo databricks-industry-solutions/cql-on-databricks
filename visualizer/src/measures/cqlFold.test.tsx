@@ -1,4 +1,4 @@
-// SPEC-CQL-FOLD-ALL, SPEC-CQL-VIEW — the bar's Expand / Collapse all CQL: every block at once, kept in a cookie per
+// SPEC-CQL-FOLD-ALL, SPEC-CQL-VIEW — the Specification's Expand / Collapse all CQL: every block at once, kept in a cookie per
 // user, with a block's own toggle and a citation still winning.
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -49,7 +49,7 @@ function Harness() {
   return <><CqlFoldButton fold={state.fold} onToggle={toggle} /><output>{`${state.fold}:${state.epoch}`}</output></>;
 }
 
-describe("the bar's button (SPEC-CQL-FOLD-ALL)", () => {
+describe("the header's button (SPEC-CQL-FOLD-ALL)", () => {
   it("starts from the cookie, says what a press does, and saves each press", () => {
     writeCqlFold("expanded");
     render(<Harness />);

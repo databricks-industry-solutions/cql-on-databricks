@@ -193,6 +193,22 @@ describe("MeasureNarrative — Expand and Collapse all CQL (SPEC-CQL-FOLD-ALL)",
     refold({ fold: "expanded", epoch: 3 });
     expect(denom.querySelector(".mw-cqlblock")!.classList.contains("open")).toBe(true);
   });
+
+  it("puts the workspace's fold button in the document's header, before the title", () => {
+    const lib = measure();
+    const model = buildSpecModel({ root: lib, includes: [] });
+    const doc = buildDoc(model, new Map([["Doc", lib.elm]]));
+    const { container } = render(
+      <MeasureNarrative definition={DEFINITION} metrics={null} funnel={null} live={false}
+        selected={null} onSelect={() => {}} onNavigate={() => {}} onRunCell={() => {}}
+        spec={sortSpecModel(model, "declared")} elmInfo={lib.info} doc={doc}
+        namedTerminology={{ valueSets: new Set(), codes: new Set() }}
+        headTools={<button aria-label="Expand all CQL" />} />);
+    const tools = container.querySelector(".mw-spec > .mw-spec-tools")!;
+    expect(tools).not.toBeNull();
+    expect(tools.querySelector("[aria-label='Expand all CQL']")).not.toBeNull();
+    expect(tools.nextElementSibling?.classList.contains("mw-spec-eyebrow")).toBe(true);
+  });
 });
 
 // ── SPEC-NARRATIVE-TAGS — the author's own tags ──────────────────────────────────────────────────
