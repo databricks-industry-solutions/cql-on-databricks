@@ -71,7 +71,8 @@ describe("the Visualizer edits nothing (APP-READ-ONLY)", () => {
     await screen.findByText("Example-1.0.0.cql");
     expect(container.querySelector(".mw-embed-src")?.textContent).toContain('define "Initial Population"');
     expect(container.querySelector("textarea, .monaco-editor, [contenteditable='true']")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "CQL" }));
+    // APP-PANE-TABS — the Specification tab takes the reader back from the Code view.
+    fireEvent.click(screen.getByRole("tab", { name: "Specification" }));
     expect(screen.queryByText("Example-1.0.0.cql")).toBeNull();
   });
 });

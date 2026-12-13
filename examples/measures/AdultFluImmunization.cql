@@ -1,11 +1,12 @@
 /*
-@description: Adults seen during the flu season who received an influenza vaccine during that season.
-@intent: An example proportion measure, written for this repository, that shows denominator exceptions: a vaccine
-  declined by the patient, or not given for a medical reason, is recorded as not done with its reason.
-@scope: QI-Core 6.0.0. The flu season that ends in the measurement period: for a calendar-year period, August 1
-  of the year before to March 31 of the period's year.
-@nonGoal: Not a published measure. Children and earlier seasons are not counted.
-@guidance: Higher is better. The measurement period is passed in at run time.
+@description: Adults 18 or older with a finished outpatient, telehealth or preventive visit during the flu season. The measure asks whether each received an influenza vaccine in that season. An example measure, written for this repository. Not a published measure.
+@intent: Shows how many adults were vaccinated against influenza in the flu season. A vaccine the patient declined, or that a medical reason ruled out, is recorded as not done, with its reason.
+@clinicalRecommendation: Adults should receive an influenza vaccine every year, unless a medical reason rules it out.
+@scope: Adults 18 or older at the start of the flu season, with a finished outpatient, telehealth or preventive visit during that season.
+@nonGoal: Not a published measure, and not clinical guidance.
+@nonGoal: Children are not counted, and earlier flu seasons are not counted.
+@guidance: The flu season runs from August 1 of the year before to March 31 of the period's year, for a calendar-year period. A vaccine recorded as not done because the patient objected, or for a medical reason, is a denominator exception. Patients in hospice care are excluded.
+@howToRead: Figures count patients. Where a section counts visits or vaccines, it says so. The sections follow the order of the population: who is in it, who is left out, and who is vaccinated.
 */
 library AdultFluImmunization version '1.0.0'
 
@@ -30,7 +31,8 @@ define function "Flu Season"(period Interval<DateTime>):
   Interval[start of period - 5 months, start of period + 3 months)
 
 /*
-@description: Finished outpatient, telehealth or preventive visits during the flu season.
+@description: [Outpatient, telehealth or preventive visits](#Common.`Outpatient Visit`) that are [finished](#L2) and whose whole period falls [inside the flu season](#L3). A visit with any other status does not count.
+@guidance: For a calendar-year period, a visit that ends on or after April 1 does not count, even by a few hours. The run counts visits, not patients, and finds #`Flu Season Encounters`{element} of them.
 */
 define "Flu Season Encounters":
   [Encounter: Common."Outpatient Visit"] Visit
@@ -38,26 +40,33 @@ define "Flu Season Encounters":
       and Visit.period during day of "Flu Season"("Measurement Period")
 
 /*
-@description: Patients 18 or older at the start of the flu season with a qualifying visit during it.
+@description: Adults who meet both of these:
+  {include all}
+  - [aged 18 or older](#L1) on the first day of the flu season
+  - with a [qualifying visit](#`Flu Season Encounters`) in the flu season
+
+The chart spreads the population by age at the start of the measurement period, not on the first day of the season: #`Initial Population`{histogram by=age}.
+@guidance: Age is taken on the first day of the season, not on the day of the visit. A patient who turns 18 during the season is not in the population.
 */
 define "Initial Population":
   AgeInYearsAt(date from start of "Flu Season"("Measurement Period")) >= 18
     and exists "Flu Season Encounters"
 
 /*
-@description: Everyone in the initial population.
+@description: Everyone [in the initial population](#`Initial Population`). The run finds #`Denominator` patients.
 */
 define "Denominator":
   "Initial Population"
 
 /*
-@description: Patients in hospice care during the measurement period.
+@description: Patients who are [in hospice care](#Common.`In Hospice Care`) during the measurement period. The run finds #`Denominator Exclusions` such patients.
 */
 define "Denominator Exclusions":
   Common."In Hospice Care"
 
 /*
-@description: Patients who received an influenza vaccine during the flu season.
+@description: Patients with an [immunization record](#[Immunization: `Influenza Vaccine`]) for an [influenza vaccine](#`Influenza Vaccine`) that is [completed](#L2) and [given in the flu season](#L3). #`Numerator`{progress} of the eligible patients had a vaccine in the season.
+@guidance: A vaccine given before the flu season starts does not count, even if the patient was vaccinated only a few months earlier.
 */
 define "Numerator":
   exists ([Immunization: "Influenza Vaccine"] Vaccine
@@ -65,9 +74,14 @@ define "Numerator":
       and (Vaccine.occurrence as DateTime) during day of "Flu Season"("Measurement Period"))
 
 /*
-@description: Patients whose influenza vaccine was not given during the season because they objected, or for a
-  medical reason.
-@guidance: The vaccine is recorded as not done, with the reason in its status reason.
+@description: Patients whose [influenza vaccine](#`Influenza Vaccine`) is recorded as [not done](#L2) [in the flu season](#L5), for one of these reasons:
+  {exclude any}
+  - a [patient objection](#`Patient Objection`)
+  - a [medical reason](#`Medical Reason Not Given`)
+
+The run finds #`Denominator Exceptions` patients with such a record.
+@rationale: A patient who declines a vaccine, or for whom a medical reason rules it out, has not been missed for lack of care.
+@guidance: The reason goes in the status reason of the record. A vaccine recorded as not done for any other reason is not an exception.
 */
 define "Denominator Exceptions":
   exists ([ImmunizationNotDone: "Influenza Vaccine"] NotGiven

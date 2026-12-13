@@ -7,9 +7,12 @@ FILE it reads — a skill folder whose frontmatter is missing or names another s
 """
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from cql_databricks.agent import skills
+from cql_databricks_visualizer.explain.narrative_check import BANNED_PHRASES, BANNED_WORDS
 
 
 class TestRegistry:
@@ -89,3 +92,27 @@ class TestGetSkill:
             skills.get_skill("clinical-narrative")
         assert "clinical-explain" in str(caught.value)
         assert "list_skills" in str(caught.value)
+
+
+class TestCheckedVocabulary:
+    """SPEC-EXPLAIN-VOICE — the skill lists the words and phrases the check flags, and the two lists are equal.
+
+    The check (`narrative_check.BANNED_WORDS`, `BANNED_PHRASES`) is what runs on a measure's tags. The skill is
+    what the author reads, so the list the author reads must be the list the check runs.
+    """
+
+    @staticmethod
+    def _block_under(body: str, heading: str) -> list[str]:
+        assert body.count(f"\n{heading}\n") == 1, f"the skill needs exactly one {heading!r} section"
+        after = body.split(f"\n{heading}\n", 1)[1]
+        match = re.search(r"```text\n(.*?)\n```", after, re.S)
+        assert match, f"the {heading!r} section has no ```text block"
+        return [line.strip() for line in match.group(1).splitlines() if line.strip()]
+
+    def test_the_checked_words_block_equals_the_check_words(self):
+        body = skills.get_skill("clinical-explain")
+        assert self._block_under(body, "### Checked words") == list(BANNED_WORDS)
+
+    def test_the_checked_phrases_block_equals_the_check_phrases(self):
+        body = skills.get_skill("clinical-explain")
+        assert self._block_under(body, "### Checked phrases") == list(BANNED_PHRASES)

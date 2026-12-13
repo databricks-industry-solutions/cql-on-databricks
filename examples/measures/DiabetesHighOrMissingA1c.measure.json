@@ -8,9 +8,9 @@
   "status": "active",
   "experimental": true,
   "publisher": "CQL on Databricks examples",
-  "description": "Adults 18 to 75 with diabetes whose most recent HbA1c in the measurement period is above 9%, has no result, or who had no HbA1c test in the period. An example measure, written for this repository; not a published measure.",
+  "description": "Adults aged 18 to 75 inclusive at the end of the period, with diabetes. Their most recent HbA1c in the period is above 9%, their most recent test has no result, or they had no HbA1c test in the period. An example measure, written for this repository. It is not a published measure.",
   "rationale": "Poorly controlled blood sugar raises the risk of diabetes complications, and a missing test is a gap in care.",
-  "guidance": "An inverse measure: a lower rate is better. A test with no result, or no test in the period, counts as poor control. Patients in hospice or palliative care are excluded.",
+  "guidance": "A lower rate is better. A test with no result counts as poor control, and so does no test in the period. Patients in hospice or palliative care are excluded. The measurement period is chosen when the measure runs.",
   "library": [
     "http://example.org/fhir/Library/DiabetesHighOrMissingA1c"
   ],

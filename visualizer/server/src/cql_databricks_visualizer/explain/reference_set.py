@@ -4,8 +4,7 @@ WHY THIS IS SERVER-SIDE (`APP-SPEC-MODEL`, option 1). The backend produces the E
 Compiler Service, holds the result, and composes the Specification it serves. So it is the only place
 that can state, as a FACT, that ``qicore-condition-problems-health-concerns`` is a profile *this* measure
 retrieves — and a generator that has to infer that from CQL text is a generator that will sometimes infer
-it wrong. The reference set makes every identifier a narration needs SELECTABLE rather than typeable
-(`SPEC-EXPLAIN-VOICE`: "You never write an identifier. You choose one").
+it wrong. The reference set makes every identifier a narration needs SELECTABLE rather than typeable.
 
 WHAT IT IS FOR:
 
@@ -62,9 +61,19 @@ class Read:
     code: str | None
     code_property: str | None
     line: int | None
+    #: SPEC-NARRATIVE-NOTATION — the type name as the CQL writes it (`ConditionProblemsHealthConcerns`), read
+    #: off the translator's source annotation for this retrieve. What a `#[...]` read reference names.
+    written: str | None = None
+    #: The value set as written in the retrieve (`[MedicationRequest: "SGLT2 Inhibitor"]`). The ELM loses it
+    #: for a QI-Core medication read, whose filter moves into the expansion the translator builds.
+    written_filter: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"resourceType": self.resource_type}
+        if self.written:
+            out["written"] = self.written
+        if self.written_filter:
+            out["writtenFilter"] = self.written_filter
         if self.profile:
             out["profile"] = self.profile
         if self.value_set:
@@ -114,6 +123,11 @@ class Define:
     value_sets: list[Reference] = field(default_factory=list)
     codes: list[Reference] = field(default_factory=list)
     parameters: list[str] = field(default_factory=list)
+    #: SPEC-EXPLAIN-ACCOUNTING — the body lines that DECIDE something: a `where` or `such that`, a
+    #: comparison, a timing bound. Read off the locators of those ELM nodes, so reverse coverage (every
+    #: decision line is cited) is checkable without reading the CQL text.
+    decisions: list[int] = field(default_factory=list)
+    is_function: bool = False
 
     @property
     def metric_key(self) -> str:
@@ -137,6 +151,8 @@ class Define:
             "valueSets": [v.to_dict() for v in self.value_sets],
             "codes": [c.to_dict() for c in self.codes],
             "parameters": self.parameters,
+            "decisions": self.decisions,
+            "function": self.is_function,
         }
 
 
@@ -259,6 +275,11 @@ def _define(stmt: dict[str, Any], library: str, aliases: dict[str, str] | None =
     value_sets: list[Reference] = []
     codes: list[Reference] = []
     params: list[str] = []
+    decisions: set[int] = set()
+    written = _written_types(stmt)
+    #: The localIds from the statement down to the node being visited. A QI-Core medication read expands
+    #: into several retrieves, and the annotation names the expansion rather than each retrieve inside it.
+    ancestors: list[str] = []
 
     def visit(node: Any) -> None:
         if isinstance(node, list):
@@ -267,8 +288,32 @@ def _define(stmt: dict[str, Any], library: str, aliases: dict[str, str] | None =
             return
         if not isinstance(node, dict):
             return
+        own = node.get("localId")
+        if own is not None:
+            ancestors.append(str(own))
+        try:
+            visit_node(node)
+        finally:
+            if own is not None:
+                ancestors.pop()
+
+    def as_written() -> tuple[str, str | None] | None:
+        for lid in reversed(ancestors):
+            if lid in written:
+                return written[lid]
+        return None
+
+    def visit_node(node: dict[str, Any]) -> None:
         kind = node.get("type")
         line = _body_line(node.get("locator"), start)
+        if kind in _DECISION_TYPES and line is not None:
+            decisions.add(line)
+        if kind == "Query":
+            # The `where` and each `with`/`without` condition decide, wherever their operator sits.
+            for cond in [node.get("where"), *((r or {}).get("suchThat") for r in node.get("relationship") or [])]:
+                at = _body_line((cond or {}).get("locator"), start)
+                if at is not None:
+                    decisions.add(at)
         if kind in _REF_TYPES and node.get("name"):
             refs.append(Reference(name=node["name"], library=node.get("libraryName"), line=line))
         elif kind == "Retrieve":
@@ -280,6 +325,8 @@ def _define(stmt: dict[str, Any], library: str, aliases: dict[str, str] | None =
                 code=code,
                 code_property=node.get("codeProperty"),
                 line=line,
+                written=(as_written() or (None, None))[0],
+                written_filter=(as_written() or (None, None))[1],
             ))
         elif kind == "ValueSetRef" and node.get("name"):
             value_sets.append(Reference(name=node["name"], library=_owner(node, aliases, library),
@@ -314,11 +361,77 @@ def _define(stmt: dict[str, Any], library: str, aliases: dict[str, str] | None =
     return Define(
         name=stmt.get("name", "?"), library=library, returns=_type_name(
             stmt.get("resultTypeSpecifier") or stmt.get("resultTypeName")),
-        locator=locator, body=body_only, body_lines=len(body_only.splitlines()),
+        locator=locator, body=body_only, body_lines=_span_lines(locator) or len(body_only.splitlines()),
         references=_dedupe_refs(refs), reads=_dedupe_reads(reads),
         value_sets=_dedupe_refs(value_sets), codes=_dedupe_refs(codes),
         parameters=sorted(set(params)),
+        decisions=sorted(decisions),
+        is_function=stmt.get("type") == "FunctionDef",
     )
+
+
+#: SPEC-EXPLAIN-ACCOUNTING — ELM operators whose line is a decision: comparisons and timing bounds.
+_DECISION_TYPES = frozenset({
+    "Less", "Greater", "LessOrEqual", "GreaterOrEqual", "Equal", "Equivalent", "NotEqual",
+    "In", "IncludedIn", "Includes", "ProperIn", "ProperIncludedIn", "ProperIncludes",
+    "Before", "After", "SameAs", "SameOrBefore", "SameOrAfter",
+    "Overlaps", "OverlapsBefore", "OverlapsAfter", "Meets", "MeetsBefore", "MeetsAfter", "Starts", "Ends",
+})
+
+
+def _span_lines(locator: str | None) -> int | None:
+    """The body's line count from the statement's own locator, `39:1-44:108` -> 5: the lines after the
+    `define` header line. The source annotation cannot answer this, because it carries the comment block
+    above the declaration too."""
+    if not locator or "-" not in locator:
+        return None
+    try:
+        start, end = locator.split("-", 1)
+        return int(end.split(":", 1)[0]) - int(start.split(":", 1)[0])
+    except ValueError:
+        return None
+
+
+def _written_types(stmt: dict[str, Any]) -> dict[str, tuple[str, str | None]]:
+    """Each retrieve's type name AS WRITTEN, by the retrieve's ``localId``.
+
+    The ELM states the FHIR type (`Condition`) and the profile, not the QI-Core name the author typed
+    (`ConditionProblemsHealthConcerns`). The translator's source annotation keeps the typed text, and each
+    annotation node names the ELM node it renders (`r`), so the name is read, not reconstructed.
+    """
+    out: dict[str, tuple[str, str | None]] = {}
+
+    def text(node: dict[str, Any]) -> str:
+        parts: list[str] = []
+
+        def flat(n: dict[str, Any]) -> None:
+            parts.extend(n.get("value") or [])
+            for child in n.get("s") or []:
+                flat(child)
+
+        flat(node)
+        return "".join(parts)
+
+    def walk(node: Any) -> None:
+        if not isinstance(node, dict):
+            return
+        ref = node.get("r")
+        if ref is not None:
+            written = text(node).strip()
+            if written.startswith("[") and ref not in out:
+                inner = written[1:].split("]", 1)[0]
+                name, _, filt = inner.partition(":")
+                filt = filt.strip()
+                value_set = filt[1:-1] if len(filt) >= 2 and filt[0] == filt[-1] == '"' else None
+                if name.strip():
+                    out[str(ref)] = (name.strip(), value_set)
+        for child in node.get("s") or []:
+            walk(child)
+
+    for ann in stmt.get("annotation") or []:
+        if ann.get("type") == "Annotation" and ann.get("s"):
+            walk(ann["s"])
+    return out
 
 
 def _source(stmt: dict[str, Any]) -> str:
@@ -344,8 +457,15 @@ def _source(stmt: dict[str, Any]) -> str:
 
 
 def _body_only(source: str) -> str:
-    """Everything after the `define "…":` line, common indent removed — what a span counts within."""
+    """Everything after the `define "…":` line, common indent removed — what a span counts within.
+
+    The source annotation starts with the comment block above the declaration when there is one, so the
+    text before the declaration's own line is dropped first."""
     lines = source.split("\n")
+    for i, l in enumerate(lines):
+        if l.lstrip().startswith("define "):
+            lines = lines[i:]
+            break
     if len(lines) <= 1:
         return source.strip()
     body = lines[1:]

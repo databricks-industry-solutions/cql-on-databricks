@@ -174,7 +174,18 @@ export interface SpecListBlock {
   kind: "include" | "exclude" | "plain";
   title?: string;
   items: SpecListItem[];
+  /** SPEC-NARRATIVE-NOTATION — whether every item must hold or one is enough, from the author's list
+   *  marker (`{include all}`). Absent on a plain list with no marker. */
+  quantifier?: "all" | "any";
+  /** The author numbered the items. The numbers carry no order of evaluation (`SPEC-RULES`). */
+  numbered?: boolean;
 }
+
+/** SPEC-NARRATIVE-NOTATION — a paragraph after the lead, kept in its place among the other blocks. */
+export interface SpecParagraphBlock { block: "paragraph"; segments: SpecSegment[] }
+
+/** SPEC-NARRATIVE-NOTATION — a fenced code block, verbatim. */
+export interface SpecCodeBlock { block: "code"; text: string; lang?: string }
 
 /** A code table — the most checkable device there is. `checkAgainst` names what the rows must match
  *  (a value set, or the define whose ELM literal they transcribe). */
@@ -187,7 +198,7 @@ export interface SpecTableBlock {
   checkAgainst?: string;
 }
 
-export type SpecBlock = SpecListBlock | SpecTableBlock;
+export type SpecBlock = SpecListBlock | SpecTableBlock | SpecParagraphBlock | SpecCodeBlock;
 
 /** SPEC-METRIC-REF — a figure CITED in prose, substituted by the renderer from the metric set.
  *
@@ -289,8 +300,38 @@ export interface SpecTerminologyRef {
   sourceSpan?: string;
 }
 
+/** SPEC-INLINE-ANCHOR — a phrase bound to lines of its own define (`[readings in the period](#L3-5)`).
+ *  The words stay prose, and the citation after them opens the define's CQL with those lines marked. */
+export interface SpecSpanRef { kind: "span"; text: string; sourceSpan: string }
+
+/** SPEC-INLINE-CHART — a small chart cited in prose. It names a define and never carries a number: the
+ *  renderer fills it from the run, as it fills a `SpecMetricRef`. `progress` is the define's figure against
+ *  its base. `histogram` is the `by` cut of the define's subjects from its data profile. */
+export interface SpecChartRef {
+  kind: "chart";
+  chart: "progress" | "histogram";
+  library: string;
+  define: string;
+  grain: "subject" | "element";
+  by?: string;
+}
+
 export type SpecSegment =
-  SpecTextRun | SpecMetricRef | SpecReadRef | SpecDefineRef | SpecParameterRef | SpecTerminologyRef;
+  SpecTextRun | SpecMetricRef | SpecReadRef | SpecDefineRef | SpecParameterRef | SpecTerminologyRef
+  | SpecSpanRef | SpecChartRef;
+
+/** SPEC-NARRATIVE-NOTATION — one library's authored prose, parsed on the server from its tags and sent
+ *  with the ELM on `/api/translate`. The client renders it and never parses a tag. */
+export interface LibraryNarrative {
+  library: string;
+  version: string;
+  /** Root tags by tag name (`description`, `intent`, `clinicalRationale`, …), plus `nonGoals`. */
+  overview: Partial<Record<"description" | "intent" | "clinicalRationale" | "clinicalRecommendation"
+    | "scope" | "guidance" | "howToRead", NarratedText>> & { nonGoals?: NarratedText[] };
+  /** Define name to its element tags (`title`, `description`, `comment`, `rationale`, `guidance`). */
+  elements: Record<string, Partial<Record<"title" | "description" | "comment" | "rationale" | "guidance",
+    NarratedText>>>;
+}
 
 export interface NarratedText {
   /** The PLAIN-TEXT projection — a nav summary, a catalogue row, a title attribute. A cited figure

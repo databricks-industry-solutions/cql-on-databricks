@@ -76,7 +76,7 @@ folder:
 
 | Skill | For |
 |---|---|
-| `clinical-explain` | The contract for the Visualizer's narration of a measure. The narration generator loads the same file |
+| `clinical-explain` | Writing a measure's narrative tags in its CQL: the notation, the banned words, the check (`SPEC-EXPLAIN-VOICE`) |
 | `population-question` | A population question in the user's words: choose a definition, find and reuse a saved result, report it |
 | `experiment` | Changing a definition, reviewing the CQL with the user, and comparing it with the original |
 | `explain-cql` | Explaining a define to a clinician from its CQL |
@@ -87,7 +87,7 @@ folder:
 
 Every tool call runs as the signed-in user, with their token, so Unity Catalog decides what they can read
 (`SEC-OBO`). Genie One reaches the App through Unity Gateway: the deploy registers it as an MCP Service with a per-user
-connection, and publishes every skill but `clinical-explain` as UC skills and to the workspace skills folder ([deploy guide](../docs/deploy.md#the-agent-in-genie-one),
+connection, and publishes every skill as UC skills and to the workspace skills folder ([deploy guide](../docs/deploy.md#the-agent-in-genie-one),
 `DEPLOY-AGENT-REGISTRATION`, `DEPLOY-AGENT-SKILLS`). The App allows any origin for CORS, because MCP clients register it from a browser. The App
 uses no cookies or ambient credentials. Every call carries the user's own token, which another page can't
 mint.

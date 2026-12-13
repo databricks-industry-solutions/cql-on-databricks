@@ -8,9 +8,9 @@
   "status": "active",
   "experimental": true,
   "publisher": "CQL on Databricks examples",
-  "description": "Emergency department visits for asthma by patients 5 to 17 who went home, where a controller medication was prescribed at or just after the visit (or was already supplied) and the patient had an outpatient follow-up visit within 14 days. An example measure, written for this repository; not a published measure.",
-  "rationale": "A child seen in the emergency department for asthma is at risk of another attack. A controller medicine and a prompt follow-up visit lower that risk.",
-  "guidance": "Each visit is counted, not each patient. The visit must end at least 14 days before the end of the period. Visits by patients with another chronic lung disease, or by patients in hospice, are excluded. A controller not prescribed for a medical reason or at the family's request is an exception.",
+  "description": "Emergency department visits for asthma by children aged 5 to 17 inclusive who went home. A controller medicine must be ordered at or just after the visit, or already supplied. The child must have an outpatient follow-up visit within 14 days. An example measure, written for this repository; not a published measure.",
+  "rationale": "A child seen in the emergency department for asthma is at risk of another attack. A controller medicine and a prompt follow-up visit lower that risk. The 14 day follow-up window is set for this example. It is not a guideline interval.",
+  "guidance": "Each visit counts once, not each child. A child with two qualifying visits counts twice. The visit must end at least 14 days before the end of the period. Visits by children with another chronic lung disease, or by children in hospice, are set aside. A controller not requested for a medical reason, or declined by the patient, is an exception.",
   "library": [
     "http://example.org/fhir/Library/ChildAsthmaEmergencyFollowUp"
   ],

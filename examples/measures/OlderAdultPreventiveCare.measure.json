@@ -8,9 +8,9 @@
   "status": "active",
   "experimental": true,
   "publisher": "CQL on Databricks examples",
-  "description": "Adults 65 and older seen in the measurement period whose preventive care is complete: pneumococcal, recombinant zoster, influenza and tetanus vaccines current or declined for a reason, cognition assessed or dementia known, and depression screened with every positive screen followed up within 30 days. An example measure, written for this repository; not a published measure.",
+  "description": "Adults 65 or older at the end of the measurement period with a finished outpatient, telehealth or preventive visit in it. The measure asks whether their preventive care is complete: four vaccines, a cognitive check or a known dementia, and a depression screen with follow-up of every positive screen. An example measure, written for this repository. Not a published measure.",
   "rationale": "Vaccines, a check of memory and thinking, and a depression screen with follow-up prevent illness and find treatable problems early in older adults.",
-  "guidance": "All-or-none: every part must be met. A vaccine not given for a medical reason or at the patient's request in the period meets that vaccine's part. A positive screen is a PHQ-9 of 10 or more or a PHQ-2 of 3 or more; follow-up is a mental health referral or an antidepressant ordered within 30 days. Patients in hospice or palliative care, or with frailty and advanced illness from age 66, are excluded.",
+  "guidance": "All-or-none: every part must be met. A vaccine not given for a medical reason or at the patient's request meets that vaccine's part. A positive screen is a PHQ-9 of 10 or more, or a PHQ-2 of 3 or more. Follow-up is a mental health referral or an antidepressant ordered within 30 days after the screen. Patients in hospice or palliative care, or with frailty and advanced illness and aged 66 or older at the end of the period, are excluded.",
   "library": [
     "http://example.org/fhir/Library/OlderAdultPreventiveCare"
   ],

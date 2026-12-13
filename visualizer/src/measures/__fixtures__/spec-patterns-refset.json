@@ -68,6 +68,8 @@
         "reads": [
           {
             "resourceType": "Condition",
+            "written": "ConditionProblemsHealthConcerns",
+            "writtenFilter": "Example Condition Diagnoses",
             "profile": "qicore-condition-problems-health-concerns",
             "valueSet": "Example Condition Diagnoses",
             "codeProperty": "code",
@@ -75,6 +77,8 @@
           },
           {
             "resourceType": "Condition",
+            "written": "ConditionEncounterDiagnosis",
+            "writtenFilter": "Example Condition Diagnoses",
             "profile": "qicore-condition-encounter-diagnosis",
             "valueSet": "Example Condition Diagnoses",
             "codeProperty": "code",
@@ -89,7 +93,9 @@
           }
         ],
         "codes": [],
-        "parameters": []
+        "parameters": [],
+        "decisions": [],
+        "function": false
       },
       {
         "name": "Has Example Condition",
@@ -111,7 +117,9 @@
         "reads": [],
         "valueSets": [],
         "codes": [],
-        "parameters": []
+        "parameters": [],
+        "decisions": [],
+        "function": false
       },
       {
         "name": "Visits During Period",
@@ -134,6 +142,8 @@
         "reads": [
           {
             "resourceType": "Encounter",
+            "written": "Encounter",
+            "writtenFilter": "Example Office Visit",
             "profile": "qicore-encounter",
             "valueSet": "Example Office Visit",
             "codeProperty": "type",
@@ -150,7 +160,12 @@
         "codes": [],
         "parameters": [
           "Measurement Period"
-        ]
+        ],
+        "decisions": [
+          2,
+          3
+        ],
+        "function": false
       },
       {
         "name": "Has Visit During Period",
@@ -172,7 +187,9 @@
         "reads": [],
         "valueSets": [],
         "codes": [],
-        "parameters": []
+        "parameters": [],
+        "decisions": [],
+        "function": false
       },
       {
         "name": "Initial Population",
@@ -198,7 +215,9 @@
         "reads": [],
         "valueSets": [],
         "codes": [],
-        "parameters": []
+        "parameters": [],
+        "decisions": [],
+        "function": false
       },
       {
         "name": "Denominator",
@@ -220,7 +239,9 @@
         "reads": [],
         "valueSets": [],
         "codes": [],
-        "parameters": []
+        "parameters": [],
+        "decisions": [],
+        "function": false
       },
       {
         "name": "Exclusion Condition",
@@ -237,6 +258,8 @@
         "reads": [
           {
             "resourceType": "Condition",
+            "written": "ConditionProblemsHealthConcerns",
+            "writtenFilter": "Example Exclusion Conditions",
             "profile": "qicore-condition-problems-health-concerns",
             "valueSet": "Example Exclusion Conditions",
             "codeProperty": "code",
@@ -244,6 +267,8 @@
           },
           {
             "resourceType": "Condition",
+            "written": "ConditionEncounterDiagnosis",
+            "writtenFilter": "Example Exclusion Conditions",
             "profile": "qicore-condition-encounter-diagnosis",
             "valueSet": "Example Exclusion Conditions",
             "codeProperty": "code",
@@ -258,7 +283,9 @@
           }
         ],
         "codes": [],
-        "parameters": []
+        "parameters": [],
+        "decisions": [],
+        "function": false
       },
       {
         "name": "Has Exclusion Condition",
@@ -280,7 +307,9 @@
         "reads": [],
         "valueSets": [],
         "codes": [],
-        "parameters": []
+        "parameters": [],
+        "decisions": [],
+        "function": false
       },
       {
         "name": "Has Excluding Encounter",
@@ -303,6 +332,8 @@
         "reads": [
           {
             "resourceType": "Encounter",
+            "written": "Encounter",
+            "writtenFilter": "Example Excluding Encounter",
             "profile": "qicore-encounter",
             "valueSet": "Example Excluding Encounter",
             "codeProperty": "type",
@@ -319,7 +350,11 @@
         "codes": [],
         "parameters": [
           "Measurement Period"
-        ]
+        ],
+        "decisions": [
+          2
+        ],
+        "function": false
       },
       {
         "name": "Denominator Exclusions",
@@ -345,7 +380,9 @@
         "reads": [],
         "valueSets": [],
         "codes": [],
-        "parameters": []
+        "parameters": [],
+        "decisions": [],
+        "function": false
       },
       {
         "name": "visitsFor",
@@ -362,6 +399,8 @@
         "reads": [
           {
             "resourceType": "Encounter",
+            "written": "Encounter",
+            "writtenFilter": "Example Office Visit",
             "profile": "qicore-encounter",
             "valueSet": "Example Office Visit",
             "codeProperty": "type",
@@ -376,7 +415,11 @@
           }
         ],
         "codes": [],
-        "parameters": []
+        "parameters": [],
+        "decisions": [
+          2
+        ],
+        "function": true
       },
       {
         "name": "Qualifying Reading",
@@ -403,6 +446,7 @@
         "reads": [
           {
             "resourceType": "Observation",
+            "written": "SimpleObservation",
             "profile": "qicore-simple-observation",
             "line": 1
           }
@@ -411,7 +455,12 @@
         "codes": [],
         "parameters": [
           "Measurement Period"
-        ]
+        ],
+        "decisions": [
+          2,
+          3
+        ],
+        "function": false
       },
       {
         "name": "Most Recent Reading Day",
@@ -435,7 +484,9 @@
         "reads": [],
         "valueSets": [],
         "codes": [],
-        "parameters": []
+        "parameters": [],
+        "decisions": [],
+        "function": false
       },
       {
         "name": "Lowest Reading A On Most Recent Day",
@@ -477,7 +528,12 @@
             "line": 3
           }
         ],
-        "parameters": []
+        "parameters": [],
+        "decisions": [
+          2,
+          3
+        ],
+        "function": false
       },
       {
         "name": "Lowest Reading B On Most Recent Day",
@@ -519,7 +575,12 @@
             "line": 3
           }
         ],
-        "parameters": []
+        "parameters": [],
+        "decisions": [
+          2,
+          3
+        ],
+        "function": false
       },
       {
         "name": "Has Reading A Below Threshold",
@@ -541,7 +602,11 @@
         "reads": [],
         "valueSets": [],
         "codes": [],
-        "parameters": []
+        "parameters": [],
+        "decisions": [
+          1
+        ],
+        "function": false
       },
       {
         "name": "Has Reading B Below Threshold",
@@ -563,7 +628,11 @@
         "reads": [],
         "valueSets": [],
         "codes": [],
-        "parameters": []
+        "parameters": [],
+        "decisions": [
+          1
+        ],
+        "function": false
       },
       {
         "name": "Numerator",
@@ -589,7 +658,9 @@
         "reads": [],
         "valueSets": [],
         "codes": [],
-        "parameters": []
+        "parameters": [],
+        "decisions": [],
+        "function": false
       },
       {
         "name": "Unreached Condition",
@@ -606,6 +677,8 @@
         "reads": [
           {
             "resourceType": "Condition",
+            "written": "ConditionProblemsHealthConcerns",
+            "writtenFilter": "Example Unreached Conditions",
             "profile": "qicore-condition-problems-health-concerns",
             "valueSet": "Example Unreached Conditions",
             "codeProperty": "code",
@@ -613,6 +686,8 @@
           },
           {
             "resourceType": "Condition",
+            "written": "ConditionEncounterDiagnosis",
+            "writtenFilter": "Example Unreached Conditions",
             "profile": "qicore-condition-encounter-diagnosis",
             "valueSet": "Example Unreached Conditions",
             "codeProperty": "code",
@@ -627,7 +702,9 @@
           }
         ],
         "codes": [],
-        "parameters": []
+        "parameters": [],
+        "decisions": [],
+        "function": false
       }
     ]
   }

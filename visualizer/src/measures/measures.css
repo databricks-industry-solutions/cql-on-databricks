@@ -116,7 +116,7 @@
 
 /* The bar's icon button (VISUALIZER-TOP-BAR). 30px tall and `radius:9px` like the selector pills beside it.
 
-   THE BAR'S CONTROL MATERIAL, GLYPH-ONLY (see the family note above `.mw-param`): OUTLINE AT REST (no
+   THE BAR'S CONTROL MATERIAL, GLYPH-ONLY (see the family note above `.mw-param-dd`): OUTLINE AT REST (no
    fill, `--tline` hairline, radius 9px), `--tline-2` on hover, and A FILL PLUS THE LAVA GLYPH when on.
    Border, size and weight are identical in every state, so toggling never reflows the bar
    (APP-STABLE-LAYOUT).
@@ -195,28 +195,22 @@
 
 /* Data Source name badge in the toolbar. */
 
-/* THE BAR'S CONTROLS ARE OUTLINES, NOT RAISED WELLS. Read this once for the whole family — `.mw-param`, `.mw-selpill-trigger`, `.mw-icon-btn`: NO resting fill, a `--tline` hairline, radius 9px, 30px tall, `--tline-2` on hover, and a `--texpl-w` wash when a two-state one is ON.
+/* THE BAR'S CONTROLS ARE OUTLINES, NOT RAISED WELLS. Read this once for the whole family — the parameter dropdown (`.mw-param-dd`, a `.mw-selpill-trigger`) and `.mw-icon-btn`: NO resting fill, a `--tline` hairline, radius 9px, 30px tall, `--tline-2` on hover, and a `--texpl-w` wash when a two-state one is ON.
 
-   A RAISED WELL ON SOME OF THEM IS THE DEFECT. One row of objects that are the same kind of thing — a context control in the bar's centre zone — must not come in two materials, because the eye reads that difference as a difference in KIND. Explain and the three app toggles rest transparent, so a raised compute pill and raised parameter steppers beside them would split the row.
+   A RAISED WELL ON SOME OF THEM IS THE DEFECT. One row of objects that are the same kind of thing — a context control in the bar's centre zone — must not come in two materials, because the eye reads that difference as a difference in KIND. Explain and the three app toggles rest transparent, so a raised compute pill and raised parameter dropdowns beside them would split the row.
 
    THE LIGHTER SIDE IS THE CHOICE, for two reasons. The bar is 52px of chrome over a reading surface, and five filled wells across it is the heaviest the chrome can be while claiming to be subordinate to the document. And it keeps design-system.md section 6's standing claim TRUE: the artifact selector keeps its `--panel-2` fill "as the one identity control", so the one raised object in the bar is the one that names what is open. What is NOT given up is affordance: every control here keeps its hairline and its radius, which a ghost-until-hover form does not have.
 
-   APP-EXEC-PARAMS — the EXECUTION PARAMETER stepper (`ExecParamBar.tsx`): `‹ value ›` in the bar,
-   one per parameter the measure is run with.
-   Nothing here knows what a measurement period is, so a measure package that declares three parameters gets three steppers.
+   APP-EXEC-PARAMS — the EXECUTION PARAMETER dropdown (`ExecParamBar.tsx`): its trigger shows the current value, and the popover lists the options the parameter offers.
+   Nothing here knows what a measurement period is, so a measure package that declares three parameters gets three dropdowns.
 
-   A parameter is not an axis of the compute pill. The pill's axes (the data source and the Live switch) are set once and left, while a parameter is dialled while reading, and every count, rate and funnel on the page is scoped to it. Behind a caret it would be neither legible nor one press away, and the pill's trigger would print it too: one fact drawn twice, with a trigger whose width is a function of whichever measure is open.
+   A parameter is not an axis of the compute pill. The pill's axes (the data source and the Live switch) are set once and left, while a parameter is dialled while reading, and every count, rate and funnel on the page is scoped to it. Behind the pill's caret it would be neither legible nor one press away, and the pill's trigger would print it too: one fact drawn twice, with a trigger whose width is a function of whichever measure is open.
 
-   The NAME is in the `title`, not on the control: the value is what is wanted at a glance, the name is wanted once, and a label per stepper grows the bar by a word per parameter.
-   The value box is fixed-width with TABULAR digits so stepping never moves the arrows under the cursor (APP-STABLE-LAYOUT) — the whole point of a control pressed repeatedly — and the arrows are DISABLED at the ends of the domain rather than wrapping, so a step never lands on a period with no data. Selectors are two classes deep to out-specify the `.mw button` reset (background:none; border:0), which is (0,1,1) and would otherwise blank the fill. */
-.mw .mw-param { display: inline-flex; align-items: center; flex: none; height: 30px; padding: 0 2px;
-  background: none; border: 1px solid var(--tline); border-radius: 9px; }
-.mw .mw-param .pv { min-width: 60px; text-align: center; font-family: var(--f-ui); font-size: 13px;
-  letter-spacing: -.01em; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--tink); }
-.mw .mw-param .ar { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px;
-  background: none; border: 0; color: var(--tink-2); transition: background .12s ease, color .12s ease; }
-.mw .mw-param .ar:hover:not(:disabled) { background: var(--tline-2); color: var(--tink); }
-.mw .mw-param .ar:disabled { opacity: .35; cursor: default; }
+   The NAME is in the `title` and the accessible name, not drawn on the control: the value is what is wanted at a glance, the name is wanted once, and a label per dropdown grows the bar by a word per parameter.
+   The value label is set in tabular digits so a change of value never moves the controls beside it (APP-STABLE-LAYOUT). The popover lists only the parameter's own options, so a reader cannot pick a period the data does not cover.
+   The dropdown uses the selector pill (`PillMenu`), so its trigger and popover are the same ones the compute pill draws. Selectors are two classes deep to out-specify the `.mw button` reset (background:none; border:0), which is (0,1,1) and would otherwise blank the fill. */
+.mw-param-dd .mw-selpill-trigger .lbl { font-size: 13px; font-weight: 600; letter-spacing: -.01em;
+  font-variant-numeric: tabular-nums; color: var(--tink); }
 
 /* APP-PILL-MENU / APP-STABLE-LAYOUT — the reusable SELECTOR PILL (PillMenu; the execution control is its
    one consumer). Its trigger is the consumer's fixed-width label and a caret, so nothing a run or a
@@ -794,8 +788,11 @@
 /* Long groups cap the table and scroll inside it, so 251 rows never take over the reading column. */
 .mw-spec-variants-details .mw-spec-variants-wrap { max-height: 340px; overflow-y: auto; }
 
-/* Read-only embedded source (included library) — theme-aware pre, not Monaco. */
-.mw-embed-src { margin: 0; max-width: none; height: 62vh; overflow: auto; border-left: 0; border-radius: 0; }
+/* APP-LOGIC-VIEW — the read-only whole-library source (the Code view and an included library). Theme-aware
+   pre, not Monaco. Qualified with `.mw-spec-logic`, which the same element carries: that rule comes later
+   in this file at equal specificity, and its 68ch cap, accent edge and corner otherwise win, leaving the
+   code in a strip beside an empty card. */
+.mw-spec-logic.mw-embed-src { margin: 0; max-width: none; height: 62vh; overflow: auto; border-left: 0; border-radius: 0; }
 
 .mw-out-foot { margin-top: 16px; padding: 12px 12px 6px; border: 1px solid var(--tline); border-radius: 10px; background: var(--panel-2); }
 .mw-out-foot .t { font-family: var(--f-mono); font-size: 9.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--tink-3); margin-bottom: 9px; }
@@ -817,6 +814,20 @@
    running text — to wrap inside a measure of a measure. Prose keeps its own ~66ch cap per element
    (`.mw-spec p`), which is what protects readability; the DOCUMENT takes the room it is given. */
 .mw-doc-inner.read { max-width: min(1120px, 100%); }
+/* APP-PANE-TABS / APP-LOGIC-VIEW — the Specification / Code switch: one segmented control, first in the top
+   bar's centre zone. In the bar it costs the canvas no height and stays in view at any scroll. It is the
+   height of the bar's other controls (30px, the period dropdown and the execution pill), with their
+   outline and radius. Both segments have one width and one weight, so the active one changes colour and
+   nothing else, and the switch is the same box in both views. */
+.mw-view-switch { display: inline-flex; align-items: stretch; gap: 2px; height: 30px; box-sizing: border-box;
+  padding: 2px; border: 1px solid var(--tline); border-radius: 9px; }
+.mw .mw-view-switch [role="tab"] { min-width: 104px; padding: 0 12px; border-radius: 7px;
+  font-family: var(--f-ui); font-size: 12.5px; font-weight: 500; color: var(--tink-2); text-align: center; }
+.mw .mw-view-switch [role="tab"]:hover { color: var(--tink); background: var(--tline-2); }
+.mw .mw-view-switch [role="tab"][aria-selected="true"] { color: var(--tacc-i); background: var(--tacc-w); }
+.mw .mw-view-switch [role="tab"]:focus-visible { outline: 2px solid var(--tacc); outline-offset: 1px; }
+/* A view too short to scroll keeps the canvas's width, so switching to it does not shift the page. */
+.mw-doc { scrollbar-gutter: stable; }
 /* THE PAPER STAYS, SIZED TO ITS PROSE. Widening the card to 1320px gives the extra width no job: prose sits at its correct ~66ch measure and the rest becomes dead gutter, which reads worse than the narrow card. So the card is capped near the reading measure, and the
    elements that are NOT sentences — the composition index, the CQL, the reference tables — break out
    past the prose margin instead of wrapping inside a column meant for text. */
@@ -1209,15 +1220,18 @@
 .mw-spec-result .rate .big { font-family: var(--f-serif-display); font-size: 31px; line-height: 1;
   font-variant-numeric: tabular-nums; color: var(--tgood); }
 .mw-spec-result .rate .cap { font-size: 11px; color: var(--tink-2); }
-.mw-spec-result .legs { display: flex; flex-wrap: wrap; gap: 8px 24px; }
-.mw-spec-result .leg { display: flex; flex-direction: column; gap: 1px; }
-.mw-spec-result .leg .n { font-family: var(--f-mono); font-size: 13px; font-weight: 500;
+/* SPEC-DOCUMENT-HEADER — the key figures under the title use the same figure styles as the reported result,
+   so a number reads the same wherever the page shows it. */
+.mw-spec-result .legs, .mw-spec-keys .legs { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.mw-spec-result .leg, .mw-spec-keys .leg { display: flex; flex-direction: column; gap: 1px; }
+.mw-spec-result .leg .n, .mw-spec-keys .leg .n { font-family: var(--f-mono); font-size: 13px; font-weight: 500;
   font-variant-numeric: tabular-nums; color: var(--tink); }
-.mw-spec-result .leg .l { font-family: var(--f-mono); font-size: 9.5px; font-weight: 500;
+.mw-spec-result .leg .l, .mw-spec-keys .leg .l { font-family: var(--f-mono); font-size: 9.5px; font-weight: 500;
   text-transform: uppercase; letter-spacing: .1em; color: var(--tink-3); }
-.mw-spec-result .leg.den .n { color: var(--tinfo); }
-.mw-spec-result .leg.exc .n { color: var(--tfail); }
-.mw-spec-result .leg.num .n { color: var(--tgood); }
+.mw-spec-result .leg.den .n, .mw-spec-keys .leg.den .n { color: var(--tinfo); }
+.mw-spec-result .leg.exc .n, .mw-spec-keys .leg.exc .n { color: var(--tfail); }
+.mw-spec-result .leg.num .n, .mw-spec-keys .leg.num .n { color: var(--tgood); }
+.mw-spec-keys { margin: -14px 0 26px; }
 /* The SAME FunnelView the Analyze lens draws, tightened for a document header. Numbers as text do not
    carry magnitude; two funnel components would let the two surfaces disagree (APP-SPEC-MODEL). */
 .mw-spec-result .mw-funnel { gap: 5px; }
@@ -2415,6 +2429,27 @@
 .mw-dev-list.plain li::before { content: "·"; }
 .mw-dev-list.include li::before { content: "+"; color: var(--tgood); font-weight: 700; }
 .mw-dev-list.exclude li::before { content: "−"; color: var(--tfail); font-weight: 700; }
+
+/* SPEC-NARRATIVE-NOTATION — a paragraph after the lead, and a fenced block, inside a narrated field. */
+.mw-narr-para { margin: 6px 0 4px; }
+.mw-narr-code { font-family: var(--f-mono); font-size: 12px; line-height: 1.6; color: var(--tink);
+  background: color-mix(in oklch, var(--tink) 5%, var(--panel)); border-radius: 6px; padding: 8px 12px;
+  margin: 6px 0; white-space: pre-wrap; }
+
+/* SPEC-INLINE-CHART — small charts cited in prose. ONE SERIES, in the info hue the figures already use,
+   sized to sit in a line of text: a progress bar the height of a lowercase letter, a histogram the
+   height of a line. The figure beside a bar is mono, as every figure in the document is. */
+.mw-chart-progress { display: inline-flex; align-items: center; gap: 6px; vertical-align: baseline; }
+.mw-chart-progress .track { display: inline-block; width: 64px; height: 6px; border-radius: 999px;
+  background: var(--tline); overflow: hidden; }
+.mw-chart-progress .fill { display: block; height: 100%; background: var(--tinfo); border-radius: 999px;
+  min-width: 2px; }
+.mw-chart-progress .v { font-family: var(--f-mono); font-size: 11.5px; color: var(--tink); }
+.mw-chart-hist { display: inline-flex; align-items: flex-end; gap: 6px; vertical-align: text-bottom; }
+.mw-chart-hist .bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 18px; }
+.mw-chart-hist .bin { display: inline-flex; align-items: flex-end; width: 7px; height: 100%; }
+.mw-chart-hist .bin i { display: block; width: 100%; background: var(--tinfo); border-radius: 1px 1px 0 0; }
+.mw-chart-hist .lab { font-size: 11px; color: var(--tink-3); }
 
 .mw-dev-table { margin: 8px 0 6px; }
 .mw-dev-tablewrap { overflow-x: auto; }

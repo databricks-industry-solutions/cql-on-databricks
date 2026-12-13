@@ -1,16 +1,12 @@
 /*
-@description: Unplanned returns to the emergency department, or admissions, within 72 hours after an adult's
-  emergency department visit that ended with the patient going home, per emergency department visit.
-@intent: An example encounter-based ratio measure, written for this repository, in the shape of published FHIR
-  quality measures. The denominator counts index visits and the numerator counts the return encounters that
-  follow them. It exercises episode chaining across encounters, planned-return orders, numerator exclusions and
-  stratifiers on both populations.
-@scope: QI-Core 6.0.0. An index visit ends in the period with the patient going home or leaving against medical
-  advice. A return is an emergency department visit or an inpatient admission that starts after the index visit
-  ends and within 72 hours, other than the index visit's own admission.
-@nonGoal: Not a published measure, and not clinical guidance. A return is not checked for being related to the
-  index visit's diagnosis.
-@guidance: Lower is better. The measurement period is passed in at run time.
+@description: Unplanned returns to the emergency department, or admissions, within 72 hours after an adult's emergency department visit that ended with the patient going home, per emergency department visit.
+@intent: Show how often adults who go home from the emergency department come back to the emergency department, or are admitted, within 72 hours.
+@clinicalRationale: An unplanned return soon after an emergency department visit can mean the first visit missed something, or the patient went home without what they needed.
+@scope: QI-Core 6.0.0. An index visit ends in the period with the patient going home or leaving against medical advice. A return is an emergency department visit or an inpatient admission that starts after the index visit ends and within 72 hours, other than the index visit's own admission.
+@nonGoal: Not a published measure, and not clinical guidance.
+@nonGoal: A return is not checked for being related to the index visit's diagnosis.
+@guidance: Each index visit counts once. A return is counted once in the numerator, even when two index visits lead to it.
+@howToRead: Each section states one rule in plain words. A link opens the CQL lines that carry the rule. Figures come from the latest run.
 */
 library EmergencyReturnWithin72Hours version '1.0.0'
 
@@ -30,8 +26,14 @@ parameter "Measurement Period" Interval<DateTime>
 context Patient
 
 /*
-@description: Emergency department visits by adults 18 or older at arrival that ended in the period with the
-  patient going home or leaving against medical advice.
+@description: An emergency visit is in the initial population when all of these are true:
+  {include all}
+  - [a visit that ended in the period](#Emergency.`Emergency Department Visits In Period`)
+  - [aged 18 or older at arrival](#L2)
+  - [the patient went home or left against medical advice](#L3)
+
+Sex of the adults in this group: #`Initial Population`{histogram by=sex}
+@guidance: Age is taken on the day of arrival. A visit with no discharge disposition recorded counts as going home, unless an inpatient admission starts within an hour of the visit's end, before or after it.
 */
 define "Initial Population":
   Emergency."Emergency Department Visits In Period" Visit
@@ -39,13 +41,20 @@ define "Initial Population":
       and (Visit.wentHome() or Visit.leftAgainstAdvice())
 
 /*
-@description: Every visit in the initial population.
+@description: Each visit in [the initial population](#`Initial Population`) is an index visit, the visit whose returns are counted. Index visits before any exclusion: #`Denominator`{element}
 */
 define "Denominator":
   "Initial Population"
 
 /*
-@description: Visits during which a return visit was ordered, and visits by patients in hospice in the period.
+@description: An index visit is set aside when any one of these is true:
+  {exclude any}
+  - [a planned return visit was ordered during the visit](#L2-4)
+  - [the patient had hospice services in the period](#Exclusions.`Has Hospice Services`)
+
+Index visits set aside: #`Denominator Exclusions`{element}
+@rationale: A return the clinician planned does not show a problem the visit missed. Hospice care changes the goals of care, so a return does not measure the same thing for these patients.
+@guidance: The planned return order must be written during the visit itself, not before or after it. Hospice services count from anywhere in the period, not only around the visit.
 */
 define "Denominator Exclusions":
   "Denominator" Visit
@@ -55,14 +64,19 @@ define "Denominator Exclusions":
       or Exclusions."Has Hospice Services"
 
 /*
-@description: The return encounters within 72 hours of an index visit that is not excluded, each counted once.
+@description: A return is an emergency visit or an inpatient admission that arrives after an index visit ends, and [no later than 72 hours after it ends](#L2). Returns counted: #`Numerator`{element}
+@guidance: A return counts once, even when it follows two index visits. The index visit's own admission does not count as a return.
 */
 define "Numerator":
   distinct flatten (("Denominator" except "Denominator Exclusions") Visit
     return Visit.returnsWithin(72))
 
 /*
-@description: Returns for an injury, which are counted apart as likely unrelated to the index visit.
+@description: A return is set aside from the numerator when [one of its diagnoses is an injury](#L2-3).
+
+Returns set aside: #`Numerator Exclusions`{element}
+@rationale: An injury is less likely to come from the problem treated at the index visit, so the measure shows these returns apart.
+@guidance: Only encounter diagnoses on the return count, and a diagnosis marked as refuted or entered in error does not.
 */
 define "Numerator Exclusions":
   "Numerator" Return
@@ -70,21 +84,22 @@ define "Numerator Exclusions":
       where Diagnosis.code in "Injury")
 
 /*
-@description: Stratifier: index visits by patients 18 to 64 at arrival.
+@description: Index visits by adults [aged 18 to 64 inclusive at arrival](#L2): #`Stratum Age 18 To 64`{element}
 */
 define "Stratum Age 18 To 64":
   "Denominator" Visit
     where Visit.ageAtArrival() in Interval[18, 64]
 
 /*
-@description: Stratifier: index visits by patients 65 or older at arrival.
+@description: Index visits by adults [aged 65 or older at arrival](#L2): #`Stratum Age 65 And Older`{element}
 */
 define "Stratum Age 65 And Older":
   "Denominator" Visit
     where Visit.ageAtArrival() >= 65
 
 /*
-@description: Stratifier: returns that were inpatient admissions or that ended in one.
+@description: Returns admitted to hospital: [a return that is an inpatient admission](#L2), or [a return that ended in an admission](#L3). Returns admitted: #`Returns Admitted`{element}
+@guidance: An admission ends a return when it starts within an hour of the return's end, before or after it.
 */
 define "Returns Admitted":
   "Numerator" Return
@@ -92,7 +107,9 @@ define "Returns Admitted":
       or Return.wasAdmitted()
 
 /*
-@description: Supplemental: each index visit with each of its returns and the hours between them.
+@description: One row for each index visit and each of its returns. Each row gives [the return](#L4) and [the hours from the index visit's end to the return's arrival](#L8).
+
+Rows in this list: #`Return Pairs`{element}
 */
 define "Return Pairs":
   from

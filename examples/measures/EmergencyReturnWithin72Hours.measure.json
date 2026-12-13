@@ -10,7 +10,7 @@
   "publisher": "CQL on Databricks examples",
   "description": "Unplanned returns to the emergency department, or admissions, within 72 hours after an adult's emergency department visit that ended with the patient going home, per emergency department visit. An example measure, written for this repository; not a published measure.",
   "rationale": "An unplanned return soon after an emergency department visit can mean the first visit missed something, or the patient went home without what they needed.",
-  "guidance": "The denominator counts index visits; the numerator counts the return encounters that follow them. Visits where a return visit was ordered, and visits by patients in hospice, are excluded. Returns for an injury are numerator exclusions.",
+  "guidance": "Each index visit counts once. A return counts once in the numerator, even when two index visits lead to it. The denominator counts index visits; the numerator counts the return encounters that follow them. Visits where a return visit was ordered, and visits by patients in hospice, are excluded. Returns for an injury are numerator exclusions.",
   "library": [
     "http://example.org/fhir/Library/EmergencyReturnWithin72Hours"
   ],
