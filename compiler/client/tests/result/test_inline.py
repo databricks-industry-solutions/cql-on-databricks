@@ -82,6 +82,12 @@ class Warehouse:
         self.statements.append(statement)
         if self.fail_on and self.fail_on in statement:
             raise RuntimeError("statement failed")
+        drop = re.match(r"DROP (TEMPORARY )?TABLE IF EXISTS `(.+)`$", statement)
+        if drop:
+            # A warehouse drops a temporary table only with DROP TEMPORARY TABLE, and refuses DROP TABLE of its name.
+            if not drop[1] and drop[2] in self.tables():
+                raise RuntimeError("[TEMP_TABLE_DROP_PERMANENT_NAME_CONFLICT] a temporary table has this name")
+            statement = f"DROP TABLE IF EXISTS `{drop[2]}`"
         self.db.execute(statement)
         return []
 
@@ -153,7 +159,7 @@ def test_temporary_table_barriers_run_and_are_dropped_when_the_run_closes():
     with inline(Compiler(kind="temp_table"), warehouse):
         assert len(warehouse.tables()) == len(ROWS)
     assert warehouse.tables() == []
-    assert warehouse.statements[-1].startswith("DROP TABLE IF EXISTS `inline_")
+    assert warehouse.statements[-1].startswith("DROP TEMPORARY TABLE IF EXISTS `inline_")
 
 
 def test_a_table_barrier_is_refused_before_anything_runs():

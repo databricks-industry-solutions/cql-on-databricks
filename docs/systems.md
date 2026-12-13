@@ -83,6 +83,16 @@ An arrow means "depends on".
   any other caller (`SEC-OBO`).
 - **Interface:** an App.
 
+## installer
+
+`installer/`, the `cql-databricks-installer` wheel on PyPI.
+
+- **Owns:** installing a sandbox from a Databricks notebook, as its user (`DEPLOY-WORKSPACE-INSTALLER`): the release it
+  carries, the answers it asks for, and making the bundle's resources through the SDK.
+- **Doesn't own:** any deploy step. It runs the deploy's own (`scripts/deploy/`), and reads its resources from
+  `databricks.yml` (`SVC-DEPLOY-BUNDLE`).
+- **Interface:** a library: `install()` and `uninstall()` in a notebook.
+
 ## Apps
 
 | App | Feature |

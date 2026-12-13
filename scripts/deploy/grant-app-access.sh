@@ -13,7 +13,7 @@
 # An earlier deploy granted USE_SCHEMA and SELECT catalog-wide, which every user's table in the draft schema would
 # inherit. This revokes them.
 #
-# Idempotent. Runs AFTER the bundle deploy (the Apps and their service principals must exist).
+# scripts/deploy/app_grants.py makes the changes. Idempotent. Runs AFTER the bundle deploy (the Apps and their service principals must exist).
 #
 # Usage: scripts/deploy/grant-app-access.sh [-t <target>] [-p <profile>]
 set -euo pipefail
@@ -47,35 +47,10 @@ for v in visualizer_app agent_app; do
   [ -n "${!v}" ] || { echo "!!! could not resolve the ${v%_app} App from the bundle"; exit 1; }
 done
 echo "==> catalog=$catalog audience=$audience apps=$visualizer_app $agent_app"
-
-# change <securable> <full name> <principal> <add|remove> <privileges JSON> — FATAL on failure (no `|| true`): a
-# silently skipped grant produces an App that deploys "successfully" and then fails on its first write.
-change() {
-  if ! databricks grants update "$1" "$2" ${profile_args[@]+"${profile_args[@]}"} \
-         --json "{\"changes\":[{\"principal\":\"$3\",\"$4\":$5}]}" >/dev/null; then
-    echo "!!! could not $4 $5 on $1 '$2' for $3. Granting requires OWNERSHIP of the catalog (or MANAGE)"
-    echo "!!! — check with: databricks catalogs get ${2%%.*} -o json | grep owner"
-    exit 1
-  fi
-  echo "    UC: $4 $5 on $1 $2"
-}
-
-principal_of() {
-  databricks apps get "$1" ${profile_args[@]+"${profile_args[@]}"} -o json \
-    | python3 -c "import sys,json;print(json.load(sys.stdin).get('service_principal_client_id') or '')"
-}
-
-for app in "$visualizer_app" "$agent_app"; do
-  sp="$(principal_of "$app")"
-  if [ -z "$sp" ]; then echo "!!! $app has no service principal yet; deploy it first"; exit 1; fi
-  echo "==> $app -> service principal $sp"
-  # DEPLOY-APP-GRANTS — the Apps platform installs the client wheel from the runtime volume as this principal.
-  change CATALOG "$catalog" "$sp" add '["USE_CATALOG"]'
-  if [ "$audience" = "shared" ] && [ "$app" = "$visualizer_app" ] && [ "$visualizer_catalog" != "$catalog" ]; then
-    # APP-RUN-LOG — the Visualizer writes the run log in visualizer_catalog.
-    change CATALOG "$visualizer_catalog" "$sp" add '["USE_CATALOG"]'
-  fi
-  change CATALOG "$catalog" "$sp" remove '["USE_SCHEMA","SELECT"]'
-done
-
-echo "==> done. App service principals hold USE CATALOG and nothing that reaches data."
+# DEPLOY-APP-GRANTS — scripts/deploy/app_grants.py makes the changes, the same step the workspace installer runs
+# (DEPLOY-WORKSPACE-INSTALLER).
+venv_py="$here/.venv/bin/python"
+[ -x "$venv_py" ] || { echo "!!! $venv_py is missing — run scripts/setup.sh"; exit 1; }
+( [ ${#profile_args[@]} -eq 0 ] || export DATABRICKS_CONFIG_PROFILE="${profile_args[1]}"
+  "$venv_py" "$here/scripts/deploy/app_grants.py" --catalog "$catalog" --visualizer-catalog "$visualizer_catalog" \
+    --audience "$audience" --visualizer-app "$visualizer_app" --agent-app "$agent_app" )

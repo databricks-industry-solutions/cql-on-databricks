@@ -109,7 +109,11 @@ and [concepts.md](concepts.md#resolvers).
 
 ## Deploy
 
-**On your own, to try it.** One command, with no admin rights and no groups (`DEPLOY-INSTALLER`, `DEPLOY-SANDBOX`):
+**On your own, to try it.** In Databricks, ask Genie Code: "Install the accelerator
+https://github.com/databricks-industry-solutions/cql-on-databricks". It runs the notebook installer
+(`DEPLOY-WORKSPACE-INSTALLER`) and asks you for a catalog, a name for your sandbox and a serverless SQL warehouse. Or,
+from a terminal, one command, with no admin rights
+and no groups (`DEPLOY-INSTALLER`, `DEPLOY-SANDBOX`):
 
 ```bash
 databricks auth login --host <workspace-url> --profile <name>   # once

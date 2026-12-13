@@ -74,13 +74,10 @@ final class OssCompileHost(service: CompileService, port: Int = 0) {
         val body = new String(ex.getRequestBody.readAllBytes(), StandardCharsets.UTF_8)
         val res = service.compileSql(CompileRequest.fromJson(body))
         val out = ujson.Obj(
-          "statements" -> ujson.Arr.from(res.statements.map(s =>
-            ujson.Obj("name" -> s.name, "kind" -> s.kind, "sql" -> s.sql))),
+          "statements" -> ujson.Arr.from(res.statements.map(CompileWire.statementJson)),
           "target"  -> res.target,
           "defines" -> ujson.Arr.from(res.defines),
-          "shapes"  -> ujson.Arr.from(res.shapes.map(s =>
-            ujson.Obj("define" -> s.define, "object" -> s.obj,
-                      "kind" -> s.kind, "valueColumn" -> s.valueColumn, "valueRead" -> s.valueRead))))
+          "shapes"  -> ujson.Arr.from(res.shapes.map(CompileWire.shapeJson)))
         respond(ex, 200, ujson.write(out))
       }
     } catch {
@@ -100,26 +97,7 @@ final class OssCompileHost(service: CompileService, port: Int = 0) {
         val out = ujson.Obj(
           "compilerVersion" -> plan.compilerVersion,
           "batchProtocol" -> "cql-batch-v1",
-          "datasets" -> ujson.Arr.from(plan.datasets.map { d =>
-          val recipe = ujson.Obj(
-            "name"           -> d.name,
-            "target"         -> d.target,
-            "reads"          -> ujson.Arr.from(d.reads),
-            "query"          -> d.query,
-            "library"        -> d.library,
-            "libraryVersion" -> d.libraryVersion,
-            "define"         -> d.define,
-            "sqlFile"        -> d.sqlFile,
-            "kind"           -> d.kind,
-            "valueColumn"    -> d.valueColumn,
-            // DATA-RETRIEVE-BARRIER-OPT: present only on a materialized READ recipe (absent → `null`), so
-            // an existing consumer that ignores the key is unaffected.
-            "retrieveRead"   -> d.retrieveRead.map(readJson).getOrElse(ujson.Null),
-            "statements" -> ujson.Arr.from(d.statements.map(s =>
-              ujson.Obj("name" -> s.name, "kind" -> s.kind, "sql" -> s.sql))))
-          d.durable.foreach(identity => recipe("durable") = identity.toJson)
-          recipe
-        }))
+          "datasets" -> ujson.Arr.from(plan.datasets.map(CompileWire.recipeJson)))
         respond(ex, 200, ujson.write(out))
       }
     } catch {
@@ -129,51 +107,12 @@ final class OssCompileHost(service: CompileService, port: Int = 0) {
 
   /** POST /describe → the neutral [[com.databricks.cql.meta.LibraryGraph]] as JSON (the graph an
     * external pipeline reads to build its own dataset DAG). A failure is a loud 400, like /compile. */
-  /** DATA-RETRIEVE-BARRIER-OPT: a materialized read's coordinates on the wire — the provenance vehicle for
-    * a dataset with no define to name it. Optionals render as `null` rather than being omitted, so the key
-    * set is stable across recipes and a consumer can read a field without a presence test. */
-  private def readJson(s: ReadCoordinates): ujson.Obj = ujson.Obj(
-    "resourceType"        -> s.resourceType,
-    "profile"             -> s.profile.map(ujson.Str(_)).getOrElse(ujson.Null),
-    "codeProperty"        -> s.codeProperty.map(ujson.Str(_)).getOrElse(ujson.Null),
-    "codeFilterKind"      -> s.codeFilterKind,
-    "valueSetId"          -> s.valueSetId.map(ujson.Str(_)).getOrElse(ujson.Null),
-    "codes"               -> ujson.Arr.from(s.codes.map { case (sys, c) =>
-                               ujson.Obj("system" -> sys, "code" -> c) }),
-    "dateProperty"        -> s.dateProperty.map(ujson.Str(_)).getOrElse(ujson.Null),
-    "dateFiltered"        -> s.dateFiltered,
-    "periodProperty"      -> s.periodProperty.map(ujson.Str(_)).getOrElse(ujson.Null),
-    "periodLowInclusive"  -> s.periodLowInclusive.map(ujson.Str(_)).getOrElse(ujson.Null),
-    "periodHighExclusive" -> s.periodHighExclusive.map(ujson.Str(_)).getOrElse(ujson.Null),
-    "consumedBy"          -> ujson.Arr.from(s.consumedBy),
-    "callSites"           -> s.callSites)
-
   private def handleDescribe(ex: HttpExchange): Unit =
     try {
       if (ex.getRequestMethod != "POST") respond(ex, 405, """{"error":"POST only"}""")
       else {
         val body = new String(ex.getRequestBody.readAllBytes(), StandardCharsets.UTF_8)
-        val g = service.describe(CompileRequest.fromJson(body))
-        val out = ujson.Obj(
-          "defines"             -> ujson.Arr.from(g.defines),
-          "dependencies"        -> ujson.Obj.from(g.dependencies.view.mapValues(ujson.Arr.from(_)).toSeq),
-          "boundaries"          -> ujson.Arr.from(g.boundaries.toSeq.sorted),
-          "materializedDefines" -> ujson.Arr.from(g.materializedDefines.toSeq.sorted),
-          "compilerVersion"     -> g.compilerVersion,
-          "terminologyVersion"  -> g.terminologyVersion.map(ujson.Str(_)).getOrElse(ujson.Null),
-          // EMIT-DESCRIBE-ENCODING: the carrier encoding + the per-resource demand contract (sorted for
-          // determinism) a downstream pipeline validates its typed-subset coverage against.
-          "encoding"            -> g.encoding,
-          "retrieveDemand"      -> ujson.Obj.from(g.retrieveDemand.toSeq.sortBy(_._1).map { case (k, v) => k -> ujson.Arr.from(v) }),
-          // EMIT-SQL-VALUE-COLUMN: the per-define ROW shape + the one payload column, so `describe` alone
-          // tells a consumer how to READ each define (no second compile call, no schema probe).
-          "defineKinds"         -> ujson.Obj.from(g.defineKinds.toSeq.sortBy(_._1).map { case (k, v) => k -> ujson.Str(v) }),
-          "valueColumn"         -> g.valueColumn,
-          // EMIT-DESCRIBE-RETRIEVE-TYPES: every retrieved type, so a caller binds exactly the data a run needs.
-          "retrieveTypes"       -> ujson.Arr.from(g.retrieveTypes),
-          // BIND-CALL-SITE: every call site with its id and context.
-          "sites"               -> ujson.Arr.from(g.sites.map(_.describeJson)),
-          "valueSets"           -> ujson.Arr.from(g.valueSets.map { case (id, v) => ujson.Obj("id" -> id, "version" -> v.map(ujson.Str(_)).getOrElse(ujson.Null)) }))
+        val out = CompileWire.graphJson(service.describe(CompileRequest.fromJson(body)))
         respond(ex, 200, ujson.write(out))
       }
     } catch {

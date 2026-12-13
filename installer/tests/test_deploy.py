@@ -1,0 +1,41 @@
+"""DEPLOY-WORKSPACE-INSTALLER, DEPLOY-INSTALLER — a missing answer comes back as data with its choices and changes
+nothing; the install runs only in a notebook; INSTALL.md tells Genie Code the calls the package has. No live
+workspace."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "installer/src"))
+from cql_databricks_installer import deploy  # noqa: E402
+
+REPORT = SimpleNamespace(catalogs=["synthetic_catalog"], warehouses=[{"id": "0123456789abcdef", "name": "Starter"}])
+
+
+def test_each_missing_answer_comes_back_with_the_choices_the_workspace_offers():
+    missing = deploy.answers_missing(REPORT, catalog="", sandbox_name="", warehouse="", suggested="pat_lee")
+    assert [m["answer"] for m in missing] == list(deploy.ANSWERS)
+    assert [m["choices"] for m in missing] == [["synthetic_catalog"], ["pat_lee"], ["0123456789abcdef"]]
+    assert deploy.answers_missing(REPORT, catalog="c", sandbox_name="s", warehouse="w", suggested="pat_lee") == []
+
+
+def test_the_install_runs_only_in_a_databricks_notebook(monkeypatch):
+    monkeypatch.delenv("DATABRICKS_RUNTIME_VERSION", raising=False)
+    with pytest.raises(deploy.InstallError, match="run this in a Databricks notebook"):
+        deploy.install()
+
+
+def test_install_md_gives_genie_code_the_calls_the_package_has():
+    """DEPLOY-INSTALLER — the cells INSTALL.md lists are the package's name and its install() arguments."""
+    guide = (ROOT / "INSTALL.md").read_text()
+    section = guide.split("## In Databricks", 1)[1].split("\n## ", 1)[0]
+    assert "%pip install cql-databricks-installer" in section
+    assert "dbutils.library.restartPython()" in section
+    assert "from cql_databricks_installer import install" in section
+    for answer in deploy.ANSWERS:
+        assert f"{answer}=" in section
+    assert guide.index("## In Databricks") < guide.index("## Install")

@@ -47,6 +47,9 @@ NAME_TAG = "cql_databricks_environment"
 ROLE_TAG = "cql_databricks_role"
 DEFAULT_TAG = "cql_databricks_environment_default"
 TAGS = (NAME_TAG, ROLE_TAG, DEFAULT_TAG)
+#: CLIENT-ENVIRONMENT, DEPLOY-ENVIRONMENT-TAG-POLICIES: the keys a shared deploy governs. The name is free-form, so it
+#: is a plain tag: a governed tag takes only its listed values, and a name tag alone makes nothing a member.
+GOVERNED_TAGS = (ROLE_TAG, DEFAULT_TAG)
 
 #: CLIENT-ENVIRONMENT: the roles. ``draft`` and ``official`` are schema roles.
 DATA, KNOWLEDGE, DRAFT, OFFICIAL = "data", "knowledge", "draft", "official"
@@ -85,11 +88,12 @@ SELECT 'listed', t.table_catalog, t.table_schema, t.table_name, NULL, NULL
 
 _PLAIN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
-#: DEPLOY-ENVIRONMENT-TAG-POLICIES: the environment tags that are governed, of the three, in the caller's account.
+#: DEPLOY-ENVIRONMENT-TAG-POLICIES: the environment tags that are governed, of those a deploy governs, in the caller's
+#: account.
 _GOVERNED = f"""
 SELECT tag_key
   FROM system.tags.governed_tags
- WHERE deleted_at IS NULL AND tag_key IN ({_KEYS})
+ WHERE deleted_at IS NULL AND tag_key IN ({", ".join(f"'{tag}'" for tag in GOVERNED_TAGS)})
 """
 _governance_lock = threading.Lock()
 _governance_checked = False
@@ -97,8 +101,8 @@ _ungoverned: tuple[str, ...] = ()
 
 
 class UngovernedEnvironmentWarning(UserWarning):
-    """CLIENT-ENVIRONMENT: an environment tag is not governed, so anyone who can tag an object they own can make it a
-    member of an environment or the default; or whether they are could not be read."""
+    """CLIENT-ENVIRONMENT: the role or default tag is not governed, so anyone who can tag an object they own can make it
+    a member of an environment or the default; or whether they are could not be read."""
 
 
 class EnvironmentLookupError(LookupError):
@@ -107,8 +111,8 @@ class EnvironmentLookupError(LookupError):
 
 
 def check_governance(run, *, require: bool = False) -> None:
-    """CLIENT-ENVIRONMENT, DEPLOY-ENVIRONMENT-TAG-POLICIES: read once per process, as the caller, whether the three
-    tags are governed in ``system.tags.governed_tags``. The first check warns, naming each tag that is not, or saying
+    """CLIENT-ENVIRONMENT, DEPLOY-ENVIRONMENT-TAG-POLICIES: read once per process, as the caller, whether the role and
+    default tags (``GOVERNED_TAGS``) are governed in ``system.tags.governed_tags``. The first check warns, naming each tag that is not, or saying
     it could not read them. With ``require`` (a shared deploy's Apps, `DEPLOY-SANDBOX`), every check refuses while a
     tag is not governed, naming it. A read refused is a warning in both."""
     if _claim_governance_check():
@@ -127,7 +131,7 @@ def _claim_governance_check() -> bool:
 
 
 def _governance_note(run) -> str | None:
-    """The governance warning's text, or None when all three tags are governed. Reads and records, never warns, so it
+    """The governance warning's text, or None when the role and default tags are governed. Reads and records, never warns, so it
     may run on another thread and the warning still reaches the caller's (`CLIENT-DISCOVERY-PARALLEL`)."""
     global _ungoverned
     try:
@@ -136,7 +140,7 @@ def _governance_note(run) -> str | None:
         return (f"could not check that the environment tags are governed ({type(error).__name__}: "
                 f"{str(error).splitlines()[0] if str(error) else ''}); if they are not, anyone who can tag an "
                 f"object they own can make it a member of an environment (DEPLOY-ENVIRONMENT-TAG-POLICIES)")
-    missing = tuple(tag for tag in TAGS if tag not in governed)
+    missing = tuple(tag for tag in GOVERNED_TAGS if tag not in governed)
     _ungoverned = missing
     if missing:
         return (f"the environment tags {', '.join(missing)} are not governed tags: anyone who can tag an object "

@@ -29,6 +29,7 @@ com.databricks.cql.platform.CqlDatabricks.init(spark)
 ./gradlew -q :compiler:runtime:uc:printUcDdl --args="--catalog <c> --schema <s> --jar <path>"   # the DDL, as JSON
 ```
 
-`scripts/deploy/deploy.sh` runs `scripts/deploy/deploy-runtime-artifacts.sh`, which uploads this jar and the runtime jar
-to the runtime Volume, then `scripts/deploy/register-uc-udfs.sh`, which registers the functions from
-`printUcDdl`. See the [deploy guide](../../../docs/deploy.md).
+`scripts/release/build.sh` writes the release's `runtime/uc-ddl.json` with `printUcDdl`, with placeholders for the catalog,
+the schema and the jar. `scripts/deploy/deploy.sh` runs `scripts/deploy/deploy-runtime-artifacts.sh`, which uploads this
+jar and the runtime jar to the runtime Volume, then `scripts/deploy/register-uc-udfs.sh`, which fills the template in and
+registers the functions (`scripts/deploy/register_uc_udfs.py`). See the [deploy guide](../../../docs/deploy.md).

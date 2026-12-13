@@ -249,4 +249,38 @@ class CompilerRouterSpec extends AnyFunSuite {
       assert(types == types.sorted, s"resourceTypes must be sorted: $types")
     }
   }
+
+  test("BUILD-CLIENT-COMPAT: the App writes every compile endpoint's JSON as the engine's OssCompileHost does " +
+       "(EMIT-SQL-VALUE-COLUMN, LANG-DATETIME-OFFSET, EMIT-DESCRIBE-ENCODING, DATA-RETRIEVE-BARRIER-OPT, PIPE-SQL-DAG-REUSE)") {
+    // The App once wrote a shape with no valueRead, and a describe and pipeline plan with fewer fields than the
+    // engine's host, so the client refused every run through it, or read a default. Each body here is posted to both
+    // hosts over one CompileService. Only the App's compiler identity may differ (SVC-COMPILER-IDENTITY).
+    import java.net.URI
+    import java.net.http.{HttpClient, HttpRequest, HttpResponse}
+    val head = "library Parity version '1.0.0'\nusing FHIR version '4.0.1'\ncontext Patient\n"
+    val cql = head + "define \"Encounters\": [Encounter]\ndefine \"Any\": exists \"Encounters\"\n"
+    // BIND-CALL-SITE: each retrieve binds by rule; DATA-MODEL-SUBSET: with each view's shape.
+    val data = ujson.Obj("rule" -> ujson.Obj("schema" -> "acme.data", "identity" -> "acme.data"),
+      "shapes" -> ujson.Obj("Patient" -> "struct<resource:struct<id:string,gender:string>>",
+        "Encounter" -> "struct<resource:struct<id:string,status:string,subject:struct<reference:string>>>"))
+    def body(extra: (String, ujson.Value)*) = ujson.write(ujson.Obj.from(Seq[(String, ujson.Value)](
+      "cql" -> cql, "data" -> data) ++ extra))
+    val requests = Seq(
+      "/compile-sql" -> body("objectPrefix" -> "parity"),
+      "/describe" -> body(),
+      "/compile-pipeline" -> body("overrides" -> ujson.Obj("materialize.mode" -> "all")))
+    val host = new com.databricks.cql.service.OssCompileHost(new CompileService()).start()
+    val http = HttpClient.newHttpClient()
+    def identityFree(v: ujson.Value): ujson.Value = { v.obj.remove("compilerVersion"); v.obj.remove("engineVersion"); v }
+    try requests.foreach { case (path, json) =>
+      val engine = http.send(HttpRequest.newBuilder(URI.create(host.endpoint + path))
+        .POST(HttpRequest.BodyPublishers.ofString(json)).build(), HttpResponse.BodyHandlers.ofString())
+      val app = post(path, json)
+      assert(engine.statusCode == 200, s"$path on the engine's host: ${engine.body}")
+      assert(app.status == 200, s"$path on the App: ${app.body}")
+      assert(identityFree(ujson.read(app.body)) == identityFree(ujson.read(engine.body)), s"$path differs")
+    } finally host.stop()
+    val shapes = ujson.read(post("/compile-sql", requests.head._2).body)("shapes").arr
+    assert(shapes.nonEmpty && shapes.forall(_.obj.contains("valueRead")))
+  }
 }

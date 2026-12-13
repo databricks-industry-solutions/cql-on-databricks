@@ -1,0 +1,310 @@
+"""DEPLOY-WORKSPACE-INSTALLER — install a CQL on Databricks sandbox from a Databricks notebook, as its user.
+
+``install(catalog=, sandbox_name=, warehouse=)`` takes the answers a sandbox needs (`DEPLOY-SANDBOX`), each optional.
+It runs the preflight (`DEPLOY-PREFLIGHT`) first. A missing answer comes back as data with its choices, as
+``scripts/install.sh --json`` prints it, and nothing is changed: whoever runs it asks the user to pick one, and runs it
+again. A failed check comes back the same way. Otherwise it runs the deploy's steps, in ``deploy.sh``'s order, each
+the same code the laptop deploy runs except where a notebook cannot (the bundle, `bundle.py`), and ends on the example
+measure's counts and the Visualizer's welcome link (`DEPLOY-FIRST-RUN`). Any other failure raises, naming the step.
+Running it again with the same answers updates the install in place.
+
+``uninstall(yes=)`` removes what ``install`` made (`DEPLOY-UNINSTALL`): without ``yes`` it only says what that is.
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from . import bundle as bundle_mod
+from . import payload as payload_mod
+
+#: DEPLOY-SANDBOX — the arguments ``install`` takes for a sandbox's answers, in the order it asks.
+ANSWERS = ("catalog", "sandbox_name", "warehouse")
+
+
+class InstallError(RuntimeError):
+    """A step failed; the message names it and what to do."""
+
+
+def _require_notebook() -> None:
+    if not os.environ.get("DATABRICKS_RUNTIME_VERSION"):
+        raise InstallError("run this in a Databricks notebook on serverless compute; on a laptop, run "
+                           "scripts/install.sh from a checkout (INSTALL.md)")
+
+
+def _context(payload: Path | None):
+    """The workspace client, the payload copy on local disk, its version, and the bundle, with the deploy's modules
+    importable."""
+    _require_notebook()
+    root = payload_mod.root(payload)
+    release_version = payload_mod.version(root)
+    work = payload_mod.workdir(root, release_version)
+    payload_mod.prepare_imports(work, release_version)
+    from databricks.sdk import WorkspaceClient
+    return WorkspaceClient(), work, release_version, bundle_mod.load(work)
+
+
+def answers_missing(report, *, catalog: str, sandbox_name: str, warehouse: str, suggested: str) -> list[dict]:
+    """Each answer not given, with the choices the workspace offers. Never one picked: the user picks."""
+    missing = []
+    if not catalog:
+        missing.append({"answer": "catalog", "choices": report.catalogs,
+                        "question": "Which catalog? You own or manage these."})
+    if not sandbox_name:
+        missing.append({"answer": "sandbox_name", "choices": [suggested],
+                        "question": f"Your sandbox's name. Every schema it makes starts with it, as {suggested}_data. "
+                                    f"Confirm {suggested} or give another: lower-case letters, digits and "
+                                    f"underscores, starting with a letter."})
+    if not warehouse:
+        missing.append({"answer": "warehouse", "choices": [w["id"] for w in report.warehouses],
+                        "names": {w["id"]: w["name"] for w in report.warehouses},
+                        "question": "Which serverless SQL warehouse?"})
+    return missing
+
+
+def _say_missing(missing: list[dict]) -> None:
+    print("!!! Nothing was changed. Ask the user for each answer below, from its choices, then run install() again "
+          "with every answer. Never pick one for the user.")
+    for m in missing:
+        names = m.get("names") or {}
+        shown = ", ".join(f"{c} ({names[c]})" if c in names else c for c in m["choices"]) or "none found"
+        print(f"    {m['answer']}: {m['question']} Choices: {shown}")
+
+
+def _stage(work: Path, variables: dict, volume: str, release_version: str) -> None:
+    """Stage the Apps' payloads with the deploy's own staging scripts, as ``deploy.sh`` exports their inputs."""
+    env = {**os.environ, "CQL_DATABRICKS_ARTIFACT_VOLUME": volume, "CQL_CLIENT_WHEEL_VERSION": release_version,
+           "CQL_APP_VERSION": release_version, "PATH": f"{work / '.venv/bin'}{os.pathsep}{os.environ['PATH']}"}
+    for name in ("uc_catalog", "visualizer_catalog", "warehouse_id", "audience", "uc_schema"):
+        env[f"BUNDLE_VAR_{name}"] = str(variables[name] or "")
+    env["BUNDLE_VAR_genie_panel"] = str(variables["genie_panel"]).lower()
+    for script in ("scripts/deploy/stage-compiler.sh", "scripts/deploy/stage-app.sh"):
+        done = subprocess.run(["bash", str(work / script)], env=env, capture_output=True, text=True)
+        if done.returncode:
+            raise InstallError(f"{script} failed:\n{done.stdout[-2000:]}\n{done.stderr[-2000:]}")
+
+
+def _upload_tree(workspace, local: Path, remote: str) -> int:
+    """``local`` into the workspace folder ``remote``, replacing what an earlier install put there, file by file."""
+    from databricks.sdk.errors import NotFound
+    from databricks.sdk.service.workspace import ImportFormat
+
+    try:
+        workspace.workspace.delete(remote, recursive=True)
+    except NotFound:
+        pass
+    files = [p for p in local.rglob("*") if p.is_file()]
+    for folder in sorted({str(Path(remote) / p.parent.relative_to(local)) for p in files}):
+        workspace.workspace.mkdirs(folder)
+
+    def put(p: Path) -> None:
+        # A multipart upload, as the CLI's: a jar near the import API's 10 MB JSON limit fits. Bytes, not a stream, so
+        # the SDK retries a rate-limited request (429) instead of failing the install.
+        workspace.workspace.upload(f"{remote}/{p.relative_to(local)}", p.read_bytes(), format=ImportFormat.AUTO,
+                                   overwrite=True)
+
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(put, files))
+    return len(files)
+
+
+def _spark():
+    from pyspark.sql import SparkSession
+    spark = SparkSession.getActiveSession()
+    if spark is None:
+        raise InstallError("no Spark session: run this in a Databricks notebook")
+    return spark
+
+
+def install(catalog: str = "", sandbox_name: str = "", warehouse: str = "", *, plan: bool = False,
+            payload: Path | None = None) -> dict:
+    """DEPLOY-WORKSPACE-INSTALLER — see the module's docstring. Returns ``{"missing": [...]}``, ``{"failed": report}``,
+    ``{"plan": [...]}``, or the installed sandbox: its counts, the seconds the first run took and the welcome link."""
+    workspace, work, release_version, bundle = _context(payload)
+    import first_run
+    import install as cli_install
+    import preflight
+
+    apps = (bundle.get("resources") or {}).get("apps") or {}
+    report = preflight.preflight(workspace, audience="sandbox", catalog=catalog, warehouse=warehouse,
+                                 app_names=[a["name"] for a in apps.values()], sandbox_name=sandbox_name)
+    missing = answers_missing(report, catalog=catalog, sandbox_name=sandbox_name, warehouse=warehouse,
+                              suggested=cli_install.suggested_name(report.user))
+    if missing:
+        _say_missing(missing)
+        return {"missing": missing}
+    if not cli_install.SANDBOX_NAME.match(sandbox_name):
+        raise InstallError(f"the sandbox name {sandbox_name!r} must be lower-case letters, digits and underscores, "
+                           f"starting with a letter (DEPLOY-SANDBOX)")
+    print(preflight.render(report))
+    if not report.ok:
+        print("!!! A check failed, and nothing was changed. Show the user each failed check and its note for the "
+              "workspace admin.")
+        return {"failed": report.to_dict()}
+    if plan:
+        print(f"==> plan: a sandbox of CQL on Databricks {release_version} in catalog {catalog}, sandbox "
+              f"{sandbox_name}, warehouse {warehouse}")
+        for line in cli_install.PLAN["sandbox"]:
+            print(f"    - {line}")
+        print("    Nothing was changed. Run again without plan=True to install.")
+        return {"plan": cli_install.PLAN["sandbox"]}
+    return _deploy(workspace, work, release_version, bundle, user=report.user, catalog=catalog,
+                   sandbox_name=sandbox_name, warehouse=warehouse, first_run=first_run)
+
+
+def _deploy(workspace, work: Path, release_version: str, bundle: dict, *, user: str, catalog: str, sandbox_name: str,
+            warehouse: str, first_run) -> dict:
+    import app_grants
+    import base_environment
+    import check_app_user_authorization
+    import publish_examples
+    import publish_skills
+    import register_uc_udfs
+    import runtime_artifacts
+
+    variables = bundle_mod.sandbox_variables(bundle, user=user, catalog=catalog, sandbox_name=sandbox_name,
+                                             warehouse=warehouse, version=release_version)
+    plan = bundle_mod.plan(bundle, variables)
+    volume = f"/Volumes/{variables['uc_catalog']}/{variables['uc_schema']}/{variables['runtime_volume']}"
+    files_root = f"/Workspace/Users/{user}/.cql_databricks/{sandbox_name}/files"
+    release = work / "build/release"
+    app_names = {key: plan.resolved("apps", key)["name"] for key in plan.resources["apps"]}
+    started = time.monotonic()
+    steps = [0]
+
+    def step(title: str) -> None:
+        steps[0] += 1
+        print(f"==> [{steps[0]}/14] {title} ({time.monotonic() - started:.0f} s)", flush=True)
+
+    step("stage each App's payload from the release (SVC-PACKAGING)")
+    _stage(work, variables, volume, release_version)
+    step("the schemas and Volumes, with their grants (SVC-CATALOG-LAYOUT, DEPLOY-DEFAULT-ENVIRONMENT)")
+    for key in plan.resources["schemas"]:
+        bundle_mod.ensure_schema(workspace, plan.resolved("schemas", key))
+    for key in plan.resources["volumes"]:
+        bundle_mod.ensure_volume(workspace, plan.resolved("volumes", key))
+    step("the three Apps and the maintenance Job (APP-PER-FEATURE, RUN-CLIENT-MAINTENANCE)")
+    for key in plan.resources["apps"]:
+        spec = plan.resolved("apps", key)
+        plan.principals[key] = bundle_mod.ensure_app(workspace, spec)
+    for key in plan.resources.get("jobs") or {}:
+        bundle_mod.ensure_job(workspace, plan.resolved("jobs", key), files_root=files_root)
+    step("upload the Apps' sources and the Job's script to your workspace folder")
+    ws_root = files_root.removeprefix("/Workspace")
+    for key in plan.resources["apps"]:
+        rel = plan.resources["apps"][key]["source_code_path"].removeprefix("./")
+        n = _upload_tree(workspace, work / rel, f"{ws_root}/{rel}")
+        print(f"    {app_names[key]}: {n} files")
+    _upload_tree(workspace, work / "scripts/jobs", f"{ws_root}/scripts/jobs")
+    step("fill the runtime Volume from the release (SVC-PACKAGING)")
+    runtime_artifacts.populate(workspace, release=release, volume=volume,
+                               cache=work / "compiler/server/build/runtime-artifacts", version=release_version)
+    step("publish the base environment that carries the client wheel (DEPLOY-BASE-ENVIRONMENT)")
+    base_environment.publish(workspace, volume=volume, version=release_version,
+                             default=str(variables["default_base_environment"]).lower() == "true")
+    step("register the cql_* functions in Unity Catalog (SVC-RUNTIME-UDF-UC)")
+    register_uc_udfs.register(workspace, warehouse, register_uc_udfs.statements(
+        release, catalog=variables["uc_catalog"], schema=variables["uc_schema"], volume=volume))
+    step("grant each App's service principal its access (DEPLOY-APP-GRANTS)")
+    app_grants.run(workspace, catalog=variables["uc_catalog"], visualizer_catalog=variables["visualizer_catalog"],
+                   audience="sandbox", visualizer_app=app_names["cql_databricks_visualizer"],
+                   agent_app=app_names["cql_databricks_agent"])
+    for key in plan.resources["schemas"]:
+        bundle_mod.ensure_schema(workspace, plan.resolved("schemas", key), later=False)
+    step("publish the example notebooks to /Shared (SVC-EXAMPLE-NOTEBOOKS)")
+    publish_examples.publish(workspace, work / "examples")
+    step("start every App on its payload (DEPLOY-APP-USER-AUTHORIZATION)")
+    with ThreadPoolExecutor(len(app_names)) as pool:
+        list(pool.map(lambda key: bundle_mod.start_and_deploy(
+            workspace, app_names[key], f"{files_root}/{plan.resources['apps'][key]['source_code_path'][2:]}"),
+            app_names))
+    step("every App acts as the signed-in user (DEPLOY-APP-USER-AUTHORIZATION)")
+    problems = check_app_user_authorization.check(
+        workspace, [app_names["cql_databricks_visualizer"], app_names["cql_databricks_agent"]])
+    if problems:
+        raise InstallError("; ".join(problems) + ". Ask your workspace admin to turn on user authorization for "
+                           "Databricks Apps, then install again (SEC-OBO).")
+    step("publish every skill to your own Genie Code skills folder (DEPLOY-AGENT-SKILLS, DEPLOY-SANDBOX)")
+    publish_skills.publish_own(workspace)
+    step("fill the default environment, as you (DEPLOY-DEFAULT-ENVIRONMENT)")
+    provision = payload_mod.load_script(work, "scripts/deploy/provision-examples.py", "provision_examples")
+    name, counts = provision.provision(_spark(), workspace.files, catalog=variables["uc_catalog"],
+                                       examples=work / "examples", sandbox_name=sandbox_name)
+    print(f"    {name}: {', '.join(f'{k}={v}' for k, v in sorted(counts.items()))}")
+    step("run one example measure, as you (DEPLOY-FIRST-RUN)")
+    measure, seconds = first_run.run_measure(workspace, catalog=variables["uc_catalog"],
+                                             runtime_schema=variables["uc_schema"], warehouse=warehouse,
+                                             compiler_app=app_names["cql_databricks_compiler"], sign_in="notebook")
+    for line in first_run.summary(measure, seconds):
+        print(line)
+    welcome = first_run.welcome_url(workspace.apps.get(app_names["cql_databricks_visualizer"]).url or "")
+    print(f"==> Open the Visualizer's welcome page: {welcome}")
+    shutil.rmtree(work, ignore_errors=True)
+    return {"installed": release_version, "sandbox_name": sandbox_name, "catalog": catalog, "environment": name,
+            "counts": measure, "seconds": round(seconds), "welcome": welcome}
+
+
+def uninstall(sandbox_name: str = "", catalog: str = "", *, yes: bool = False, payload: Path | None = None) -> dict:
+    """DEPLOY-UNINSTALL — what ``install`` made with these answers, removed with ``yes``; else only listed."""
+    workspace, work, release_version, bundle = _context(payload)
+    import uninstall as cli_uninstall
+
+    if not sandbox_name or not catalog:
+        raise InstallError("uninstall needs the sandbox_name and the catalog the install used")
+    user = workspace.current_user.me().user_name
+    variables = bundle_mod.sandbox_variables(bundle, user=user, catalog=catalog, sandbox_name=sandbox_name,
+                                             warehouse="", version=release_version)
+    plan = bundle_mod.plan(bundle, variables)
+    listed = cli_uninstall.plan(workspace, audience="sandbox", catalog=catalog)
+    print(cli_uninstall.render(listed))
+    if not yes:
+        print("    Nothing was changed. Run uninstall(..., yes=True) to remove it.")
+        return {"removes": listed.removes, "keeps": listed.keeps}
+
+    def destroy() -> None:
+        """What the bundle would destroy: the Apps, the Job, the schemas with their Volumes and tables, and the copy
+        of the files in the user's workspace folder."""
+        from databricks.sdk.errors import NotFound
+
+        for key in plan.resources["apps"]:
+            name = plan.resolved("apps", key)["name"]
+            try:
+                workspace.api_client.do("DELETE", f"/api/2.0/apps/{name}")
+                print(f"    App {name}: removed")
+            except NotFound:
+                print(f"    App {name}: already gone")
+        for key in plan.resources.get("jobs") or {}:
+            name = plan.resolved("jobs", key)["name"]
+            for job in workspace.api_client.do("GET", "/api/2.1/jobs/list", query={"name": name}).get("jobs") or []:
+                workspace.api_client.do("POST", "/api/2.1/jobs/delete", body={"job_id": job["job_id"]})
+                print(f"    Job {name}: removed")
+        for key in plan.resources["schemas"]:
+            spec = plan.resolved("schemas", key)
+            full = f"{spec['catalog_name']}.{spec['name']}"
+            try:
+                workspace.schemas.delete(full, force=True)
+                print(f"    schema {full}: removed")
+            except NotFound:
+                print(f"    schema {full}: already gone")
+        root = f"/Users/{user}/.cql_databricks"
+        try:
+            workspace.workspace.delete(f"{root}/{sandbox_name}", recursive=True)
+        except NotFound:
+            pass
+        try:  # the folder goes with its last sandbox
+            if not list(workspace.workspace.list(root)):
+                workspace.workspace.delete(root)
+        except NotFound:
+            pass
+
+    from cql_databricks.data_bindings.runner import spark_runner
+
+    done = cli_uninstall.uninstall(workspace, spark_runner(_spark()), destroy, audience="sandbox", catalog=catalog)
+    for line in done:
+        print(f"    {line}")
+    shutil.rmtree(work, ignore_errors=True)
+    return {"removed": done}

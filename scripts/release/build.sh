@@ -46,6 +46,11 @@ for pattern in udf uc; do
   [ -n "$jar" ] || { echo "!!! the runtime $pattern jar was not built"; exit 1; }
   cp "$jar" "$out/runtime/"
 done
+# SVC-RUNTIME-UDF-UC — the UC function DDL, from the engine manifest (EXEC-UC-MANIFEST), as a template the deploy fills
+# in (scripts/deploy/register_uc_udfs.py), so no deploy runs Gradle.
+( cd "$here" && ./gradlew -q :compiler:runtime:uc:printUcDdl \
+    --args="--catalog __CQL_RUNTIME_CATALOG__ --schema __CQL_RUNTIME_SCHEMA__ --jar __CQL_UDF_JAR__" ) > "$out/runtime/uc-ddl.json"
+python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));sys.exit(0 if d and all(isinstance(s,str) for s in d) else "!!! uc-ddl.json is not a list of statements")' "$out/runtime/uc-ddl.json"
 
 echo "==> [2/5] the Visualizer's SPA (npm)"
 ( cd "$here/visualizer" && npm install --no-audit --no-fund --silent && npm run -s ui:build )

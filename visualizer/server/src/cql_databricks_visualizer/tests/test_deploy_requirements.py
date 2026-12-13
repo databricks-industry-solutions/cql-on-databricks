@@ -107,9 +107,12 @@ def test_the_agent_app_stages_the_agent_not_its_wheel():
     names = _requirements_names(APPS["agent"][0])
     assert not {n for n in names if n.startswith("cql-databricks-agent")}, names
     stage = (_ROOT / "scripts" / "deploy" / "stage-app.sh").read_text()
+    build = (_ROOT / "scripts" / "release" / "build.sh").read_text()
     assert 'stage_agent "$out_agent"' in stage
+    # DEPLOY-RELEASE-ARTIFACTS — staging installs the release's wheel of each component, which the release build makes.
+    assert '"$release"/wheels/cql_databricks_agent_*.whl' in stage
     for component in _AGENT:
-        assert f'"$here/agent/{component}"' in stage, component
+        assert f'"$here/agent/{component}"' in build, component
 
 
 def test_the_visualizer_runs_without_the_agent():
@@ -237,13 +240,19 @@ def test_the_default_environment_and_its_maintenance_grant_ship_together():
     # draft schema would inherit. Each Python App's principal gets USE CATALOG on uc_catalog in both kinds of deploy,
     # since the Apps platform installs the client wheel from the runtime volume as it; the Visualizer's gets it on
     # visualizer_catalog too in a shared deploy, for the run log. An earlier deploy's catalog-wide grants are revoked.
-    app_grants = (_ROOT / "scripts" / "deploy" / "grant-app-access.sh").read_text()
-    loop = app_grants.split('for app in "$visualizer_app" "$agent_app"; do', 1)[1]
-    assert app_grants.count(" add '") == 2 and " remove '[\"USE_CATALOG\"]'" not in app_grants
-    assert loop.index('change CATALOG "$catalog" "$sp" add \'["USE_CATALOG"]\'') < loop.index('if [ "$audience"')
-    assert 'change CATALOG "$visualizer_catalog" "$sp" add \'["USE_CATALOG"]\'' in loop
-    assert '[ "$audience" = "shared" ] && [ "$app" = "$visualizer_app" ] && [ "$visualizer_catalog" != "$catalog" ]' in loop
-    assert 'change CATALOG "$catalog" "$sp" remove \'["USE_SCHEMA","SELECT"]\'' in loop
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("app_grants", _ROOT / "scripts" / "deploy" / "app_grants.py")
+    grants_module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(grants_module)
+    sp = {"viz": "sp-viz", "agent": "sp-agent"}.get
+    names = dict(visualizer_app="viz", agent_app="agent", principal_of=sp)
+    sandbox = grants_module.changes(catalog="c", visualizer_catalog="c", audience="sandbox", **names)
+    assert sandbox == [("c", "sp-viz", ["USE_CATALOG"], []), ("c", "sp-viz", [], ["USE_SCHEMA", "SELECT"]),
+                       ("c", "sp-agent", ["USE_CATALOG"], []), ("c", "sp-agent", [], ["USE_SCHEMA", "SELECT"])]
+    shared = grants_module.changes(catalog="c", visualizer_catalog="v", audience="shared", **names)
+    assert ("v", "sp-viz", ["USE_CATALOG"], []) in shared and not any(c[0] == "v" and c[1] == "sp-agent" for c in shared)
+    assert not any("USE_CATALOG" in remove for *_, remove in shared + sandbox)
+    assert '"$here/scripts/deploy/app_grants.py"' in (_ROOT / "scripts" / "deploy" / "grant-app-access.sh").read_text()
     # RUN-CLIENT-MIGRATION — Visualizer runs refuse to start without the runtime catalog (calculation_env.py).
     assert 'name: "CQL_RUNTIME_CATALOG"\n    value: "__CQL_RUNTIME_CATALOG__"' in descriptor
     assert "\n  catalogs:" not in bundle.split("\nresources:", 1)[1]

@@ -25,10 +25,9 @@ visualizer_src="$here/visualizer/server/src"
 common_src="$here/common/src"
 out_visualizer="$here/visualizer/server/build/app"
 out_agent="$here/agent/server/build/app"
-# BUILD-TAXONOMY — the agent's components, all three in every payload that serves the agent.
-agent_components=("$here/agent/service" "$here/agent/skills" "$here/agent/server")
+# BUILD-TAXONOMY — the agent's three components are in every payload that serves the agent, from the release's wheels.
 venv_py="$here/.venv/bin/python"
-[ -x "$venv_py" ] || { echo "!!! $venv_py not found — run scripts/setup.sh; staging builds the agent's packages with it"; exit 1; }
+[ -x "$venv_py" ] || { echo "!!! $venv_py not found — run scripts/setup.sh; staging installs the agent's wheels with it"; exit 1; }
 
 # DEPLOY-RELEASE-ARTIFACTS — the Visualizer's SPA comes from the release; nothing is built here.
 release="$here/build/release"
@@ -68,13 +67,13 @@ stage() {
   find "$out" -type d -name tests -prune -exec rm -rf {} + 2>/dev/null || true
 }
 
-# stage_agent <out> — the agent's three packages, installed into a staged payload as their wheels would
-# install them (`cql_databricks/agent/{service,server,skills}`, with the skill files). No dependencies: the App
-# installs those from requirements.txt. No build isolation, so staging needs no network.
+# stage_agent <out> — the release's wheels of the agent's three packages, installed into a staged payload
+# (`cql_databricks/agent/{service,server,skills}`, with the skill files), so staging builds nothing
+# (DEPLOY-RELEASE-ARTIFACTS). No dependencies: the App installs those from requirements.txt. No network.
 stage_agent() {
   local out="$1"
   "$venv_py" -m pip install -q --disable-pip-version-check --no-deps --no-build-isolation --no-compile \
-    --target "$out" "${agent_components[@]}" \
+    --target "$out" "$release"/wheels/cql_databricks_agent_*.whl \
     || { echo "!!! could not install the agent's packages into $out"; exit 1; }
   rm -rf "$out"/*.dist-info
   for f in "$out/cql_databricks/__init__.py" "$out/cql_databricks/agent/__init__.py"; do
@@ -101,9 +100,12 @@ stage_agent "$out_agent"
 # SVC-PY311-SYNTAX — the release build checked that every source staged here parses under the Apps' Python 3.11
 # (scripts/release/build.sh), and the deploy runs only a release built from this checkout's sources.
 
-CQL_APP_VERSION="$(git -C "$here" rev-parse --short=12 HEAD 2>/dev/null || true)"
-if [ -n "$CQL_APP_VERSION" ] && [ -n "$(git -C "$here" status --porcelain 2>/dev/null)" ]; then
-  CQL_APP_VERSION="$CQL_APP_VERSION-dirty"
+# A copy with no git history, as the workspace installer stages (DEPLOY-WORKSPACE-INSTALLER), sets it to the release.
+if [ -z "${CQL_APP_VERSION:-}" ]; then
+  CQL_APP_VERSION="$(git -C "$here" rev-parse --short=12 HEAD 2>/dev/null || true)"
+  if [ -n "$CQL_APP_VERSION" ] && [ -n "$(git -C "$here" status --porcelain 2>/dev/null)" ]; then
+    CQL_APP_VERSION="$CQL_APP_VERSION-dirty"
+  fi
 fi
 export CQL_APP_VERSION
 
