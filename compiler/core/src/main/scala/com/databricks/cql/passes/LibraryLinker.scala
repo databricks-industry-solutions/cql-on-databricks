@@ -109,14 +109,20 @@ object LibraryLinker {
     * the kernel-node verifier so unmodeled nodes in unused defines (e.g. an exclusion library not
     * yet in scope) never trip the gate — only the slice under test is verified and lowered.
     * Follows `ExpressionRef` and local (non-FHIRHelpers) `FunctionRef` edges; context defines are
-    * always kept (they may be referenced and are skipped by lowering). */
+    * always kept (they may be referenced and are skipped by lowering).
+    *
+    * BUILD-COMPILE-LINK, LANG-FUNCTION: each overload of a function name is its own node. A call keeps and walks
+    * the overload it resolves to ([[FunctionInliner.resolve]]), so a function called only from one overload's
+    * body is kept with it. A call that resolves to no overload keeps every overload of its name, so inlining
+    * reports why it does not resolve. */
   def prune(lib: Library, roots: Set[String]): Library = {
     val exprDefs = lib.statements.collect { case e: ExpressionDef => e.name -> e }.toMap
-    val funcDefs = lib.statements.collect { case f: FunctionDef => f.name -> f }.toMap
+    val funcDefs = lib.statements.collect { case f: FunctionDef => f }.groupBy(_.name)
     val contextNames = lib.contexts.map(_.name).toSet
 
     val keepExpr = scala.collection.mutable.Set.empty[String]
-    val keepFunc = scala.collection.mutable.Set.empty[String]
+    // Overloads are kept by identity: two overloads of one name are equal only when they are the same def.
+    val keepFunc = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap[FunctionDef, java.lang.Boolean])
     val keepValueSet = scala.collection.mutable.Set.empty[String]
     val keepCodeSystem = scala.collection.mutable.Set.empty[String]
     val keepCode = scala.collection.mutable.Set.empty[String]
@@ -129,15 +135,18 @@ object LibraryLinker {
         exprDefs.get(name).foreach(d => walk(d.expression))
         // a context define ("Patient") referenced as an ExpressionRef has no def entry; fine.
       }
-    def visitFunc(name: String): Unit =
-      if (!keepFunc(name)) {
-        keepFunc += name
-        funcDefs.get(name).foreach(f => walk(f.body))
+    def visitFunc(f: FunctionDef): Unit =
+      if (keepFunc.add(f)) walk(f.body)
+    def visitCall(r: FunctionRef): Unit = funcDefs.get(r.name).foreach { overloads =>
+      FunctionInliner.resolve(r.name, r.operands.size, r.signature, funcDefs) match {
+        case Right(f) => visitFunc(f)
+        case Left(_)  => overloads.foreach(visitFunc)
       }
+    }
     def walk(e: Expr): Unit = e match {
       case ExpressionRef(n, _)                     => visitExpr(n)
       case FunctionRef(_, Some(FhirHelpers), args, _) => args.foreach(walk) // external, no def to keep
-      case FunctionRef(n, _, args, _)                 => visitFunc(n); args.foreach(walk)
+      case r @ FunctionRef(_, _, args, _)             => visitCall(r); args.foreach(walk)
       case ValueSetRef(n, _)                       => keepValueSet += n
       case CodeSystemRef(n, _)                     => keepCodeSystem += n
       case CodeRef(n, _)                           => keepCode += n
@@ -159,7 +168,7 @@ object LibraryLinker {
       concepts    = lib.concepts.filter(c => keepConcept(c.name)),
       statements  = lib.statements.filter {
         case e: ExpressionDef => keepExpr(e.name) || contextNames.contains(e.name)
-        case f: FunctionDef   => keepFunc(f.name)
+        case f: FunctionDef   => keepFunc.contains(f)
         case _                => true
       })
   }

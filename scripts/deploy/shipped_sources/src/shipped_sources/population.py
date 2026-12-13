@@ -27,7 +27,7 @@ log = logging.getLogger("shipped_sources.population")
 RESOURCE_TYPES = ["Patient", "Condition", "Encounter", "Observation", "Procedure",
                   "Coverage", "Medication", "MedicationRequest",
                   "MedicationAdministration", "DeviceRequest", "ServiceRequest", "Immunization",
-                  "AdverseEvent", "Communication"]
+                  "AdverseEvent", "Communication", "Task"]
 
 
 def load_resource_schemas() -> dict[str, dict]:

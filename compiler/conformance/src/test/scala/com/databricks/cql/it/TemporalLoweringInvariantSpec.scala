@@ -126,7 +126,7 @@ final class TemporalLoweringInvariantSpec extends AnyFunSuite {
       s"authored FHIR fixture(s) produced no ELM — translation failed and `translateCorpus` skipped them, " +
         s"so they are silently untested: ${untranslated.mkString(", ")}")
     libraries.foreach { lib =>
-      check(lib, lower(Differential.Case(lib, Context.Patient)))
+      check(lib, lower(Differential.Case(lib, Context.Patient, link = Corpus.fixtureLink(lib, Corpus.fixtureDeps(lib)))))
     }
   }
 }

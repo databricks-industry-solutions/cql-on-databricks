@@ -6,12 +6,13 @@ through every stage, see [pipeline-walkthrough.md](pipeline-walkthrough.md).
 ## Normalize — IR rewrites
 
 1. Library linking (`CONF-MEASURE-LINK`): flatten the dependency closure into one library, qualify
-   cross-library references, drop unreachable definitions (`LibraryLinker`).
+   cross-library references, drop unreachable definitions (`LibraryLinker`). Each overload of a function name is
+   kept or dropped on its own, by the overload a call resolves to (`BUILD-COMPILE-LINK`).
 2. Function inlining (`LANG-FUNCTION`): replace each function call with its body, arguments bound. An
    overloaded name resolves to the overload whose operand types are the ELM call's signature
    (`FunctionInliner.resolve`).
-3. Let-query inlining (`LANG-QUERY-LET`): collapse a correlated query over a single source into its body
-   (`LetQueryInliner`).
+3. Let-query inlining (`LANG-QUERY-LET`): collapse a correlated query over a single source into its body, each
+   read of its alias, `P` or `P.rank`, replaced by the source (`LetQueryInliner`).
 4. Parameter binding (`LANG-PARAMETER`): substitute the default or the caller's override, at the
    parameter's declared precision (`ParameterResolver`).
 5. Code and concept resolution (`LANG-TERMINOLOGY`): resolve codes and concepts to literals. A code used as a
@@ -27,8 +28,8 @@ through every stage, see [pipeline-walkthrough.md](pipeline-walkthrough.md).
 8. Uncertain durations, differences and ages (`LANG-INTERVAL-UNCERTAINTY`, `DEC-UNCERTAIN-INTEGER`): each becomes its
    low and high end (`UncertainEnd`), one value when its operands are as precise as the unit. A comparison or `in`
    decides the pair three-valued, `+` and `-` move both ends, and any other use reads its one value, null when an
-   operand is coarser than the unit. A count in years is always one value
-   (`UncertaintyResolver`, [language-semantics.md](language-semantics.md) section 3.1.1).
+   operand is coarser than the unit. A count in years is always one value. An age at any other precision is the
+   duration in that unit (`UncertaintyResolver`, [language-semantics.md](language-semantics.md) section 3.1.1).
 9. Type and encoding attribution (`ARCH-TYPE-ATTR`): each node's type, nullability and list encoding,
    computed on demand (`TypeEncoding`).
 
@@ -57,7 +58,11 @@ through every stage, see [pipeline-walkthrough.md](pipeline-walkthrough.md).
 20. Singleton query source (`LANG-QUERY`): a query over a one-row source (the context resource)
     projects columns, with no scan or join. A query over one value that is null returns null.
 21. Choice type (`LANG-CHOICE`): typed slots, as in FHIR `value[x]`. A FHIR choice element used whole (passed
-    to a choice parameter, then returned) is the choice of its populated slot, each converted to its System type.
+    to a choice parameter, then returned, or read off each element of a list) is the choice of its populated slot,
+    each converted to its System type, an `instant` a DateTime, and a FHIR type with no System member (`Timing`)
+    kept as that type. A choice cast whose members are all one type, two QI-Core profiles of one resource, is
+    dropped (`ChoiceArgumentCast`). An `is` a static type decides is a constant, and a `case` or `if` branch it
+    rules out is not emitted.
 22. `value[x]` projection (`LANG-CHOICE-MODEL`): only for genuine FHIR choice elements.
 23. Typed-slot dispatch (`LANG-CHOICE-RESOURCE`): a bare `value[x]` reads the slot for the declared type. A
     heterogeneous choice can range over whole resources.
@@ -111,6 +116,9 @@ through every stage, see [pipeline-walkthrough.md](pipeline-walkthrough.md).
 44. `collapse ... per` (`LANG-INTERVAL`): cut the next start and the last merged end to the `per` unit's precision,
     and join when the start is on or before the end plus the quantity (`make_interval`). Only a DateTime list
     `per 1 <unit>` and a Date list `per 1 day` lower. Every other `per` is refused.
+46. `expand ... per` (`LANG-INTERVAL`): each point from an interval's low to its high, one unit apart, as a unit
+    interval, over a list deduplicated and in order (`sequence`). Only a Date interval `per 1 day` and an Integer
+    interval `per 1` lower. A DateTime interval and every other `per` is refused.
 45. Measure observation targets (`BUILD-CLIENT-OBSERVATION`): after Load and before Normalize, a target that names a
     function gets a define of that name (`MeasureObservation`). An episode function is applied to each member of
     `"Measure Population" except "Measure Population Exclusions"` with `return all`. A patient function is called

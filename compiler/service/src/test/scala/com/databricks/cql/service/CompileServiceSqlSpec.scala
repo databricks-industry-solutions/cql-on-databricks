@@ -375,6 +375,16 @@ class CompileServiceSqlSpec extends AnyFunSuite {
     assert(res.defines == Seq("Kept"))
   }
 
+  test("a target prunes a library with no dependencies, so a define it does not read is not lowered (BUILD-CLIENT-QUERY)") {
+    val cql =
+      """library Slice version '1.0.0'
+        |define "Kept": 1 + 1
+        |define "Unmodeled": Substring('collapse', 2, 3)
+        |""".stripMargin
+    val res = CompileService.compileSql(CompileRequest(elmJson = translate(cql), target = Some("Kept")))
+    assert(res.defines == Seq("Kept"))
+  }
+
   test("targets with a target, an empty list or an unknown define are refused (BUILD-CLIENT-QUERY)") {
     val request = CompileRequest(elmJson = translate("library T version '1.0.0'\ndefine \"A\": 1\n"))
     val both = intercept[IllegalArgumentException](

@@ -131,6 +131,11 @@ object SqlQueryLowering {
     // numeric/quantity `.value` addition. The context-free `typeOf` gives an alias/let-ref `Any`, so augment
     // it with the query scope (source aliases + folded let types).
     val stypeOf: Expr => CqlType = scopeTypeResolver(q, typeOf)
+    // LANG-QUERY: a source is typed in the ENCLOSING scope, where this query's own aliases are not yet bound. The
+    // translator writes a property of a list as a query over `$this` inside one over `$this`
+    // (`(A union B).category`), so the inner source `$this.category` reads the OUTER `$this`; typed in this query's
+    // scope it would read itself.
+    val sourceTypeOf: Expr => CqlType = scopeTypeResolver(q.copy(sources = Nil, relationships = Nil, lets = q.lets.take(0)), typeOf)
 
     // Force temporalUdf = false: query bodies lower inside higher-order function lambdas
     // (transform/filter/aggregate), and Databricks forbids external catalog UDFs inside lambda
@@ -250,7 +255,7 @@ object SqlQueryLowering {
         q.sources match {
           // LANG-QUERY: a query over one value that is null returns null (CQL Author's Guide, Queries), so a return
           // built from it (a Tuple of its fields) is not read off a null source.
-          case Seq(s) if oneValueSource(s, stypeOf) =>
+          case Seq(s) if oneValueSource(s, sourceTypeOf) =>
             val v = srcOf(s, Map.empty)
             if (q.lets.isEmpty) {
               val binds = Map(s.alias -> v)
@@ -802,6 +807,11 @@ object SqlQueryLowering {
           SqlRel.Proj(Col(ValueCol), alias),
           SqlRel.Proj(Col("__ordinal"), ordName(alias))),
         from = env.relRef(name))
+    // LANG-QUERY-WITH: a define that is a union of other defines (`"Finished" union "In Progress"`), or that only
+    // names such a define, holds no retrieve of its own, so it is carried as a per-subject list, not a relation.
+    // As a source it is its union, each member read as the relation it is.
+    case ExpressionRef(name, None) if unionDefineBody(name, lib, relDefs).isDefined =>
+      aliasedSource(alias, unionDefineBody(name, lib, relDefs).get, env, lib, typeOf, relDefs, demand)
     case u @ Union(_, _) if isHetResourceUnion(u, typeOf) =>
       hetUnionAliasSource(alias, u, env, lib, typeOf, relDefs, demand)
     case u @ Union(_, _) =>
@@ -831,6 +841,22 @@ object SqlQueryLowering {
     case other =>
       throw UnsupportedNode(other.elmType,
         "a Relation query source must be a FHIR retrieve, a Relation-encoded list define, a union, or a sub-query")
+  }
+
+  /** The union a define named `name` stands for, when it is not a relation define itself: its body when that is a
+    * `union` every member of which is a relation source, or the union of the define its body only names. */
+  private def unionDefineBody(name: String, lib: Library, relDefs: Set[String]): Option[Expr] =
+    if (relDefs.contains(name)) None
+    else lib.statements.collectFirst { case d: ExpressionDef if d.name == name => d.expression }.flatMap {
+      case u: Union if flattenUnion(u).forall(m => isRelationSource(m, relDefs) || unionDefineBody(m, lib, relDefs).isDefined) =>
+        Some(u)
+      case ExpressionRef(n, None) => unionDefineBody(n, lib, relDefs)
+      case _                      => None
+    }
+
+  private def unionDefineBody(e: Expr, lib: Library, relDefs: Set[String]): Option[Expr] = e match {
+    case ExpressionRef(n, None) => unionDefineBody(n, lib, relDefs)
+    case _                      => None
   }
 
   /** Realize a HETEROGENEOUS-resource `union` as a query SOURCE into ONE discriminated Choice struct
@@ -899,7 +925,9 @@ object SqlQueryLowering {
       case FunctionRef("ToQuantity", Some("FHIRHelpers"), _, _) => true
       case _                                                 => false
     }
-    (q.where ++ q.returnExpr).exists(hit) || q.relationships.exists(r => hit(r.suchThat))
+    // LANG-QUERY-SORT, LANG-QUERY-LET: a sort key and a `let` read the element as a `where` does.
+    (q.where ++ q.returnExpr ++ q.sort.flatMap(_.expr) ++ q.lets.map(_.expr)).exists(hit) ||
+      q.relationships.exists(r => hit(r.suchThat))
   }
 
   /** True iff a clause of `q` reads the context resource (`Patient`): its `where`, `return`, sort keys
@@ -1029,9 +1057,16 @@ object SqlQueryLowering {
     // with each alias's ELEMENT type so a source-alias reference types correctly wherever a clause (and its
     // nested queries) navigates it. A superset of `typeOf` — falls back to it for every non-alias node.
     def elemType(t: CqlType): CqlType = t match { case CqlType.ListType(el) => el; case other => other }
+    // A source the context-free `typeOf` cannot type (a nested query returning a choice element read whole,
+    // `(A union B).effective`) is typed in the enclosing scope ([[scopeTypeResolver]]).
+    val sourceTypeOf: Expr => CqlType =
+      scopeTypeResolver(qr.copy(sources = Nil, relationships = Nil, lets = qr.lets.take(0)), typeOf)
     val aliasElemTypes: Map[String, CqlType] =
       (qr.sources.map(s => s.alias -> s.expr) ++ qr.relationships.map(r => r.alias -> r.expr))
-        .map { case (a, e) => a -> elemType(typeOf(e)) }.toMap
+        .map { case (a, e) => a -> (elemType(typeOf(e)) match {
+          case CqlType.AnyType => elemType(sourceTypeOf(e))
+          case t               => t
+        }) }.toMap
     def aliasTypeOf(a: String): Expr => CqlType = {
       case AliasRef(`a`) => aliasElemTypes(a)
       case other         => typeOf(other)
@@ -1053,13 +1088,18 @@ object SqlQueryLowering {
     // LEFT JOIN that PROJECTS the followed resource per outer row (the value cousin of the with-join above),
     // then rewrite the sub-query node to a reference to the projected struct column so the enclosing
     // navigation (`.class.code`) reads a plain field.
-    val (joinedRF0, bindsRF, qrRF0) = realizeRefFollows(joined, binds0, qr, env, lib, augTypeOf0, resolveRef0, relDefs)
+    val (joinedRF0, bindsRF, qrRF0, followTypes) =
+      realizeRefFollows(joined, binds0, qr, env, lib, augTypeOf0, resolveRef0, relDefs)
+    val augTypeOfRF: Expr => CqlType = {
+      case AliasRef(n) if followTypes.contains(n) => followTypes(n)
+      case other => augTypeOf0(other)
+    }
     // EMIT-SQL-CORRELATED-ARRAY: a relation define or retrieve read in a value position becomes a per-subject array
     // column of the frame, typed as its list and read by name, so the query over it lowers on the Array path.
-    val (joinedRF, qrRF, arrayTypes, arrayReaders) = realizeValueArrays(joinedRF0, qrRF0, env, lib, augTypeOf0, relDefs)
+    val (joinedRF, qrRF, arrayTypes, arrayReaders) = realizeValueArrays(joinedRF0, qrRF0, env, lib, augTypeOfRF, relDefs)
     val augTypeOf: Expr => CqlType = {
       case ExpressionRef(n, None) if arrayTypes.contains(n) => arrayTypes(n)
-      case other => augTypeOf0(other)
+      case other => augTypeOfRF(other)
     }
     val resolveRef: SqlColumnLowering.RefResolver = name => arrayReaders.getOrElse(name, resolveRef0(name))
     val whereFiltered = applyWhere(joinedRF, qrRF, env, lib, bindsRF, augTypeOf, relDefs, resolveRef)
@@ -1175,7 +1215,11 @@ object SqlQueryLowering {
 
   /** One ORDERED array per subject of a grain-first relation's `__val` (`collect_list` of `(ordinal, val)`, sorted by
     * ordinal, so the list keeps the order its relation defines), named `col`; `distinct` dedups it. */
-  private[lower] def perSubjectArray(source: SqlRel, distinct: Boolean, col: String, srcAlias: String): SqlRel = {
+  private[lower] def perSubjectArray(source: SqlRel, distinct: Boolean, col: String, srcAlias: String): SqlRel =
+    orderedArray(source, distinct, col, srcAlias, perSubject = true)
+
+  private def orderedArray(source: SqlRel, distinct: Boolean, col: String, srcAlias: String,
+                           perSubject: Boolean): SqlRel = {
     val ordStruct = Struct(Seq("o" -> Col("__ordinal"), "v" -> Col(ValueCol)))
     val cmp = Lambda(Seq("__l", "__r"), SqlExpr.Case(Seq(
       Infix("<", Field(Col("__l"), "o"), Field(Col("__r"), "o")) -> int(-1),
@@ -1184,9 +1228,16 @@ object SqlQueryLowering {
       Call("array_sort", Seq(Call("collect_list", Seq(ordStruct)), cmp)),
       Lambda(Seq("__e"), Field(Col("__e"), "v"))))
     val arr = if (distinct) Call("array_distinct", Seq(arr0)) else arr0
-    SqlRel.Select(Seq(SqlRel.Proj(Col(SubjectId)), SqlRel.Proj(arr, col)),
-      from = asFrom(source, srcAlias), groupBy = Seq(Col(SubjectId)))
+    if (perSubject)
+      SqlRel.Select(Seq(SqlRel.Proj(Col(SubjectId)), SqlRel.Proj(arr, col)),
+        from = asFrom(source, srcAlias), groupBy = Seq(Col(SubjectId)))
+    else SqlRel.Select(Seq(SqlRel.Proj(arr, col)), from = asFrom(source, srcAlias))
   }
+
+  /** LANG-REFERENCE-FOLLOW: ONE ROW holding one ORDERED array of every row's `__val` of `source`, a context-less
+    * relation that belongs to no subject, named `col`, cross-joined onto a frame. `distinct` dedups it. */
+  private[lower] def everyRowArray(source: SqlRel, distinct: Boolean, col: String, srcAlias: String): SqlRel =
+    orderedArray(source, distinct, col, srcAlias, perSubject = false)
 
   /** EMIT-SQL-CORRELATED-ARRAY, LANG-TERMINOLOGY: a value set's expansion as ONE ROW holding one constant column,
     * the array of its `system|code` keys, which an `InValueSet` on the Array path tests a coding against (a semi-join
@@ -1207,31 +1258,39 @@ object SqlQueryLowering {
     * the reads rewritten to `ExpressionRef`s of the array columns, each array column's list type, and its reader. */
   private def realizeValueArrays(joined: SqlRel, qr: Query, env: SqlEvalEnv, lib: Library, typeOf: Expr => CqlType,
                                  relDefs: Set[String]): (SqlRel, Query, Map[String, CqlType], Map[String, SqlExpr]) = {
-    val cols  = scala.collection.mutable.LinkedHashMap.empty[String, (String, SqlRel, Boolean, CqlType)] // key -> col
-    def arrayRef(key: String, source: => SqlRel, distinct: Boolean, t: CqlType): Expr = {
-      val (col, _, _, _) = cols.getOrElseUpdate(key,
-        (s"__arr_${env.hoistCounter.getAndIncrement()}", source, distinct, t))
+    // key -> (col, source, distinct, type, per subject)
+    val cols  = scala.collection.mutable.LinkedHashMap.empty[String, (String, SqlRel, Boolean, CqlType, Boolean)]
+    def arrayRef(key: String, source: => SqlRel, distinct: Boolean, t: CqlType, perSubject: Boolean = true): Expr = {
+      val (col, _, _, _, _) = cols.getOrElseUpdate(key,
+        (s"__arr_${env.hoistCounter.getAndIncrement()}", source, distinct, t, perSubject))
       ExpressionRef(col, None)
     }
     // A value-set membership INSIDE a nested query lowers on the Array path, and one in a relationship's `such that`
     // is a join condition, so its value set becomes a constant column of `system|code` keys ([[valueSetKeys]]),
     // cross-joined once; one in the `where` or `return` itself keeps its semi-join.
     val vsCols = scala.collection.mutable.LinkedHashMap.empty[String, String] // value set name -> col
-    // `scope` is the aliases in scope at a node: this query's, and those of the nested queries around it. A relation
-    // query that reads none of them is one per-subject array of its own rows, realized as a relation (its
+    // `scope` is the aliases and lets in scope at a node: this query's, and those of the nested queries around it. A
+    // relation query that reads none of them is one per-subject array of its own rows, realized as a relation (its
     // relationships, value-set semi-joins and pushdowns included), as `SqlFrameLowering.scalarRel` boxes one; a
     // query that reads one, or that a relation frame cannot realize (an aggregate, several sort keys), is descended.
+    // LANG-QUERY-LET: a `let` is in scope in every later clause, a nested query's included (CQL Author's Guide,
+    // Queries), so a query reading an enclosing `let` is correlated as one reading an enclosing alias is.
     def readsScope(x: Expr, scope: Set[String]): Boolean = x.exists {
       case AliasRef(a)             => scope.contains(a)
       case Property(_, Some(a), _) => scope.contains(a)
+      case QueryLetRef(n)          => scope.contains(n)
       case _                       => false
     }
     def rw(e: Expr, inWhere: Boolean, inQuery: Boolean, scope: Set[String]): Expr = e match {
       case ex @ Exists(inner: Query) if inWhere && !inQuery && liftableExists(inner, relDefs) => ex
       case ref @ ExpressionRef(n, None) if relDefs.contains(n) =>
         arrayRef(s"def:$n", env.relRef(n), env.distinctDefs.contains(n), typeOf(ref))
+      // LANG-REFERENCE-FOLLOW: a context-less resource (`Location`, `Medication`) belongs to no patient, so a
+      // retrieve of it is one array of all its rows, the same for every subject.
       case r: Retrieve =>
-        arrayRef(s"ret:${r.toString}", retrieveRelationFrame(r, env, lib, typeOf), distinct = false, typeOf(r))
+        val rt = localName(r.dataType)
+        arrayRef(s"ret:${r.toString}", retrieveRelationFrame(r, env, lib, typeOf), distinct = false, typeOf(r),
+          perSubject = !(FhirModel.isModeled(rt) && !FhirModel.isPatientContext(rt)))
       case InValueSet(code, ValueSetRef(vs, _), anyOf) if inQuery =>
         val col = vsCols.getOrElseUpdate(vs, s"__vs_${env.hoistCounter.getAndIncrement()}")
         InValueSet(rw(code, inWhere, inQuery, scope), ExpressionRef(col, None), anyOf)
@@ -1256,7 +1315,7 @@ object SqlQueryLowering {
       case other =>
         other.withNewChildren(other.children.map { case c: Expr => rw(c, inWhere, inQuery, scope); case c => c }).asInstanceOf[Expr]
     }
-    val own = qr.sources.map(_.alias).toSet ++ qr.relationships.map(_.alias)
+    val own = qr.sources.map(_.alias).toSet ++ qr.relationships.map(_.alias) ++ qr.lets.map(_.identifier)
     val q2 = qr.copy(
       where      = qr.where.map(rw(_, inWhere = true, inQuery = false, own)),
       returnExpr = qr.returnExpr.map(rw(_, inWhere = false, inQuery = false, own)),
@@ -1265,15 +1324,19 @@ object SqlQueryLowering {
       // either, so it reads the value set's keys as one inside a nested query does.
       relationships = qr.relationships.map(r => r.copy(suchThat = rw(r.suchThat, inWhere = false, inQuery = true, own))))
     if (cols.isEmpty && vsCols.isEmpty) return (joined, qr, Map.empty, Map.empty)
-    val withArrays = cols.values.foldLeft(joined) { case (acc, (col, source, distinct, _)) =>
-      SqlRel.Join(acc, SqlRel.AliasRel(perSubjectArray(source, distinct, col, s"${col}_src"), s"${col}_j"),
-        SqlRel.JoinKind.LeftOuter, using = Seq(SubjectId))
+    val withArrays = cols.values.foldLeft(joined) {
+      case (acc, (col, source, distinct, _, true)) =>
+        SqlRel.Join(acc, SqlRel.AliasRel(perSubjectArray(source, distinct, col, s"${col}_src"), s"${col}_j"),
+          SqlRel.JoinKind.LeftOuter, using = Seq(SubjectId))
+      case (acc, (col, source, distinct, _, false)) =>
+        SqlRel.Join(acc, SqlRel.AliasRel(everyRowArray(source, distinct, col, s"${col}_src"), s"${col}_j"),
+          SqlRel.JoinKind.Cross)
     }
     val frame = vsCols.foldLeft(withArrays) { case (acc, (vs, col)) =>
       SqlRel.Join(acc, SqlRel.AliasRel(valueSetKeys(vs, col, lib, env), s"${col}_j"), SqlRel.JoinKind.Cross)
     }
-    val types   = cols.values.map { case (col, _, _, t) => col -> t }.toMap
-    val readers = cols.values.map { case (col, _, _, _) => col -> (Call("coalesce", Seq(Col(col), Call("array", Nil))): SqlExpr) }.toMap ++
+    val types   = cols.values.map { case (col, _, _, t, _) => col -> t }.toMap
+    val readers = cols.values.map { case (col, _, _, _, _) => col -> (Call("coalesce", Seq(Col(col), Call("array", Nil))): SqlExpr) }.toMap ++
       vsCols.values.map(col => col -> (Col(col): SqlExpr))
     (frame, q2, types, readers)
   }
@@ -1285,23 +1348,37 @@ object SqlQueryLowering {
     * return/sort/aggregate/relationship/let is diverted here — a System-list `singleton from` stays on the
     * Array path (its source is an array, not a retrieve, so [[isRelationSource]] is false), and anything
     * else falls through to the Array path and fails loudly (CORE-NO-SILENT-MISLOWER). The join keys on the
-    * subject (the followed retrieve is patient-scoped) plus the inner `where` (`X.id = <outer>.<ref>`); the
+    * subject when the followed retrieve is patient-scoped, plus the inner `where` (`X.id = <outer>.<ref>`); a
+    * context-less one (`Location`, `Medication`) joins on the `where` alone (LANG-REFERENCE-FOLLOW). The
     * followed resource's `__subject_id` is renamed away so the outer frame's columns stay collision-free
-    * under a `SELECT *`. Returns the augmented frame, the binds extended with each projected column, and the
-    * query with the follow sub-queries replaced by their column references. */
+    * under a `SELECT *`. Returns the augmented frame, the binds extended with each projected column, the
+    * query with the follow sub-queries replaced by their column references, and each column's resource type.
+    *
+    * LANG-QUERY: only a follow whose `where` reads nothing but its own alias and this query's names is joined
+    * here. One nested in an inner query that reads that query's alias (`E.location L where
+    * L.location.getLocation() …`) has no value per outer row, so it stays in place and lowers on the Array path
+    * inside the inner query's lambda. */
   private def realizeRefFollows(joined: SqlRel, binds: Map[String, SqlExpr], qr: Query, env: SqlEvalEnv,
                                 lib: Library, typeOf: Expr => CqlType, resolveRef: SqlColumnLowering.RefResolver,
-                                relDefs: Set[String]): (SqlRel, Map[String, SqlExpr], Query) = {
+                                relDefs: Set[String]): (SqlRel, Map[String, SqlExpr], Query, Map[String, CqlType]) = {
     def isRefFollow(q: Query): Boolean =
       q.sources.sizeIs == 1 && q.relationships.isEmpty && q.aggregate.isEmpty && q.sort.isEmpty &&
         q.returnExpr.isEmpty && q.lets.isEmpty && q.where.isDefined && isRelationSource(q.sources.head.expr, relDefs)
 
     val clauseExprs: Seq[Expr] =
       qr.where.toSeq ++ qr.returnExpr.toSeq ++ qr.sort.flatMap(_.expr) ++ qr.relationships.map(_.suchThat)
-    val follows: Seq[Query] = clauseExprs.flatMap(_.collect { case SingletonFrom(q: Query) if isRefFollow(q) => q }).distinct
-    if (follows.isEmpty) return (joined, binds, qr)
+    def readsOnlyThisLevel(q: Query): Boolean = q.where.get.collect {
+      case AliasRef(a)             => a
+      case Property(_, Some(a), _) => a
+      case QueryLetRef(n)          => n
+    }.forall(n => n == q.sources.head.alias || binds.contains(n))
+    val follows: Seq[Query] = clauseExprs.flatMap(_.collect {
+      case SingletonFrom(q: Query) if isRefFollow(q) && readsOnlyThisLevel(q) => q
+    }).distinct
+    if (follows.isEmpty) return (joined, binds, qr, Map.empty)
 
     val subst = scala.collection.mutable.LinkedHashMap.empty[Query, Expr]
+    val types = scala.collection.mutable.LinkedHashMap.empty[String, CqlType]
     var acc   = joined
     var b     = binds
     follows.foreach { fq =>
@@ -1318,10 +1395,12 @@ object SqlQueryLowering {
       // The correlation `where`, with the inner alias bound to the projected struct and the outer aliases to
       // their frame columns; joined onto the subject key (the retrieve is patient-scoped).
       val corr = lowerClause(fq.where.get, b + (src.alias -> Col(followCol)), typeOf, resolveRef)
-      val cond = Infix("AND", Infix("=", Col(SubjectId), Col(subjCol)), corr)
+      val ctxLess = aliasResourceType(src.expr, typeOf).exists(rt => FhirModel.isModeled(rt) && !FhirModel.isPatientContext(rt))
+      val cond = if (ctxLess) corr else Infix("AND", Infix("=", Col(SubjectId), Col(subjCol)), corr)
       acc = SqlRel.Join(acc, SqlRel.AliasRel(relRenamed, s"__rfj_$n"), SqlRel.JoinKind.LeftOuter, on = Some(cond))
       b = b + (followCol -> Col(followCol))
       subst += (fq -> AliasRef(followCol))
+      types += (followCol -> (typeOf(src.expr) match { case CqlType.ListType(el) => el; case t => t }))
     }
     def rw(e: Expr): Expr = Expr.coerce(e.transformDown { case SingletonFrom(q: Query) if subst.contains(q) => subst(q) })
     val qr2 = qr.copy(
@@ -1329,7 +1408,7 @@ object SqlQueryLowering {
       returnExpr    = qr.returnExpr.map(rw),
       sort          = qr.sort.map(si => si.expr.map(e => si.copy(expr = Some(rw(e)))).getOrElse(si)),
       relationships = qr.relationships.map(r => r.copy(suchThat = rw(r.suchThat))))
-    (acc, b, qr2)
+    (acc, b, qr2, types.toMap)
   }
 
   /** Push a value-set-membership conjunct on the RELATED alias (`M.code in vs`) OUT of a reference-follow
@@ -1524,6 +1603,12 @@ object SqlQueryLowering {
       aliasNav.flatMap { case (a, p) =>
         q.sources.collectFirst { case QuerySource(`a`, se) => se }.map(se =>
           flattenUnion(se).flatMap(arm => aliasResourceType(arm, typeOf)).exists(FhirModel.isListElement(_, p)))
+          // A column a clause binds that is no source, a followed resource (LANG-REFERENCE-FOLLOW-VALUE), reads its
+          // cardinality off the resource type the scope gives it.
+          .orElse(typeOf(AliasRef(a)) match {
+            case CqlType.NamedType(rt) if FhirModel.isModeled(rt) => Some(FhirModel.isListElement(rt, p))
+            case _                                                => None
+          })
       }.getOrElse(typeOf(code).isInstanceOf[CqlType.ListType])
     }
 
@@ -1782,6 +1867,31 @@ object SqlQueryLowering {
   }
 
   /** The declared slot for `sysType` on choice element `path` of FHIR type `rt`, or `None`. */
+  /** The System member types a FHIR choice slot can hold, in the order a choice struct lists them. */
+  private val SlotMemberTypes = Seq("DateTime", "Date", "Time", "Quantity", "Interval<DateTime>", "Interval<Quantity>",
+    "Boolean", "Integer", "String", "Concept")
+
+  /** LANG-CHOICE: each declared slot of choice element `p` on FHIR type `rt` with the member type its value reads as:
+    * its System type, an `instant` a DateTime, and a FHIR type with no System member (`Timing`) as that FHIR type. */
+  private[lower] def wholeChoiceMembers(rt: String, p: String): Seq[(String, String)] =
+    ViewSlots.choiceSlots(rt, p).map { s =>
+      s -> SlotMemberTypes.find(m => fhirSlotOn(rt, p, m).contains(s)).getOrElse(
+        FhirModel.elementType(rt, s) match {
+          case Some("instant") => "DateTime"
+          case Some(t)         => s"{http://hl7.org/fhir}$t"
+          case None            => throw UnsupportedNode("ToValue", s"choice slot '$s' of '$rt.$p' is not modeled")
+        })
+    }
+
+  /** The type of choice element `p` on FHIR type `rt` read whole: the choice of its members ([[wholeChoiceMembers]]). */
+  private[lower] def wholeChoiceType(rt: String, p: String): Option[CqlType] =
+    if (!FhirModel.isChoiceElement(p)) None
+    else wholeChoiceMembers(rt, p).map(m => CqlType.parse(m._2)).distinct match {
+      case Seq()    => None
+      case Seq(one) => Some(one)
+      case many     => Some(CqlType.ChoiceType(many))
+    }
+
   private def fhirSlotOn(rt: String, path: String, sysType: String): Option[String] = {
     val declared = ViewSlots.choiceSlots(rt, path)
     fhirSlotSuffixes(sysType).map(path + _).find(declared.contains)
@@ -1926,9 +2036,6 @@ object SqlQueryLowering {
         CaseItem(Not(IsNull(prop(a, s))), As(valueXConverter(m, prop(a, s)), asType, strict, cts))
       }, NullExpr())
     }
-    // The System member types a FHIR choice slot can hold, in the order the choice struct lists them.
-    val slotMemberTypes = Seq("DateTime", "Date", "Time", "Quantity", "Interval<DateTime>", "Interval<Quantity>",
-      "Boolean", "Integer", "String", "Concept")
 
     def rwValueX(e: Expr): Expr = Expr.coerce(e.transformDown {
       // LANG-CHOICE: the choice element itself cast to a choice, as a function's choice parameter used whole is
@@ -1990,13 +2097,18 @@ object SqlQueryLowering {
           case None    => NullExpr()
         }
       // LANG-CHOICE: the choice element read whole, where no test, cast or bound read above takes it (a function's
-      // choice parameter returned, the translator having dropped the cast to the parameter's type). Its value is the
-      // choice of the members its slots hold. A slot of a type with no System member here is left as it is, so its
-      // read still fails loudly.
-      case ToValueChoice(a, p) if aliasTypes.contains(a) && FhirModel.isChoiceElement(p) &&
-          choiceSlots(a, p).forall(s => slotMemberTypes.exists(m => slot(a, p, m).contains(s))) =>
+      // choice parameter returned, the translator having dropped the cast to the parameter's type, or a property of
+      // a list read whole). Its value is the choice of the members its slots hold (CQL Author's Guide, Choice Types):
+      // each slot converted to its System type, an `instant` a DateTime, and a slot of a FHIR type with no System
+      // member (`Timing`) kept as that FHIR type.
+      case ToValueChoice(a, p) if aliasTypes.contains(a) && FhirModel.isChoiceElement(p) && choiceSlots(a, p).nonEmpty =>
+        val bySlot = wholeChoiceMembers(aliasTypes(a), p).filter { case (s, _) => choiceSlots(a, p).contains(s) }
         // A choice-constructing cast keeps its members in `cts` and an empty `asType`, as the loader builds it.
-        choiceFromSlots(a, p, slotMemberTypes.filter(m => slot(a, p, m).isDefined), "", strict = false)
+        val cts = bySlot.map(_._2).distinct
+        CqlCase(None, bySlot.map { case (s, m) =>
+          val read = if (m.startsWith("{")) As(prop(a, s), m, false, Nil) else valueXConverter(m, prop(a, s))
+          CaseItem(Not(IsNull(prop(a, s))), As(read, "", false, cts))
+        }, NullExpr())
     })
 
     def clause(e: Expr): Expr = foldConstants(fuseChoiceProjection(rwValueX(e)))
@@ -2021,7 +2133,9 @@ object SqlQueryLowering {
     def nav(t: CqlType, p: String): CqlType = t match {
       // navType resolves a plain element; a navigation ALREADY dispatched to a value[x] slot
       // (`doseAndRate.doseQuantity`) is typed by slotType (navType skips choice slots).
-      case CqlType.NamedType(n) => FhirModel.navType(n, p).orElse(FhirModel.slotType(n, p)).getOrElse(CqlType.AnyType)
+      // A choice base read whole (`$this.effective` in `(A union B).effective`) is the choice of its slots' members.
+      case CqlType.NamedType(n) => FhirModel.navType(n, p).orElse(FhirModel.slotType(n, p))
+        .orElse(if (FhirModel.isModeled(n)) wholeChoiceType(FhirModel.localName(n), p) else None).getOrElse(CqlType.AnyType)
       case _                    => CqlType.AnyType
     }
     def resolve(e: Expr, scope: Map[String, CqlType]): CqlType = e match {

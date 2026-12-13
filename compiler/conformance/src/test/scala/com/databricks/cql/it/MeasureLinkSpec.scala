@@ -46,4 +46,24 @@ final class MeasureLinkSpec extends AnyFunSuite {
       assert(unknowns.isEmpty, s"unmodeled nodes in $measure population slice: ${unknowns.mkString(", ")}")
     }
   }
+
+  test("pruning keeps every overload a kept define calls, and the function only one overload calls (BUILD-COMPILE-LINK)") {
+    // fhir/FhirOverloadPruneLib.cql: `began(Encounter)` calls `startOf`; `began(ConditionProblemsHealthConcerns)` is
+    // declared after it and calls nothing. The root calls both overloads.
+    val root = load("FhirOverloadPrune")
+    val pruned = LibraryLinker.prune(LibraryLinker.link(root, Map("FhirOverloadPruneLib" -> load("FhirOverloadPruneLib"))),
+      Set("Visits Begun In Period", "Problems Begun In Period"))
+    val functions = pruned.statements.collect { case f: com.databricks.cql.ir.FunctionDef => f.name }
+    assert(functions.count(_ == "FhirOverloadPruneLib.began") == 2, functions)
+    assert(functions.contains("FhirOverloadPruneLib.startOf"), functions)
+    Pipeline().normalize(pruned) // inlines every call: none is unresolved
+  }
+
+  test("pruning to one define keeps only the overload it calls (BUILD-COMPILE-LINK)") {
+    val root = load("FhirOverloadPrune")
+    val pruned = LibraryLinker.prune(LibraryLinker.link(root, Map("FhirOverloadPruneLib" -> load("FhirOverloadPruneLib"))),
+      Set("Problems Begun In Period"))
+    val functions = pruned.statements.collect { case f: com.databricks.cql.ir.FunctionDef => f.name }
+    assert(functions == Seq("FhirOverloadPruneLib.began"), functions)
+  }
 }

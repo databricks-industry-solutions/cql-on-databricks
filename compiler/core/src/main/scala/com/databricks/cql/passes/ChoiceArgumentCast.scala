@@ -10,8 +10,12 @@ import com.databricks.cql.ir._
   * type `T` of the choice `c`, `Is(As(x, c), T)` is `Is(x, T)` and `As(As(x, c), T)` is `As(x, T)`: a value of a member
   * type passes the choice cast unchanged, and a value of any other type gives false and null either way (CQL
   * Reference, Type Operators, As and Is). Without the outer cast in the way, the value[x] dispatch resolves `x` to its
-  * typed slot (`performedDateTime`, `performedPeriod`) as it does for an alias's own choice element. A choice cast
-  * used any other way is left as it is. */
+  * typed slot (`performedDateTime`, `performedPeriod`) as it does for an alias's own choice element.
+  *
+  * LANG-CHOICE-MODEL, LANG-RETRIEVE-PROFILE: a choice cast whose members are all one type is dropped. Two QI-Core
+  * profiles of one resource (`Choice<ConditionEncounterDiagnosis, ConditionProblemsHealthConcerns>`, on a union of
+  * their retrieves or on an argument bound to such a parameter) both read as that resource, so the choice is the
+  * resource, the common base type of its members. A choice cast used any other way is left as it is. */
 object ChoiceArgumentCast {
 
   def normalize(lib: Library): Library =
@@ -24,6 +28,7 @@ object ChoiceArgumentCast {
     choiceTypes.exists(c => CqlType.parse(c) == CqlType.parse(t))
 
   private def rewrite(e: Expr): Expr = Expr.coerce(e.transformUp {
+    case As(x, _, _, cts) if cts.nonEmpty && cts.map(CqlType.parse).distinct.sizeIs == 1 => x
     case Is(As(x, _, _, cts), t) if cts.nonEmpty && member(t, cts)                  => Is(x, t)
     case As(As(x, _, _, cts), t, strict, Nil) if cts.nonEmpty && member(t, cts)     => As(x, t, strict)
   })

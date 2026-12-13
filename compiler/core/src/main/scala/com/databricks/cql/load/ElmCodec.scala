@@ -376,6 +376,14 @@ object ElmCodec {
         Collapse(loadExpr(ops.head), loadExpr(ops(1)),
           field(v, "resultTypeSpecifier").flatMap(t => field(t, "elementType")).flatMap(t => field(t, "pointType"))
             .flatMap(t => str(t, "name")))
+      // `expand X [per Q]` (LANG-INTERVAL): the list or interval, the `per` operand, and the point type the ELM result
+      // type names (`List<Interval<T>>` over a list, `List<T>` over one interval).
+      case "Expand" =>
+        val ops = arrField(v, "operand")
+        if (ops.size != 2) throw ElmLoadError(s"'Expand' expects 2 operands, got ${ops.size}")
+        val elem = field(v, "resultTypeSpecifier").flatMap(t => field(t, "elementType"))
+        Expand(loadExpr(ops.head), loadExpr(ops(1)),
+          elem.flatMap(t => field(t, "pointType")).orElse(elem).flatMap(t => str(t, "name")))
       // `flatten X` (LANG-LIST): the operand, and the element type its ELM result type names.
       case "Flatten" =>
         Flatten(field(v, "operand").map(loadExpr).getOrElse(throw ElmLoadError("Flatten missing 'operand'")),
@@ -791,6 +799,16 @@ object ElmCodec {
     case Split(stringToSplit, separator) =>
       ujson.Obj("type" -> ujson.Str("Split"),
         "stringToSplit" -> emitExpr(stringToSplit), "separator" -> emitExpr(separator))
+
+    // Expand carries its point type as an ELM result type; emit before the generic binary case. It is written as a list
+    // of intervals, the shape a list argument gives, which the loader reads back the same way.
+    case Expand(arg, per, pointType) =>
+      val o = scala.collection.mutable.LinkedHashMap[String, ujson.Value](
+        "type" -> ujson.Str("Expand"), "operand" -> ujson.Arr(emitExpr(arg), emitExpr(per)))
+      pointType.foreach(n => o("resultTypeSpecifier") = ujson.Obj("type" -> ujson.Str("ListTypeSpecifier"),
+        "elementType" -> ujson.Obj("type" -> ujson.Str("IntervalTypeSpecifier"),
+          "pointType" -> ujson.Obj("type" -> ujson.Str("NamedTypeSpecifier"), "name" -> ujson.Str(n)))))
+      ujson.Obj.from(o)
 
     // Collapse carries its point type as an ELM result type; emit before the generic binary case.
     case Collapse(list, per, pointType) =>

@@ -345,7 +345,7 @@ object SqlEvalEnv {
     * from its own `id` and its type from the retrieve (`DATA-EXPORT`). `__subject_id` is the row's patient_id
     * (`DATA-SUBJECT-KEY`). On a Patient or a Patient-compartment type it is the root `patient_id` when the relation
     * returns it, a stored key the warehouse can filter and cluster on; else `resource.id` for a Patient, or the id
-    * after the last `/` of the first of `subject`, `patient` and `beneficiary` whose `reference` the shape holds. A
+    * after the last `/` of the first of `subject`, `patient`, `beneficiary` and `for` whose `reference` the shape holds. A
     * type with no patient context has none: its key is null, and a `patient_id` it returns is not read.
     *
     * Filter and refine: when the relation returns `min_date` and `max_date` and the retrieve carries a literal date

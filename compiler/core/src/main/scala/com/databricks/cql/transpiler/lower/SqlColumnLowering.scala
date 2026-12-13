@@ -1104,6 +1104,10 @@ object SqlColumnLowering {
       case As(o, asType, _, _) => castScalar(go(o), asType)
       case Is(o, isType) if isChoice(o) =>
         Call("coalesce", Seq(hoist(go(o)).getField("__choice") === str(choiceTag(CqlType.parse(isType))), bool(false)))
+      // CQL Reference, Type Operators, Is: decided by the operand's static type. An operand whose type is unknown here
+      // cannot be decided, so it fails loudly rather than reading as false (CORE-NO-SILENT-MISLOWER).
+      case Is(o, isType) if typeOf(o) == AnyType =>
+        throw UnsupportedNode("Is", s"cannot decide `is $isType`: the operand's type is unknown (${o.toString.take(160)})")
       case Is(o, isType) => bool(choiceTag(typeOf(o)) == choiceTag(CqlType.parse(isType)))
 
       // --- EXEC-OPAQUE-UDF: an opaque het-union-nav catalog call the rewrite tagged with the reserved
@@ -1164,13 +1168,20 @@ object SqlColumnLowering {
       case FunctionRef(fn, Some("FHIRHelpers"), Seq(arg), _) if FhirPrimitiveConversions.contains(fn) => go(arg)
 
       // --- Conditionals (ARCH-CONDITIONAL). ---
-      case If(cond, t, e0) => ifc(go(cond), go(t), go(e0))
+      // LANG-CHOICE: a branch a static test rules out (`c is Interval<DateTime>` on a DateTime) is not emitted, and one
+      // a static test takes ends the chain, so a dead branch of another type never meets a live one in the CASE.
+      case If(cond, t, e0) => go(cond) match {
+        case c if c == bool(true)  => go(t)
+        case c if c == bool(false) => go(e0)
+        case c                     => ifc(c, go(t), go(e0))
+      }
       case CqlCase(comparand, items, elseExpr) =>
-        val pairs = items.map { it =>
-          val cond = comparand match { case Some(c) => go(c) === go(it.when); case None => go(it.when) }
-          cond -> go(it.thenExpr)
-        }
-        if (pairs.isEmpty) go(elseExpr) else whenChain(pairs, go(elseExpr))
+        val conds = items.map { it =>
+          it -> (comparand match { case Some(c) => go(c) === go(it.when); case None => go(it.when) })
+        }.filterNot(_._2 == bool(false))
+        val (open, taken) = conds.span(_._2 != bool(true))
+        val tail = taken.headOption.map(t => go(t._1.thenExpr)).getOrElse(go(elseExpr))
+        if (open.isEmpty) tail else whenChain(open.map { case (it, c) => c -> go(it.thenExpr) }, tail)
 
       // --- Scalar lists (LANG-LIST). ---
       case ListExpr(elems)  => Call("array", elems.map(go))
@@ -1341,6 +1352,75 @@ object SqlColumnLowering {
         val sorted = Call("array_sort", Seq(
           Call("filter", Seq(Cast(go(src), s"array<$ivType>"), Lambda(Seq("__cx"), x.isNotNull))), byStart))
         Call("aggregate", Seq(sorted, Cast(Call("array", Nil), s"array<$ivType>"), step))
+      // CQL Reference, Interval Operators, Expand: the unit intervals of size `per` that cover the intervals of a list,
+      // once each and in order, or the points of one interval: each point from the low to the high one unit apart is
+      // one unit interval `[p, p]`. A null list or interval is null and a null element is dropped. An interval with a
+      // null bound runs to the point type's minimum or maximum, which no run can expand, so it raises an error, as the
+      // reference does. Only the cases where the CQL Reference and the CQF reference agree lower: a Date interval
+      // with no `per` or `per 1 day`, and an Integer interval with no `per` or `per 1`. A DateTime interval is refused:
+      // the Reference cuts both bounds to the `per` unit and keeps the last unit, and CQF 4.8.0 drops it
+      // (compiler/docs/language-semantics.md). Native only, so it also lowers inside a higher-order function's lambda.
+      case e @ Expand(src, per, _) =>
+        val (overList, pt) = typeOf(src) match {
+          case ListType(IntervalType(p)) => (true, p)
+          case IntervalType(p)           => (false, p)
+          case _ => typeOf(e) match {
+            case ListType(IntervalType(p)) => (true, p)
+            case other => throw UnsupportedNode("Expand", s"an argument of type ${other.show} is not modeled")
+          }
+        }
+        def perText: String = per match {
+          case QuantityExpr(n, u) => (n.bigDecimal.toPlainString +: u.toSeq).mkString(" ")
+          case NullExpr()         => "none"
+          case _                  => "a computed quantity"
+        }
+        def refuse: Nothing = throw UnsupportedNode("Expand", s"a `per` of $perText over intervals of ${pt.show} " +
+          "points is not modeled: only a Date interval per 1 day or an Integer interval per 1, where the CQL " +
+          "Reference and the CQF reference agree")
+        def unbounded: SqlExpr = Call("raise_error", Seq(str("expand of an interval with a null bound: it has no end to expand to")))
+        // The points of one closed interval `iv`, null when it is null.
+        val points: SqlExpr => SqlExpr = pt match {
+          case IntegerType =>
+            val unitPer = per match {
+              case NullExpr()                        => true
+              case QuantityExpr(n, None | Some("1")) => n == 1
+              case _                                 => false
+            }
+            if (!unitPer) refuse
+            iv => ifc(iv.isNull, Null, ifc(iv.getField("low").isNull || iv.getField("high").isNull, unbounded,
+              ifc(iv.getField("low") > iv.getField("high"), Call("array", Nil),
+                Call("sequence", Seq(iv.getField("low"), iv.getField("high"))))))
+          case _: DateType =>
+            val (rank, slot) = per match {
+              case NullExpr()                                  => (2, 3)
+              case QuantityExpr(n, Some("day" | "days")) if n == 1 => (2, 3)
+              case _                                           => refuse
+            }
+            val len = int(lenOfRank(rank))
+            val step = Call("make_interval", (0 to 6).map(i => if (i == slot) int(1) else int(0)))
+            def cut(t: SqlExpr): SqlExpr = Call("substr", Seq(t, int(1), len))
+            iv => {
+              val (lo, hi) = (iv.getField("low"), iv.getField("high"))
+              ifc(iv.isNull, Null, ifc(lo.isNull || hi.isNull, unbounded,
+                Call("transform", Seq(
+                  Call("filter", Seq(
+                    Call("sequence", Seq(tsOf(cut(lo)), tsOf(cut(hi)), step)),
+                    Lambda(Seq("__xt"), Col("__xt") <= tsOf(cut(hi))))),
+                  Lambda(Seq("__xt"), fmtTrunc(Col("__xt"), len))))))
+            }
+          case _: DateTimeType => refuse
+          case other => throw UnsupportedNode("Expand", s"intervals of ${other.show} points are not modeled")
+        }
+        val arg = hoist(go(src))
+        if (!overList) points(arg)
+        else {
+          val units = Call("flatten", Seq(Call("transform", Seq(
+            Call("filter", Seq(arg, Lambda(Seq("__xi"), Col("__xi").isNotNull))),
+            Lambda(Seq("__xi"), Call("coalesce", Seq(
+              Call("transform", Seq(points(Col("__xi")), Lambda(Seq("__xp"), Struct(Seq("low" -> Col("__xp"), "high" -> Col("__xp")))))),
+              Cast(Call("array", Nil), s"array<${sparkType(IntervalType(pt))}>"))))))))
+          ifc(arg.isNull, Null, Call("array_sort", Seq(Call("array_distinct", Seq(units)))))
+        }
       // CQL Reference, Interval Operators, Start and End: the bound itself. A closed null bound is null here, where the
       // spec gives the point type's minimum or maximum value.
       // A comparison with `start of` or `end of` still reads a null bound as unbounded ([[pointBnd]]).
@@ -1403,10 +1483,15 @@ object SqlColumnLowering {
           case DifferenceBetween(x, y, p) =>
             if (p == "Week") throw UnsupportedNode("DifferenceBetween", "a difference in weeks is not modeled")
             val (unit, r) = unitOf(p); (x, y, r, difference(unit) _, go _)
-          case CalculateAgeAt(birth, asOf, p) =>
-            if (!p.contains("Year"))
-              throw UnsupportedNode("CalculateAgeAt", s"precision '${p.getOrElse("?")}' not yet lowered (only Year)")
+          case CalculateAgeAt(birth, asOf, p) if p.contains("Year") =>
             (birth, asOf, DateTimePrecision.Year.rank, age _, ageOperand _)
+          // CQL Reference, Clinical Operators, CalculateAgeAt: an age at any other precision is the duration in that
+          // unit between the birth date and the date given (`AgeInMonthsAt(d)` is `months between birthDate and d`),
+          // so it is the duration's uncertainty interval when the birth date is less precise than the unit.
+          case CalculateAgeAt(birth, asOf, Some(p)) =>
+            val (unit, r) = unitOf(p); (birth, asOf, r, duration(unit) _, ageOperand _)
+          case CalculateAgeAt(_, _, None) =>
+            throw UnsupportedNode("CalculateAgeAt", "an age with no precision is not modeled")
           case other => throw UnsupportedNode("UncertainEnd", s"no uncertainty interval of ${other.elmType}")
         }
         // The operands are bound only for an end, which reads each several times. The one value reads each twice at

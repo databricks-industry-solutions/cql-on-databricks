@@ -78,7 +78,7 @@ final class SparkFhirData(spark: SparkSession, dataDir: String) extends Director
     } else spark.read.json(s"$dataDir/$fhirType.ndjson")
 
   /** The fields that can hold a resource's patient reference (DATA-SUBJECT-KEY), in the order the client's
-    * reshape reads them: `subject`, else `patient`, else `beneficiary` (`Coverage`). Only the ones `fhirType`
+    * reshape reads them: `subject`, else `patient`, else `beneficiary` (`Coverage`), else `for` (`Task`). Only the ones `fhirType`
     * declares. */
   private def subjectRefFields(fhirType: String): Seq[String] = {
     val declared = FhirSchema.rawResourceSchema(fhirType).fieldNames.toSet

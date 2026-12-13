@@ -80,7 +80,7 @@ rebuilt, and `__subject_id` is the row's patient_id (`DATA-SUBJECT-KEY`):
 
 - on a Patient or a Patient-compartment type, the root `patient_id` when the view returns it;
 - else FHIR's own field in `resource`: `id` on a Patient, or the id at the end of `subject.reference` (or
-  `patient`, `beneficiary`) on a Patient-compartment type;
+  `patient`, `beneficiary`, `for`) on a Patient-compartment type;
 - null on a type with no patient context, such as Medication, whatever `patient_id` its view returns. One
   Medication can be named by many patients' MedicationRequests, so it belongs to no one patient.
 
@@ -135,7 +135,7 @@ itself, so a published view over it selects its two columns and rebuilds nothing
 | A relation on the contract | Its `resource` rebuilt the same way; its own `patient_id` kept |
 
 `resource` holds FHIR's fields only. `patient_id` is the source's own `patient_id` when it has one, else `id` for
-Patient, the trailing id of `subject`, `patient` or `beneficiary` `.reference` for a Patient-compartment type
+Patient, the trailing id of `subject`, `patient`, `beneficiary` or `for` `.reference` for a Patient-compartment type
 (`Patient/<id>`, `urn:uuid:<id>`, full URLs), and null otherwise.
 
 The same walk is the check. It names every problem at once:

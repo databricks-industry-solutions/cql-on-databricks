@@ -584,6 +584,14 @@ final case class Collapse(left: Expr, right: Expr, pointType: Option[String] = N
   val elmType = "Collapse"; protected def rebuild(l: Expr, r: Expr) = Collapse(l, r, pointType)
 }
 
+/** ELM `Expand(argument, per)` (LANG-INTERVAL; CQL Reference, Interval Operators, Expand): the unit intervals of size
+  * `per` covering a list of intervals, once each, or the points of one interval. `per` is a typed `Null` when the CQL
+  * gives none. `pointType` is the point type name the ELM result type records. A non-`Expr` attribute, preserved
+  * across `rebuild`. */
+final case class Expand(left: Expr, right: Expr, pointType: Option[String] = None) extends BinaryExpr {
+  val elmType = "Expand"; protected def rebuild(l: Expr, r: Expr) = Expand(l, r, pointType)
+}
+
 // List set operators (LANG-LIST): combine two lists, eliminating duplicates by equality.
 final case class Union(left: Expr, right: Expr) extends BinaryExpr {
   val elmType = "Union"; protected def rebuild(l: Expr, r: Expr) = Union(l, r)

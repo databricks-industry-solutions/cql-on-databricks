@@ -92,6 +92,14 @@ list gives null, unless the whole list shares it. `Product` and `GeometricMean` 
   overlaps or meets, and can keep the extended end. Only for a temporal `per 1` does it compare the original
   intervals at the unit's precision. So `collapse {[@2026-01-01, @2026-01-02], [@2026-01-05, @2026-01-06]} per 2
   days` is one interval in CQF and two by the successor rule.
+- `expand` gives the unit intervals of size `per` that cover the intervals of a list, once each and in order, or
+  the points of one interval. The compiler lowers a Date interval with no `per` or `per 1 day`, and an Integer
+  interval with no `per` or `per 1`, where the CQL Reference and CQF agree. An interval with a null bound raises an
+  error at run time, as it does in CQF, since it runs to the point type's maximum.
+- The compiler refuses `expand` over DateTime intervals. The CQL Reference cuts both bounds to the `per` unit and
+  keeps each unit from the first to the last, so `expand { Interval[@T10:00, @T12:30] } per hour` is three
+  intervals. CQF 4.8.0 cuts them and drops the last unit, so a stay from `2026-03-01T10:00` to `2026-03-04T09:00`
+  is three days there and four by the Reference.
 
 ### 3.1 Named precision — `LANG-INTERVAL-PRECISION`
 
@@ -122,6 +130,9 @@ Operators, Duration and Difference; Clinical Operators, CalculateAgeAt).
   for the unit, and null otherwise (`DEC-UNCERTAIN-INTEGER`). The reference returns the interval.
 - A count in years is always one value, since every date and time is at least year-precise. So an age in years
   lowers as it always did.
+- An age in months, weeks, days, hours, minutes or seconds is the duration in that unit between the birth date and
+  the date given (CQL Reference, Clinical Operators, CalculateAgeAt). So a birth date known to the year gives an age
+  in months that is an uncertainty interval, and a birth date with no time gives an age in hours that is one.
 
 `UncertaintyResolver` (Normalize) makes each such node its two ends, and lowering computes them from the operands'
 precision at run time.

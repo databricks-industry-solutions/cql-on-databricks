@@ -132,10 +132,10 @@ object Corpus {
     * value sets come from [[valueSetDir]]. */
   private def qicore(library: String, label: String,
                      deviations: Seq[Differential.Deviation] = Nil,
-                     observations: Map[String, String] = Map.empty): Entry =
+                     observations: Map[String, String] = Map.empty,
+                     deps: Seq[String] = Nil, dir: File = qicoreDataDir): Entry =
     Entry(label, () => {
       val spark = SparkConnect.session()
-      val dir = qicoreDataDir
       val resources = Option(dir.listFiles((_, n) => n.endsWith(".ndjson"))).getOrElse(Array.empty[File])
         .map(f => f.getName.stripSuffix(".ndjson") -> Paths.read(f).linesIterator.filter(_.trim.nonEmpty).toSeq)
         .toMap
@@ -148,12 +148,35 @@ object Corpus {
         terminology = if (expansions.nonEmpty) Some(new SparkTerminology(spark, valueSetDir.getAbsolutePath)) else None,
         refEnv = GroundTruthRunner.RefEnv(resourcesByType = resources, expansions = expansions,
           extraLibrarySources = librarySources(library)),
+        link = fixtureLink(library, deps),
         deviations = deviations,
         observations = observations)
     })
 
+  /** BUILD-COMPILE-LINK: a fixture that includes a library of its own (`deps`, FHIRHelpers aside) links it and prunes
+    * to its own defines, as the compile service does for a measure. */
+  private[it] def fixtureLink(library: String, deps: Seq[String]): Option[Differential.LinkSpec] =
+    if (deps.isEmpty) None else {
+      val root = Pipeline().load(Paths.read(Paths.elm(library)))
+      Some(Differential.LinkSpec(deps.map(d => Pipeline().load(Paths.read(Paths.elm(d)))),
+        root.statements.collect { case d: com.databricks.cql.ir.ExpressionDef => d.name }.toSet))
+    }
+
+  /** The libraries a fixture includes, FHIRHelpers aside, dependencies first. */
+  private[it] def fixtureDeps(library: String): Seq[String] =
+    includeClosure(library).filterNot(_ == com.databricks.cql.passes.LibraryLinker.FhirHelpers)
+
   /** The data the small QICore fixtures share. */
   def qicoreDataDir: File = new File(Paths.dataDir.getParentFile, "qicore")
+
+  /** The data the QICore construct fixtures share (fluent functions, unions, choices, Task, linking), kept apart
+    * from [[qicoreDataDir]] so their patients cannot move another fixture's answers. */
+  def qicoreConstructsDataDir: File = new File(Paths.dataDir.getParentFile, "qicore-constructs")
+
+  /** A QICore construct fixture over [[qicoreConstructsDataDir]]. */
+  private def construct(library: String, label: String, deviations: Seq[Differential.Deviation] = Nil,
+                        deps: Seq[String] = Nil): Entry =
+    qicore(library, label, deviations = deviations, deps = deps, dir = qicoreConstructsDataDir)
 
   /** A multi-library measure (CONF-GATE-MEASURE): flatten `md.library` with its `deps` (linked + pruned to
     * `md.roots`) and run the SAME differential. The dependency CQL sources are registered on both sides so
@@ -422,7 +445,32 @@ object Corpus {
     qicore("FhirAdverseEventCommunication", "FhirAdverseEventCommunication: QI-Core AdverseEvent, Communication and CommunicationNotDone retrieves filtered by value set, status and date diff clean (DATA-MODEL-SCHEMA/LANG-RETRIEVE-PROFILE)"),
     qicore("FhirFlattenLocations", "FhirFlattenLocations: flatten over the locations of each encounter, projected, filtered, counted and tested with exists, diff clean (LANG-LIST)"),
     qicore("FhirMeasureObservation", "FhirMeasureObservation: an episode and a patient measure observation function, run as targets, match the reference's value of the same expression written as a define (BUILD-CLIENT-OBSERVATION)",
-      observations = Map("Visit Minutes" -> "Observed Minutes", "Visit Count" -> "Counted")))
+      observations = Map("Visit Minutes" -> "Observed Minutes", "Visit Count" -> "Counted")),
+    construct("FhirFluentLetTimingPoint", "FhirFluentLetTimingPoint: a timing phrase with an hour quantity against a let point inside a fluent function written as a query over its one resource diff clean (LANG-QUERY-LET/LANG-INTERVAL)"),
+    construct("FhirQueryOverFluentValue", "FhirQueryOverFluentValue: a query over the single value a fluent function returns diff clean (LANG-QUERY)"),
+    construct("FhirLetListReturnQuery", "FhirLetListReturnQuery: a fluent function's return clause queries a let's list property and reads another let diff clean (LANG-QUERY-LET)"),
+    construct("FhirRelatedElementFluentCall", "FhirRelatedElementFluentCall: inside such that, a query over the outer alias's list element reads the related alias and calls a fluent function on its element diff clean (LANG-QUERY/LANG-REFERENCE-FOLLOW)"),
+    construct("FhirUnionRelatedSource", "FhirUnionRelatedSource: a union define, a union with a not-exists member and a define naming the union as the related source of with and without diff clean (LANG-QUERY-WITH)"),
+    construct("FhirUnionProfileElement", "FhirUnionProfileElement: a list property read through an alias over a union of two Condition profiles' retrieves diff clean (LANG-QUERY/LANG-RETRIEVE-PROFILE)"),
+    construct("FhirProfileElementInFluent", "FhirProfileElementInFluent: category and verificationStatus read in fluent functions of a choice of Condition profiles, on one profile and on a union diff clean (LANG-QUERY/LANG-CHOICE-MODEL)"),
+    construct("FhirChoiceSortKey", "FhirChoiceSortKey: a choice element passed to a fluent function in sort by, such that and a query used as one value diff clean (LANG-QUERY-SORT/LANG-CHOICE)"),
+    construct("FhirPlainToChoiceParam", "FhirPlainToChoiceParam: a plain FHIR element passed to a choice parameter, on a retrieve and on a fluent function over it, diff clean (LANG-CHOICE)"),
+    construct("FhirUnionListProperty", "FhirUnionListProperty: a property read off a union of two lists of resources is the flattened list of each element's property diff clean (LANG-LIST)"),
+    construct("FhirUncertaintySingleValue", "FhirUncertaintySingleValue: an uncertain duration a define or a function returns is its one value or null (LANG-INTERVAL-UNCERTAINTY)",
+      // CONF-REF-DEVIATION: DEC-UNCERTAIN-INTEGER keeps a result column one value; the reference returns the interval.
+      // um1 and am3 have a birth year only.
+      deviations = for { d <- Seq("Months Old", "Months Old Via Function"); s <- Seq("um1", "am3") } yield
+        Differential.ValueFor(d, s,
+          "an uncertain duration returned is null here (DEC-UNCERTAIN-INTEGER); the reference returns its uncertainty interval")),
+    construct("FhirTaskRejected", "FhirTaskRejected: a QI-Core TaskRejected retrieve correlated to a request by focus, keyed by for, diff clean (DATA-MODEL-SCHEMA/LANG-RETRIEVE-PROFILE)"),
+    construct("FhirOverloadPrune", "FhirOverloadPrune: pruning a linked library keeps every overload a kept define calls and the functions they call (BUILD-COMPILE-LINK)",
+      deps = Seq("FhirOverloadPruneLib")),
+    construct("FhirAgeInMonths", "FhirAgeInMonths: an age in months, weeks, days, hours and minutes, compared three-valued when the birth date is less precise (LANG-INTERVAL-UNCERTAINTY)",
+      // CONF-REF-DEVIATION: am3 and um1 have a birth year only, so their age in months is an uncertainty interval.
+      deviations = Seq("am3", "um1").map(s => Differential.ValueFor("Months At Start", s,
+        "an uncertain age returned is null here (DEC-UNCERTAIN-INTEGER); the reference returns its uncertainty interval"))),
+    construct("FhirSumDecimal", "FhirSumDecimal: Sum over a list of Decimals diff clean (LANG-AGGREGATE-FUNCTIONS)"),
+    construct("FhirExpandPerDay", "FhirExpandPerDay: expand of a list of date and date-time intervals per day diff clean (LANG-INTERVAL)"))
 
   /** Every differential fixture the executing suites iterate (SqlDifferentialSpec, the primary gate): the
     * fixtures above, then every discovered measure ([[measureDefs]]).

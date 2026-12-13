@@ -174,6 +174,13 @@ object TypeEncoding {
         case l @ ListType(IntervalType(p)) if p != AnyType => l
         case other => pt.map(n => ListType(IntervalType(CqlType.parse(n)))).getOrElse(other)
       }
+      // expand (LANG-INTERVAL): a list of intervals gives a list of intervals, one interval a list of its points; the
+      // ELM's point type when the operand's is unknown.
+      case Expand(o, _, pt)       => go(o) match {
+        case l @ ListType(IntervalType(p)) if p != AnyType => l
+        case IntervalType(p) if p != AnyType               => ListType(p)
+        case other => pt.map(n => ListType(IntervalType(CqlType.parse(n)))).getOrElse(other)
+      }
       // List<List<T>> -> List<T> (LANG-LIST); the ELM's element type when the operand's is unknown.
       case Flatten(o, et)         => elementOf(go(o)) match {
         case l @ ListType(t) if t != AnyType => l
@@ -234,6 +241,9 @@ object TypeEncoding {
           // An interval's `low`/`high` are its point type (CQL spec, Interval Operators: the bounds),
           // so `(x as Interval<Quantity>).low` is a Quantity and date arithmetic on it lowers as such.
           case IntervalType(p) if path == "low" || path == "high" => p
+          // A System.Quantity's `value` is a Decimal and its `unit` a String (CQL Reference, Types, Quantity).
+          case _: QuantityType if path == "value"         => DecimalType
+          case _: QuantityType if path == "unit"          => StringType
           // The FHIRHelpers `.value` primitive unwrap preserves a temporal source's type (so
           // `Patient.birthDate.value` stays a Date through the unwrap).
           case t if path == "value" && isTemporal(t)      => t
