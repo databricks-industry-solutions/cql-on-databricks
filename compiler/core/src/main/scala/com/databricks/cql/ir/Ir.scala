@@ -539,6 +539,20 @@ final case class StartsWith(left: Expr, right: Expr) extends BinaryExpr {
 final case class EndsWith(left: Expr, right: Expr) extends BinaryExpr {
   val elmType = "EndsWith"; protected def rebuild(l: Expr, r: Expr) = EndsWith(l, r)
 }
+/** ELM `Substring` (LANG-STRING). CQL Reference, String Operators, Substring: the part of `stringToSub` that starts at
+  * the zero-based `startIndex` and runs for `length` characters, or to the end without one. The ELM operands are
+  * named and `length` is optional, so it is n-ary, like [[Round]]. */
+final case class Substring(stringToSub: Expr, startIndex: Expr, length: Option[Expr]) extends NaryExpr {
+  val elmType = "Substring"
+  def operands: Seq[Expr] = Seq(stringToSub, startIndex) ++ length
+  protected def rebuild(os: Seq[Expr]) = Substring(os(0), os(1), os.lift(2))
+}
+/** ELM `PositionOf` (LANG-STRING). CQL Reference, String Operators, PositionOf: the zero-based index of the first
+  * `pattern` in `string`, or -1 when `string` has none. The ELM operands are named `pattern` and `string`. */
+final case class PositionOf(pattern: Expr, string: Expr) extends BinaryExpr {
+  val elmType = "PositionOf"; def left = pattern; def right = string
+  protected def rebuild(l: Expr, r: Expr) = PositionOf(l, r)
+}
 /** ELM `Concatenate` (LANG-STRING; CQL Reference, String Operators, Concatenate): the strings joined in order, null
   * when any operand is null. `+` on strings translates to it directly; `&` translates to it over operands the
   * translator wraps in `Coalesce(x, '')`, so a null operand reads as the empty string there. */
