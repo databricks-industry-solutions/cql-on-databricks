@@ -1,7 +1,7 @@
 # UI App
 
 The UI App is the one Databricks App, `cql-databricks-ui`, that serves every UI people open in a browser: the
-[Visualizer](../visualizer/README.md), the [welcome tour](../welcome/README.md), and any UI added later, such as a
+[Specification Explorer](../explorer/README.md), the [welcome tour](../welcome/README.md), and any UI added later, such as a
 review UI. One App means one URL, one sign-in consent and one `CAN_USE` grant for all of them.
 
 ## What it does

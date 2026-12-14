@@ -1,6 +1,6 @@
 # The UI App's server (APP-UI-HOST): the one Databricks App that serves every UI. It serves the built shell SPA
 # (dist/), the routes every UI shares, and each UI's routes under /api/<id>/ (APP-UI-URLS). The UIs it mounts are
-# `uis.json`'s, each its own package (the Visualizer's is cql-databricks-visualizer).
+# `uis.json`'s, each its own package (the Specification Explorer's is cql-databricks-explorer).
 #
 # Shared server infrastructure (config, the workspace client, the compiler's HTTP client) comes from
 # `cql-databricks-common` (COMMON-LIBRARY, `DEC-COMMON-HOME`).

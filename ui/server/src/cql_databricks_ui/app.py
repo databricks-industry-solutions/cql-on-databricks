@@ -135,7 +135,7 @@ def create_app(uis: Sequence[UI] | None = None) -> FastAPI:
     # ui:build`; tolerate that so the API is still usable in a fresh checkout.
     # APP-URL-ROUTING — the SPA uses BrowserRouter (history-based client-side routing). Non-API paths
     # that don't match a static asset must fall back to index.html so the React router can handle them
-    # (e.g. /visualizer/define or /welcome opened in a new tab or refreshed, `APP-UI-URLS`).
+    # (e.g. /explorer/define or /welcome opened in a new tab or refreshed, `APP-UI-URLS`).
     dist = config.spa_dist_dir()
     if dist.is_dir():
         index_html = dist / "index.html"

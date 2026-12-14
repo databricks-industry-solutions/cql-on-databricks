@@ -1,4 +1,4 @@
-// VISUALIZER-TOP-BAR — appearance is a per-USER preference, so it has ONE owner (the UI App's shell) and ONE store,
+// EXPLORER-TOP-BAR — appearance is a per-USER preference, so it has ONE owner (the UI App's shell) and ONE store,
 // shared by every UI and surviving a reload. Every UI reads it from the chrome the shell hands it (`contract.ts`).
 export type ThemeChoice = "system" | "light" | "dark";
 

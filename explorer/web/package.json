@@ -1,0 +1,39 @@
+{
+  "name": "@cql-databricks/explorer",
+  "version": "0.1.0",
+  "private": true,
+  "license": "SEE LICENSE IN LICENSE",
+  "author": "Databricks, Inc.",
+  "homepage": "https://github.com/databricks-industry-solutions/cql-on-databricks",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/databricks-industry-solutions/cql-on-databricks.git"
+  },
+  "type": "module",
+  "description": "The Specification Explorer's web package (APP-UI-CONTRACT): the Specification UI the UI App's shell mounts at /explorer. Its server routes are cql_databricks_explorer (../server).",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "doc:design": "node ../scripts/build-design-doc.mjs",
+    "fixtures": "../scripts/build-ui-fixtures.sh"
+  },
+  "dependencies": {
+    "@cql-databricks/cql-grammar": "*",
+    "@cql-databricks/ui-kit": "*",
+    "@modelcontextprotocol/client": "^2.4.0",
+    "@modelcontextprotocol/core": "^2.4.0",
+    "@modelcontextprotocol/ext-apps": "^2.0.4",
+    "lucide-react": "^1.24.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "react-router-dom": "^7.18.7",
+    "zod": "^4.6.7"
+  },
+  "exports": {
+    ".": "./src/index.tsx",
+    "./*": "./src/*"
+  }
+}

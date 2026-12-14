@@ -11,7 +11,7 @@
 #      session (needs `warehouse_id`; skipped with a notice if unset).
 #   6.7 Publish the example notebooks to /Shared/cql_databricks/examples (SVC-EXAMPLE-NOTEBOOKS) — the shared,
 #      every-user copy.
-#   5.8 Create the Visualizer run log tables, as the deployer, in a shared deploy (APP-RUN-LOG).
+#   5.8 Create the Specification Explorer run log tables, as the deployer, in a shared deploy (APP-RUN-LOG).
 #   7. `databricks bundle run` EVERY App the bundle declares (an App is not started by `deploy` alone).
 #   7.5 Publish every skill, from one definition, as a Unity Catalog skill and to the workspace skills folder
 #      (DEPLOY-AGENT-SKILLS).
@@ -27,7 +27,7 @@
 # policies).
 # Before 2, the workspace settings set to true in databricks.local.yml are turned on (DEPLOY-WORKSPACE-SETTINGS), and
 # the maintenance principal is created and granted (RUN-CLIENT-MAINTENANCE): it is the run-as of the
-# cql-databricks-visualizer-maintenance Job the bundle deploys at 3.
+# cql-databricks-explorer-maintenance Job the bundle deploys at 3.
 # Re-run any time to redeploy + restart.
 #
 # Prereqs (one-time): `databricks auth login` / a CLI profile (U2M OAuth) — all auth is OAuth. A release tag's
@@ -150,7 +150,7 @@ echo "==> workspace users group=$workspace_users_group"
 readers_group="$(jqpy "v=d.get('variables') or {};print((v.get('run_log_readers_group') or {}).get('value') or '')")"
 [ -n "$readers_group" ] || {
   echo "!!! run_log_readers_group is empty. Set it in databricks.local.yml to the account group that may read"
-  echo "!!! the Visualizer run log (it gets SELECT on the <visualizer_catalog>.visualizer schema; APP-RUN-LOG)."; exit 1; }
+  echo "!!! the Specification Explorer run log (it gets SELECT on the <explorer_catalog>.explorer schema; APP-RUN-LOG)."; exit 1; }
 echo "==> run log readers group=$readers_group"
 # DEPLOY-AGENT-SKILLS — the schema the agent's skills are published in as UC skills. No default, so an empty one
 # stops the deploy here.
@@ -180,18 +180,18 @@ else
   echo "==> no agent_account_profile: the deploy connects Genie One only if its connection is already in place"
 fi
 fi  # shared
-# APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — the Visualizer's Genie panel, OPTIONAL and off by default. True: checked
+# APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — the Specification Explorer's Genie panel, OPTIONAL and off by default. True: checked
 # here, before anything is built, that the deployer can open an MCP Apps session with Genie One. False: the panel
-# is off and the Visualizer says so where it would be.
+# is off and the Specification Explorer says so where it would be.
 _genie_panel="$(jqpy "v=d.get('variables') or {};print(str((v.get('genie_panel') or {}).get('value', False)).lower())")"
 case "$_genie_panel" in
   true)
     ( if [ -n "$profile_name" ]; then export DATABRICKS_CONFIG_PROFILE="$profile_name"; fi
       "$venv_py" "$here/scripts/deploy/check_genie_one.py" ) || exit 1;;
-  false) echo "==> genie_panel is false: the Visualizer's Genie panel is off (DEPLOY-WITHOUT-ADMIN)";;
+  false) echo "==> genie_panel is false: the Specification Explorer's Genie panel is off (DEPLOY-WITHOUT-ADMIN)";;
   *) echo "!!! genie_panel is '$_genie_panel'. Set it to true or false in databricks.local.yml."; exit 1;;
 esac
-# RUN-CLIENT-MAINTENANCE — the maintenance principal is the cql-databricks-visualizer-maintenance Job's run-as, so it
+# RUN-CLIENT-MAINTENANCE — the maintenance principal is the cql-databricks-explorer-maintenance Job's run-as, so it
 # must exist before [3/7] deploys the Job. Its MANAGE on the default environment's draft schema is granted at [8],
 # after [3/7] makes the schema (DEPLOY-DEFAULT-ENVIRONMENT).
 # A sandbox has none: creating a service principal needs a workspace admin (DEPLOY-SANDBOX).
@@ -204,10 +204,10 @@ export BUNDLE_VAR_maintenance_principal="$_maintenance_principal"
 
 # Export catalog + warehouse vars so stage-app.sh bakes them into each App's app.yaml.
 # Values come from the resolved bundle variables (authoritative).
-_visualizer_catalog="$(jqpy "v=d.get('variables') or {};print((v.get('visualizer_catalog') or {}).get('value') or '')")"
+_explorer_catalog="$(jqpy "v=d.get('variables') or {};print((v.get('explorer_catalog') or {}).get('value') or '')")"
 _warehouse_id="$(jqpy "v=d.get('variables') or {};print((v.get('warehouse_id') or {}).get('value') or '')")"
 export BUNDLE_VAR_uc_catalog="${_uc_catalog}"
-export BUNDLE_VAR_visualizer_catalog="${_visualizer_catalog}"
+export BUNDLE_VAR_explorer_catalog="${_explorer_catalog}"
 export BUNDLE_VAR_warehouse_id="${_warehouse_id}"
 export BUNDLE_VAR_genie_panel="${_genie_panel}"
 # DEPLOY-SANDBOX — the deploy kind and the runtime schema, which stage-app.sh bakes into each Python App's app.yaml.
@@ -253,7 +253,7 @@ export CQL_DATABRICKS_ARTIFACT_VOLUME="$volume"
 # the wheel step [4/7] uploads.
 CQL_CLIENT_WHEEL_VERSION="$("$here/scripts/release/prepare.sh" | tail -1)"; export CQL_CLIENT_WHEEL_VERSION
 [ -n "$CQL_CLIENT_WHEEL_VERSION" ] || { echo "!!! scripts/release/prepare.sh named no release version"; exit 1; }
-# The cql-databricks-visualizer-maintenance Job installs this same wheel from the runtime volume.
+# The cql-databricks-explorer-maintenance Job installs this same wheel from the runtime volume.
 export BUNDLE_VAR_client_wheel_version="$CQL_CLIENT_WHEEL_VERSION"
 echo "==> client wheel version=$CQL_CLIENT_WHEEL_VERSION"
 echo "$keys" | grep -qx "cql_databricks_compiler" && "$here/scripts/deploy/stage-compiler.sh"
@@ -282,17 +282,17 @@ echo "==> [5.7/7] grant each App's service principal its access (DEPLOY-APP-GRAN
 # deploy produced Apps that start and immediately crash: no UC USE_CATALOG.
 "$here/scripts/deploy/grant-app-access.sh" -t "$target" ${profile_args[@]+"${profile_args[@]}"}
 
-echo "==> [5.8] create the Visualizer run log tables, as the deployer (APP-RUN-LOG)"
-# After [3/7], which creates the `visualizer` schema and its grants, and the UI App whose service principal gets
+echo "==> [5.8] create the Specification Explorer run log tables, as the deployer (APP-RUN-LOG)"
+# After [3/7], which creates the `explorer` schema and its grants, and the UI App whose service principal gets
 # MODIFY. FATAL on failure: a run log the App cannot write fails every write at ERROR, run after run. A sandbox keeps
 # no run log, so its schema stays empty (DEPLOY-SANDBOX).
 [ -n "$_warehouse_id" ] || { echo "!!! warehouse_id is not set — the run log tables and the first run need it"; exit 1; }
 _ui_app="$(jqpy "a=(d.get('resources') or {}).get('apps') or {};print((a.get('cql_databricks_ui') or {}).get('name') or '')")"
 if [ "$_audience" = "shared" ]; then (
   if [ -n "$profile_name" ]; then export DATABRICKS_CONFIG_PROFILE="$profile_name"; fi
-  "$venv_py" "$here/scripts/deploy/provision-run-log.py" --catalog "$_visualizer_catalog" --warehouse "$_warehouse_id" \
+  "$venv_py" "$here/scripts/deploy/provision-run-log.py" --catalog "$_explorer_catalog" --warehouse "$_warehouse_id" \
     --readers-group "$readers_group"
-) else echo "--> sandbox: no run log; its visualizer schema stays empty (DEPLOY-SANDBOX)"; fi
+) else echo "--> sandbox: no run log; its explorer schema stays empty (DEPLOY-SANDBOX)"; fi
 
 echo "==> [6.7/7] publish the example notebooks to /Shared (SVC-EXAMPLE-NOTEBOOKS)"
 # Runs after [4.5], which builds the base environment the notebooks name. Overwrites in place, so

@@ -9,7 +9,7 @@ does. No feature builds its own store for it.
 ```mermaid
 flowchart TD
   subgraph UIS["UIs"]
-    VISUALIZER["Visualizer"]
+    EXPLORER["Specification Explorer"]
     WELCOME["Welcome tour"]
   end
   subgraph APPS["Apps"]
@@ -22,10 +22,10 @@ flowchart TD
   end
   LAKE[("Unity Catalog and Delta")]
 
-  VISUALIZER --> UIAPP
+  EXPLORER --> UIAPP
   WELCOME --> UIAPP
-  VISUALIZER --> AGENT
-  VISUALIZER --> CLIENT
+  EXPLORER --> AGENT
+  EXPLORER --> CLIENT
   UIAPP --> CLIENT
   AGENT --> CLIENT
   CLIENT --> COMPILER
@@ -67,7 +67,7 @@ An arrow means "depends on". The UI App serves the UIs without importing them: i
     predicate and the explain, flow, strata and metrics derivations (`cql_databricks.result.insights`). The
     expiry of private results that the maintenance Job runs (`RUN-CLIENT-MAINTENANCE`).
 - **Doesn't own:** writing FHIR data, content or value sets (the deploy's shipped sources), value-set expansion (done upstream),
-  rendering (visualizer), the Jobs and principals the deploy creates (`DEPLOY-OWNS-PRINCIPALS`), publishing
+  rendering (explorer), the Jobs and principals the deploy creates (`DEPLOY-OWNS-PRINCIPALS`), publishing
   shared results (the implementer's, `RUN-CLIENT-PUBLISHED`). It has no Lakebase state.
 - **Interface:** the `cql_databricks.compiler`, `cql_databricks.resolvers`, `cql_databricks.data_bindings` and
   `cql_databricks.result` packages. A result's UC tags are the contract another client discovers and reuses it by.
@@ -78,7 +78,7 @@ An arrow means "depends on". The UI App serves the UIs without importing them: i
 
 - **Owns:** the tools over the client's results and data bindings (`service`), the MCP surface, a tool registry
   and the MCP App (`server`), and the skills the server serves and the deploy publishes (`skills`).
-- **Doesn't own:** the Specification tools. The Visualizer registers those.
+- **Doesn't own:** the Specification tools. The Specification Explorer registers those.
 - **Interface:** MCP.
 
 ## ui
@@ -92,22 +92,22 @@ An arrow means "depends on". The UI App serves the UIs without importing them: i
 - **Doesn't own:** any UI. It imports none and names them only in `uis.json`.
 - **Interface:** an App, and to a UI the contract and the kit.
 
-## visualizer
+## explorer
 
-`visualizer/{web,server}`.
+`explorer/{web,server}`.
 
 - **Owns:** the Specification document (narrative, provenance, lenses, outline), opening and running a
   library without editing it (`APP-READ-ONLY`), the run log and the Genie panel.
 - **Doesn't own:** running measures or deriving results. It calls the client, as the signed-in user, like
   any other caller (`SEC-OBO`). The App it runs in is the UI App's.
-- **Interface:** a UI of the UI App, at `/visualizer`.
+- **Interface:** a UI of the UI App, at `/explorer`.
 
 ## welcome
 
 `welcome/`.
 
 - **Owns:** the welcome tour, the UI App's intro (`APP-WELCOME`).
-- **Doesn't own:** any route. It links into the Visualizer by URL (`APP-UI-LINKS`).
+- **Doesn't own:** any route. It links into the Specification Explorer by URL (`APP-UI-LINKS`).
 - **Interface:** a UI of the UI App, at `/welcome`.
 
 ## installer
@@ -125,7 +125,7 @@ An arrow means "depends on". The UI App serves the UIs without importing them: i
 | App | Feature |
 |---|---|
 | `cql-databricks-compiler` | compiler |
-| `cql-databricks-ui` | ui, which serves every UI: visualizer and welcome |
+| `cql-databricks-ui` | ui, which serves every UI: explorer and welcome |
 | `mcp-cql-databricks` | agent |
 
 The Apps find each other by name (`SVC-APP-TOPOLOGY`). None of them uses Lakebase.
@@ -151,5 +151,5 @@ The client's mode is fixed when you construct it. It never switches per call (`B
 6. Contracts customers implement, the data contract (the per-type views returning a `resource` struct)
    and the change log, are versioned on purpose (`DATA-CONTRACT`).
 
-Known crossings: the agent reads result tables through the client's reader (`agent/wiring.py`). The UI App, Visualizer and agent servers import `cql_databricks_common`. A dependency check
+Known crossings: the agent reads result tables through the client's reader (`agent/wiring.py`). The UI App, Specification Explorer and agent servers import `cql_databricks_common`. A dependency check
 (`CHECK-FEATURE-DEPS`) is not built yet.

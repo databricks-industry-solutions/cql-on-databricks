@@ -1,7 +1,7 @@
 # Databricks App descriptor — the UI App, which serves every UI (APP-UI-HOST, SVC-APP-TOPOLOGY).
 #
 # The shell SPA + a Python/FastAPI backend (cql_databricks_ui/), which mounts each UI's server package that
-# cql_databricks_ui/uis.json lists (cql_databricks_visualizer/). It hosts no JVM: the Visualizer reaches the compiler
+# cql_databricks_ui/uis.json lists (cql_databricks_explorer/). It hosts no JVM: the Specification Explorer reaches the compiler
 # App over HTTP for authoring compiles, and runs calculations and result reads through the client
 # (cql_databricks.result) on the SQL warehouse. The container runs the Python backend, which serves the built shell
 # SPA (dist/), the shared /api routes and each UI's under /api/<id>/ (APP-UI-URLS).
@@ -37,7 +37,7 @@ env:
     value: "__UC_CATALOG__"
 
   # SVC-RUNTIME-UDF-UC, RUN-CLIENT-MIGRATION — the catalog holding the cql_* runtime UDFs and knowledge
-  # views. The Visualizer's runs compile and execute against it (calculation_env.py refuses to run without it).
+  # views. The Specification Explorer's runs compile and execute against it (calculation_env.py refuses to run without it).
   - name: "CQL_RUNTIME_CATALOG"
     value: "__CQL_RUNTIME_CATALOG__"
 
@@ -49,9 +49,9 @@ env:
   - name: "CQL_DATABRICKS_DEPLOYMENT"
     value: "__CQL_DATABRICKS_DEPLOYMENT__"
 
-  # APP-RUN-LOG, DEC-RUN-LOG-LOCATION — the catalog of the shared `visualizer` schema the run log is written to.
-  - name: "CQL_VISUALIZER_CATALOG"
-    value: "__CQL_VISUALIZER_CATALOG__"
+  # APP-RUN-LOG, DEC-RUN-LOG-LOCATION — the catalog of the shared `explorer` schema the run log is written to.
+  - name: "CQL_EXPLORER_CATALOG"
+    value: "__CQL_EXPLORER_CATALOG__"
 
   # APP-RUN-LOG — the deployed build (source revision), recorded on every run log row.
   - name: "CQL_APP_VERSION"

@@ -47,13 +47,13 @@ PLAN = {
         "Loads the example measures and the synthetic patients into the default environment.",
         "Publishes the example notebooks to /Shared/cql_databricks/examples, and the skills to your own Genie Code folder.",
         "Runs one example measure and prints the link to the welcome tour.",
-        "Grants nobody else anything. Keeps no run log (its visualizer schema stays empty), and creates no service "
+        "Grants nobody else anything. Keeps no run log (its explorer schema stays empty), and creates no service "
         "principal, no tag policy and no Genie One connection.",
     ],
     "shared": [
         "Everything a sandbox does, with no schema prefix, then:",
         "Grants the groups in databricks.local.yml on the Apps and the default environment.",
-        "Creates the Visualizer run log tables in the visualizer schema.",
+        "Creates the Specification Explorer run log tables in the explorer schema.",
         "Creates the maintenance service principal and the draft-results expiry Job.",
         "Publishes the skills to the workspace skills folder and as Unity Catalog skills.",
         "Governs the environment tags, adds the project's admins, and connects Genie One if configured.",

@@ -1,6 +1,6 @@
 """APP-UI-CONTRACT — what a UI's server gives the UI App, and what the UI App gives it.
 
-A UI is one product surface the UI App hosts: the Visualizer, the welcome tour, a review UI. A UI with a server
+A UI is one product surface the UI App hosts: the Specification Explorer, the welcome tour, a review UI. A UI with a server
 exposes one ``UI`` value. The UI App imports it by the module name ``uis.json`` gives (`APP-UI-HOST`), so the host
 imports no UI by name in its code.
 

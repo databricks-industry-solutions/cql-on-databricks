@@ -58,11 +58,11 @@ describe("Welcome — the steps (APP-WELCOME)", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("links to the example measure in the step's view and mode, by the Visualizer's URL (APP-UI-LINKS)", () => {
+  it("links to the example measure in the step's view and mode, by the Specification Explorer's URL (APP-UI-LINKS)", () => {
     renderWelcome();
     expect(screen.getByRole("link", { name: /Read the example measure/ }).getAttribute("href"))
-      .toBe("/visualizer/define?mode=static");
-    expect(exampleUrl({ view: "define", mode: "deck" })).toBe("/visualizer/define?mode=deck");
+      .toBe("/explorer/define?mode=static");
+    expect(exampleUrl({ view: "define", mode: "deck" })).toBe("/explorer/define?mode=deck");
   });
 });
 

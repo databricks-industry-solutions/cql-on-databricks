@@ -41,7 +41,7 @@ sync:
 #
 # The UI App has no Lakebase. No App principal is granted anything in the default environment: the UI App
 # and the agent read it as the signed-in user (KNOWLEDGE-LAKE-DIRECT, SEC-OBO). In a shared deploy the UI App's
-# principal writes the Visualizer's run log, whose schema and grants are bundle resources (APP-RUN-LOG). Its CATALOG
+# principal writes the Specification Explorer's run log, whose schema and grants are bundle resources (APP-RUN-LOG). Its CATALOG
 # grant, USE CATALOG, cannot be a bundle resource: an App `uc_securable` resource covers only CONNECTION/FUNCTION/TABLE/VOLUME, and the only declarative
 # route would be `resources.catalogs`, which would put the product's data catalog under bundle management — and
 # therefore under `bundle destroy` — for a catalog this bundle does not create.
@@ -83,7 +83,7 @@ scripts:
 variables:
   compiler_token:
     description: >-
-      RFC 6750 bearer the Visualizer BFF / notebook client send to the Compiler Service. Local-dev fallback
+      RFC 6750 bearer the Specification Explorer BFF / notebook client send to the Compiler Service. Local-dev fallback
       only; on Databricks this is replaced by serverless->App OAuth token-exchange (SVC-COMPILE-ENDPOINT).
     default: ""
   # The runtime LAYER (SVC-CATALOG-LAYOUT): catalog = product, `runtime` schema = the execution machinery
@@ -133,21 +133,21 @@ variables:
     default: ""
   genie_panel:
     description: >-
-      APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — true sets up the Visualizer's Genie panel, which hosts Genie One's own
+      APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — true sets up the Specification Explorer's Genie panel, which hosts Genie One's own
       View and reaches the Genie One MCP server as the signed-in user. Before it builds anything, the deploy checks
       that the deployer can open an MCP Apps session with Genie One, and stops if not. False leaves the panel off,
-      and the Visualizer says so where the panel would be. Genie One reaches the agent's tools only when the agent
+      and the Specification Explorer says so where the panel would be. Genie One reaches the agent's tools only when the agent
       is connected (DEPLOY-AGENT-REGISTRATION).
     default: false
-  visualizer_catalog:
+  explorer_catalog:
     description: >-
-      APP-RUN-LOG, DEC-RUN-LOG-LOCATION — the catalog of the `visualizer` schema, which holds the Visualizer run log
-      (`visualizer.runs`, `visualizer.run_steps`). The bundle makes the schema, after schema_prefix. A sandbox leaves
+      APP-RUN-LOG, DEC-RUN-LOG-LOCATION — the catalog of the `explorer` schema, which holds the Specification Explorer run log
+      (`explorer.runs`, `explorer.run_steps`). The bundle makes the schema, after schema_prefix. A sandbox leaves
       it empty: it keeps no run log (DEPLOY-SANDBOX). The deployer needs CREATE SCHEMA on it.
     default: "${var.uc_catalog}"
   run_log_readers_group:
     description: >-
-      APP-RUN-LOG — the account group granted SELECT on the Visualizer's shared schema, which holds the run log
+      APP-RUN-LOG — the account group granted SELECT on the Specification Explorer's shared schema, which holds the run log
       (operators). Set it in
       databricks.local.yml; scripts/deploy/deploy.sh refuses to deploy while it is empty.
     default: ""
@@ -168,7 +168,7 @@ variables:
     default: "${var.app_users_group}"
   run_log_readers:
     description: >-
-      DEPLOY-SANDBOX, APP-RUN-LOG — the principal granted SELECT on the Visualizer's run-log schema.
+      DEPLOY-SANDBOX, APP-RUN-LOG — the principal granted SELECT on the Specification Explorer's run-log schema.
       run_log_readers_group by default; the deployer in a sandbox.
     default: "${var.run_log_readers_group}"
   admins:
@@ -233,7 +233,7 @@ variables:
     default: ""
   maintenance_principal:
     description: >-
-      RUN-CLIENT-MAINTENANCE — the application ID of the service principal the cql-databricks-visualizer-maintenance
+      RUN-CLIENT-MAINTENANCE — the application ID of the service principal the cql-databricks-explorer-maintenance
       Job runs as. scripts/deploy/deploy.sh creates the principal (scripts/deploy/grant-maintenance-access.sh) and
       passes its ID here; there is nothing to set by hand.
     default: ""
@@ -242,7 +242,7 @@ variables:
   # in a sandbox, which scripts/install.sh writes into databricks.local.yml.
   maintenance_run_as:
     description: >-
-      RUN-CLIENT-MAINTENANCE, DEPLOY-SANDBOX — who the cql-databricks-visualizer-maintenance Job runs as. The
+      RUN-CLIENT-MAINTENANCE, DEPLOY-SANDBOX — who the cql-databricks-explorer-maintenance Job runs as. The
       maintenance principal by default; {user_name: <the deployer>} in a sandbox.
     type: complex
     default:
@@ -250,7 +250,7 @@ variables:
   client_wheel_version:
     description: >-
       SVC-WHEEL-VERSION — the cql-databricks wheel version this deploy builds and uploads to the runtime volume,
-      which the cql-databricks-visualizer-maintenance Job installs. scripts/deploy/deploy.sh sets it; there is nothing
+      which the cql-databricks-explorer-maintenance Job installs. scripts/deploy/deploy.sh sets it; there is nothing
       to set by hand.
     default: ""
 
@@ -297,13 +297,13 @@ resources:
 
     # --- The UI App — every UI in one App: the shell SPA + Python/FastAPI (APP-UI-HOST, SVC-APP-TOPOLOGY).
     # source_code_path is the STAGED payload (scripts/deploy/stage-app.sh): app.yaml + cql_databricks_ui/ + every
-    # listed UI's server package (cql_databricks_visualizer/) + common + the built shell SPA (dist/) + requirements.txt.
-    # It serves the shell, its shared /api routes and each UI's under /api/<id>/ (APP-UI-URLS). The Visualizer's
+    # listed UI's server package (cql_databricks_explorer/) + common + the built shell SPA (dist/) + requirements.txt.
+    # It serves the shell, its shared /api routes and each UI's under /api/<id>/ (APP-UI-URLS). The Specification Explorer's
     # routes proxy /translate to the compiler App (SEC-APP-TO-APP) and run durable calculations through the client
     # (`cql_databricks.result`), all as the signed-in user (`DEC-EVALUATOR-APP-REHOME`).
     cql_databricks_ui:
       name: cql-databricks-ui
-      description: "CQL on Databricks — the UI App: the Visualizer, the welcome tour and every other UI (APP-UI-HOST)."
+      description: "CQL on Databricks — the UI App: the Specification Explorer, the welcome tour and every other UI (APP-UI-HOST)."
       source_code_path: ./ui/server/build/app
       # SEC-OBO — USER AUTHORIZATION. Declaring these scopes is what makes the platform forward the
       # signed-in user's OAuth access token (`x-forwarded-access-token`), which is the whole of
@@ -339,16 +339,16 @@ resources:
       # container, not a session. See `docs/deploy.md`
       #
       # APP-UI-SCOPES — this App's scopes are the host's and every hosted UI's together, since a scope belongs to
-      # the App, not to one UI. Each UI declares its own (`cql_databricks_visualizer.ui.SCOPES`), and
+      # the App, not to one UI. Each UI declares its own (`cql_databricks_explorer.ui.SCOPES`), and
       # `ui/server/.../tests/test_ui_contract.py` fails when this list differs from their union:
-      #   sql — the host's environment list, and every Visualizer warehouse statement as the user: durable
+      #   sql — the host's environment list, and every Specification Explorer warehouse statement as the user: durable
       #         calculations, result reads and the knowledge views.
-      #   ai-gateway — the Visualizer's Genie panel calls to the Genie One MCP server, as the reader
+      #   ai-gateway — the Specification Explorer's Genie panel calls to the Genie One MCP server, as the reader
       #         (`APP-GENIE-PANEL`). Requested whether or not `genie_panel` is set, because a bundle can't make a
       #         scope conditional; unused while the panel is off.
-      #   workspace.workspace — the Visualizer opens a library from a /Workspace folder as the user, through the
+      #   workspace.workspace — the Specification Explorer opens a library from a /Workspace folder as the user, through the
       #         Workspace API (`RUN-ADDRESS-LOCATION`). The Files API refuses /Workspace paths.
-      #   files — the Visualizer opens a library from a /Volumes folder as the user, through the Files API.
+      #   files — the Specification Explorer opens a library from a /Volumes folder as the user, through the Files API.
       user_api_scopes:
         - sql
         - ai-gateway
@@ -425,14 +425,14 @@ resources:
           app:
             name: ${resources.apps.cql_databricks_compiler.name}
             permission: CAN_USE
-        # AGENT-VISUALIZER-LINK — save_library links to the Visualizer, so the agent reads the UI App's URL from the
+        # AGENT-EXPLORER-LINK — save_library links to the Specification Explorer, so the agent reads the UI App's URL from the
         # Apps API by this resource's name (`CQL_UI_APP`, valueFrom: ui), as it does the compiler's.
         # DEPLOY-APP-GRANTS — this reference also orders this App after the UI App. Both declare the compiler App as
         # a resource, so creating each writes its service principal into the compiler App's permissions; created at
         # once, one write failed with RESOURCE_CONFLICT and left an App in a fatal state. A bundle has no depends_on
         # for resources: a reference is the only ordering edge.
         - name: ui
-          description: "The UI App, for links to the Visualizer (APP-UI-HOST)."
+          description: "The UI App, for links to the Specification Explorer (APP-UI-HOST)."
           app:
             name: ${resources.apps.cql_databricks_ui.name}
             permission: CAN_USE
@@ -489,17 +489,16 @@ resources:
       catalog_name: ${var.uc_catalog}
       name: ${var.uc_schema}
       comment: "CQL on Databricks runtime layer (SVC-CATALOG-LAYOUT): cql_* UC Scala UDF catalog + the artifact volume."
-    # APP-RUN-LOG, DEC-RUN-LOG-LOCATION — the Visualizer's run-log schema, after schema_prefix. Bundle-created so it is
+    # APP-RUN-LOG, DEC-RUN-LOG-LOCATION — the Specification Explorer's run-log schema, after schema_prefix. Bundle-created so it is
     # deploy-owned, in both kinds of deploy: a bundle resource cannot depend on the audience, and a sandbox leaves it
     # empty (DEPLOY-SANDBOX). Its tables are created as the deployer by scripts/deploy/provision-run-log.py in a shared
-    # deploy, never by the App. Its grants are the schema's whole grant list: the UI App inserts the Visualizer's run log,
+    # deploy, never by the App. Its grants are the schema's whole grant list: the UI App inserts the Specification Explorer's run log,
     # and the readers read every table in the schema.
-    # The key stays as it is: renaming a schema's key makes the bundle drop and recreate the schema, and with it the
-    # run log.
-    cql_databricks_visualizer_shared:
-      catalog_name: ${var.visualizer_catalog}
-      name: ${var.schema_prefix}visualizer
-      comment: "CQL on Databricks Visualizer shared schema (APP-RUN-LOG): the run log, runs and run_steps."
+    # Renaming its key or name makes the bundle drop and recreate the schema, and with it the run log.
+    cql_databricks_explorer_shared:
+      catalog_name: ${var.explorer_catalog}
+      name: ${var.schema_prefix}explorer
+      comment: "CQL on Databricks Specification Explorer shared schema (APP-RUN-LOG): the run log, runs and run_steps."
       grants:
         - principal: ${resources.apps.cql_databricks_ui.service_principal_client_id}
           privileges: [USE_SCHEMA, MODIFY]
@@ -556,7 +555,7 @@ resources:
     # (DEPLOY-DEFAULT-ENVIRONMENT). The schedule deploys PAUSED: unpause it once one run has been checked on the
     # workspace, because MANAGE exposing every user's tables to the principal is not yet verified.
     cql_databricks_maintenance:
-      name: cql-databricks-visualizer-maintenance
+      name: cql-databricks-explorer-maintenance
       description: "Deployment maintenance: expire completed draft results (RUN-CLIENT-MAINTENANCE)."
       run_as: ${var.maintenance_run_as}
       max_concurrent_runs: 1

@@ -114,14 +114,14 @@ also has `__ordinal`. Count the patients in each population table to report the 
 - The plan is fixed to the library version, the parameter values and the compiler that compiled it. When any of
   them changes, compile again and rewrite the files. A table name includes a hash of the parameters, so a new
   period writes new tables.
-- These tables are the Job's own. The client does not know them, so the Visualizer and the agent don't reuse them.
+- These tables are the Job's own. The client does not know them, so the Specification Explorer and the agent don't reuse them.
 
 ## 7. Other paths
 
 Say which path fits when the user's goal differs:
 
 - **The client's `materialize()`**, in one notebook or Job task. It keeps each define's result where the
-  Visualizer and the agent reuse it, and skips defines whose result is already kept. It shows no per-define DAG.
+  Specification Explorer and the agent reuse it, and skips defines whose result is already kept. It shows no per-define DAG.
   The client README explains it under durable calculations.
 - **A Spark Declarative Pipeline.** Write one SQL file per library, with one
   `CREATE OR REFRESH MATERIALIZED VIEW <name> AS <query>` per recipe, and put every file in one pipeline: names

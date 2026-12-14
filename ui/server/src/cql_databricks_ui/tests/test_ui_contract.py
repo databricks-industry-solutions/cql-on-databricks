@@ -25,12 +25,12 @@ def _ui(id_: str, *paths: str, scopes=frozenset()) -> UI:
     return UI(id=id_, scopes=frozenset(scopes), mount=mount)
 
 
-def test_the_shipped_list_names_the_visualizer_and_the_welcome_tour():
+def test_the_shipped_list_names_the_explorer_and_the_welcome_tour():
     listing = registry.read()
-    assert [u.id for u in listing.uis] == ["welcome", "visualizer"]
-    assert listing.home == "visualizer" and listing.intro == "welcome"
-    # A web-only UI has no server, and the Visualizer's server is the module that exposes its `UI`.
-    assert [u.id for u in registry.servers(listing)] == ["visualizer"]
+    assert [u.id for u in listing.uis] == ["welcome", "explorer"]
+    assert listing.home == "explorer" and listing.intro == "welcome"
+    # A web-only UI has no server, and the Specification Explorer's server is the module that exposes its `UI`.
+    assert [u.id for u in registry.servers(listing)] == ["explorer"]
 
 
 def test_a_ui_route_outside_its_prefix_is_refused():
@@ -62,9 +62,9 @@ def test_a_bad_list_fails_before_anything_is_served(tmp_path, listing, error):
 
 
 def test_a_server_module_must_expose_a_ui_with_its_listed_id(tmp_path):
-    listing = registry.Listing(uis=(registry.Entry("other", "Other", "x", "cql_databricks_visualizer.ui"),),
+    listing = registry.Listing(uis=(registry.Entry("other", "Other", "x", "cql_databricks_explorer.ui"),),
                                home="other", intro=None)
-    with pytest.raises(ValueError, match="declares id 'visualizer'"):
+    with pytest.raises(ValueError, match="declares id 'explorer'"):
         registry.servers(listing)
 
 

@@ -38,7 +38,7 @@ Problems with this:
 
 | Compute | Who | Why |
 |---|---|---|
-| SQL warehouse | The Visualizer, the agent and Genie's MCP tools, as the user | An App's forwarded user token gets only `sql` among compute scopes: no Databricks Connect, serverless, cluster or Jobs scope, and "Databricks blocks access to any functionality outside the approved scopes" |
+| SQL warehouse | The Specification Explorer, the agent and Genie's MCP tools, as the user | An App's forwarded user token gets only `sql` among compute scopes: no Databricks Connect, serverless, cluster or Jobs scope, and "Databricks blocks access to any functionality outside the approved scopes" |
 | Spark session | Notebooks, Jobs, SDP pipelines | Customer code runs there |
 
 Both run the same compiled SQL. The warehouse is the fast path (see Measurements), so published data must be
@@ -51,7 +51,7 @@ readable by SQL alone.
 | Data already in FHIR shape | A Delta table or UC view | Catalyst pushes predicates and projections into the scans | Warehouse and Spark |
 | A mapping that SQL can express | A UC view | Through the view, into the source scans | Warehouse and Spark |
 | A different source per retrieve (a value set and date range served by a historical view, say) | A provider whose `retrieve` picks the relation from the request, in the client | Into whichever relation it picks | Warehouse and Spark; custom code runs only in notebooks and Jobs |
-| The same, usable from the Visualizer and Genie | A UC SQL function that branches on its arguments; the arguments are literals, so Catalyst drops the branches not taken | The arguments, and Catalyst through the inlined body | Warehouse and Spark |
+| The same, usable from the Specification Explorer and Genie | A UC SQL function that branches on its arguments; the arguments are literals, so Catalyst drops the branches not taken | The arguments, and Catalyst through the inlined body | Warehouse and Spark |
 | Mapping that needs PySpark (an OMOP-to-FHIR job, say) | A pipeline or Job that materializes FHIR to Delta; the table is then the source | Scans of the materialized table prune by file skipping; nothing reaches the source tables | Warehouse and Spark |
 | Iterating on a PySpark mapping (dev) | A DataFrame returned by the provider | Catalyst through the DataFrame's plan, except through Python UDFs | Spark only |
 
@@ -147,7 +147,7 @@ fields are dropped. So a model change is absorbed once.
 | `cql_databricks_terminology = <name>` | A Delta terminology provider over its `valueset` table |
 | `cql_databricks_knowledge = <name>` | A Delta knowledge store over its `library` and `measure` tables |
 
-The Visualizer, the agent and Genie's MCP tools use it to list sources and pick one by name. Terminology for a run
+The Specification Explorer, the agent and Genie's MCP tools use it to list sources and pick one by name. Terminology for a run
 is every tagged terminology schema in the caller's scopes, read at each compile; this replaces
 `runtime.valuesets`. Tags stay on schemas: Unity Catalog can tag functions, but `information_schema` has no view
 for function tags, and a kept result's address is a `catalog.schema`.
@@ -183,7 +183,7 @@ provider whose `reusable` is false is never reused and never kept.
 | "Only one tagged source in scope" | `TaggedResolver` naming the source; see `DEC-NOTEBOOK-DEFAULT-RESOLVER` |
 | `connect(valueset_table=)` | A terminology provider |
 | `runtime.measures`, `runtime.libraries`, `runtime.valuesets`, `bind_knowledge_views` | Providers from `TaggedResolver` |
-| `POST /api/knowledge-sources/reload` in the Visualizer | Nothing: no caller |
+| `POST /api/knowledge-sources/reload` in the Specification Explorer | Nothing: no caller |
 | `_ids` parsing in `BatchInputs.scala` | Nothing |
 | The seven positional retrieve parameters | `BIND-RETRIEVE-REQUEST` |
 

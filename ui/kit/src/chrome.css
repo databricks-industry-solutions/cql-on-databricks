@@ -1,4 +1,4 @@
-/* APP-UI-CONTRACT, VISUALIZER-TOP-BAR — what every UI's screen shares: the `.mw` token set with its light and dark
+/* APP-UI-CONTRACT, EXPLORER-TOP-BAR — what every UI's screen shares: the `.mw` token set with its light and dark
    registers, the resets inside `.mw`, and the one bar (`TopBar.tsx`). A UI's screen is a `.mw` root; its own styles
    live in its own package. The OS preference is the default, and the shell's theme toggle stamps data-mw-theme to
    override. The values come from theme.css. */
@@ -49,7 +49,7 @@
     --fun-1: var(--navy-600); --fun-2: var(--navy-500); --fun-3: var(--navy-400); --fun-4: var(--navy-300);
     /* The canonical `:root` semantic tokens, remapped to the workspace-dark values so that anything
        still styled against them (theme.css's own `.eyebrow` / `.muted` globals) themes with the
-       workspace rather than staying light (APP-STYLE-GUIDE). The classic-shell components have no call here (VISUALIZER-TOP-BAR), so the remap serves the globals alone. Base tokens like `--paper` are deliberately NOT remapped. */
+       workspace rather than staying light (APP-STYLE-GUIDE). The classic-shell components have no call here (EXPLORER-TOP-BAR), so the remap serves the globals alone. Base tokens like `--paper` are deliberately NOT remapped. */
     --surface: var(--panel); --surface-2: var(--panel-2); --surface-3: var(--panel-2);
     --ink: var(--tink); --ink-2: var(--tink-2); --faint: var(--tfaint); --line: var(--tline); --line-2: var(--tline-2);
     --warn: var(--twarn); --warn-soft: var(--twarn-w); --good: var(--tgood); --good-soft: var(--tgood-w);
@@ -69,7 +69,7 @@
   --fun-1: var(--navy-600); --fun-2: var(--navy-500); --fun-3: var(--navy-400); --fun-4: var(--navy-300);
   /* The canonical `:root` semantic tokens, remapped to the workspace-dark values so that anything
      still styled against them (theme.css's own `.eyebrow` / `.muted` globals) themes with the
-     workspace rather than staying light (APP-STYLE-GUIDE). The classic-shell components have no call here (VISUALIZER-TOP-BAR), so the remap serves the globals alone. Base tokens like `--paper` are deliberately NOT remapped. */
+     workspace rather than staying light (APP-STYLE-GUIDE). The classic-shell components have no call here (EXPLORER-TOP-BAR), so the remap serves the globals alone. Base tokens like `--paper` are deliberately NOT remapped. */
   --surface: var(--panel); --surface-2: var(--panel-2); --surface-3: var(--panel-2);
   --ink: var(--tink); --ink-2: var(--tink-2); --faint: var(--tfaint); --line: var(--tline); --line-2: var(--tline-2);
   --warn: var(--twarn); --warn-soft: var(--twarn-w); --good: var(--tgood); --good-soft: var(--tgood-w);
@@ -89,7 +89,7 @@
 .mw .tnum { font-variant-numeric: tabular-nums; }
 .mw :focus-visible { outline: 2px solid var(--tacc); outline-offset: 2px; border-radius: 4px; }
 
-/* VISUALIZER-TOP-BAR — the app is ONE bar over the work, not two.
+/* EXPLORER-TOP-BAR — the app is ONE bar over the work, not two.
    A flex column, not a fixed-row grid: the rows above the body are chrome that is either there or not
    (the bar, a run-error banner), and a `grid-template-rows` list has to guess how many. It guessed
    wrong — with an error banner present the `1fr` track landed on the BANNER and the body sized to its
@@ -102,7 +102,7 @@
    own toggles. Execution is in the CENTRE, not the right zone: it is the reader's second subject after the measure itself (APP-ONE-SURFACE), and on the right it shared an edge with the controls touched once a session.
    52px, the toolbar's height, with no strip above it.
 
-   VISUALIZER-TOP-BAR — THE ZONES NEVER OVERLAP, AT ANY WIDTH. The side zones split the space left by the centre
+   EXPLORER-TOP-BAR — THE ZONES NEVER OVERLAP, AT ANY WIDTH. The side zones split the space left by the centre
    equally (`flex: 1 1 0`), which keeps the centre centred ON THE BAR while both sides fit, so a long title does not
    slide the compute pill. Neither side shrinks below its own content: when one side needs more than its half, the
    centre moves over instead of drawn over. A `1fr auto 1fr` grid did not hold that: at half a laptop screen each
@@ -116,7 +116,7 @@
 .mw-bz-center { flex: none; display: flex; align-items: center; gap: 12px; }
 .mw-bz-right { flex: 1 1 0; display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
 
-/* The bar's icon button (VISUALIZER-TOP-BAR). 30px tall and `radius:9px` like the selector pills beside it.
+/* The bar's icon button (EXPLORER-TOP-BAR). 30px tall and `radius:9px` like the selector pills beside it.
 
    THE BAR'S CONTROL MATERIAL, GLYPH-ONLY (see the family note above `.mw-param-dd`): OUTLINE AT REST (no
    fill, `--tline` hairline, radius 9px), `--tline-2` on hover, and A FILL PLUS THE LAVA GLYPH when on.
@@ -148,7 +148,7 @@
 /* A disabled icon button keeps its outline and size, so it holds its place (APP-STABLE-LAYOUT): only the glyph fades
    and the pointer stops answering. A pressed one that is disabled drops the accent, since it can't be pressed. */
 .mw .mw-icon-btn:disabled { color: var(--tfaint); background: none; cursor: default; }
-/* VISUALIZER-TOP-BAR — the bar's right terminus: tour · appearance, toggles of the APP's own state. Still one cluster, still tighter
+/* EXPLORER-TOP-BAR — the bar's right terminus: tour · appearance, toggles of the APP's own state. Still one cluster, still tighter
    than the zone's own 10px — but 6px, not 2px: each button carries a hairline, and three of them at 2px read as one SEGMENTED CONTROL — near-touching outlines
    are exactly how a segment is drawn — which would say the three are mutually exclusive. They are
    independent switches. 6px separates them as buttons while staying visibly tighter than the gap to the

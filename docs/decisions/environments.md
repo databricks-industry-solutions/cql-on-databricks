@@ -8,7 +8,7 @@ in their registries.
 ## Problem
 
 A run needs data, terminology, knowledge and somewhere to keep results. A workspace with several data sources makes
-every notebook and tool name one, and business users in Genie and the Visualizer are asked to choose among sources
+every notebook and tool name one, and business users in Genie and the Specification Explorer are asked to choose among sources
 they should never see. A user's results need a place of their own, and official results must be trusted by
 everyone who reuses them.
 
@@ -30,7 +30,7 @@ nothing named runs in the default environment, so no business user is ever asked
 | Member | An object in an environment that has a role |
 | Resolver | Anything that answers a role or picks an environment. The role interfaces are `DataResolver`, `TerminologyResolver`, `KnowledgeResolver` and `ResultResolver`, and every implementation also ends in `Resolver`. `EnvironmentResolver` finds an environment and returns its four role resolvers. "Provider" is retired as a term |
 | Published | What runs bind to by name: the data and knowledge tables and views. Business users and Genie read these |
-| Draft | A library in a workspace folder of the user's own, which the Visualizer opens and runs (`APP-WORKSPACE-FOLDER`). Its results go to the draft schema |
+| Draft | A library in a workspace folder of the user's own, which the Specification Explorer opens and runs (`APP-WORKSPACE-FOLDER`). Its results go to the draft schema |
 | Sandbox | A deploy for the deployer alone, to try the product (`DEPLOY-SANDBOX`) |
 
 ### The tags
@@ -54,7 +54,7 @@ The rules:
 An environment fails loud when a run resolves it, naming every rule it breaks: a missing role, more than one draft or
 official schema, one FHIR type or knowledge table found twice, `draft` or `official` on a table, a name or default
 tag on a table, or a role that is not one of the four. Two defaults fail, naming both. No default fails, naming the
-tag, when a default is needed. An environment that breaks a rule does not hide the others. The Visualizer's picker
+tag, when a default is needed. An environment that breaks a rule does not hide the others. The Specification Explorer's picker
 lists it with its problems.
 
 The role tag is what makes this safe. In a shared deploy the role and default keys are governed tags, which only the
@@ -81,7 +81,7 @@ every lookup while one of them is known not to be governed. A sandbox's Apps, no
 | `data` | One table or view per FHIR type, named for the type in lower case, returning the resource as a `resource` struct and optionally `patient_id`, `min_date` and `max_date` (`BIND-CONTRACT`, `DATA-SUBJECT-KEY`, `BIND-PREFILTER`), and `change_log` | The customer. The deploy and the shipped sources' population lander, as tables, for the environments this repository ships |
 | `knowledge` | `library`, `measure` and `valueset(valueset_id, system, code, version)` | The deploy, as tables, for the environments this repository ships. Otherwise whoever the implementer grants. Nothing a user runs in the product writes it (`DEC-NO-CONTENT-PUBLISHING`) |
 | `official` | Official results, reused by every identity: runs that bind only the environment's own resolvers | Whoever the implementer grants: publishing Jobs |
-| `draft` | Each user's own results, in one shared schema | The Visualizer, as the user. The agent's tools read it |
+| `draft` | Each user's own results, in one shared schema | The Specification Explorer, as the user. The agent's tools read it |
 
 Terminology is knowledge. A schema is the grant boundary, and value sets have the same readers and writers as
 libraries and measures, and no patient data. Patient data and results, which derive from it and are written per user,
@@ -111,7 +111,7 @@ resolver, in two layers, in order (`RUN-CLIENT-RESULT-OWNERSHIP`, `CLIENT-RESULT
 
 The resolver owns the chain. A run never composes layers. `EnvironmentResolver` builds them: `results(env)` reads
 both layers and writes nothing, for the agent's tools and inline runs. `draft_store(env)` also writes the caller's
-own into the draft schema, for the Visualizer. `official_store(env)` writes the official schema, for publishers. A
+own into the draft schema, for the Specification Explorer. `official_store(env)` writes the official schema, for publishers. A
 notebook may pass a store over a schema of its own. The client manages no other sandbox.
 
 - Users get `USE SCHEMA` and `CREATE TABLE` on the draft schema, and no `SELECT` or `MODIFY` on it. The maintenance
@@ -161,11 +161,11 @@ The fingerprint covers the relation each site was bound to, whether it came from
 - An earlier layout tagged `uc_catalog` itself. The deploy tags the schemas first, then removes those catalog tags.
 - A sandbox names itself (`sandbox_name`). Every schema it makes, and its environment's name, carry that name as a
   prefix, so sandboxes from different workspaces may share one catalog. It makes no tag policy, so its keys are
-  plain tags, and its Apps only warn about them. It keeps no Visualizer run log, and its `visualizer` schema stays
+  plain tags, and its Apps only warn about them. It keeps no Specification Explorer run log, and its `explorer` schema stays
   empty.
 - The large synthetic population is a second environment, as schemas of its own prefixed `large_` in a catalog its
   caller names (`DATA-SYNTH-LARGE`).
-- No App's service principal reads an environment. The Visualizer and the agent read knowledge, data and results as
+- No App's service principal reads an environment. The Specification Explorer and the agent read knowledge, data and results as
   the signed-in user (`DEPLOY-APP-GRANTS`, `KNOWLEDGE-LAKE-DIRECT`). Their principals hold only `USE CATALOG`, which
   the Apps platform needs to install the client wheel from the runtime volume.
 
@@ -173,8 +173,8 @@ The fingerprint covers the relation each site was bound to, whether it came from
 
 | Caller | Environment |
 |---|---|
-| Visualizer | The one the user picks. There is no data-source picker |
-| Genie One in the Visualizer's Genie panel | The one picked in the Visualizer, told to Genie One as context. Never asked |
+| Specification Explorer | The one the user picks. There is no data-source picker |
+| Genie One in the Specification Explorer's Genie panel | The one picked in the Specification Explorer, told to Genie One as context. Never asked |
 | Agent tools from Genie or MCP | The default, always. No tool takes an environment argument |
 | Notebooks and Jobs | The default, or one named in `connect()`, or resolvers passed in |
 
@@ -186,7 +186,7 @@ The fingerprint covers the relation each site was bound to, whether it came from
 | One catalog per environment, tagged with the name, a layout version and the default | The name on a catalog or a schema, inherited, and a role on each member |
 | `cql_databricks_environment_version` and the client's supported layouts | Shape checks at binding (`DATA-MODEL-SUBSET`) |
 | The catalog comment as the environment's description | Nothing. The picker shows the name and any problems |
-| The Visualizer's principal reading knowledge as itself | Knowledge read as each user, held per user |
+| The Specification Explorer's principal reading knowledge as itself | Knowledge read as each user, held per user |
 | `catalog_scopes`, and the scope as result trust boundary (`DEC-RESULT-SCOPE`) | The environment. Results are read from its official schema or the caller's own tables in its draft schema |
 | `retrieve_<Type>` functions, `FunctionRelation`, named arguments, the layout and parameter queries | Published tables and views bound by name |
 | `publish_data_source` writing functions (`BIND-PUBLISH`) | It writes the mapping as views in a data schema |
@@ -219,5 +219,5 @@ With the renamed role IDs `CLIENT-DATA-RESOLVER`, `CLIENT-TERMINOLOGY-RESOLVER`,
 | `DEPLOY-DEFAULT-ENVIRONMENT` | The deploy builds, loads and tags the default environment's schemas, and tags it default only if none is |
 | `DEPLOY-ENVIRONMENT-TAG-POLICIES` | A shared deploy governs the three keys |
 | `DEPLOY-SANDBOX` | A sandbox's prefix, plain tags, and no run log |
-| `DOC-ENVIRONMENT-PICKER` | The Visualizer picks an environment, not a data source |
+| `DOC-ENVIRONMENT-PICKER` | The Specification Explorer picks an environment, not a data source |
 | `AGENT-DEFAULT-ENVIRONMENT` | The agent's tools run in the default environment and never ask for one |

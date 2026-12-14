@@ -1,6 +1,6 @@
 """SEC-OBO, APP-PER-FEATURE — what each App may do as the reader, and how the deploy hands it its settings.
 
-The Visualizer reaches Genie One as the signed-in user (`APP-GENIE-PANEL`), so it declares the `ai-gateway`
+The Specification Explorer reaches Genie One as the signed-in user (`APP-GENIE-PANEL`), so it declares the `ai-gateway`
 scope and holds no grant of its own. Whether the panel is set up is a stage-time placeholder like every other env
 var the deploy bakes in, and it is off unless the implementer turns it on (`DEPLOY-WITHOUT-ADMIN`).
 """
@@ -42,12 +42,12 @@ def _env(name: str) -> dict | None:
 
 def test_genie_one_is_reached_as_the_reader():
     """APP-GENIE-PANEL, SEC-OBO — the panel's calls carry the reader's token, so the scope is the UI App's, which
-    hosts the Visualizer (`APP-UI-SCOPES`)."""
+    hosts the Specification Explorer (`APP-UI-SCOPES`)."""
     scopes = _BUNDLE["resources"]["apps"]["cql_databricks_ui"]["user_api_scopes"]
     assert _GENIE_SCOPE in scopes, (
         "the UI App must declare `ai-gateway`: the Genie One MCP server takes the forwarded user token "
         "only with it, and every question 403s in the deployed App while local dev keeps working")
-    assert "serving.serving-endpoints" not in scopes, "no Model Serving call runs in the Visualizer"
+    assert "serving.serving-endpoints" not in scopes, "no Model Serving call runs in the Specification Explorer"
 
 
 def test_the_panel_switch_is_baked_in_at_stage_time():
@@ -100,8 +100,8 @@ def test_the_mcp_app_reads_with_sql_and_writes_only_workspace_files():
     assert _BUNDLE["resources"]["apps"]["cql_databricks_agent"]["user_api_scopes"] == ["sql", "workspace.workspace"]
 
 
-def test_the_agent_finds_the_visualizer_by_the_ui_apps_name():
-    """AGENT-VISUALIZER-LINK, DEPLOY-APP-GRANTS — the agent declares the UI App as a resource and reads its URL by
+def test_the_agent_finds_the_explorer_by_the_ui_apps_name():
+    """AGENT-EXPLORER-LINK, DEPLOY-APP-GRANTS — the agent declares the UI App as a resource and reads its URL by
     name, and that reference is the one ordering edge between the two Apps: the UI App names no other App."""
     agent_yaml = yaml.safe_load((_REPO_ROOT / "agent" / "server" / "deploy" / "app.yaml").read_text())
     entry = next(e for e in agent_yaml["env"] if e["name"] == "CQL_UI_APP")
@@ -113,7 +113,7 @@ def test_the_agent_finds_the_visualizer_by_the_ui_apps_name():
 
 
 def test_the_ui_url_is_the_apps_or_the_local_one(monkeypatch):
-    """AGENT-VISUALIZER-LINK — deployed, the UI App's URL from its name; locally, the UI App on :3000."""
+    """AGENT-EXPLORER-LINK — deployed, the UI App's URL from its name; locally, the UI App on :3000."""
     monkeypatch.delenv("CQL_UI_APP", raising=False)
     monkeypatch.delenv("CQL_UI_ENDPOINT", raising=False)
     assert config.ui_endpoint() == "http://localhost:3000"
@@ -140,7 +140,7 @@ def test_each_feature_app_grants_its_users_can_use():
 def test_feature_apps_find_each_other_by_name():
     """APP-PER-FEATURE — `valueFrom` an `app` resource is that App's NAME; config.py reads its URL."""
     ui = {e["name"]: e for e in _APP_YAML["env"]}
-    # EVALUATOR-REMOVE — no evaluator App to find: the Visualizer serves its routes itself, in the UI App.
+    # EVALUATOR-REMOVE — no evaluator App to find: the Specification Explorer serves its routes itself, in the UI App.
     assert "CQL_EVALUATOR_APP" not in ui
     assert "evaluator" not in _app_resources("cql_databricks_ui")
     for key, path in (("cql_databricks_ui", "ui/server/deploy/app.yaml"),

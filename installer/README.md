@@ -15,7 +15,7 @@ install()   # each missing answer, with its choices; changes nothing
 install(catalog="main", sandbox_name="pat_lee", warehouse="0123456789abcdef")
 ```
 
-It ends on the example measure's counts and the Visualizer's welcome link. `uninstall(sandbox_name=..., catalog=...,
+It ends on the example measure's counts and the Specification Explorer's welcome link. `uninstall(sandbox_name=..., catalog=...,
 yes=True)` removes what it made (`DEPLOY-UNINSTALL`).
 
 ## What it does

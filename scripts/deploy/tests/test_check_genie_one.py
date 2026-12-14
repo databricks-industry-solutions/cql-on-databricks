@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from cql_databricks_visualizer.genie_one import GenieOneError
+from cql_databricks_explorer.genie_one import GenieOneError
 
 _ROOT = Path(__file__).resolve().parents[3]
 _spec = importlib.util.spec_from_file_location("check_genie_one", _ROOT / "scripts/deploy/check_genie_one.py")

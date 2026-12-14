@@ -4,7 +4,7 @@ serves requests.
 The defect these guard against was not a wrong log LINE, it was a wrong PROCESS. `uvicorn --reload`
 serves requests from a worker subprocess that imports `create_app` through the import string and
 never calls `main()`, so the `basicConfig` in `main` configured only the reloader parent. Every
-`cql_databricks_visualizer.*` INFO record in local dev was dropped, and the absence was indistinguishable from
+`cql_databricks_explorer.*` INFO record in local dev was dropped, and the absence was indistinguishable from
 the code never running — which is exactly how it was found (a schema step that appeared never to
 run and was simply never heard).
 """
@@ -16,15 +16,15 @@ from cql_databricks_ui.serve import log_config
 
 
 def test_app_logger_is_declared_at_info() -> None:
-    """`cql_databricks_visualizer` logs at INFO — the level ensure_results_schema and the orchestrator use."""
+    """`cql_databricks_explorer` logs at INFO — the level ensure_results_schema and the orchestrator use."""
     loggers = log_config()["loggers"]
-    assert loggers["cql_databricks_visualizer"]["level"] == "INFO"
-    assert loggers["cql_databricks_visualizer"]["handlers"], "declared with no handler — records go nowhere"
+    assert loggers["cql_databricks_explorer"]["level"] == "INFO"
+    assert loggers["cql_databricks_explorer"]["handlers"], "declared with no handler — records go nowhere"
 
 
 def test_app_logger_does_not_propagate() -> None:
     """No double printing in the non-reload case, where basicConfig also installs a root handler."""
-    assert log_config()["loggers"]["cql_databricks_visualizer"]["propagate"] is False
+    assert log_config()["loggers"]["cql_databricks_explorer"]["propagate"] is False
 
 
 def test_noisy_libraries_stay_at_warning() -> None:
@@ -49,7 +49,7 @@ def test_config_applies_cleanly_and_yields_an_enabled_info_logger() -> None:
     # Module loggers are named from `__name__`, so the code has five logging roots. A config naming only one
     # root leaves the others at the default WARNING: every INFO record goes nowhere and nothing reports that it did. This catches a logger left out of the list,
     # including one for a module that moves to another package.
-    for package in ("cql_databricks_ui", "cql_databricks_visualizer", "cql_databricks.result",
+    for package in ("cql_databricks_ui", "cql_databricks_explorer", "cql_databricks.result",
                     "cql_databricks.data_bindings", "cql_databricks_common"):
         assert logging.getLogger(f"{package}.some.module").isEnabledFor(logging.INFO), \
             f"{package} records below WARNING would go nowhere"

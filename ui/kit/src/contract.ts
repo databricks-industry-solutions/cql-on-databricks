@@ -16,7 +16,7 @@ export interface IntroToggle {
   onToggle: () => void;
 }
 
-/** What the shell hands every UI's screen: the parts of the bar every UI shares (`VISUALIZER-TOP-BAR`). */
+/** What the shell hands every UI's screen: the parts of the bar every UI shares (`EXPLORER-TOP-BAR`). */
 export interface Chrome {
   theme: ThemeChoice;
   onThemeChange: (t: ThemeChoice) => void;
@@ -32,7 +32,7 @@ export interface UiModule {
   Screen: ComponentType<UiScreenProps>;
 }
 
-/** APP-UI-URLS — the path of UI `id`, with an optional rest (`/visualizer`, `/visualizer/define`). */
+/** APP-UI-URLS — the path of UI `id`, with an optional rest (`/explorer`, `/explorer/define`). */
 export function uiPath(id: string, rest = ""): string {
   return `/${id}${rest ? (rest.startsWith("/") ? rest : `/${rest}`) : ""}`;
 }

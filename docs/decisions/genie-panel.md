@@ -1,6 +1,6 @@
 # The Genie panel
 
-The Visualizer hosts Genie One's own view in a panel at the right edge of the workspace (`APP-GENIE-PANEL`). This record
+The Specification Explorer hosts Genie One's own view in a panel at the right edge of the workspace (`APP-GENIE-PANEL`). This record
 says why it is built the way it is.
 
 ## Genie One's view, not a chat of our own
@@ -13,7 +13,7 @@ chat UI of its own: Genie One does all three, as the user.
 
 ## The view runs on the UI App's own origin
 
-**Decision (`DEC-GENIE-VIEW-ORIGIN`):** the view runs in a sandboxed frame of the Visualizer's own page, on the
+**Decision (`DEC-GENIE-VIEW-ORIGIN`):** the view runs in a sandboxed frame of the Specification Explorer's own page, on the
 UI App's origin, not on a second origin.
 
 The MCP Apps spec asks web hosts to load a view through a sandbox proxy on a different origin. The rule comes from
@@ -22,14 +22,14 @@ The browser doesn't require it. A frame with `allow-scripts` and `allow-same-ori
 allowed; it just isn't isolated from the host.
 
 Genie One's view is Databricks' own code, loaded from Databricks' asset domain. A second origin would mean another
-Databricks App to deploy, grant and keep running, and a user signed in to it inside a frame of the Visualizer.
+Databricks App to deploy, grant and keep running, and a user signed in to it inside a frame of the Specification Explorer.
 Neither is worth it for first-party code. What the view can do on our origin, it could do anyway through the
 user's own Genie One session.
 
 What keeps it in bounds:
 
 - The frame's policy is what the view's resource declares (`_meta.ui.csp`), plus `'unsafe-eval'`.
-- The Visualizer's backend forwards only the view's own tools (`view_poll_response`, `view_fetch_query_results`,
+- The Specification Explorer's backend forwards only the view's own tools (`view_poll_response`, `view_fetch_query_results`,
   `view_respond_approval`) and its own resource. It refuses `view_ask`, `genie_ask` and anything else the view
   might ask for.
 
@@ -42,7 +42,7 @@ Tested on the workspace with a local host:
 - The full `view_ask` tool in the host context (`toolInfo.tool`), input schema included. Without it, the view
   rejects `ui/initialize` and never starts.
 - One MCP session per user that declared MCP Apps support. Outside such a session, the view's tools are
-  `Unknown tool`. The Visualizer's backend holds that session, so the browser never holds a token.
+  `Unknown tool`. The Specification Explorer's backend holds that session, so the browser never holds a token.
 
 ## Context travels as text
 

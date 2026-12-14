@@ -59,13 +59,13 @@ def test_a_sandboxs_variables_are_the_ones_its_databricks_local_yml_holds():
     variables = _variables()
     for name, value in written["targets"]["default"]["variables"].items():
         assert variables[name] == value, name
-    assert variables["uc_schema"] == "pat_lee_runtime" and variables["visualizer_catalog"] == "synthetic_catalog"
+    assert variables["uc_schema"] == "pat_lee_runtime" and variables["explorer_catalog"] == "synthetic_catalog"
     assert "${" not in json.dumps(variables)
 
 
 def test_every_reference_is_filled_once_the_apps_are_made():
     plan = bundle.plan(bundle.load(ROOT), _variables())
-    pending = json.dumps(plan.resolved("schemas", "cql_databricks_visualizer_shared"))
+    pending = json.dumps(plan.resolved("schemas", "cql_databricks_explorer_shared"))
     assert "${resources.apps.cql_databricks_ui.service_principal_client_id}" in pending
     plan.principals.update({k: f"sp-{k}" for k in plan.resources["apps"]})
     for kind, items in plan.resources.items():

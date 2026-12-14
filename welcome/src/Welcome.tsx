@@ -20,7 +20,7 @@ export function figureUrl(file: string): string {
 
 export function Welcome({ onClose, theme }: {
   onClose: () => void;
-  /** VISUALIZER-TOP-BAR — the reader's appearance, stamped on the `.mw` root as every UI's screen does. */
+  /** EXPLORER-TOP-BAR — the reader's appearance, stamped on the `.mw` root as every UI's screen does. */
   theme?: "light" | "dark";
 }) {
   const [index, setIndex] = useState(0);
@@ -51,7 +51,7 @@ export function Welcome({ onClose, theme }: {
 
   const explore = useCallback((x: WelcomeExplore, primary: boolean) => {
     const cls = primary ? "mw-welcome-primary" : "mw-welcome-ghost";
-    // APP-UI-LINKS — into the Visualizer by its URL, as any link would.
+    // APP-UI-LINKS — into the Specification Explorer by its URL, as any link would.
     if ("example" in x) {
       return <Link key={x.label} className={cls} to={exampleUrl(x.example)}>{x.label} →</Link>;
     }

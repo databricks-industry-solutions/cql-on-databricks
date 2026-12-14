@@ -4,7 +4,7 @@
 // `/` opens the intro the first time, and the home UI after that. A path whose first segment names no UI says so and
 // lists the UIs; nothing else opens in its place. A UI reaches another only by a URL (`APP-UI-LINKS`).
 //
-// VISUALIZER-TOP-BAR — appearance has ONE owner and one store, and survives a switch between UIs and a reload.
+// EXPLORER-TOP-BAR — appearance has ONE owner and one store, and survives a switch between UIs and a reload.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";

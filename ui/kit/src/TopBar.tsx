@@ -1,4 +1,4 @@
-// VISUALIZER-TOP-BAR — ONE bar.
+// EXPLORER-TOP-BAR — ONE bar.
 //
 // THREE ZONES, one question each: the Open button and breadcrumb on the left say *what you are reading*,
 // the centre says *how it is computed* (Data Source · the compute pill), and the right

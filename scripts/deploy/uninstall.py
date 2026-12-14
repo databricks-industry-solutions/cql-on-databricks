@@ -10,7 +10,7 @@ Without ``--yes`` it prints the plan and changes nothing. With ``--yes`` it remo
 4. The "CQL on Databricks" base environment. It stops when that is the workspace default for new serverless
    notebooks: an admin changes the default first.
 5. Every bundle resource, with ``databricks bundle destroy``: the three Apps and their service principals, the
-   Job, the Volumes, and the schemas with every table in them and their tags, the run log's ``visualizer`` schema and
+   Job, the Volumes, and the schemas with every table in them and their tags, the run log's ``explorer`` schema and
    results people kept included.
 
 ``uc_catalog`` itself stays: the deploy did not create it. A shared deploy also made objects an uninstall leaves in
@@ -63,7 +63,7 @@ def plan(workspace, *, audience: str, catalog: str, skills_schema: str = "") -> 
         f"the published notebooks and anything else under {PUBLISHED_ROOT}",
         f"the base environment {DISPLAY_NAME} ({BASE_ENVIRONMENT})",
         "every bundle resource: the three Apps and their service principals, the maintenance Job, the Volumes, and "
-        f"the schemas with every table in them and their environment tags, including the run log's visualizer "
+        f"the schemas with every table in them and their environment tags, including the run log's explorer "
         f"schema and results people kept",
     ]
     p.keeps = [f"the catalog {catalog} itself, which the deploy did not create"]

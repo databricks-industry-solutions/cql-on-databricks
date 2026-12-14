@@ -13,7 +13,7 @@
 # asked for the live run. Exits non-zero iff a suite that RAN failed.
 set -o pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
-visualizer="$here/visualizer"
+explorer="$here/explorer"
 ui="$here/ui"
 venv_py="$here/.venv/bin/python"
 
@@ -43,16 +43,16 @@ if [ "$mode" = "unit" ] || [ "$mode" = "all" ]; then
   fi
 
   # ---------------------------------------------------------------------------- 2. servers and libraries (pytest)
-  # The shared server library (COMMON-LIBRARY), the UI App's server, the Visualizer's server and the agent.
+  # The shared server library (COMMON-LIBRARY), the UI App's server, the Specification Explorer's server and the agent.
   if [ -x "$venv_py" ]; then
     run "common pytest" "$here/common" "$venv_py" -m pytest -q
     run "ui server pytest" "$ui/server" "$venv_py" -m pytest -q
-    run "visualizer server pytest" "$visualizer/server" "$venv_py" -m pytest -q
+    run "explorer server pytest" "$explorer/server" "$venv_py" -m pytest -q
     run "agent pytest" "$here/agent" "$venv_py" -m pytest -q
   else
     skip "common pytest" "venv absent — run: scripts/setup.sh"
     skip "ui server pytest" "venv absent — run: scripts/setup.sh"
-    skip "visualizer server pytest" "venv absent — run: scripts/setup.sh"
+    skip "explorer server pytest" "venv absent — run: scripts/setup.sh"
     skip "agent pytest" "venv absent — run: scripts/setup.sh"
   fi
 
@@ -104,7 +104,7 @@ if [ "$mode" = "integration" ] || [ "$mode" = "all" ]; then
     # BIND-PUBLISH: the live publish writes a scratch schema here, and drops it.
     catalog="$(jqpy "print(((d.get('variables') or {}).get('uc_catalog') or {}).get('value') or '')")"
     [ -n "$catalog" ] || { echo "  could not resolve uc_catalog from the bundle"; return 1; }
-    # The provider live tests run the Visualizer's and the agent's paths on this warehouse.
+    # The provider live tests run the Specification Explorer's and the agent's paths on this warehouse.
     warehouse="$(jqpy "print(((d.get('variables') or {}).get('warehouse_id') or {}).get('value') or '')")"
     [ -n "$warehouse" ] || { echo "  could not resolve warehouse_id from the bundle"; return 1; }
     app="$(jqpy "print(d['resources']['apps']['cql_databricks_compiler']['name'])")" || return 1
