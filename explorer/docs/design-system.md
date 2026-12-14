@@ -150,6 +150,17 @@ height. On hover, `--tline-2`. A two-state control that is on uses the `--texpl-
   the options. Today the measurement period is the only one (`APP-EXEC-PARAMS`).
 - The top bar holds the theme, help and tour toggles.
 
+### Waits
+
+A wait with no measured progress shows the breathing arc (`Wait.tsx`): a lava arc on a `--tline` track that grows
+and shrinks as it turns. Loading, opening, compiling and reading all use it (`APP-WAIT-INDICATOR`).
+
+- Page size: 30px, above the words, for a wait that fills a page or pane (`PageWait`).
+- Inline size: 14px, before the words, for a wait in a line of text (`Spinner`).
+- With reduced motion, the arc stops turning and fades slowly.
+
+A run has measured progress, so it shows the hairline bar on the execution control instead (`APP-COMPUTE-ACTIVITY`).
+
 ### Menus and popovers
 
 A titled head (`subtitle`) and rows (optional glyph, name, trailing tag), on the `--panel` surface with

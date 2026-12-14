@@ -17,6 +17,7 @@ import {
   FolderCrumbs, isOpenShortcut, locationLabel, marked, readsLabel, recentShown, recordRecent, sameCopy, shortcutLabel,
   SourceMenu, loadRecent, useLibraryGroups, useLocations, useSourceListing, type Kind, type RecentEntry,
 } from "./openSource.tsx";
+import { Spinner } from "./Wait.tsx";
 
 export { compareVersions, isOpenShortcut, loadRecent, locationLabel, recordRecent } from "./openSource.tsx";
 
@@ -194,7 +195,7 @@ export function OpenPalette({ at, environment, definitions, openId, onOpen, onCl
               ))}
             </div>
           ))}
-          {listing.state === "loading" && <div className="mw-pop-foot"><span className="mw-spin" /> Reading {reads}…</div>}
+          {listing.state === "loading" && <div className="mw-pop-foot"><Spinner /> Reading {reads}…</div>}
           {listing.state === "error" && <div className="mw-pop-foot err" role="alert">{listing.error}</div>}
           {listing.state === "ready" && items.length === 0 && (
             <div className="mw-pop-foot">{needle ? "Nothing matches." : folderPath !== null

@@ -55,6 +55,7 @@ import { buildSpecModel, filterSpecModel, sortSpecModel, type SpecEntry, type Sp
 import { buildSpecDocument, withRootTags, type SpecDocument } from "./specDocument.ts";
 import { buildRetrieves, referencedTerminology, type SpecRetrieve } from "./specRetrieves.ts";
 import { scoringMethodology } from "./specScoring.ts";
+import { PageWait, Spinner } from "./Wait.tsx";
 
 const VALID_VIEWS = new Set<MeasureView>(["define", "cql"]);
 
@@ -985,11 +986,11 @@ export function MeasureWorkspace({ chrome }: {
       <div className="mw-empty" style={{ maxWidth: "52ch" }}>
         <p>We're having trouble connecting. Refreshing your browser, or try again later.</p>
         <p><span className="err">{loadError}</span></p>
-        {!loaded ? <p><span className="mw-spin" /> Retrying…</p> : null}
+        {!loaded ? <p><Spinner /> Retrying…</p> : null}
       </div>
     </div>
   ) : !loaded ? (
-    <div style={{ flex: 1, display: "grid", placeItems: "center" }}><div className="mw-empty">Loading measures…</div></div>
+    <div style={{ flex: 1, display: "grid", placeItems: "center" }}><PageWait>Loading measures…</PageWait></div>
   ) : showOpenPage ? (
     /* APP-HOME — the Open page: where the Open button goes, and the screen of a location that holds no library, so
        that state is not a dead end. It says itself what the location holds. */
@@ -998,7 +999,7 @@ export function MeasureWorkspace({ chrome }: {
       onClose={definition ? () => setView("define") : undefined} />
   ) : unversioned && !definition ? (
     <div style={{ flex: 1, display: "grid", placeItems: "center" }}>
-      <div className="mw-empty"><span className="mw-spin" /> Opening {unversioned}…</div>
+      <PageWait>Opening {unversioned}…</PageWait>
     </div>
   ) : null;
 
@@ -1138,7 +1139,7 @@ export function MeasureWorkspace({ chrome }: {
                 className={"mw-doc-inner" + (view === "define" ? " read" : view === "cql" ? " code" : "")}>
                 {view === "define" ? (
                   sourceLoading ? (
-                    <div className="mw-empty"><span className="mw-spin" /> Loading source…</div>
+                    <PageWait>Loading source…</PageWait>
                   ) : sourceError ? (
                     <div className="mw-empty"><span className="err">{sourceError}</span></div>
                   ) : elmInfo && visibleSpec && specDoc ? (
@@ -1157,10 +1158,11 @@ export function MeasureWorkspace({ chrome }: {
                          a sentence and the same define pinned in the pane profile one evaluation. */
                       profileScope={profileScope} />
                     </CqlFoldContext.Provider>
-                  ) : <div className="mw-empty">{compiling ? <><span className="mw-spin" /> Compiling…</> : broken ? "The CQL does not compile." : "Waiting for source…"}</div>
+                  ) : compiling ? <PageWait>Compiling…</PageWait>
+                  : <div className="mw-empty">{broken ? "The CQL does not compile." : "Waiting for source…"}</div>
                 ) : view === "cql" ? (
                   /* APP-LOGIC-VIEW — the measure and every library it includes, on the Specification's surface. */
-                  sourceLoading ? <div className="mw-empty"><span className="mw-spin" /> Loading source…</div>
+                  sourceLoading ? <PageWait>Loading source…</PageWait>
                   : sourceError ? <div className="mw-empty"><span className="err">{sourceError}</span></div>
                   : <CodeView libraries={codeLibs} selected={selected?.kind === "define" ? selected.name : null} jump={codeJump} />
                 ) : null}

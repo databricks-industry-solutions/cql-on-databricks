@@ -18,6 +18,7 @@ import {
   FolderCrumbs, locationLabel, loadRecent, marked, readsLabel, sameCopy, shortcutLabel, SourceMenu,
   useLibraryGroups, useLocations, useSourceListing, type Kind, type LibraryGroup,
 } from "./openSource.tsx";
+import { Spinner } from "./Wait.tsx";
 
 /** APP-HOME — the passage of `text` around the first match of `needle`, so a hit deep in a description is on the card.
  *  Null when `needle` is not in `text`. */
@@ -190,7 +191,7 @@ export function OpenPage({ at, environment, definitions, openId, onOpen, onClose
           </Section>
         )}
 
-        {listing.state === "loading" && <p className="mw-openpage-note"><span className="mw-spin" /> Reading {readsLabel(source, environment)}…</p>}
+        {listing.state === "loading" && <p className="mw-openpage-note"><Spinner /> Reading {readsLabel(source, environment)}…</p>}
         {listing.state === "error" && <p className="mw-openpage-note err" role="alert">{listing.error}</p>}
         {nothing && (
           <p className="mw-openpage-note">{needle ? "Nothing matches." : folderPath !== null
