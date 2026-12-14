@@ -54,7 +54,10 @@ class TypeEncodingSpec extends AnyFunSuite {
   test("Instance types as its declared System/class type") {
     val q = InstanceExpr("{urn:hl7-org:elm-types:r1}Quantity",
       Seq(TupleElement("value", dec("5")), TupleElement("unit", str("mg"))))
-    assert(typeOf(q) == QuantityType(None))
+    // LANG-QUANTITY: a literal unit is the quantity's unit, as for a quantity literal; a computed one is known per row.
+    assert(typeOf(q) == QuantityType(Some("mg")))
+    assert(typeOf(InstanceExpr("{urn:hl7-org:elm-types:r1}Quantity",
+      Seq(TupleElement("value", dec("5")), TupleElement("unit", AliasRef("U"))))) == QuantityType(None))
     assert(typeOf(InstanceExpr("{urn:hl7-org:elm-types:r1}Ratio", Nil)) == RatioType)
     assert(typeOf(InstanceExpr("{http://hl7.org/fhir}Reference",
       Seq(TupleElement("reference", str("r"))))) == NamedType("Reference"))
@@ -213,6 +216,44 @@ class TypeEncodingSpec extends AnyFunSuite {
       where = None,
       returnExpr = Some(TupleExpr(Seq(TupleElement("X", AliasRef("X")), TupleElement("Y", AliasRef("Y"))))))
     assert(typeOf(q) == ListType(TupleType(Seq("X" -> IntegerType, "Y" -> StringType))))
+  }
+
+  // -- Conditionals: a branch that is only null does not widen the others (LANG-QUANTITY) --
+  test("a null branch of if and case does not widen the type of the others (LANG-QUANTITY)") {
+    val days = InstanceExpr("{urn:hl7-org:elm-types:r1}Quantity",
+      Seq(TupleElement("value", dec("5")), TupleElement("unit", str("day"))))
+    val nullQ = As(NullExpr(), "{urn:hl7-org:elm-types:r1}Quantity", strict = false, Nil)
+    assert(typeOf(If(bool(true), nullQ, days)) == QuantityType(Some("day")))
+    assert(typeOf(Case(None, Seq(CaseItem(bool(true), days)), NullExpr())) == QuantityType(Some("day")))
+    assert(typeOf(If(bool(true), nullQ, NullExpr())) == QuantityType(None))
+  }
+
+  // -- A Typer's rules apply at every node (ARCH-TYPE-ATTR, LANG-QUERY-LET) --
+  test("a Typer rule types a let reference nested inside arithmetic, and an inner binding shadows it (ARCH-TYPE-ATTR)") {
+    val start = QueryLetRef("Start")
+    val plusDay = Add(start, quantity(1, Some("day")))
+    val root = TypeEncoding.typer(ctx)
+    val scoped = TypeEncoding.extendWith(root) { case QueryLetRef("Start") => DateType(Some(DateTimePrecision.Day)) }
+    // Without the rule the let is untyped and `Any + Quantity` is a Quantity.
+    assert(root(plusDay) == QuantityType(Some("day")))
+    assert(scoped(plusDay) == DateType(Some(DateTimePrecision.Day)))
+    // A query inside the typed expression that binds `Start` itself wins over the rule.
+    val inner = Query(Seq(QuerySource("X", ListExpr(Seq(int("1"))))), where = None, returnExpr = Some(start),
+      lets = Seq(LetClause("Start", str("s"))))
+    assert(scoped(inner) == ListType(StringType))
+    // A plain function only takes the rule at the root.
+    val plain: Expr => CqlType = e => TypeEncoding.typeOf(e, ctx)
+    assert(TypeEncoding.extendWith(plain) { case QueryLetRef("Start") => DateType(None) }(plusDay) == QuantityType(Some("day")))
+  }
+
+  test("a Typer navigation rule types an element the model cannot, and only there (ARCH-TYPE-ATTR)") {
+    val t = TypeEncoding.extendNav(TypeEncoding.typer(ctx)) {
+      case (NamedType(n), "onset") if n == "Condition" => Some(ChoiceType(Seq(DateTimeType(), StringType)))
+      case _ => None
+    }
+    val c = Query(Seq(QuerySource("C", Retrieve("Condition", None, None, None, None, None))),
+      where = None, returnExpr = Some(Property(None, Some("C"), "onset")))
+    assert(t(c) == ListType(ChoiceType(Seq(DateTimeType(), StringType))))
   }
 
   // -- Encoding (DATA-LIST-ENCODING: Relation is the default for lists; Array is a contextual

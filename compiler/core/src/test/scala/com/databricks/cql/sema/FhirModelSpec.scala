@@ -19,6 +19,13 @@ class FhirModelSpec extends AnyFunSuite {
       .foreach(p => assert(FhirModel.isChoiceElement(p), s"'$p' should be a choice element"))
   }
 
+  test("a choice element is decided per type: quantity is a choice of ServiceRequest, not of MedicationDispense (LANG-CHOICE-MODEL)") {
+    assert(FhirModel.isChoiceElement("quantity"))
+    assert(FhirModel.isChoiceElementOf("ServiceRequest", "quantity"))
+    assert(!FhirModel.isChoiceElementOf("MedicationDispense", "quantity"))
+    assert(FhirModel.isChoiceElementOf("Claim.Diagnosis", "diagnosis"))
+  }
+
   test("monomorphic FHIR elements are NOT choice elements (the over-fire the gate prevents)") {
     // These element names have no `[x]` form anywhere in FHIR R4. (Some names ARE a choice base in R4 —
     // `subject` via `DataRequirement.subject[x]`, and `code` via `DeviceRequest.code[x]` (Reference |

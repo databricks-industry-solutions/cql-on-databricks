@@ -2,7 +2,7 @@ package com.databricks.cql.transpiler.lower
 
 import com.databricks.cql.error.UnsupportedNode
 import com.databricks.cql.ir.{Case => CqlCase, _}
-import com.databricks.cql.passes.RetrieveReads
+import com.databricks.cql.passes.{RetrieveReads, TypeEncoding}
 import com.databricks.cql.sema.{FhirModel, ViewSlots}
 import com.databricks.cql.spark.SystemColumns
 import com.databricks.cql.transpiler.emit.{SqlExpr, SqlNames, SqlRel}
@@ -47,8 +47,11 @@ object SqlQueryLowering {
                       typeOf: Expr => CqlType,
                       temporalUdf: Boolean,
                       outerHoist: SqlColumnLowering.Hoister): SqlExpr = {
+    // LANG-QUERY-WITH: a query over a value held in a row tests its relationships in its `where` (HL7 CQL 1.5.3 Author's
+    // Guide, Queries, Relationships: `with R such that c` keeps the rows for which `exists (R where c)`).
     if (q0.relationships.nonEmpty)
-      throw UnsupportedNode("Query", "with/without over Array-encoded lists is not realized (FHIR retrieve relationships only)")
+      return arrayIn(relationshipsAsWhere(q0, sourceIsOneValue(_, typeOf).contains(true)), resolveRef, resolveAlias,
+        typeOf, temporalUdf, outerHoist)
     // Resolve FHIR value[x] navigations (As/Is/ToValue/ToQuantity/subfield on a `[x]` element) against
     // the static model BEFORE lowering — the SAME pure IR->IR rewrites `combined` runs on the relation
     // path, applied here so a singleton/array query over a resource (a fluent function's `Request R`
@@ -427,8 +430,41 @@ object SqlQueryLowering {
     case _                                    => false
   }
 
+  /** LANG-QUERY-WITH: a related source [[aliasedSource]] realizes as a relation to join: a relation source, or a define
+    * that stands for a union of them. */
+  private def relationJoinable(e: Expr, lib: Library, relDefs: Set[String]): Boolean = e match {
+    case ExpressionRef(n, None)               => relDefs.contains(n) || unionDefineBody(n, lib, relDefs).isDefined
+    case As(inner, _, _, cts) if cts.nonEmpty => relationJoinable(inner, lib, relDefs)
+    case u: Union                             => flattenUnion(u).forall(relationJoinable(_, lib, relDefs))
+    case q: Query                             => q.sources.nonEmpty && q.sources.forall(s => relationJoinable(s.expr, lib, relDefs))
+    case other                                => isRelationSource(other, relDefs)
+  }
+
+  /** `e` with the query alias `from` read as `to`, except inside a query that binds `from` itself. */
+  private def renameAlias(e: Expr, from: String, to: String): Expr = e match {
+    case AliasRef(`from`)                => AliasRef(to)
+    case Property(None, Some(`from`), p) => Property(None, Some(to), p)
+    case q: Query if (q.sources.map(_.alias) ++ q.relationships.map(_.alias) ++ q.lets.map(_.identifier)).contains(from) =>
+      q.copy(sources = q.sources.map(s => s.copy(expr = renameAlias(s.expr, from, to))))
+    case other => other.withNewChildren(other.children.map { case c: Expr => renameAlias(c, from, to); case c => c }).asInstanceOf[Expr]
+  }
+
+  /** True iff `e` reads one of `aliases` that no query inside `e` binds itself. */
+  private def readsAliases(e: Expr, aliases: Set[String]): Boolean = e match {
+    case AliasRef(n)                => aliases.contains(n)
+    case Property(None, Some(n), _) => aliases.contains(n)
+    case q: Query =>
+      val bound = q.sources.map(_.alias) ++ q.relationships.map(_.alias) ++ q.lets.map(_.identifier)
+      q.sources.exists(s => readsAliases(s.expr, aliases)) ||
+        q.children.exists { case c: Expr => readsAliases(c, aliases -- bound); case _ => false }
+    case other => other.children.exists { case c: Expr => readsAliases(c, aliases); case _ => false }
+  }
+
   private def flattenUnion(e: Expr): Seq[Expr] = e match {
     case Union(a, b) => flattenUnion(a) ++ flattenUnion(b)
+    // The translator casts a nested union of different types to the choice of the outer one (`(A union B) union C`):
+    // its arms are arms of the outer union (LANG-CHOICE-RESOURCE).
+    case As(u: Union, _, _, cts) if cts.nonEmpty => flattenUnion(u)
     case other       => Seq(other)
   }
 
@@ -923,6 +959,8 @@ object SqlQueryLowering {
     def hit(e: Expr): Boolean = e.exists {
       case FunctionRef("ToValue", Some("FHIRHelpers"), _, _)    => true
       case FunctionRef("ToQuantity", Some("FHIRHelpers"), _, _) => true
+      // A choice a profile fixes to one primitive type, read for its `value` (`O.effective.value`).
+      case Property(Some(Property(_, _, p)), None, "value") if FhirModel.isChoiceElement(p) => true
       case _                                                 => false
     }
     // LANG-QUERY-SORT, LANG-QUERY-LET: a sort key and a `let` read the element as a `where` does.
@@ -959,9 +997,12 @@ object SqlQueryLowering {
     * Relationships: `with R such that c` keeps a row when some `R` satisfies `c`, and `without` keeps it when none
     * does, which is `exists (R where c)` and `not exists (R where c)`. The Array path, which realizes a query over a
     * single value or a list held in a row, lowers relationships this way. */
-  private[lower] def relationshipsAsWhere(q: Query): Query = {
+  private[lower] def relationshipsAsWhere(q: Query, oneValue: Expr => Boolean = _ => false): Query = {
     val tests = q.relationships.map { r =>
-      val related: Expr = Exists(Query(Seq(QuerySource(r.alias, r.expr)), Some(r.suchThat), None))
+      val matched = Query(Seq(QuerySource(r.alias, r.expr)), Some(r.suchThat), None)
+      // A related source that is one value is a query over that value, which is one value or null (Author's Guide,
+      // Queries), so it matched when it is not null.
+      val related: Expr = if (oneValue(r.expr)) Not(IsNull(matched)) else Exists(matched)
       if (r.negated) Not(related) else related
     }
     q.copy(relationships = Nil, where = (q.where.toSeq ++ tests).reduceOption(And(_, _)))
@@ -996,6 +1037,43 @@ object SqlQueryLowering {
                               relDefs: Set[String]): Combined = {
     // LANG-QUERY-LET: a relation frame has no per-row binding, so each `let` is inlined into the clauses that read it.
     if (q0.lets.nonEmpty) return combined(inlineLets(q0), env, lib, typeOf, relDefs)
+    // LANG-QUERY-WITH: a related source the join path cannot realize (a define that holds one value or a list held in
+    // a row, or a source that reads this query's own aliases) is tested in the `where` instead, as
+    // `exists (R where such that)` (HL7 CQL 1.5.3 Author's Guide, Queries, Relationships), where it is read per row.
+    val own = q0.sources.map(_.alias).toSet
+    // A related source that reads this query's aliases in the `where` of its arms (`with ((A C where p(C, E)) union
+    // (B C where q(C, E))) D such that s(D)`) is, per arm, the arm's source with its `where` joined to the `such that`:
+    // `exists` of a union is `exists` of any arm (CQL Reference, List Operators, Union and Exists).
+    def arms(e: Expr): Option[Seq[(Expr, Option[(String, Expr)])]] = e match {
+      case Union(a, b) => for { x <- arms(a); y <- arms(b) } yield x ++ y
+      case Query(Seq(QuerySource(c, src)), w, None, _, Nil, None, Nil, Nil) if !readsAliases(src, own) =>
+        Some(Seq(src -> w.map(c -> _)))
+      case other if !readsAliases(other, own) => Some(Seq(other -> None))
+      case _ => None
+    }
+    val split = q0.relationships.map { r =>
+      if (!readsAliases(r.expr, own)) Left(r)
+      else arms(r.expr) match {
+        case Some(Seq((src, w))) =>
+          Left(r.copy(expr = src, suchThat = w.fold(r.suchThat) { case (c, p) => And(renameAlias(p, c, r.alias), r.suchThat) }))
+        case Some(many) =>
+          val any = many.map { case (src, w) =>
+            val cond = w.fold(r.suchThat) { case (c, p) => And(renameAlias(p, c, r.alias), r.suchThat) }
+            Exists(Query(Seq(QuerySource(r.alias, src)), Some(cond), None)): Expr
+          }.reduce(Or(_, _))
+          Right(if (r.negated) Not(any) else any)
+        case None => Left(r)
+      }
+    }
+    if (split.exists(_.isRight))
+      return combined(q0.copy(relationships = split.collect { case Left(r) => r },
+        where = (q0.where.toSeq ++ split.collect { case Right(t) => t }).reduceOption(And(_, _))), env, lib, typeOf, relDefs)
+    // A related source that is no relation (a define that holds one value, or a list held in a row) is tested in the
+    // `where`, where it is read per row: `exists (R where such that)`, or `(R where such that) is not null` for one value.
+    val (joinable, tested) = q0.relationships.partition(r => relationJoinable(r.expr, lib, relDefs))
+    if (tested.nonEmpty)
+      return combined(relationshipsAsWhere(q0.copy(relationships = tested), sourceIsOneValue(_, typeOf).contains(true))
+        .copy(relationships = joinable), env, lib, typeOf, relDefs)
     val aliasTypes = (q0.sources.map(s => s.alias -> s.expr) ++ q0.relationships.map(r => r.alias -> r.expr))
       .flatMap { case (a, e) => aliasResourceType(e, typeOf).map(a -> _) }.toMap
     // Navigation on a HETEROGENEOUS-resource union alias (an inline union, or a relation define typed
@@ -1067,18 +1145,16 @@ object SqlQueryLowering {
           case CqlType.AnyType => elemType(sourceTypeOf(e))
           case t               => t
         }) }.toMap
-    def aliasTypeOf(a: String): Expr => CqlType = {
-      case AliasRef(`a`) => aliasElemTypes(a)
-      case other         => typeOf(other)
-    }
-    val augTypeOf0: Expr => CqlType = {
-      case AliasRef(a) if aliasElemTypes.get(a).exists(_ != CqlType.AnyType) => aliasElemTypes(a)
+    def aliasTypeOf(a: String): Expr => CqlType =
+      TypeEncoding.extendWith(typeOf) { case AliasRef(`a`) => aliasElemTypes(a) }
+    val augTypeOf0: Expr => CqlType = TypeEncoding.extend(typeOf) {
+      case (AliasRef(a), _) if aliasElemTypes.get(a).exists(_ != CqlType.AnyType) => Some(aliasElemTypes(a))
       // A single-source query over one of this query's aliases (`Visit.someFunction()` inlined to `Visit V let … return
       // …`) is one value of its return's type (CQL Author's Guide, Queries).
-      case q @ Query(Seq(QuerySource(_, src @ AliasRef(a))), _, Some(ret), _, _, None, Nil, _)
+      case (q @ Query(Seq(QuerySource(_, src @ AliasRef(a))), _, Some(ret), _, _, None, Nil, _), _)
           if aliasElemTypes.contains(a) && sourceIsOneValue(src, aliasTypeOf(a)).contains(true) =>
-        scopeTypeResolver(q, aliasTypeOf(a))(ret)
-      case other => typeOf(other)
+        Some(scopeTypeResolver(q, aliasTypeOf(a))(ret))
+      case _ => None
     }
 
     val binds0 = qr.sources.map(s => s.alias -> (Col(s.alias): SqlExpr)).toMap
@@ -1090,17 +1166,13 @@ object SqlQueryLowering {
     // navigation (`.class.code`) reads a plain field.
     val (joinedRF0, bindsRF, qrRF0, followTypes) =
       realizeRefFollows(joined, binds0, qr, env, lib, augTypeOf0, resolveRef0, relDefs)
-    val augTypeOfRF: Expr => CqlType = {
-      case AliasRef(n) if followTypes.contains(n) => followTypes(n)
-      case other => augTypeOf0(other)
-    }
+    val augTypeOfRF: Expr => CqlType =
+      TypeEncoding.extendWith(augTypeOf0) { case AliasRef(n) if followTypes.contains(n) => followTypes(n) }
     // EMIT-SQL-CORRELATED-ARRAY: a relation define or retrieve read in a value position becomes a per-subject array
     // column of the frame, typed as its list and read by name, so the query over it lowers on the Array path.
     val (joinedRF, qrRF, arrayTypes, arrayReaders) = realizeValueArrays(joinedRF0, qrRF0, env, lib, augTypeOfRF, relDefs)
-    val augTypeOf: Expr => CqlType = {
-      case ExpressionRef(n, None) if arrayTypes.contains(n) => arrayTypes(n)
-      case other => augTypeOfRF(other)
-    }
+    val augTypeOf: Expr => CqlType =
+      TypeEncoding.extendWith(augTypeOfRF) { case ExpressionRef(n, None) if arrayTypes.contains(n) => arrayTypes(n) }
     val resolveRef: SqlColumnLowering.RefResolver = name => arrayReaders.getOrElse(name, resolveRef0(name))
     val whereFiltered = applyWhere(joinedRF, qrRF, env, lib, bindsRF, augTypeOf, relDefs, resolveRef)
     val withRels = qrRF.relationships.foldLeft(whereFiltered) { (acc, rel) =>
@@ -1862,6 +1934,7 @@ object SqlQueryLowering {
     case CqlType.IntegerType                                                 => Seq("Integer")
     case CqlType.StringType                                                  => Seq("String")
     case CqlType.NamedType("Concept")                                        => Seq("CodeableConcept")
+    case CqlType.RatioType                                                   => Seq("Ratio")
     case CqlType.NamedType(n)                                                => Seq(n)
     case _                                                                   => Nil
   }
@@ -1901,8 +1974,39 @@ object SqlQueryLowering {
     * re-wrapping it in the original `As … as Quantity` would normalize a SECOND time — reading `.code`
     * off a struct that no longer has one. Keep the converter bare for that target; every other target
     * still carries its `As` (the cast is meaningful there). */
+  /** LANG-CHOICE-MODEL: `<base>.<choice>.value`, the read the model info gives a choice a profile fixes to one primitive
+    * type (US Core pregnancy status `effective[x]` is a dateTime, so the ELM reads `O.effective.value`). Only the
+    * primitive slots have a `value`, so it is the one of them present, as its System type (FHIRHelpers ToDateTime or
+    * ToDate for a temporal). `None` when the choice has no primitive slot, or slots of different System types. */
+  private[lower] def primitiveChoiceValue(rt: String, p: String, at: String => Expr): Option[Expr] = {
+    def system(fhirType: String): Option[String] = fhirType match {
+      case "dateTime" | "instant"                                  => Some("DateTime")
+      case "date"                                                  => Some("Date")
+      case "time"                                                  => Some("Time")
+      case "string" | "code" | "uri" | "url" | "canonical" | "id" | "markdown" => Some("String")
+      case "boolean"                                               => Some("Boolean")
+      case "integer" | "positiveInt" | "unsignedInt"               => Some("Integer")
+      case "decimal"                                               => Some("Decimal")
+      case _                                                       => None
+    }
+    val prims = ViewSlots.choiceSlots(rt, p).flatMap(s => FhirModel.elementType(rt, s).flatMap(system).map(s -> _))
+    prims.map(_._2).distinct match {
+      case Seq(t) =>
+        def read(s: String): Expr = t match {
+          case "DateTime" => FunctionRef("ToDateTime", Some("FHIRHelpers"), Seq(at(s)))
+          case "Date"     => FunctionRef("ToDate", Some("FHIRHelpers"), Seq(at(s)))
+          case _          => at(s)
+        }
+        Some(prims.map(ps => read(ps._1)) match { case Seq(one) => one; case many => Coalesce(many) })
+      case _ => None
+    }
+  }
+
   private def asOrBare(conv: Expr, asType: String, strict: Boolean): Expr =
-    if (CqlType.parse(asType).isInstanceOf[CqlType.QuantityType]) conv
+    if (CqlType.parse(asType).isInstanceOf[CqlType.QuantityType] || CqlType.parse(asType) == CqlType.RatioType) conv
+    // A FHIR-typed target (`as Reference`) names the slot's own type: the slot read is the value, and an `As` of a
+    // plain element to a FHIR type would read as a choice member that is not there (LANG-CHOICE-MODEL).
+    else if (asType.startsWith("{http://hl7.org/fhir}")) conv
     else As(conv, asType, strict, Nil)
 
   private def valueXConverter(sysType: String, slot: Expr): Expr = CqlType.parse(sysType) match {
@@ -1917,6 +2021,7 @@ object SqlQueryLowering {
     // `ToQuantity` lowers to the same `{value, unit}` struct the `As` path produced, so emission for the
     // already-working `…Quantity` slots is byte-unchanged; see `stripRedundantQuantityCast`.
     case _: CqlType.QuantityType => FunctionRef("ToQuantity", Some("FHIRHelpers"), Seq(slot))
+    case CqlType.RatioType       => FunctionRef("ToRatio", Some("FHIRHelpers"), Seq(slot))
     case CqlType.IntervalType(_: CqlType.DateTimeType | _: CqlType.DateType) =>
       FunctionRef("ToInterval", Some("FHIRHelpers"), Seq(slot))
     case CqlType.IntervalType(_: CqlType.QuantityType) =>
@@ -1999,12 +2104,22 @@ object SqlQueryLowering {
     def choiceSlots(alias: String, path: String): Seq[String] =
       aliasTypes.get(alias).toSeq.flatMap(rt => ViewSlots.choiceSlots(rt, path))
     def prop(alias: String, name: String): Expr = Property(None, Some(alias), name)
+    // LANG-CHOICE-MODEL: `p` is a choice element of the alias's own type, not merely of some type.
+    def choiceOn(alias: String, path: String): Boolean = aliasTypes.get(alias).exists(FhirModel.isChoiceElementOf(_, path))
     def boolLit(b: Boolean): Expr = Literal(FhirChoiceBool, Some(b.toString))
 
     def rootAlias(e: Expr): Option[String] = e match {
       case AliasRef(a)        => Some(a)
       case As(inner, _, _, _) => rootAlias(inner)
       case _                  => None
+    }
+    // A choice element of a query alias read bare, scope- or source-rooted (`O.effective`).
+    object ChoiceBase {
+      def unapply(e: Expr): Option[(String, String)] = e match {
+        case Property(None, Some(a), p)              => Some((a, p))
+        case Property(Some(AliasRef(a)), None, p)    => Some((a, p))
+        case _                                       => None
+      }
     }
     object ToValueChoice {
       def unapply(e: Expr): Option[(String, String)] = e match {
@@ -2041,34 +2156,37 @@ object SqlQueryLowering {
       // LANG-CHOICE: the choice element itself cast to a choice, as a function's choice parameter used whole is
       // (returned, or passed on): the value is the element's member present on the row (CQL Author's Guide, Choice
       // Types). Build it from the typed slots, each converted to its System type, so no read names the bare element.
+      case Property(Some(ChoiceBase(a, p)), None, "value")
+          if choiceOn(a, p) && primitiveChoiceValue(aliasTypes(a), p, s => prop(a, s)).isDefined =>
+        primitiveChoiceValue(aliasTypes(a), p, s => prop(a, s)).get
       case As(ToValueChoice(a, p), asType, strict, cts)
-          if cts.nonEmpty && aliasTypes.contains(a) && FhirModel.isChoiceElement(p) =>
+          if cts.nonEmpty && choiceOn(a, p) =>
         choiceFromSlots(a, p, cts, asType, strict)
       case As(operand, asType, strict, cts) if cts.nonEmpty =>
         underlyingChoiceElement(operand) match {
-          case Some((a, p)) if aliasTypes.contains(a) && FhirModel.isChoiceElement(p) =>
+          case Some((a, p)) if choiceOn(a, p) =>
             val live = cts.filter(m => slot(a, p, m).isDefined)
             if (live.nonEmpty && live.size < cts.size) As(operand, asType, strict, live)
             else As(operand, asType, strict, cts)
           case _ => As(operand, asType, strict, cts)
         }
       case As(ToValueChoice(a, p), asType, strict, Nil)
-          if aliasTypes.contains(a) && FhirModel.isChoiceElement(p) =>
+          if choiceOn(a, p) =>
         slot(a, p, asType) match {
           case Some(s) => asOrBare(valueXConverter(asType, prop(a, s)), asType, strict)
           case None    => As(NullExpr(), asType, strict, Nil)
         }
       case Is(ToValueChoice(a, p), isType)
-          if aliasTypes.contains(a) && FhirModel.isChoiceElement(p) =>
+          if choiceOn(a, p) =>
         slot(a, p, isType) match {
           case Some(s) => Not(IsNull(prop(a, s)))
           case None    => boolLit(false)
         }
       case IsNull(ToValueChoice(a, p))
-          if aliasTypes.contains(a) && FhirModel.isChoiceElement(p) =>
+          if choiceOn(a, p) =>
         choiceSlots(a, p).map(s => IsNull(prop(a, s)): Expr).reduceOption(And(_, _)).getOrElse(boolLit(true))
       case FunctionRef("ToQuantity", lib @ Some("FHIRHelpers"), Seq(QuantityChoice(a, p)), _)
-          if aliasTypes.contains(a) && FhirModel.isChoiceElement(p) =>
+          if choiceOn(a, p) =>
         slot(a, p, "Quantity") match {
           case Some(s) => FunctionRef("ToQuantity", lib, Seq(prop(a, s)))
           case None    => NullExpr()
@@ -2084,13 +2202,13 @@ object SqlQueryLowering {
       // '1' (runtime CAST_INVALID_INPUT). Must precede the `Interval<DateTime>` bound case.
       case As(Property(Some(ToValueChoice(a, p)), _, lh), asType, strict, Nil)
           if (lh == "low" || lh == "high") && CqlType.parse(asType).isInstanceOf[CqlType.QuantityType] &&
-            aliasTypes.contains(a) && FhirModel.isChoiceElement(p) =>
+            choiceOn(a, p) =>
         slot(a, p, "Interval<Quantity>") match {
           case Some(s) => FunctionRef("ToQuantity", Some("FHIRHelpers"), Seq(Property(Some(prop(a, s)), None, lh)))
           case None    => As(NullExpr(), asType, strict, Nil)
         }
       case Property(Some(ToValueChoice(a, p)), _, lh)
-          if (lh == "low" || lh == "high") && aliasTypes.contains(a) && FhirModel.isChoiceElement(p) =>
+          if (lh == "low" || lh == "high") && choiceOn(a, p) =>
         slot(a, p, "Interval<DateTime>") match {
           case Some(s) => FunctionRef("ToDateTime", Some("FHIRHelpers"),
                             Seq(Property(Some(prop(a, s)), None, if (lh == "low") "start" else "end")))
@@ -2101,7 +2219,7 @@ object SqlQueryLowering {
       // a list read whole). Its value is the choice of the members its slots hold (CQL Author's Guide, Choice Types):
       // each slot converted to its System type, an `instant` a DateTime, and a slot of a FHIR type with no System
       // member (`Timing`) kept as that FHIR type.
-      case ToValueChoice(a, p) if aliasTypes.contains(a) && FhirModel.isChoiceElement(p) && choiceSlots(a, p).nonEmpty =>
+      case ToValueChoice(a, p) if choiceOn(a, p) && choiceSlots(a, p).nonEmpty =>
         val bySlot = wholeChoiceMembers(aliasTypes(a), p).filter { case (s, _) => choiceSlots(a, p).contains(s) }
         // A choice-constructing cast keeps its members in `cts` and an empty `asType`, as the loader builds it.
         val cts = bySlot.map(_._2).distinct
@@ -2130,52 +2248,38 @@ object SqlQueryLowering {
     * and folding lets in dependency order, navigating each `Property` step through the static model. Falls
     * back to `typeOf` for anything outside the scope. */
   private def scopeTypeResolver(q: Query, typeOf: Expr => CqlType): Expr => CqlType = {
-    def nav(t: CqlType, p: String): CqlType = t match {
-      // navType resolves a plain element; a navigation ALREADY dispatched to a value[x] slot
-      // (`doseAndRate.doseQuantity`) is typed by slotType (navType skips choice slots).
+    def nav(t: CqlType, p: String): Option[CqlType] = t match {
       // A choice base read whole (`$this.effective` in `(A union B).effective`) is the choice of its slots' members.
-      case CqlType.NamedType(n) => FhirModel.navType(n, p).orElse(FhirModel.slotType(n, p))
-        .orElse(if (FhirModel.isModeled(n)) wholeChoiceType(FhirModel.localName(n), p) else None).getOrElse(CqlType.AnyType)
-      case _                    => CqlType.AnyType
+      case CqlType.NamedType(n) if FhirModel.isModeled(n) => wholeChoiceType(FhirModel.localName(n), p)
+      case _                                             => None
     }
-    def resolve(e: Expr, scope: Map[String, CqlType]): CqlType = e match {
-      case AliasRef(n)                                        => scope.getOrElse(n, typeOf(e))
-      case QueryLetRef(n)                                     => scope.getOrElse(n, typeOf(e))
-      case Property(Some(b), _, p)                            => nav(resolve(b, scope), p)
-      case Property(None, Some(sc), p)                        => nav(scope.getOrElse(sc, CqlType.AnyType), p)
-      // One element of a list types as the list's element (`First(Dosage.doseAndRate)` is a `Dosage.DoseAndRate`).
-      case SingletonFrom(o)                                   => elemT(resolve(o, scope))
-      case First(o)                                           => elemT(resolve(o, scope))
-      case Last(o)                                            => elemT(resolve(o, scope))
-      case Indexer(o, _)                                      => elemT(resolve(o, scope))
-      // A single-source query over a value the scope types (`Controller.supplyPeriod()`, inlined to `Controller R
-      // let … return …`): its return typed with the alias and lets in scope, one value when the source is one value
-      // (CQL Author's Guide, Queries), a list when it is a list.
-      case q: Query if q.sources.sizeIs == 1 && q.aggregate.isEmpty && q.relationships.isEmpty &&
-          sourceIsOneValue(q.sources.head.expr, resolve(_, scope)).isDefined =>
-        val one = sourceIsOneValue(q.sources.head.expr, resolve(_, scope)).contains(true)
-        val st = resolve(q.sources.head.expr, scope)
-        val inner0 = scope + (q.sources.head.alias -> elemT(st))
-        val inner = q.lets.foldLeft(inner0) { (m, l) => m + (l.identifier -> resolve(l.expr, m)) }
-        val rt = q.returnExpr.map(resolve(_, inner)).getOrElse(elemT(st))
-        if (one) rt else CqlType.ListType(rt)
-      // A list set operation types as its operands joined, each resolved in scope, so a source that unions two
-      // per-subject arrays (a retrieve split into arms) types as their list (CqlType.join).
-      case Union(a, b)                                        => CqlType.join(resolve(a, scope), resolve(b, scope))
-      case Intersect(a, b)                                    => CqlType.join(resolve(a, scope), resolve(b, scope))
-      case Except(a, b)                                       => CqlType.join(resolve(a, scope), resolve(b, scope))
-      case FunctionRef("ToValue", Some("FHIRHelpers"), Seq(a), _) => resolve(a, scope)
-      case As(_, t, _, _)                                     => CqlType.parse(t)
-      case _                                                  => typeOf(e)
+    // The scope's names, and the reads the context-free typing cannot type, as rules of a typer that applies them at
+    // every node (TypeEncoding.Typer), so `Start + 1 day` types `Start` from its `let` as well as a bare `Start` does.
+    val navigating = TypeEncoding.extendNav(typeOf)(nav)
+    def within(scope: Map[String, CqlType]): Expr => CqlType = TypeEncoding.extend(navigating) { (e, self) =>
+      e match {
+        case AliasRef(n) if scope.contains(n)    => Some(scope(n))
+        case QueryLetRef(n) if scope.contains(n) => Some(scope(n))
+        // A single-source query over a value the scope types (`Controller.supplyPeriod()`, inlined to `Controller R
+        // let … return …`): one value when the source is one value (CQL Author's Guide, Queries), a list when it is a list.
+        case q: Query if q.sources.sizeIs == 1 && q.aggregate.isEmpty && q.relationships.isEmpty &&
+            sourceIsOneValue(q.sources.head.expr, self).isDefined =>
+          val one = sourceIsOneValue(q.sources.head.expr, self).contains(true)
+          val st = self(q.sources.head.expr)
+          val inner0 = scope + (q.sources.head.alias -> elemT(st))
+          val inner = q.lets.foldLeft(inner0) { (m, l) => m + (l.identifier -> within(m)(l.expr)) }
+          val rt = q.returnExpr.map(within(inner)).getOrElse(elemT(st))
+          Some(if (one) rt else CqlType.ListType(rt))
+        case FunctionRef("ToValue", Some("FHIRHelpers"), Seq(a), _) => Some(self(a))
+        case _ => None
+      }
     }
-    // Sources/relationships fold like lets: a source EXPR may navigate an OUTER alias (`O.component`,
-    // an inner query over an Observation's components) — resolve it through `resolve` (scope-aware, roots via
-    // `typeOf`), NOT raw `typeOf` (which gives a bare `Property(outerAlias, …)` → Any and collapses the alias
-    // type). An earlier source is in scope for a later one (multi-source).
+    // Sources/relationships fold like lets: a source EXPR may navigate an OUTER alias (`O.component`, an inner query
+    // over an Observation's components), typed in the scope of the earlier ones (multi-source).
     val srcs = (q.sources.map(s => s.alias -> s.expr) ++ q.relationships.map(r => r.alias -> r.expr))
-      .foldLeft(Map.empty[String, CqlType]) { case (m, (a, e)) => m + (a -> elemT(resolve(e, m))) }
-    val scope = q.lets.foldLeft(srcs) { (m, l) => m + (l.identifier -> resolve(l.expr, m)) }
-    e => resolve(e, scope)
+      .foldLeft(Map.empty[String, CqlType]) { case (m, (a, e)) => m + (a -> elemT(within(m)(e))) }
+    val scope = q.lets.foldLeft(srcs) { (m, l) => m + (l.identifier -> within(m)(l.expr)) }
+    within(scope)
   }
 
   /** Typed value[x] dispatch (LANG-CHOICE-MODEL): resolve `ToValue(<base>.<choice>)` to the typed slot of
@@ -2208,11 +2312,21 @@ object SqlQueryLowering {
       def unapply(e: Expr): Option[(Expr, String)] = e match {
         case FunctionRef("ToValue", Some("FHIRHelpers"), Seq(Property(Some(base), None, p)), _)
             if FhirModel.isChoiceElement(p) => Some((base, p))
+        // The translator writes a choice of a query alias scope-rooted (`D.diagnosis`, D over `Claim.diagnosis`). An
+        // alias over a resource is rewritten before this; one over a backbone element is read here.
+        case FunctionRef("ToValue", Some("FHIRHelpers"), Seq(Property(None, Some(a), p)), _)
+            if FhirModel.isChoiceElement(p) => Some((AliasRef(a), p))
         case QueryLetRef(n) => letMap.get(n).flatMap(unapply)
         case _ => None
       }
     }
     Expr.coerce(e.transformDown {
+      case Property(Some(Property(Some(base), None, p)), None, "value") if FhirModel.isChoiceElement(p) && (stype(base) match {
+            case CqlType.NamedType(rt) => FhirModel.isChoiceElementOf(rt, p) && primitiveChoiceValue(rt, p, at(base, _)).isDefined
+            case _                     => false
+          }) =>
+        val CqlType.NamedType(rt) = stype(base): @unchecked
+        primitiveChoiceValue(rt, p, at(base, _)).get
       case As(TypedChoice(base, p), asType, strict, Nil) if slot(base, p, asType).isDefined =>
         asOrBare(valueXConverter(asType, at(base, slot(base, p, asType).get)), asType, strict)
       case Is(TypedChoice(base, p), isType) if declared(base, p).nonEmpty =>

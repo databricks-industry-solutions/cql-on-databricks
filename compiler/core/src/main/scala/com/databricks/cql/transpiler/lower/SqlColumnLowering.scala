@@ -248,8 +248,13 @@ object SqlColumnLowering {
     // Quantity commonly carries `unit`='mmHg' (display) alongside `code`='mm[Hg]' (UCUM); reading `unit`
     // alone yields a non-UCUM string that no cross-unit conversion recognizes, so `<value> 'mm[Hg]'`
     // compares to NULL (a vital-sign measurement reading `mm[Hg]`). LANG-QUANTITY.
-    def fhirQuantityUnit(q: SqlExpr): SqlExpr =
-      Call("coalesce", Seq(q.getField("code"), q.getField("unit"), str("1")))
+    // FHIRHelpers 4.0.1, ToQuantity: the unit is `ToCalendarUnit(Coalesce(code, unit, '1'))`, so a UCUM duration code
+    // (`d`, `wk`, `a`, ...) becomes its calendar unit (`day`, `week`, `year`, ...).
+    def fhirQuantityUnit(q: SqlExpr): SqlExpr = {
+      val u = Call("coalesce", Seq(q.getField("code"), q.getField("unit"), str("1")))
+      val calendar = Call("map", SqlColumnLowering.CalendarUnits.flatMap { case (ucum, cal) => Seq(str(ucum), str(cal)) })
+      Call("coalesce", Seq(Call("try_element_at", Seq(calendar, u)), u))
+    }
     def ucumFactor(u: String): BigDecimal =
       Ucum.factor(u).getOrElse(throw UnsupportedNode("Quantity", s"unmodeled UCUM unit '$u'"))
     def requireCommensurable(ua: String, ub: String): Unit =
@@ -260,8 +265,18 @@ object SqlColumnLowering {
           requireCommensurable(ua, ub)
           if (ua == ub) op(qValue(a), qValue(b))
           else op(qValue(a) * decimal(ucumFactor(ua)), qValue(b) * decimal(ucumFactor(ub)))
+        // One unit known only per row (a FHIR quantity's): scale it to the other's static unit, null when the two are
+        // not commensurable (CQL Reference, Comparison Operators: quantities compare in a common unit).
+        case (None, Some(ub)) if Ucum.baseFactors(ub).isDefined => op(scaledTo(a, ub), qValue(b))
+        case (Some(ua), None) if Ucum.baseFactors(ua).isDefined => op(qValue(a), scaledTo(b, ua))
         case _ => ifc(qUnitCol(a) === qUnitCol(b), op(qValue(a), qValue(b)), Null)
       }
+    def scaledTo(q: Expr, target: String): SqlExpr = {
+      val (units, t) = Ucum.baseFactors(target).get
+      val v = hoist(go(q))
+      val factors = Call("map", units.flatMap { case (u, f) => Seq(str(u), decimal(f)) })
+      v.getField("value") * Call("try_element_at", Seq(factors, v.getField("unit"))) / decimal(t)
+    }
     def quantityArith(a: Expr, b: Expr)(op: (SqlExpr, SqlExpr) => SqlExpr): SqlExpr = {
       val (ua, ub) = (qUnit(a), qUnit(b)); requireCommensurable(ua, ub)
       val target =
@@ -948,7 +963,10 @@ object SqlColumnLowering {
               // The compiler owns UCUM (ARCH-PURITY: the udf module cannot import `sema.Ucum`), so it passes
               // the unit->factor table as a compile-time literal `map(...)`; the UDF is a lookup × multiply.
               val factorMap = Call("map", units.flatMap(u => Seq(str(u), decimal(Ucum.conversion(u, toUnit).get))))
-              Call(SqlNames.ConvertQuantity, Seq(go(op), factorMap, str(toUnit)))
+              // A null quantity converts to null (CQL Reference, Quantity Operators, ConvertQuantity); the UDF's typed
+              // argument cannot take a null struct, so the call is guarded.
+              val q = hoist(go(op))
+              ifc(q.isNull, Null, Call(SqlNames.ConvertQuantity, Seq(q, factorMap, str(toUnit))))
             } else {
               val v = go(op)
               val cases = units.map { u =>
@@ -1134,6 +1152,8 @@ object SqlColumnLowering {
       // ToCode(C)` (LANG-TERMINOLOGY).
       case Property(Some(src), _, "codes") if typeOf(src) == NamedType("Concept") =>
         Call("transform", Seq(go(src).getField("coding"), Lambda(Seq("__coding"), codeOfCoding(Col("__coding")))))
+      // FHIRHelpers 4.0.1, ToConcept: `display: concept.text.value`, so a Concept's display is its CodeableConcept's text.
+      case Property(Some(src), _, "display") if typeOf(src) == NamedType("Concept") => go(src).getField("text")
       case Property(Some(src), _, path)  => navigate(go(src), path.split("\\.").toList)
       case FunctionRef("ToDateTime", Some("FHIRHelpers"), Seq(arg), _) => fhirTemporal(go(arg), DateTimePrecision.Millisecond.rank, hoist)
       case FunctionRef("ToDate", Some("FHIRHelpers"), Seq(arg), _)     => fhirTemporal(go(arg), DateTimePrecision.Day.rank, hoist)
@@ -1155,6 +1175,15 @@ object SqlColumnLowering {
         val q = go(arg)
         ifc(q.isNull, Null,
           Struct(Seq("value" -> q.getField("value").cast("decimal(28,8)"), "unit" -> fhirQuantityUnit(q))))
+      // FHIRHelpers 4.0.1, ToRatio: a null Ratio is null, else the System.Ratio of its numerator and denominator, each
+      // converted as ToQuantity converts a Quantity (LANG-QUANTITY).
+      case FunctionRef("ToRatio", Some("FHIRHelpers"), Seq(arg), _) =>
+        val r = hoist(go(arg))
+        def q(part: String): SqlExpr = {
+          val x = r.getField(part)
+          ifc(x.isNull, Null, Struct(Seq("value" -> x.getField("value").cast("decimal(28,8)"), "unit" -> fhirQuantityUnit(x))))
+        }
+        ifc(r.isNull, Null, Struct(Seq("numerator" -> q("numerator"), "denominator" -> q("denominator"))))
       case FunctionRef("ToConcept", Some("FHIRHelpers"), Seq(arg), _) => go(arg)
       // FHIRHelpers.ToCode: the System.Code of a FHIR Coding ([[codeOfCoding]]). A membership test reads it as a Concept
       // ([[asConcept]]).
@@ -1268,7 +1297,15 @@ object SqlColumnLowering {
       case SingletonFrom(o) => val a = go(o); ifc(Call("size", Seq(a)) === int(1), Call("get", Seq(a, int(0))), Null)
       case ToList(o)        =>
         val c = go(o); ifc(c.isNull, Cast(Call("array", Nil), s"array<${sparkType(typeOf(o))}>"), Call("array", Seq(c)))
-      case Union(a, b)     => Call("array_union", Seq(go(a), go(b)))
+      // CQL Reference, List Operators, Union: a null argument is treated as an empty list (Spark `array_union` is null).
+      case u @ Union(a, b) =>
+        // A null list literal lowers untyped (`NULL`); typed when the element has a primitive Spark type. Both null is
+        // the empty list.
+        val elemT = typeOf(u) match { case ListType(el) => primitiveSparkType(el); case _ => None }
+        def typed(x: Expr): SqlExpr = elemT.fold(go(x))(t => Cast(go(x), s"array<$t>"))
+        val (ca, cb) = (hoist(typed(a)), hoist(typed(b)))
+        val empty = elemT.map(t => Cast(Call("array", Nil), s"array<$t>"))
+        Call("coalesce", Seq(Call("array_union", Seq(ca, cb)), ca, cb) ++ empty)
       // CQL Reference, Interval Operators, Intersect: the interval where both overlap, null when they do not or
       // either is null. Intervals lower closed, a null bound unbounded, so the low is the greater low and the high
       // the lesser high, `greatest`/`least` skipping a null (unbounded) bound as an unbounded bound is skipped.
@@ -1868,6 +1905,10 @@ object SqlColumnLowering {
     val rank = math.min(parts.size + 2, CqlType.DateTimePrecision.Millisecond.rank)
     Call("substr", Seq(full, int(1), int(lenOfRank(rank))))
   }
+
+  /** FHIRHelpers 4.0.1, ToCalendarUnit: the UCUM duration codes and the calendar units ToQuantity gives them. */
+  private[lower] val CalendarUnits: Seq[(String, String)] = Seq("ms" -> "millisecond", "s" -> "second", "min" -> "minute",
+    "h" -> "hour", "d" -> "day", "wk" -> "week", "mo" -> "month", "a" -> "year")
 
   private def castScalar(col: SqlExpr, cqlType: String): SqlExpr = {
     val ty = cqlType.substring(cqlType.lastIndexOf('}') + 1)

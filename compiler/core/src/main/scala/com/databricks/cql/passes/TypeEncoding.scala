@@ -49,7 +49,53 @@ object TypeEncoding {
   /** The result type of an expression under a typing context. Total over the kernel:
     * throws [[TypeError]] only for an unmodeled node (which the OnlyKernelNodes check after Load
     * has already rejected). */
-  def typeOf(expr: Expr, ctx: TypeCtx): CqlType = infer(expr, ctx, Set.empty)
+  def typeOf(expr: Expr, ctx: TypeCtx): CqlType = infer(expr, ctx, Set.empty, Rules.none)
+
+  /** A typing rule a later stage adds for names only it knows: a query alias's element type, a `let`'s type, a
+    * boxed list's type (ARCH-TYPE-ATTR). It sees a node and the typer for that node's scope, and answers or passes
+    * (`None`). An alias or `let` that a query inside the typed expression binds is typed from that binding, never
+    * by a rule, so an inner binding shadows an outer one (CQL Author's Guide, Queries: aliases are scoped to their
+    * query). */
+  type Rule = (Expr, Expr => CqlType) => Option[CqlType]
+
+  /** A navigation rule: the type of element `path` of a source of type `t` when the model alone cannot tell (a choice
+    * element read whole). Consulted only where the built-in navigation gives `Any`. */
+  type NavRule = (CqlType, String) => Option[CqlType]
+
+  /** The rules of a [[Typer]], newest first. */
+  final case class Rules(node: List[Rule], nav: List[NavRule])
+  object Rules { val none: Rules = Rules(Nil, Nil) }
+
+  /** The result type of an expression with [[Rule]]s that apply at EVERY node, children included (ARCH-TYPE-ATTR,
+    * LANG-QUERY-LET). A rule written as `{ case AliasRef(a) => … ; case other => base(other) }` would apply only at
+    * the root, so `Start + 1 day` with `Start` a `let` typed its operand with no scope: `Any + Quantity` is a
+    * Quantity, and the date arithmetic lowered as quantity arithmetic. */
+  final class Typer private[TypeEncoding] (ctx: TypeCtx, rules: Rules) extends (Expr => CqlType) {
+    def apply(e: Expr): CqlType = infer(e, ctx, Set.empty, rules)
+    /** This typer with `rule` consulted first. */
+    def withRule(rule: Rule): Typer = new Typer(ctx, rules.copy(node = rule :: rules.node))
+    /** This typer with navigation rule `nav` consulted first. */
+    def withNav(nav: NavRule): Typer = new Typer(ctx, rules.copy(nav = nav :: rules.nav))
+  }
+
+  /** The [[Typer]] of a library's typing context, with no rules. */
+  def typer(ctx: TypeCtx): Typer = new Typer(ctx, Rules.none)
+
+  /** `base` with `rule` consulted first, at every node when `base` is a [[Typer]] (only at the root otherwise). */
+  def extend(base: Expr => CqlType)(rule: Rule): Expr => CqlType = base match {
+    case t: Typer => t.withRule(rule)
+    case f        => e => rule(e, f).getOrElse(f(e))
+  }
+
+  /** `base` with navigation rule `nav`; only a [[Typer]] can take one, since it applies inside the built-in rules. */
+  def extendNav(base: Expr => CqlType)(nav: NavRule): Expr => CqlType = base match {
+    case t: Typer => t.withNav(nav)
+    case f        => f
+  }
+
+  /** [[extend]] with a rule that needs no recursive typer. */
+  def extendWith(base: Expr => CqlType)(pf: PartialFunction[Expr, CqlType]): Expr => CqlType =
+    extend(base)((e, _) => pf.lift(e))
 
   /** The physical encoding implied by a type (DATA-LIST-ENCODING): **`Relation` is the default for
     * lists** (rows + `__subject_id` + `__ordinal`), because filtering/projection/existence/
@@ -69,9 +115,19 @@ object TypeEncoding {
 
   // `visiting` guards `ExpressionRef` chains against runaway recursion; Resolve already
   // rejects true cycles (DefineGraph), so this only bounds the walk defensively.
-  private def infer(expr: Expr, ctx: TypeCtx, visiting: Set[String]): CqlType = {
-    def go(e: Expr): CqlType = infer(e, ctx, visiting)
+  private def infer(expr: Expr, ctx: TypeCtx, visiting: Set[String], rules: Rules): CqlType = {
+    def go(e: Expr): CqlType = infer(e, ctx, visiting, rules)
+    // A binding of a query inside the typed expression shadows every rule; otherwise the newest rule that answers.
+    val bound = expr match {
+      case AliasRef(n)    => ctx.aliases.get(n)
+      case QueryLetRef(n) => ctx.aliases.get(n)
+      case _              => None
+    }
+    bound.orElse(rules.node.iterator.map(r => r(expr, go)).collectFirst { case Some(t) => t })
+      .getOrElse(builtin(expr, ctx, visiting, rules, go))
+  }
 
+  private def builtin(expr: Expr, ctx: TypeCtx, visiting: Set[String], rules: Rules, go: Expr => CqlType): CqlType = {
     expr match {
       // -- Leaves --
       case NullExpr()             => AnyType            // null is typeless in CQL; refined by context
@@ -86,7 +142,12 @@ object TypeEncoding {
       case _: RatioExpr           => RatioType
       // ELM `Instance` — a typed constructor; its System/class type is the declared classType
       // (`{urn:hl7-org:elm-types:r1}Quantity` → QuantityType, etc.), so quantity/ratio ops route on it.
-      case InstanceExpr(ct, _)    => CqlType.parse(ct)
+      // A Quantity built with a literal unit (`Quantity { value: n, unit: 'day' }`) carries that unit, as a literal does.
+      case InstanceExpr(ct, els)  => CqlType.parse(ct) match {
+        case QuantityType(None) =>
+          QuantityType(els.collectFirst { case TupleElement("unit", Literal(_, Some(u))) => u })
+        case t => t
+      }
       case ConvertQuantity(_, u)  => QuantityType(Some(u))  // result is a Quantity in the target UCUM unit
       // A bare identifier reference; normally rewritten to a scope-rooted Property before typing
       // (IdentifierRefResolver). Typeless as a residual leaf — refined by context, like NullExpr.
@@ -95,7 +156,7 @@ object TypeEncoding {
       case ExpressionRef(name, None) =>
         ctx.defines.get(name) match {
           case Some(_) if visiting.contains(name) => AnyType
-          case Some(body)                         => infer(body, ctx, visiting + name)
+          case Some(body)                         => infer(body, ctx, visiting + name, rules)
           case None                               => AnyType // cross-library / external
         }
       case _: ExpressionRef       => AnyType
@@ -158,8 +219,10 @@ object TypeEncoding {
       // Coalesce(List<T>) (the list overload) yields the element type; variadic Coalesce joins its args.
       case Coalesce(Seq(single)) if go(single).isInstanceOf[ListType] => elementOf(go(single))
       case Coalesce(os)           => os.map(go).reduceOption(CqlType.join).getOrElse(AnyType)
-      case If(_, t, e)            => CqlType.join(go(t), go(e))
-      case Case(_, items, els)    => (items.map(i => go(i.thenExpr)) :+ go(els)).reduce(CqlType.join)
+      // A branch that is only null has no value to type, so it does not widen the others: `if v is null then null as
+      // Quantity else Quantity { value: v, unit: 'day' }` is a quantity in days whenever it is not null.
+      case If(_, t, e)            => branches(Seq(t, e)).map(go).reduce(CqlType.join)
+      case Case(_, items, els)    => branches(items.map(_.thenExpr) :+ els).map(go).reduce(CqlType.join)
 
       // -- Lists & intervals --
       case ListExpr(elems)        => ListType(elems.map(go).reduceOption(CqlType.join).getOrElse(AnyType))
@@ -235,8 +298,8 @@ object TypeEncoding {
       //    type precise typing needs model info, so it stays AnyType (Phase 2/3 refinement). The
       //    navigated source is either an explicit `source` expr or a `scope` alias in scope. --
       case Property(src, scope, path) =>
-        val srcT = src.map(go).orElse(scope.flatMap(ctx.aliases.get)).getOrElse(AnyType)
-        srcT match {
+        val srcT = src.orElse(scope.map(AliasRef(_))).map(go).getOrElse(AnyType)
+        val modeled = srcT match {
           case TupleType(es)                              => es.toMap.getOrElse(path, AnyType)
           // An interval's `low`/`high` are its point type (CQL spec, Interval Operators: the bounds),
           // so `(x as Interval<Quantity>).low` is a Quantity and date arithmetic on it lowers as such.
@@ -250,7 +313,8 @@ object TypeEncoding {
           // Precise FHIR navigation (TYPE-FHIR-MODEL): a modeled resource/datatype element types
           // from the static model. A `value[x]` choice base or an unmodeled element falls through to
           // `AnyType` — the conservative don't-guess policy (the `As`/`Is` value[x] path handles it).
-          case NamedType(n)                               => FhirModel.navType(n, path).getOrElse(AnyType)
+          // A navigation already dispatched to a value[x] slot (`doseAndRate.doseQuantity`) types as the slot.
+          case NamedType(n)                               => FhirModel.navType(n, path).orElse(FhirModel.slotType(n, path)).getOrElse(AnyType)
           // Navigation off a het-Choice union source (`([ServiceRequest] union [MedicationRequest]) X`
           // then `X.reasonCode`): dispatch the path into each modeled member and JOIN the per-arm
           // results. When every arm's element is 0..* (e.g. `reasonCode: List<CodeableConcept>`) the
@@ -264,6 +328,8 @@ object TypeEncoding {
           // `DateElements`/`DateTimeElements` lists), else `AnyType`.
           case _                                          => FhirModel.temporalLeaf.getOrElse(path, AnyType)
         }
+        if (modeled != AnyType) modeled
+        else rules.nav.iterator.map(_(srcT, path)).collectFirst { case Some(t) => t }.getOrElse(AnyType)
 
       // -- Data access: a retrieve yields a list of the named resource type --
       case Retrieve(dataType, _, _, _, _, _, _, _) => ListType(NamedType(dataType))
@@ -276,7 +342,7 @@ object TypeEncoding {
         def aliasType(t: CqlType): CqlType = t match { case ListType(e) => e; case other => other }
         // Each source is typed in the scope of the earlier ones.
         val (boundSrc, srcTypesRev) = q.sources.foldLeft((ctx, List.empty[CqlType])) { case ((c, ts), s) =>
-          val t = infer(s.expr, c, visiting); (c.withAlias(s.alias, aliasType(t)), t :: ts)
+          val t = infer(s.expr, c, visiting, rules); (c.withAlias(s.alias, aliasType(t)), t :: ts)
         }
         val srcTypes = srcTypesRev.reverse
         // A query whose one source is a single value returns a single value, not a list (CQL Author's Guide,
@@ -288,15 +354,15 @@ object TypeEncoding {
         // `let` bindings are query-iteration-scoped VALUES (not list elements): each sees the source
         // aliases + earlier lets, so type them in order into the scope (LANG-QUERY-LET).
         val bound = q.lets.foldLeft(boundSrc) { (c, l) =>
-          c.withAlias(l.identifier, infer(l.expr, c, visiting))
+          c.withAlias(l.identifier, infer(l.expr, c, visiting, rules))
         }
         q.aggregate match {
           case Some(a) =>
-            val startT = infer(a.starting, ctx, visiting)
-            CqlType.join(startT, infer(a.body, bound.withAlias(a.identifier, startT), visiting))
+            val startT = infer(a.starting, ctx, visiting, rules)
+            CqlType.join(startT, infer(a.body, bound.withAlias(a.identifier, startT), visiting, rules))
           case None =>
             val elemT = q.returnExpr match {
-              case Some(r)                     => infer(r, bound, visiting)
+              case Some(r)                     => infer(r, bound, visiting, rules)
               case None if q.sources.size == 1 => aliasType(srcTypes.head)
               case None                        => AnyType // multi-source implicit tuple
             }
@@ -329,6 +395,16 @@ object TypeEncoding {
           s"cannot type unmodeled node '${u.elmType}' " +
             "(the OnlyKernelNodes check after Load rejects it)")
     }
+  }
+
+  /** The branches of a conditional that can hold a value: all but the null ones, or all when every one is null. */
+  private def branches(es: Seq[Expr]): Seq[Expr] = {
+    def onlyNull(e: Expr): Boolean = e match {
+      case NullExpr()         => true
+      case As(o, _, _, _)     => onlyNull(o)
+      case _                  => false
+    }
+    es.filterNot(onlyNull) match { case Seq() => es; case live => live }
   }
 
   private def elementOf(t: CqlType): CqlType = t match {

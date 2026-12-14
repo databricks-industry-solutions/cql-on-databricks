@@ -1,0 +1,1 @@
+{"resourceType":"ServiceRequest","id":"hu1-s","status":"active","intent":"order","code":{"coding":[{"system":"http://example.org/fhir/CodeSystem/cql-test","code":"therapy-a"}]},"subject":{"reference":"Patient/hu1"},"authoredOn":"2026-02-02T10:00:00+00:00"}

@@ -1,2 +1,4 @@
 {"resourceType":"Location","id":"loc-clinic","status":"active","name":"Clinic","type":[{"coding":[{"system":"http://example.org/fhir/CodeSystem/cql-test","code":"code-b"}]}]}
 {"resourceType":"Location","id":"loc-ward","status":"active","name":"Ward","type":[{"coding":[{"system":"http://example.org/fhir/CodeSystem/cql-test","code":"code-a"}]}]}
+{"resourceType":"Location","id":"oa-l1","name":"Ward 1"}
+{"resourceType":"Location","id":"oa-l2","name":"Ward 2"}

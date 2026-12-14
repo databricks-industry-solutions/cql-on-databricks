@@ -7,3 +7,8 @@ library SetUnion version '1.0.0'
 define "A": { 1, 2, 3 }
 define "B": { 3, 4, 5 }
 define "Union": "A" union "B"        // { 1, 2, 3, 4, 5 } — 3 is NOT duplicated
+
+// HL7 CQL 1.5.3 Reference, List Operators, Union: a null argument is treated as an empty list.
+define "UnionNullRight": "A" union (null as List<Integer>)                          // { 1, 2, 3 }
+define "UnionNullLeft": (null as List<Integer>) union "B"                           // { 3, 4, 5 }
+define "UnionBothNull": (null as List<Integer>) union (null as List<Integer>)       // { }

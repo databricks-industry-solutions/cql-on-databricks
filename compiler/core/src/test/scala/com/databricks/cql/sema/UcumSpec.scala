@@ -21,6 +21,15 @@ class UcumSpec extends AnyFunSuite {
     assert(!commensurable("foo", "g"))  // unmodeled vs modeled
   }
 
+  test("base factors scale a duration in any precise unit, calendar keywords included, to the target (LANG-QUANTITY)") {
+    val (units, t) = Ucum.baseFactors("d").get
+    val f = units.toMap
+    assert(f("day") / t == BigDecimal(1) && f("d") / t == BigDecimal(1))
+    assert(f("week") / t == BigDecimal(7) && f("h") * 24 / t == BigDecimal(1))
+    assert(Ucum.baseFactors("year").isEmpty)
+    assert(Ucum.baseFactors("not-a-unit").isEmpty)
+  }
+
   test("conversion factors are exact and round-trip") {
     assert(conversion("kg", "g").contains(BigDecimal(1000)))
     assert(conversion("g", "kg").contains(BigDecimal("0.001")))

@@ -90,7 +90,7 @@ object SqlFrameLowering {
     * scheduled define); the runtime `SELECT`s it after running the statements. */
   def lower(lib: Library, env0: SqlEvalEnv, target: Option[String] = None): SqlLoweredLibrary = {
     val tctx   = TypeEncoding.ctxOf(lib)
-    val typeOf: Expr => CqlType = e => TypeEncoding.typeOf(e, tctx)
+    val typeOf: Expr => CqlType = TypeEncoding.typer(tctx)
     // DATA-PATH-IN-SCHEMA, DATA-MODEL-SUBSET: an element the bound data's shape leaves out fails here, not when
     // the SQL runs; choice dispatch below reads only the slots the shapes hold.
     SchemaPaths.check(lib, typeOf, env0.shapes)
@@ -541,7 +541,7 @@ object SqlFrameLowering {
     // dispatch on its alias) types correctly (LANG-CHOICE-MODEL). Inert when nothing was boxed.
     val bodyTypeOf: Expr => CqlType =
       if (boxTypes.isEmpty) typeOf
-      else { case ExpressionRef(n, None) if boxTypes.contains(n) => boxTypes(n); case other => typeOf(other) }
+      else TypeEncoding.extendWith(typeOf) { case ExpressionRef(n, None) if boxTypes.contains(n) => boxTypes(n) }
     // LANG-CHOICE-MODEL: a value[x] read off a define reference that holds one resource has no query
     // alias for the query-path rewrites to key on, so dispatch it here on the reference's static type.
     val typed = SqlQueryLowering.rewriteTypedChoiceValueX(rewritten, bodyTypeOf)
@@ -713,6 +713,9 @@ object SqlFrameLowering {
 
   private def flattenUnion(e: Expr): Seq[Expr] = e match {
     case Union(a, b) => flattenUnion(a) ++ flattenUnion(b)
+    // The translator casts a nested union of different types to the choice of the outer one (`(A union B) union C`):
+    // its arms are arms of the outer union (LANG-CHOICE-RESOURCE).
+    case As(u: Union, _, _, cts) if cts.nonEmpty => flattenUnion(u)
     case other       => Seq(other)
   }
   private def flatResourceMembers(t: CqlType): Seq[CqlType] = t match {
