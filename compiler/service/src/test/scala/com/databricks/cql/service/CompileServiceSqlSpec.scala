@@ -367,7 +367,7 @@ class CompileServiceSqlSpec extends AnyFunSuite {
     val cql =
       """library Slice version '1.0.0'
         |define "Kept": 1 + 1
-        |define "Unmodeled": Substring('collapse', 2, 3)
+        |define "Unmodeled": ReplaceMatches('collapse', 'l+', 'L')
         |""".stripMargin
     val request = CompileRequest(elmJson = translate(cql))
     intercept[Throwable](CompileService.compileSql(request))
@@ -379,7 +379,7 @@ class CompileServiceSqlSpec extends AnyFunSuite {
     val cql =
       """library Slice version '1.0.0'
         |define "Kept": 1 + 1
-        |define "Unmodeled": Substring('collapse', 2, 3)
+        |define "Unmodeled": ReplaceMatches('collapse', 'l+', 'L')
         |""".stripMargin
     val res = CompileService.compileSql(CompileRequest(elmJson = translate(cql), target = Some("Kept")))
     assert(res.defines == Seq("Kept"))
