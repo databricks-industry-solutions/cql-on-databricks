@@ -88,8 +88,8 @@ The repository ships ten example measures written for it, with synthetic patient
 | Emergency return within 72 hours | `EmergencyReturnWithin72Hours` | Ratio, encounter | Unplanned returns within 72 hours, per emergency visit that ended at home (lower is better) |
 | Emergency time to glucose | `EmergencyTimeToGlucose` | Continuous variable, encounter | Minutes from arrival to the first blood glucose for adults with altered mental status, as a median (lower is better) |
 
-The first four share `MeasureCommon` and run over the 4,000 synthetic patients in `examples/data`, about 1,000
-synthesized for each of them (`DATA-SYNTH-SMALL`). The other six share five larger libraries: status helpers,
+All ten run over the 10,000 synthetic patients in `examples/data`, 1,000 synthesized for each of them
+(`DATA-SYNTH-SMALL`). The first four share `MeasureCommon`. The other six share five larger libraries: status helpers,
 common exclusions, medication coverage, emergency episodes and payer category. The compiler compiles all ten, and
 their results match the Java CQF reference engine apart from the deviations each declares. The conformance tests
 keep their own hand-written patients per measure,
