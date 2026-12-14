@@ -64,6 +64,10 @@ export interface PillListSection {
 
 export type PillSection = PillSubmenuSection | PillCheckSection | PillListSection;
 
+/** APP-COMPUTE-ACTIVITY — how far the running work has got: a 0–1 fraction, or `"indeterminate"` for work
+ *  that is going on but has no unit to count. */
+export type PillProgress = number | "indeterminate";
+
 export function PillMenu({
   label, running = false, progress = null, ariaLabel, title, sections,
 }: {
@@ -73,11 +77,12 @@ export function PillMenu({
   /** True while a run is computing. Exposed as `data-running` on the trigger: state on the DOM, not
    *  motion. */
   running?: boolean;
-  /** APP-COMPUTE-ACTIVITY — how far the running work has got, 0–1, or null when there is no figure.
-   *  Drawn as a HAIRLINE along the trigger's bottom edge, so the pill reports progress without being
-   *  opened. A fill rather than an animation: a permanent motion in the corner of a reading surface
-   *  pulls the eye off the document. */
-  progress?: number | null;
+  /** APP-COMPUTE-ACTIVITY — how far the running work has got, 0–1, `"indeterminate"` for work with no
+   *  unit to count, or null when there is no figure. Drawn as a HAIRLINE along the trigger's bottom edge,
+   *  so the pill reports progress without being opened. A fraction is a fill, not an animation: a
+   *  permanent motion in the corner of a reading surface pulls the eye off the document. Indeterminate
+   *  work sweeps a short segment, because a still bar there reads as stuck, and that work is short. */
+  progress?: PillProgress | null;
   ariaLabel: string;
   title?: string;
   sections: PillSection[];
@@ -104,7 +109,8 @@ export function PillMenu({
           figure to state — an unset property leaves the track empty rather than claiming 0% progress,
           which is a different assertion (`SPEC-METRIC`: absence is stated, never rendered as a zero). */}
       <button className="mw-selpill-trigger" data-running={running || undefined}
-        style={running && progress != null
+        data-progress={running && progress === "indeterminate" ? "indeterminate" : undefined}
+        style={running && typeof progress === "number"
           ? { "--run-pct": `${Math.round(progress * 100)}%` } as React.CSSProperties : undefined}
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="true" aria-expanded={open} aria-label={ariaLabel} title={title ?? ariaLabel}>

@@ -144,7 +144,7 @@ export interface RunStageResults {
  *  score 0. */
 export interface RunStage {
   resultSet?: ResultSetAddress;
-  stage: "connecting" | "compiling" | "profile" | "executing" | "done" | "error";
+  stage: "connecting" | "compiling" | "profile" | "executing" | "counting" | "done" | "error";
   message?: string;
   /** Overall Job state (stage=executing, stage=done): `running` | `completed` | `failed` | `timeout`. */
   status?: string;

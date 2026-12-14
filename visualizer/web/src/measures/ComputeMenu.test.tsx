@@ -5,7 +5,7 @@
 
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { ComputeMenu } from "./ComputeMenu.tsx";
+import { ComputeMenu, figureStatus, type ExecStatus } from "./ComputeMenu.tsx";
 import { runStatusText, runStatusWhen, type RunStatus } from "./model.ts";
 import type { EnvironmentRecord, WarehouseRecord } from "../wire.ts";
 
@@ -156,6 +156,19 @@ describe("the status label (APP-UPDATE-MODE, APP-COMPUTE-ACTIVITY)", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Running: computing 3/12");
   });
 
+  it("fills the hairline with a fraction and sweeps it for work with none", () => {
+    const { unmount } = renderPill({ running: true, progress: 0.5,
+      status: { tone: "running", head: "Running", text: "computing 3/12" } });
+    expect(trigger().style.getPropertyValue("--run-pct")).toBe("50%");
+    expect(trigger()).not.toHaveAttribute("data-progress");
+    unmount();
+    renderPill({ running: true, progress: "indeterminate", status: { tone: "running", text: "Loading figures…" } });
+    expect(trigger()).toHaveAttribute("data-running");
+    expect(trigger()).toHaveAttribute("data-progress", "indeterminate");
+    expect(trigger().style.getPropertyValue("--run-pct")).toBe("");
+    expect(screen.getByRole("status")).toHaveTextContent("Loading figures…");
+  });
+
   it("keeps the label's text out of the trigger's accessible name", () => {
     renderPill();
     expect(trigger()).toHaveAccessibleName("Execution control");
@@ -272,5 +285,25 @@ describe("run hairline on the collapsed trigger (APP-COMPUTE-ACTIVITY)", () => {
     // which is a different assertion from "this stage has no count to report".
     renderPill({ running: true, progress: null });
     expect(pct()).toBe("");
+  });
+});
+
+describe("figureStatus (APP-COMPUTE-ACTIVITY)", () => {
+  const shown: ExecStatus = { tone: "good", head: "Last Data Refresh", text: "Dec 13, 2:14 PM" };
+  const step: ExecStatus = { tone: "running", head: "Running", text: "counting results…" };
+
+  it("keeps working while the figures load, and says shown only once they have", () => {
+    expect(figureStatus(shown, { running: false, loading: true, error: null }))
+      .toEqual({ tone: "running", text: "Loading figures…" });
+    expect(figureStatus(shown, { running: false, loading: false, error: null })).toBe(shown);
+  });
+
+  it("is a failed status when a figure read fails", () => {
+    expect(figureStatus(shown, { running: false, loading: false, error: "warehouse unavailable" }))
+      .toEqual({ tone: "failed", text: "Figures failed to load" });
+  });
+
+  it("leaves a run's own step alone while it runs", () => {
+    expect(figureStatus(step, { running: true, loading: true, error: "old failure" })).toBe(step);
   });
 });

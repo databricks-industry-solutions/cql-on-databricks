@@ -17,7 +17,7 @@ What the Visualizer does for a user.
 | `APP-CARE-GAPS` | A care-gaps view over calculated results lists members who are eligible but not yet met, each with a plain-language reason. It is a set of derived views, not a separate gaps engine. |
 | `APP-COHORT-ALGEBRA` | Every figure on the flow is a co-membership query over per-define result tables in the warehouse using typed predicates (a boolean define's own value, any other's presence), never restating CQL semantics. |
 | `APP-COMMUNITY` | Community feedback on measures and libraries: ratings, comments and usage signals, shown on the measure detail. |
-| `APP-COMPUTE-ACTIVITY` | The execution control reports when a run is happening, its step and how far it has got, without opening its menu: the status label names the step, and a hairline progress bar runs along the trigger's bottom edge. |
+| `APP-COMPUTE-ACTIVITY` | The execution control reports when work is happening, its step and how far it has got, without opening its menu: the status label names the step, and a hairline progress bar runs along the trigger's bottom edge. The work lasts from a run's compile until the page's figures arrive, and a reopen of results works the same way. Work with a unit to count fills the bar. Work with none (counting the results, loading the figures) sweeps a short segment along it. The label says the results are shown only once the figures are on the page, and a failed figure read is a failed status. |
 | `APP-COMPUTE-TARGET` | The toolbar's compute pill lists SQL warehouses the signed-in user can see; the default is the deployment's warehouse, and SQL warehouses with unlimited queries are excluded. |
 | `APP-CQL-AUTHORITATIVE` | CQL/ELM is the authoritative unambiguous source; every human-readable view is generated from it, never hand-maintained in parallel. |
 | `APP-DATA-PROFILE` | A selected definition's right-pane Data tab shows what it returns (from ELM), what it produced (top values, distributions, code hits), and how that distributed across subjects and elements. |
@@ -160,7 +160,7 @@ How the Visualizer works with the rest of the system.
 | `SVC-MODULE-OPTIN` | Deploy-time module manifest gates which functional modules the Visualizer app harnesses and mounts. |
 | `SVC-MODULE-SPLIT` | Optional promotion of a module from in-app surface to its own Databricks App with cross-app launcher. |
 | `SVC-RUN-EVAL` | Measure execution in the Visualizer instance's Spark session via the OSS cql() client. |
-| `SVC-RUN-STAGE` | Current execution stage name and progress indicator displayed on the compute pill. |
+| `SVC-RUN-STAGE` | Every frame of `/api/visualizer/run-stream` names the run's current stage: `compiling`, `executing`, `counting` (the result counts read after the last definition finishes), then `done` or `error`. The compute pill shows the stage's name and progress (`APP-COMPUTE-ACTIVITY`). |
 | `SVC-SESSION-INSTANCE` | Each Visualizer instance owns its Spark Connect session; concurrent instances do not share temp views. |
 
 ## Environments and knowledge

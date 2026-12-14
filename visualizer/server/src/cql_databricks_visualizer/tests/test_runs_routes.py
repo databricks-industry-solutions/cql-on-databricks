@@ -191,8 +191,9 @@ def test_stream_executes_as_caller_and_reports_completed_empty_result(setup):
     client, state = setup
     response = client.post("/api/visualizer/run-stream", json=BODY)
     events = [json.loads(line[6:]) for line in response.text.split("\n\n") if line.startswith("data: ")]
+    # SVC-RUN-STAGE — "counting" names the result counts read after the last definition finishes.
     assert [event["stage"] for event in events] == ["compiling", "executing", "executing", "executing", "executing",
-                                                    "done"]
+                                                    "counting", "done"]
     done = events[-1]
     assert done["identity"]["draft"].startswith("durable.")
     assert done["resultSet"]["calculation"]["cql"] == BODY["cql"]
