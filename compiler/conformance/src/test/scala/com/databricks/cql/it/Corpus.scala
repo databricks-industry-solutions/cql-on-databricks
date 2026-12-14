@@ -235,7 +235,17 @@ object Corpus {
     scalar("Parameters", "Parameters: defaulted parameters bind as broadcast scalars and diff clean (LANG-PARAMETER)"),
     scalar("Lists", "Lists: ordered list operators diff clean (LANG-LIST)"),
     scalar("CodeEquality", "CodeEquality: equality, contains and in on System.Code values that differ in display or version, and list membership with nulls, diff clean (LANG-TERMINOLOGY/LANG-LIST)"),
-    scalar("Strings", "Strings: Upper, Lower, Length, StartsWith and EndsWith on ordinary input, the empty string, null and Unicode edge cases diff clean (LANG-STRING)"),
+    scalar("Strings", "Strings: Upper, Lower, Length, StartsWith, EndsWith, Substring and PositionOf on ordinary input, the empty string, null and Unicode edge cases diff clean (LANG-STRING)",
+      // CONF-REF-DEVIATION: a Spark string cannot hold half of a character, so a Substring that splits a character
+      // outside the Basic Multilingual Plane is null (LANG-RUNTIME-COND). The reference returns the half.
+      Seq("SubstringStartSplitsCharacter", "SubstringEndSplitsCharacter").map(d =>
+        Differential.ValueFor(d, SystemColumns.UnfilteredSubject,
+          "a Spark string cannot hold half of a character, so the Substring is null. The reference returns the half")) ++
+      // CONF-REF-DEVIATION: the reference adds the start and the length in 32 bits, so a length near the Integer
+      // maximum wraps its end. The CQL Reference says nothing of a wrap, and for any shorter length past the end the
+      // reference reads to the end, as the compiler does.
+      Seq(Differential.ValueFor("SubstringLengthPastIntegerMaximum", SystemColumns.UnfilteredSubject,
+        "CQF 4.8.0 adds the start and the length in 32 bits, so the end wraps and it returns ''. The compiler reads to the end"))),
     scalar("Queries", "Queries: single-source where/return queries diff clean (LANG-QUERY)"),
     scalar("LetQueryInline", "LetQueryInline: correlated singleton-source let-query inlines (body[a:=e]) in Normalize (LANG-QUERY/ARCH-TYPE-ATTR)"),
     scalar("QueryLet", "QueryLet: query `let` clause — iteration-scoped named bindings (source-alias + earlier-let deps) feeding where/return incl. a singleton conditional-return chain (LANG-QUERY-LET)"),
