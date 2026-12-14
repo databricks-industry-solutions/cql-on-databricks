@@ -1,4 +1,4 @@
-"""AGENT-SAVE-DRAFT-LIBRARY, AGENT-VISUALIZER-LINK — save a measure the user drafted into a folder of their own.
+"""AGENT-SAVE-DRAFT-LIBRARY, AGENT-EXPLORER-LINK — save a measure the user drafted into a folder of their own.
 
 ``save_library``.
 
@@ -6,7 +6,7 @@
 (`SEC-OBO`), through the one import path (`CONTENT-IMPORT-MEASURES`). It never writes an environment's knowledge
 (`DEC-NO-CONTENT-PUBLISHING`), so nobody else's measure changes.
 
-**A DRAFT IS A VARIANT OF A MEASURE.** The Visualizer needs a measure's scoring and populations, so the folder holds
+**A DRAFT IS A VARIANT OF A MEASURE.** The Specification Explorer needs a measure's scoring and populations, so the folder holds
 a ``Measure`` beside the ``Library``: the base measure's, under the draft's name and version, with a
 ``derived-from`` link to the base. A draft takes a new name, so it never hides a library of the environment's
 knowledge at its folder location (`RUN-ADDRESS-LOCATION`).
@@ -52,11 +52,11 @@ class DraftSaveError(ValueError):
 
 def save_library(cql: str, base: str, *, corpus: CorpusSource, translate: Translator,
                  files: Callable[[], LibraryFiles], writer: Callable[[], FolderWriter],
-                 home: Callable[[], str], visualizer: Callable[[], str], folder: str | None = None,
+                 home: Callable[[], str], explorer: Callable[[], str], folder: str | None = None,
                  define: str | None = None, overwrite: bool = False, dry_run: bool = False) -> dict[str, Any]:
     """AGENT-SAVE-DRAFT-LIBRARY — save ``cql``, a variant of the measure ``base`` (``Name`` or ``Name@version``), as a
-    draft measure in ``folder`` (default ``<home>/cql-drafts/<Name>-<version>``), and return a Visualizer link that
-    opens it (`AGENT-VISUALIZER-LINK`). ``dry_run`` checks everything and writes nothing. Raises
+    draft measure in ``folder`` (default ``<home>/cql-drafts/<Name>-<version>``), and return a Specification Explorer link that
+    opens it (`AGENT-EXPLORER-LINK`). ``dry_run`` checks everything and writes nothing. Raises
     :class:`DraftSaveError` naming what is wrong."""
     source = corpus()
     base_name, _, base_version = base.partition("@")
@@ -101,21 +101,21 @@ def save_library(cql: str, base: str, *, corpus: CorpusSource, translate: Transl
 
     out: dict[str, Any] = {"library": name, "version": version, "base": f"{base_lib.name}@{base_lib.version}",
                            "location": location, "measure": f"{measure['url']}|{version}",
-                           "link": visualizer_link(visualizer(), location, name, version, define),
+                           "link": explorer_link(explorer(), location, name, version, define),
                            "dryRun": dry_run, "provenance": PROVENANCE}
     if not dry_run:
         out["files"] = summary.files
     return out
 
 
-def visualizer_link(ui_url: str, location: str, name: str, version: str, define: str | None = None) -> str:
-    """AGENT-VISUALIZER-LINK — the Visualizer URL that opens ``name@version`` at ``location`` in the Specification
-    view (`APP-VISUALIZER-URL`). It names no environment: the agent's tools run in the default one
+def explorer_link(ui_url: str, location: str, name: str, version: str, define: str | None = None) -> str:
+    """AGENT-EXPLORER-LINK — the Specification Explorer URL that opens ``name@version`` at ``location`` in the Specification
+    view (`APP-EXPLORER-URL`). It names no environment: the agent's tools run in the default one
     (`AGENT-DEFAULT-ENVIRONMENT`), which a link without ``env`` opens."""
     query = {"at": location, "open": f"{name}@{version}"}
     if define:
         query["crit"] = define
-    return f"{ui_url.rstrip('/')}/visualizer/define?{urlencode(query, quote_via=quote, safe=':/@')}"
+    return f"{ui_url.rstrip('/')}/explorer/define?{urlencode(query, quote_via=quote, safe=':/@')}"
 
 
 def _sibling(canonical: str, name: str) -> str:

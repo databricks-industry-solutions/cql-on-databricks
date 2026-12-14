@@ -79,7 +79,7 @@ def _stage(work: Path, variables: dict, volume: str, release_version: str) -> No
     """Stage the Apps' payloads with the deploy's own staging scripts, as ``deploy.sh`` exports their inputs."""
     env = {**os.environ, "CQL_DATABRICKS_ARTIFACT_VOLUME": volume, "CQL_CLIENT_WHEEL_VERSION": release_version,
            "CQL_APP_VERSION": release_version, "PATH": f"{work / '.venv/bin'}{os.pathsep}{os.environ['PATH']}"}
-    for name in ("uc_catalog", "visualizer_catalog", "warehouse_id", "audience", "uc_schema"):
+    for name in ("uc_catalog", "explorer_catalog", "warehouse_id", "audience", "uc_schema"):
         env[f"BUNDLE_VAR_{name}"] = str(variables[name] or "")
     env["BUNDLE_VAR_genie_panel"] = str(variables["genie_panel"]).lower()
     for script in ("scripts/deploy/stage-compiler.sh", "scripts/deploy/stage-app.sh"):
@@ -210,7 +210,7 @@ def _deploy(workspace, work: Path, release_version: str, bundle: dict, *, user: 
     register_uc_udfs.register(workspace, warehouse, register_uc_udfs.statements(
         release, catalog=variables["uc_catalog"], schema=variables["uc_schema"], volume=volume))
     step("grant each App's service principal its access (DEPLOY-APP-GRANTS)")
-    app_grants.run(workspace, catalog=variables["uc_catalog"], visualizer_catalog=variables["visualizer_catalog"],
+    app_grants.run(workspace, catalog=variables["uc_catalog"], explorer_catalog=variables["explorer_catalog"],
                    audience="sandbox", ui_app=app_names["cql_databricks_ui"],
                    agent_app=app_names["cql_databricks_agent"])
     for key in plan.resources["schemas"]:

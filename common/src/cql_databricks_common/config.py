@@ -16,7 +16,7 @@ def compiler_endpoint() -> str:
 
 
 def ui_endpoint() -> str:
-    """AGENT-VISUALIZER-LINK — the UI App's base URL (`APP-UI-HOST`): see `_feature_app_endpoint`. Local dev defaults
+    """AGENT-EXPLORER-LINK — the UI App's base URL (`APP-UI-HOST`): see `_feature_app_endpoint`. Local dev defaults
     to the UI App on localhost:3000 (`scripts/run-app.sh`)."""
     return _feature_app_endpoint("CQL_UI", "http://localhost:3000")
 
@@ -105,10 +105,10 @@ def warehouse_id() -> str | None:
 
 
 def genie_panel() -> bool:
-    """APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — whether the deployment set up the Visualizer's Genie panel.
+    """APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — whether the deployment set up the Specification Explorer's Genie panel.
 
     Set by the bundle variable `genie_panel`, which deploys and local runs both read. Unset is off: a deployment
-    without Genie One has no panel, and the Visualizer says so where the panel would be. Any value but `true` or
+    without Genie One has no panel, and the Specification Explorer says so where the panel would be. Any value but `true` or
     `false` fails here rather than guessing.
     """
     value = os.environ.get("CQL_GENIE_PANEL", "").strip().lower()
@@ -141,20 +141,20 @@ def deployment() -> str:
 
 
 def run_log_on() -> bool:
-    """APP-RUN-LOG, DEPLOY-SANDBOX — whether this deploy keeps the Visualizer run log: a shared one does, a sandbox
-    does not (its ``visualizer`` schema stays empty)."""
+    """APP-RUN-LOG, DEPLOY-SANDBOX — whether this deploy keeps the Specification Explorer run log: a shared one does, a sandbox
+    does not (its ``explorer`` schema stays empty)."""
     return deployment() == "shared"
 
 
-def visualizer_catalog() -> str:
-    """APP-RUN-LOG, DEC-RUN-LOG-LOCATION — the catalog holding the shared ``visualizer`` schema (the run log).
+def explorer_catalog() -> str:
+    """APP-RUN-LOG, DEC-RUN-LOG-LOCATION — the catalog holding the shared ``explorer`` schema (the run log).
 
     Falls back to ``UC_CATALOG``, as the
     bundle variable defaults to ``uc_catalog``. Neither set is an error: there is no default catalog name.
     """
-    catalog = (os.environ.get("CQL_VISUALIZER_CATALOG") or os.environ.get("UC_CATALOG") or "").strip()
+    catalog = (os.environ.get("CQL_EXPLORER_CATALOG") or os.environ.get("UC_CATALOG") or "").strip()
     if not catalog:
-        raise RuntimeError("CQL_VISUALIZER_CATALOG and UC_CATALOG are not configured: set uc_catalog "
+        raise RuntimeError("CQL_EXPLORER_CATALOG and UC_CATALOG are not configured: set uc_catalog "
                            "in databricks.local.yml")
     return catalog
 

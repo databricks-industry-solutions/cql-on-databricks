@@ -113,7 +113,7 @@ describe("the intro (APP-WELCOME)", () => {
   });
 });
 
-describe("appearance has one owner (VISUALIZER-TOP-BAR)", () => {
+describe("appearance has one owner (EXPLORER-TOP-BAR)", () => {
   it("keeps the reader's choice in the one store", () => {
     store.set(INTRO_SEEN_KEY, "1");
     renderShell("/reader");

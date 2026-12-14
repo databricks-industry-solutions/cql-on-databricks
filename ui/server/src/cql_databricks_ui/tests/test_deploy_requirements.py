@@ -4,7 +4,7 @@
 what local dev installs, the second is what the Databricks App container installs. Nothing makes them
 agree, and drift between them is invisible locally (a developer's venv already has the package) and fatal
 in the deployed App. It has happened twice — `psycopg_pool` (`DEPLOY-APP-GRANTS`, a startup crash) and
-`cql_databricks` (`SVC-PACKAGING`, a crash on the first measure run from the deployed Visualizer). This
+`cql_databricks` (`SVC-PACKAGING`, a crash on the first measure run from the deployed Specification Explorer). This
 test is the third one's cost.
 
 It compares NAMES only, not version specifiers: the deploy file legitimately pins tighter floors than
@@ -34,7 +34,7 @@ def _repo_root() -> Path:
 # APP-PER-FEATURE, so one requirements file per App, each checked against what that App runs.
 _ROOT = _repo_root()
 _UI_ROOT = _ROOT / "ui" / "server"
-_VISUALIZER_ROOT = _ROOT / "visualizer" / "server"
+_EXPLORER_ROOT = _ROOT / "explorer" / "server"
 _COMMON = _ROOT / "common" / "pyproject.toml"
 #: BUILD-TAXONOMY — the agent's components; stage-app.sh installs all three into each App that serves the agent.
 _AGENT = ("service", "server", "skills")
@@ -43,7 +43,7 @@ _AGENT = ("service", "server", "skills")
 APPS = {
     # APP-UI-HOST — the UI App runs the host and every UI's server it mounts.
     "ui": (_UI_ROOT / "deploy" / "requirements.txt",
-           (_UI_ROOT / "pyproject.toml", _VISUALIZER_ROOT / "pyproject.toml", _COMMON)),
+           (_UI_ROOT / "pyproject.toml", _EXPLORER_ROOT / "pyproject.toml", _COMMON)),
     "agent": (_ROOT / "agent" / "server" / "deploy" / "requirements.txt",
               tuple(_ROOT / "agent" / c / "pyproject.toml" for c in _AGENT) + (_COMMON,)),
 }
@@ -56,7 +56,7 @@ _NOT_DEPLOYED = {"python-dotenv",
                  # never installs it.
                  "cql-databricks-common",
                  # APP-UI-HOST — the host and each UI's server, staged into the UI App as SOURCE as common is.
-                 "cql-databricks-ui", "cql-databricks-visualizer",
+                 "cql-databricks-ui", "cql-databricks-explorer",
                  # The agent, staged into the payload: its server declares cql-databricks-common, which pip
                  # in an App cannot resolve (not on PyPI).
                  "cql-databricks-agent-service", "cql-databricks-agent-server", "cql-databricks-agent-skills"}
@@ -120,13 +120,13 @@ def test_the_agent_app_stages_the_agent_not_its_wheel():
 
 
 def test_the_ui_app_runs_without_the_agent():
-    """APP-GENIE-PANEL — the Visualizer reaches Genie One, which reaches the agent's App; the UI App runs none of the
+    """APP-GENIE-PANEL — the Specification Explorer reaches Genie One, which reaches the agent's App; the UI App runs none of the
     agent."""
     stage = (_ROOT / "scripts" / "deploy" / "stage-app.sh").read_text()
     assert 'stage_agent "$out_ui"' not in stage
     names = _requirements_names(APPS["ui"][0])
     assert not {n for n in names if n.startswith("cql-databricks-agent") or n in ("fastmcp", "openai")}, names
-    for source in (_UI_ROOT / "src" / "cql_databricks_ui", _VISUALIZER_ROOT / "src" / "cql_databricks_visualizer"):
+    for source in (_UI_ROOT / "src" / "cql_databricks_ui", _EXPLORER_ROOT / "src" / "cql_databricks_explorer"):
         importers = [p for p in source.rglob("*.py")
                      if "tests" not in p.relative_to(source).parts and "cql_databricks.agent" in p.read_text()]
         assert importers == [], importers
@@ -164,7 +164,7 @@ def test_no_wheel_version_is_hard_coded_in_this_repo():
     offenders = []
     for path in (_repo_root() / "scripts").rglob("*.sh"):
         offenders += [f"{path.name}: {m.group(0)}" for m in pattern.finditer(path.read_text())]
-    for path in (p for root in (_ROOT / "common" / "src", _UI_ROOT / "src", _VISUALIZER_ROOT / "src") for p in root.rglob("*.py")):
+    for path in (p for root in (_ROOT / "common" / "src", _UI_ROOT / "src", _EXPLORER_ROOT / "src") for p in root.rglob("*.py")):
         if path.name == "test_deploy_requirements.py":
             continue
         offenders += [f"{path.name}: {m.group(0)}" for m in pattern.finditer(path.read_text())]
@@ -217,7 +217,7 @@ def test_the_default_environment_and_its_maintenance_grant_ship_together():
     stage = (_ROOT / "scripts" / "deploy" / "stage-app.sh").read_text()
     descriptor = (_UI_ROOT / "deploy" / "app.yaml").read_text()
     for text in (bundle, deploy, stage, descriptor, (_ROOT / "databricks.local.yml.example").read_text()):
-        assert "visualizer_results_catalog" not in text and "VISUALIZER_RESULTS_CATALOG" not in text
+        assert "results_catalog" not in text.lower()
     assert "content: bash ./scripts/deploy/grant-maintenance-access.sh" in bundle
     assert 'bash "$here/scripts/deploy/grant-maintenance-access.sh"' in deploy
     grants = (_ROOT / "scripts" / "deploy" / "grant-maintenance-access.sh").read_text()
@@ -244,21 +244,21 @@ def test_the_default_environment_and_its_maintenance_grant_ship_together():
     # DEPLOY-APP-GRANTS, RUN-CLIENT-DRAFT-RESULTS — App identities never hold a catalog-wide data privilege, which the
     # draft schema would inherit. Each Python App's principal gets USE CATALOG on uc_catalog in both kinds of deploy,
     # since the Apps platform installs the client wheel from the runtime volume as it; the UI App's gets it on
-    # visualizer_catalog too in a shared deploy, for the run log. An earlier deploy's catalog-wide grants are revoked.
+    # explorer_catalog too in a shared deploy, for the run log. An earlier deploy's catalog-wide grants are revoked.
     import importlib.util
     spec = importlib.util.spec_from_file_location("app_grants", _ROOT / "scripts" / "deploy" / "app_grants.py")
     grants_module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(grants_module)
     sp = {"ui": "sp-ui", "agent": "sp-agent"}.get
     names = dict(ui_app="ui", agent_app="agent", principal_of=sp)
-    sandbox = grants_module.changes(catalog="c", visualizer_catalog="c", audience="sandbox", **names)
+    sandbox = grants_module.changes(catalog="c", explorer_catalog="c", audience="sandbox", **names)
     assert sandbox == [("c", "sp-ui", ["USE_CATALOG"], []), ("c", "sp-ui", [], ["USE_SCHEMA", "SELECT"]),
                        ("c", "sp-agent", ["USE_CATALOG"], []), ("c", "sp-agent", [], ["USE_SCHEMA", "SELECT"])]
-    shared = grants_module.changes(catalog="c", visualizer_catalog="v", audience="shared", **names)
+    shared = grants_module.changes(catalog="c", explorer_catalog="v", audience="shared", **names)
     assert ("v", "sp-ui", ["USE_CATALOG"], []) in shared and not any(c[0] == "v" and c[1] == "sp-agent" for c in shared)
     assert not any("USE_CATALOG" in remove for *_, remove in shared + sandbox)
     assert '"$here/scripts/deploy/app_grants.py"' in (_ROOT / "scripts" / "deploy" / "grant-app-access.sh").read_text()
-    # RUN-CLIENT-MIGRATION — Visualizer runs refuse to start without the runtime catalog (calculation_env.py).
+    # RUN-CLIENT-MIGRATION — Specification Explorer runs refuse to start without the runtime catalog (calculation_env.py).
     assert 'name: "CQL_RUNTIME_CATALOG"\n    value: "__CQL_RUNTIME_CATALOG__"' in descriptor
     assert "\n  catalogs:" not in bundle.split("\nresources:", 1)[1]
 
@@ -276,7 +276,7 @@ def test_run_log_ddl_and_grants_ship_together():
     deploy, after schema_prefix, with its whole grant list; one deploy step, in a shared deploy only, creates its
     tables as the deployer and grants the readers USE CATALOG. A sandbox's schema stays empty."""
     import yaml
-    from cql_databricks_visualizer import run_log
+    from cql_databricks_explorer import run_log
     calls = []
 
     def run(sql, params=None):
@@ -292,8 +292,8 @@ def test_run_log_ddl_and_grants_ship_together():
         "GRANT USE CATALOG ON CATALOG `synthetic_cat` TO `synthetic-readers`"]
 
     schema = yaml.safe_load((_ROOT / "databricks.yml").read_text())["resources"]["schemas"][
-        "cql_databricks_visualizer_shared"]
-    assert (schema["catalog_name"], schema["name"]) == ("${var.visualizer_catalog}", "${var.schema_prefix}visualizer")
+        "cql_databricks_explorer_shared"]
+    assert (schema["catalog_name"], schema["name"]) == ("${var.explorer_catalog}", "${var.schema_prefix}explorer")
     assert {g["principal"]: g["privileges"] for g in schema["grants"]} == {
         "${resources.apps.cql_databricks_ui.service_principal_client_id}": ["USE_SCHEMA", "MODIFY"],
         "${var.run_log_readers}": ["USE_SCHEMA", "SELECT"]}
@@ -307,7 +307,7 @@ def test_run_log_ddl_and_grants_ship_together():
     assert 'if [ "$_audience" = "shared" ]; then' in step and "sandbox: no run log" in step
     descriptor = (_UI_ROOT / "deploy" / "app.yaml").read_text()
     stage = (_ROOT / "scripts" / "deploy" / "stage-app.sh").read_text()
-    for placeholder in ("__CQL_VISUALIZER_CATALOG__", "__CQL_APP_VERSION__"):
+    for placeholder in ("__CQL_EXPLORER_CATALOG__", "__CQL_APP_VERSION__"):
         assert placeholder in descriptor and placeholder in stage
     # DEPLOY-SANDBOX, SVC-CATALOG-LAYOUT — both Python Apps learn the deploy kind and the runtime schema.
     agent = (_ROOT / "agent" / "server" / "deploy" / "app.yaml").read_text()
@@ -318,8 +318,8 @@ def test_run_log_ddl_and_grants_ship_together():
         assert f'"{placeholder}": os.environ.get("{source}", "")' in stage
         assert f"export {source}=" in deploy
     # The App never creates its own tables (DEC-RUN-LOG-LOCATION): no DDL runs outside the deploy step.
-    assert "create_statements" not in (_VISUALIZER_ROOT / "src" / "cql_databricks_visualizer" / "routes" / "runs.py").read_text()
-    assert "create_statements" not in (_VISUALIZER_ROOT / "src" / "cql_databricks_visualizer" / "calculation_env.py").read_text()
+    assert "create_statements" not in (_EXPLORER_ROOT / "src" / "cql_databricks_explorer" / "routes" / "runs.py").read_text()
+    assert "create_statements" not in (_EXPLORER_ROOT / "src" / "cql_databricks_explorer" / "calculation_env.py").read_text()
 
 
 def test_a_run_log_table_that_drifted_from_its_definition_fails_the_deploy():
@@ -334,7 +334,7 @@ def test_a_run_log_table_that_drifted_from_its_definition_fails_the_deploy():
 
 def _run_log_tables(runs_columns):
     """A warehouse whose ``runs`` table has ``runs_columns``, recording every statement."""
-    from cql_databricks_visualizer import run_log
+    from cql_databricks_explorer import run_log
     calls = []
 
     def run(sql, params=None):
@@ -349,13 +349,13 @@ def _run_log_tables(runs_columns):
 
 def test_an_earlier_run_log_is_migrated_once():
     """APP-RUN-LOG — a runs table with the old data_source column gets column mapping and the rename, once."""
-    from cql_databricks_visualizer import run_log
+    from cql_databricks_explorer import run_log
     old = [("data_source", kind) if name == "environment" else (name, kind) for name, kind in run_log.RUN_COLUMNS]
     run, calls = _run_log_tables(old)
     assert _provision_run_log().migrate(run, "synthetic_cat") == [
-        "ALTER TABLE `synthetic_cat`.`visualizer`.`runs` SET TBLPROPERTIES ('delta.columnMapping.mode' = 'name', "
+        "ALTER TABLE `synthetic_cat`.`explorer`.`runs` SET TBLPROPERTIES ('delta.columnMapping.mode' = 'name', "
         "'delta.minReaderVersion' = '2', 'delta.minWriterVersion' = '5')",
-        "ALTER TABLE `synthetic_cat`.`visualizer`.`runs` RENAME COLUMN `data_source` TO `environment`"]
+        "ALTER TABLE `synthetic_cat`.`explorer`.`runs` RENAME COLUMN `data_source` TO `environment`"]
     run, calls = _run_log_tables(run_log.RUN_COLUMNS)
     assert _provision_run_log().migrate(run, "synthetic_cat") == []
     run, calls = _run_log_tables([*run_log.RUN_COLUMNS, ("data_source", "STRING")])
@@ -383,13 +383,13 @@ def test_the_client_wheel_is_checked_under_python_311():
     parses its source under 3.11 too, with the Apps' own sources, before it writes the manifest."""
     build = (_ROOT / "scripts" / "release" / "build.sh").read_text()
     assert 'PYTHONPYCACHEPREFIX="$(mktemp -d)" python3.11 -m compileall -q "$here/compiler/client/src/cql_databricks"' in build
-    assert '"$here/ui/server/src" "$here/visualizer/server/src" "$here/common/src"' in build
+    assert '"$here/ui/server/src" "$here/explorer/server/src" "$here/common/src"' in build
     assert build.index("compiler/client/src/cql_databricks") < build.index("manifest.py\" write")
 
 
 def test_the_apps_that_use_the_compiler_are_created_one_after_the_other():
     """DEPLOY-APP-GRANTS — each App's compiler resource writes the compiler App's permissions; two at once conflict, so
-    the agent App declares the UI App (`AGENT-VISUALIZER-LINK`), the bundle's only ordering edge between resources."""
+    the agent App declares the UI App (`AGENT-EXPLORER-LINK`), the bundle's only ordering edge between resources."""
     import yaml
     apps = yaml.safe_load((_ROOT / "databricks.yml").read_text())["resources"]["apps"]
     users = [k for k, a in apps.items() if any("app" in r for r in a.get("resources") or [])]

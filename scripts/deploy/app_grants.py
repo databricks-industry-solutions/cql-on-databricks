@@ -1,11 +1,11 @@
 """DEPLOY-APP-GRANTS — give each App's service principal `USE CATALOG` on the deploy's catalog, and nothing that reaches
 data: every read is the signed-in user's (`SEC-OBO`), so a principal's `USE SCHEMA` or `SELECT` there is removed.
 
-In a shared deploy the UI App's principal also gets `USE CATALOG` on the Visualizer catalog, when it differs, for
-the Visualizer's run log (`APP-RUN-LOG`). The laptop deploy (``grant-app-access.sh``) and the workspace installer
+In a shared deploy the UI App's principal also gets `USE CATALOG` on the Specification Explorer catalog, when it differs, for
+the Specification Explorer's run log (`APP-RUN-LOG`). The laptop deploy (``grant-app-access.sh``) and the workspace installer
 (`DEPLOY-WORKSPACE-INSTALLER`) run this one step. Granting needs the catalog's owner or `MANAGE`.
 
-    DATABRICKS_CONFIG_PROFILE=<profile> python scripts/deploy/app_grants.py --catalog <c> --visualizer-catalog <v> \\
+    DATABRICKS_CONFIG_PROFILE=<profile> python scripts/deploy/app_grants.py --catalog <c> --explorer-catalog <v> \\
         --audience sandbox|shared --ui-app <name> --agent-app <name>
 """
 from __future__ import annotations
@@ -14,7 +14,7 @@ import argparse
 import sys
 
 
-def changes(*, catalog: str, visualizer_catalog: str, audience: str, ui_app: str, agent_app: str,
+def changes(*, catalog: str, explorer_catalog: str, audience: str, ui_app: str, agent_app: str,
             principal_of) -> list[tuple[str, str, list[str], list[str]]]:
     """Each grant change, ``(catalog, principal, add, remove)``, in order. ``principal_of`` names an App's principal."""
     if audience not in ("sandbox", "shared"):
@@ -25,8 +25,8 @@ def changes(*, catalog: str, visualizer_catalog: str, audience: str, ui_app: str
         if not principal:
             raise ValueError(f"{app} has no service principal yet; deploy it first")
         out.append((catalog, principal, ["USE_CATALOG"], []))
-        if audience == "shared" and app == ui_app and visualizer_catalog != catalog:
-            out.append((visualizer_catalog, principal, ["USE_CATALOG"], []))
+        if audience == "shared" and app == ui_app and explorer_catalog != catalog:
+            out.append((explorer_catalog, principal, ["USE_CATALOG"], []))
         out.append((catalog, principal, [], ["USE_SCHEMA", "SELECT"]))
     return out
 
@@ -55,14 +55,14 @@ def run(workspace, **names) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--catalog", required=True)
-    parser.add_argument("--visualizer-catalog", required=True)
+    parser.add_argument("--explorer-catalog", required=True)
     parser.add_argument("--audience", required=True)
     parser.add_argument("--ui-app", required=True)
     parser.add_argument("--agent-app", required=True)
     args = parser.parse_args(argv)
     from databricks.sdk import WorkspaceClient
     try:
-        run(WorkspaceClient(), catalog=args.catalog, visualizer_catalog=args.visualizer_catalog, audience=args.audience,
+        run(WorkspaceClient(), catalog=args.catalog, explorer_catalog=args.explorer_catalog, audience=args.audience,
             ui_app=args.ui_app, agent_app=args.agent_app)
     except (ValueError, RuntimeError) as error:
         print(f"!!! {error}", file=sys.stderr)

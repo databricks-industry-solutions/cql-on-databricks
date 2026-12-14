@@ -26,7 +26,7 @@ env:
   - name: "CQL_COMPILER_APP"
     valueFrom: "compiler"
 
-  # AGENT-VISUALIZER-LINK — the UI App, by NAME: save_library links to the Visualizer it serves, and config.py
+  # AGENT-EXPLORER-LINK — the UI App, by NAME: save_library links to the Specification Explorer it serves, and config.py
   # reads its URL from the Apps API.
   - name: "CQL_UI_APP"
     valueFrom: "ui"

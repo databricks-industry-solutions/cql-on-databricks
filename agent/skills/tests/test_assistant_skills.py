@@ -12,7 +12,7 @@ import re
 import pytest
 
 from cql_databricks.agent import skills
-from cql_databricks_visualizer.explain.narrative_check import BANNED_PHRASES, BANNED_WORDS
+from cql_databricks_explorer.explain.narrative_check import BANNED_PHRASES, BANNED_WORDS
 
 
 class TestRegistry:

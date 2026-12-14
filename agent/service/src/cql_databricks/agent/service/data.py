@@ -56,8 +56,8 @@ class ReadOnlyViolation(ValueError):
 
 
 # ---------------------------------------------------------------------------
-# 1. get_specification — not defined here: the Specification is the visualizer's, and the agent may not
-#    import it (DEC-AGENT-VISUALIZER-CYCLE).
+# 1. get_specification — not defined here: the Specification is the explorer's, and the agent may not
+#    import it (DEC-AGENT-EXPLORER-CYCLE).
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------

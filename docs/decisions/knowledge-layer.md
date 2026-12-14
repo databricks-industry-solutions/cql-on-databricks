@@ -1,14 +1,14 @@
-# Knowledge layer and the Visualizer
+# Knowledge layer and the Specification Explorer
 
 An organization's clinical knowledge is the CQL it writes and the measures it imports from the organizations that
 publish them. This design makes that knowledge something Genie can find, explain and run, and that a clinician
-can check. The Visualizer, formerly the Designer, opens and runs what a link names, and nothing in it edits.
+can check. The Specification Explorer, formerly the Designer, opens and runs what a link names, and nothing in it edits.
 
 ## Problem
 
 - **Genie can't see the knowledge.** Business users ask questions in Genie One. The libraries in an
   environment's `knowledge` reach Genie only when it happens to call one of the agent's tools.
-- **The Visualizer does too much.** It authors, runs and reads, and each part makes assumptions about how an
+- **The Specification Explorer does too much.** It authors, runs and reads, and each part makes assumptions about how an
   organization works. Authoring is better done by Genie Code and Genie One, with tools.
 - **Knowledge has no way in.** `DEC-NO-CONTENT-PUBLISHING` kept the product from ever writing an environment's
   `knowledge`, to keep the product small. But a store that people share needs a way to put content into it.
@@ -70,9 +70,9 @@ put content into it, and writing a library into a table is little to maintain.
   user names and imports it into a folder of the user's own or straight into an environment. The skill asks the
   user to confirm they may use the content under its owner's terms.
 
-## The Visualizer
+## The Specification Explorer
 
-The Visualizer is the Specification UI's name throughout the repository (`RENAME-VISUALIZER`). The UI App serves it (`DEC-UI-HOST`).
+The Specification Explorer is the Specification UI's name throughout the repository (`RENAME-EXPLORER`). The UI App serves it (`DEC-UI-HOST`).
 
 - **Read-only.** It opens a library from an environment's `knowledge` or from a workspace folder, and doesn't edit
   it. There is no editor, auto-save, New, Save As or read-only banner.
@@ -89,13 +89,13 @@ The Visualizer is the Specification UI's name throughout the repository (`RENAME
 - **Genie One leads.** It finds a topic's Page, follows its link, and uses the agent's tools to explain, run,
   compare, save a draft or publish. It runs as the user (`SEC-OBO`).
 - **Skills explain the product to Genie.** They cover how to read the knowledge and the Pages, how to run and
-  compare, how to publish, how to build a Visualizer link, and which tools do what. The deploy publishes them where
+  compare, how to publish, how to build a Specification Explorer link, and which tools do what. The deploy publishes them where
   Genie One and Genie Code load skills (`DEPLOY-AGENT-SKILLS`).
-- **Genie inside the Visualizer.** The Genie panel hosts Genie One's own view, which the Genie One MCP server
+- **Genie inside the Specification Explorer.** The Genie panel hosts Genie One's own view, which the Genie One MCP server
   returns from `view_ask`, with the open library, environment and define as context in the question. From there,
   Genie One runs the agent's tools and loads its skills ([genie-panel.md](genie-panel.md), `APP-GENIE-PANEL`).
 
 ## Verification
 
-Clinicians still verify the logic before anyone relies on it. The Visualizer shows the CQL and its results, and
+Clinicians still verify the logic before anyone relies on it. The Specification Explorer shows the CQL and its results, and
 Pages carry a curator's certification. Publishing doesn't wait for a sign-off.

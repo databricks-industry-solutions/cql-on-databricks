@@ -3,7 +3,7 @@
 #
 # One payload per Python App, each with its app.yaml at the ROOT (where a Databricks App expects it):
 #   ui         ui/server/build/app        — cql_databricks_ui/ (with uis.json) + every UI's server package
-#              (cql_databricks_visualizer/) + common (COMMON-LIBRARY) + the built shell SPA (dist/), APP-UI-HOST
+#              (cql_databricks_explorer/) + common (COMMON-LIBRARY) + the built shell SPA (dist/), APP-UI-HOST
 #   agent      agent/server/build/app     — cql_databricks.agent + common
 # The client (`cql_databricks.compiler`, `.data_bindings`, `.resolvers`, `.result`) arrives in the client wheel each App
 # pip-installs (BINDINGS-INTO-CLIENT, RESULT-INTO-CLIENT), so it is not staged as source.
@@ -22,7 +22,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")/../.." && pwd)"
 ui_src="$here/ui/server/src"
-visualizer_src="$here/visualizer/server/src"
+explorer_src="$here/explorer/server/src"
 common_src="$here/common/src"
 out_ui="$here/ui/server/build/app"
 out_agent="$here/agent/server/build/app"
@@ -85,7 +85,7 @@ stage_agent() {
 echo "==> assemble the UI App at $out_ui (+ dist/)"
 # APP-UI-HOST — the host, then every UI's server package. A UI that uis.json lists with a server and that is not
 # staged here fails the App at import, so the host's registry check names it at startup.
-stage "$out_ui" "$here/ui/server/deploy" "$ui_src" "$visualizer_src" "$common_src"
+stage "$out_ui" "$here/ui/server/deploy" "$ui_src" "$explorer_src" "$common_src"
 cp -R "$release/ui-dist" "$out_ui/dist"
 echo "==> assemble the agent App at $out_agent"
 stage "$out_agent" "$here/agent/server/deploy" "$common_src"
@@ -128,13 +128,13 @@ mapping = {
     # SVC-CATALOG-LAYOUT, DEPLOY-SANDBOX — the schema of the runtime functions, prefixed in a sandbox.
     "__CQL_RUNTIME_SCHEMA__": os.environ.get("BUNDLE_VAR_uc_schema", ""),
     # DEPLOY-SANDBOX — the deploy kind, sandbox or shared: the Apps of a shared deploy refuse ungoverned environment
-    # tags, and the Visualizer of a sandbox says it has no run log.
+    # tags, and the Specification Explorer of a sandbox says it has no run log.
     "__CQL_DATABRICKS_DEPLOYMENT__": os.environ.get("BUNDLE_VAR_audience", ""),
-    # APP-RUN-LOG — the catalog of the shared `visualizer` schema, and the build the log records.
-    "__CQL_VISUALIZER_CATALOG__": os.environ.get("BUNDLE_VAR_visualizer_catalog", ""),
+    # APP-RUN-LOG — the catalog of the shared `explorer` schema, and the build the log records.
+    "__CQL_EXPLORER_CATALOG__": os.environ.get("BUNDLE_VAR_explorer_catalog", ""),
     "__CQL_APP_VERSION__": os.environ.get("CQL_APP_VERSION", ""),
     "__WAREHOUSE_ID__": os.environ.get("BUNDLE_VAR_warehouse_id", ""),
-    # APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — whether the Genie panel of the Visualizer is set up: true or false.
+    # APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — whether the Genie panel of the Specification Explorer is set up: true or false.
     "__CQL_GENIE_PANEL__": os.environ.get("BUNDLE_VAR_genie_panel", ""),
 }
 for placeholder, val in mapping.items():

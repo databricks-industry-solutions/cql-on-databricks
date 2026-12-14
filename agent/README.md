@@ -21,7 +21,7 @@ Three components, like the compiler's `service` and `server` (`docs/structure.md
 | `service/src/cql_databricks/agent/service/definitions.py` | Definition and value-set lookups |
 | `service/src/cql_databricks/agent/service/saved.py` | Finding and summarizing saved results |
 | `service/src/cql_databricks/agent/service/experiments.py` | Inline experiments: check, run and compare CQL |
-| `service/src/cql_databricks/agent/service/drafts.py` | Saving a draft measure and linking to it in the Visualizer |
+| `service/src/cql_databricks/agent/service/drafts.py` | Saving a draft measure and linking to it in the Specification Explorer |
 | `service/src/cql_databricks/agent/service/model.py` | Result-set types |
 | `server/src/cql_databricks/agent/server/mcp.py` | Every MCP tool: publishes the service's tools and the skill pair on a FastMCP server |
 | `server/src/cql_databricks/agent/server/instructions.py` | The standing instructions every client gets at `initialize` |
@@ -56,16 +56,16 @@ The research tools find a definition, read what was saved, run experiments that 
 | `check_cql` | Translates a library and reports diagnostics, with a diff against a baseline |
 | `run_cql` | Runs a library inline and returns its counts, score and the CQL that ran (`AGENT-INLINE-EXPERIMENTS`) |
 | `compare_cql` | Runs a baseline and an edit inline, and reports what changed and who moved |
-| `save_library` | Saves a draft measure into the user's own `/Workspace` folder and returns a Visualizer link that opens it (`AGENT-SAVE-DRAFT-LIBRARY`, `AGENT-VISUALIZER-LINK`) |
+| `save_library` | Saves a draft measure into the user's own `/Workspace` folder and returns a Specification Explorer link that opens it (`AGENT-SAVE-DRAFT-LIBRARY`, `AGENT-EXPLORER-LINK`) |
 
 `run_cql` and `compare_cql` run on the caller's SQL warehouse session through the client's inline path
 (`CLIENT-INLINE-WAREHOUSE`). They create temporary views and temporary tables only, and drop them before returning. Their figures
 are labelled `experiment`, never the measure's result. The agent runs the CQL it writes without waiting for a
 review, and offers the CQL that ran with its results (`AGENT-CQL-REVIEW`).
 
-Result tools take an explicit result-set locator from the Visualizer or a publishing Job. No tool reads a
-selection or conversation state, so an external client gets the same answers as the Visualizer. The agent never
-imports the Visualizer.
+Result tools take an explicit result-set locator from the Specification Explorer or a publishing Job. No tool reads a
+selection or conversation state, so an external client gets the same answers as the Specification Explorer. The agent never
+imports the Specification Explorer.
 
 `save_library` saves a variant of a measure in the environment's knowledge. It writes the CQL, its `Library`
 resource and a `Measure` derived from the base measure into `cql-drafts/<Name>-<version>` in the user's home, or a
@@ -108,9 +108,9 @@ The agent's requirements are in [docs/requirements.md](docs/requirements.md).
 
 ```bash
 .venv/bin/python -m pytest -q agent     # the tests of all three components (extra: [test])
-scripts/run-app.sh --dev                # runs the MCP server locally on :3002/mcp, with the Visualizer
+scripts/run-app.sh --dev                # runs the MCP server locally on :3002/mcp, with the Specification Explorer
 ```
 
 `scripts/setup.sh` installs the three components editable. `scripts/test.sh` runs the agent tests.
 `scripts/deploy/stage-app.sh` installs all three into the App's payload, `agent/server/build/app`, and into the
-Visualizer's, for deploy.
+Specification Explorer's, for deploy.

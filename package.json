@@ -14,8 +14,8 @@
   "workspaces": [
     "ui/kit",
     "ui/web",
-    "visualizer/web",
-    "visualizer/packages/*",
+    "explorer/web",
+    "explorer/packages/*",
     "welcome"
   ],
   "engines": {

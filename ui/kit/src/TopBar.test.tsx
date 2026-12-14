@@ -1,4 +1,4 @@
-// VISUALIZER-TOP-BAR — ONE bar, three zones. These pin the parts of that promise a refactor could quietly
+// EXPLORER-TOP-BAR — ONE bar, three zones. These pin the parts of that promise a refactor could quietly
 // undo: one bar (no second strip, no wordmark, no module label, no File menu), the artifact selector leads
 // on the left, execution context sits in the CENTRE, and the intro / appearance are two buttons at the right end
 // which SHOW their state (never rows behind an avatar). There is no Settings control.
@@ -39,7 +39,7 @@ function renderBar(props: Partial<Parameters<typeof TopBar>[0]> = {}, over: Para
   return { ...utils, chrome: c };
 }
 
-describe("TopBar (VISUALIZER-TOP-BAR)", () => {
+describe("TopBar (EXPLORER-TOP-BAR)", () => {
   it("is one bar: the artifact selector and the bar tools, with no chrome strip", () => {
     const { container } = renderBar();
     expect(container.querySelectorAll(".mw-bar")).toHaveLength(1);
@@ -55,10 +55,10 @@ describe("TopBar (VISUALIZER-TOP-BAR)", () => {
   });
 
   it("carries no module label: the left zone is the artifact selector alone", () => {
-    // VISUALIZER-ONE-MODULE — with one module, a module mark names nothing.
+    // EXPLORER-ONE-MODULE — with one module, a module mark names nothing.
     const { container } = renderBar();
     expect(container.querySelector(".mw-crumb-btn")).toBeNull();
-    expect(screen.queryByText("Visualizer")).toBeNull();
+    expect(screen.queryByText("Specification Explorer")).toBeNull();
     expect(screen.queryByTitle("Switch module")).toBeNull();
   });
 

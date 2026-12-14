@@ -29,7 +29,7 @@ PAYLOAD=(
   compiler/server/deploy
   ui/server/deploy
   ui/server/src
-  visualizer/server/src
+  explorer/server/src
   agent/server/deploy
   common/src
   examples

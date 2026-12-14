@@ -1,6 +1,6 @@
 ---
 name: what-if
-description: "The workflow for a what-if scenario on a definition: remove a criterion, change the period, use a code list, or write a new definition, and compare it with the original. Covers the smallest edit, checking and running it, reporting what-if figures apart from official ones, offering the CQL that ran, and saving the change as a draft with a Visualizer link. Load it before editing or running any CQL."
+description: "The workflow for a what-if scenario on a definition: remove a criterion, change the period, use a code list, or write a new definition, and compare it with the original. Covers the smallest edit, checking and running it, reporting what-if figures apart from official ones, offering the CQL that ran, and saving the change as a draft with a Specification Explorer link. Load it before editing or running any CQL."
 ---
 
 <!--
@@ -56,7 +56,7 @@ Say in plain language what the edit changed, and that you wrote it. Offer to sho
 
 ## 5. Save it as a draft, when the user asks
 
-Offer this after a comparison: the user may keep the changed measure and open it in the Visualizer. Save only
+Offer this after a comparison: the user may keep the changed measure and open it in the Specification Explorer. Save only
 when they say yes. A draft is the user's own work in their own folder. It is never the measure's official result,
 and it is not in the environment's knowledge.
 
@@ -68,7 +68,7 @@ and it is not in the environment's knowledge.
    scoring and populations. Fix whatever it refuses.
 4. Save only after the user agrees: the same call without `dry_run`. Pass `define` to open the link on the define
    you changed.
-5. Give the user the link. It opens the draft in the Visualizer's Specification view, which runs it as them in the
+5. Give the user the link. It opens the draft in the Specification Explorer's Specification view, which runs it as them in the
    default environment.
 
 ## Notes

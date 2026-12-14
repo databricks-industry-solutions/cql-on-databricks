@@ -49,39 +49,39 @@ EXPECTED: dict[tuple[str, str], str] = {
     # DOC-ENVIRONMENT-PICKER — read-only: an environment is a tagged catalog, not a record. The host's, for every UI.
     ("/api/environments", "GET"): "list_environments",
     ("/api/environments/reload", "POST"): "reload_environments",
-    # --- the Visualizer (`cql_databricks_visualizer.ui`), under /api/visualizer/ ---------------
+    # --- the Specification Explorer (`cql_databricks_explorer.ui`), under /api/explorer/ ---------------
     # --- knowledge: libraries and the locations they come from ------------------------------
     # DOC-OPEN-SAVE, RUN-ADDRESS-LOCATION — where a library can be opened from, and one workspace folder.
-    ("/api/visualizer/locations", "GET"): "locations",
-    ("/api/visualizer/folders", "GET"): "folder",
-    ("/api/visualizer/libraries/discover", "GET"): "discover",
+    ("/api/explorer/locations", "GET"): "locations",
+    ("/api/explorer/folders", "GET"): "folder",
+    ("/api/explorer/libraries/discover", "GET"): "discover",
     # KNOWLEDGE-LINK-IDENTIFIER — the version a link naming a library alone opens.
-    ("/api/visualizer/libraries/{name}/current", "GET"): "library_current",
-    ("/api/visualizer/libraries/{name}/{version}/source", "GET"): "library_source",
-    ("/api/visualizer/libraries/{name}/{version}/data-requirements", "GET"): "library_data_requirements",
-    ("/api/visualizer/libraries/resolve", "POST"): "resolve_libraries",
+    ("/api/explorer/libraries/{name}/current", "GET"): "library_current",
+    ("/api/explorer/libraries/{name}/{version}/source", "GET"): "library_source",
+    ("/api/explorer/libraries/{name}/{version}/data-requirements", "GET"): "library_data_requirements",
+    ("/api/explorer/libraries/resolve", "POST"): "resolve_libraries",
     # KNOWLEDGE-LAKE-DIRECT — forget the held environments and their corpora.
-    ("/api/visualizer/knowledge/reload", "POST"): "reload_knowledge",
-    # --- visualizer: the Specification document and its derivations ---------------------------
-    ("/api/visualizer/libraries/{name}/{version}/specification", "GET"): "library_specification",
-    ("/api/visualizer/libraries/{name}/{version}/defines/{define}/profile", "POST"): "define_profile",
-    ("/api/visualizer/libraries/{name}/{version}/metrics", "POST"): "measure_metrics",
-    ("/api/visualizer/libraries/{name}/{version}/reads", "POST"): "read_metrics",
-    ("/api/visualizer/libraries/{name}/{version}/flow", "POST"): "cohort_flow",
-    ("/api/visualizer/sample-run", "POST"): "sample_run",
+    ("/api/explorer/knowledge/reload", "POST"): "reload_knowledge",
+    # --- explorer: the Specification document and its derivations ---------------------------
+    ("/api/explorer/libraries/{name}/{version}/specification", "GET"): "library_specification",
+    ("/api/explorer/libraries/{name}/{version}/defines/{define}/profile", "POST"): "define_profile",
+    ("/api/explorer/libraries/{name}/{version}/metrics", "POST"): "measure_metrics",
+    ("/api/explorer/libraries/{name}/{version}/reads", "POST"): "read_metrics",
+    ("/api/explorer/libraries/{name}/{version}/flow", "POST"): "cohort_flow",
+    ("/api/explorer/sample-run", "POST"): "sample_run",
     # --- compiler proxy ---------------------------------------------------------------------
-    ("/api/visualizer/translate", "POST"): "translate",
-    ("/api/visualizer/modeled-types", "GET"): "modeled_types",
-    # --- runs and their results, the Visualizer's own (`routes/runs.py`) ----------
-    ("/api/visualizer/run", "POST"): "run_measure",
-    ("/api/visualizer/run-stream", "POST"): "run_measure_stream",
-    ("/api/visualizer/results", "POST"): "get_results",
-    ("/api/visualizer/reopen", "POST"): "reopen",
-    ("/api/visualizer/warehouses", "GET"): "list_warehouses",
+    ("/api/explorer/translate", "POST"): "translate",
+    ("/api/explorer/modeled-types", "GET"): "modeled_types",
+    # --- runs and their results, the Specification Explorer's own (`routes/runs.py`) ----------
+    ("/api/explorer/run", "POST"): "run_measure",
+    ("/api/explorer/run-stream", "POST"): "run_measure_stream",
+    ("/api/explorer/results", "POST"): "get_results",
+    ("/api/explorer/reopen", "POST"): "reopen",
+    ("/api/explorer/warehouses", "GET"): "list_warehouses",
     # --- the Genie panel (`routes/genie.py`, APP-GENIE-PANEL) --------------------------------
-    ("/api/visualizer/genie", "GET"): "genie_status",
-    ("/api/visualizer/genie/ask", "POST"): "genie_ask",
-    ("/api/visualizer/genie/call", "POST"): "genie_call",
+    ("/api/explorer/genie", "GET"): "genie_status",
+    ("/api/explorer/genie/ask", "POST"): "genie_ask",
+    ("/api/explorer/genie/call", "POST"): "genie_call",
     # No `/mcp`: the agent's MCP surface is the agent's own App (`APP-PER-FEATURE`).
 }
 

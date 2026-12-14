@@ -72,7 +72,7 @@ rm -rf "$client_copy"
 
 echo "==> [4/5] every Python source the Apps run parses under Python 3.11 (SVC-PY311-SYNTAX)"
 PYTHONPYCACHEPREFIX="$(mktemp -d)" python3.11 -m compileall -q "$here/compiler/client/src/cql_databricks" \
-  "$here/ui/server/src" "$here/visualizer/server/src" "$here/common/src" "$here/agent/service/src" "$here/agent/server/src" \
+  "$here/ui/server/src" "$here/explorer/server/src" "$here/common/src" "$here/agent/service/src" "$here/agent/server/src" \
   "$here/agent/skills" "$here/compiler/server/deploy" || {
   echo "!!! a source the Apps run does not parse under Python 3.11 (SVC-PY311-SYNTAX). Fix the syntax above."; exit 1; }
 

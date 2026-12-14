@@ -19,7 +19,7 @@ Each feature's docs sit next to its code. Start with the feature you need.
 | [Data Bindings](../compiler/client/src/cql_databricks/data_bindings/README.md) | Reading an environment's libraries, measures and value sets, and importing measures |
 | [Durable calculations](../compiler/client/docs/calculation-architecture.md) | How the client's durable calculations store, tag and reuse results; [data sources](../compiler/client/docs/data-sources.md) |
 | [ui/](../ui/README.md) | The UI App, which serves every UI |
-| [visualizer/](../visualizer/README.md) | The Visualizer, a UI for reading and running a measure |
+| [explorer/](../explorer/README.md) | The Specification Explorer, a UI for reading and running a measure |
 | [welcome/](../welcome/README.md) | The welcome tour, the UI App's intro |
 | [agent/](../agent/README.md) | MCP tools and skills |
 | [common/](../common/README.md) | The shared server library |

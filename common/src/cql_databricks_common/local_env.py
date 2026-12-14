@@ -42,7 +42,7 @@ BUNDLE_OWNED: dict[str, tuple[str, ...]] = {
     "UC_CATALOG": ("variables", "uc_catalog", "value"),
     "CONTENT_CATALOG": ("variables", "uc_catalog", "value"),
     "CQL_RUNTIME_CATALOG": ("variables", "uc_catalog", "value"),
-    "CQL_VISUALIZER_CATALOG": ("variables", "visualizer_catalog", "value"),
+    "CQL_EXPLORER_CATALOG": ("variables", "explorer_catalog", "value"),
     "WAREHOUSE_ID": ("variables", "warehouse_id", "value"),
     "CQL_GENIE_PANEL": ("variables", "genie_panel", "value"),
     "CQL_DATABRICKS_DEPLOYMENT": ("variables", "audience", "value"),

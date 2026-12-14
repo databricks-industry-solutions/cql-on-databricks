@@ -1,9 +1,9 @@
-// VISUALIZER-TOP-BAR — the bar's zones never overlap, at any width.
+// EXPLORER-TOP-BAR — the bar's zones never overlap, at any width.
 //
 // THE FAILURE THESE PIN. The bar was a `1fr auto 1fr` grid. At half a laptop screen (720px) the centre took 588px, so
 // each side track was 54px wide while the right zone's buttons needed 106px: they painted over the centre. jsdom does
 // no layout, so these read the stylesheet (`chrome.css`); the widths were measured in a browser at 600 to 1440px. Each
-// UI's compact steps for its own controls are its own (the Visualizer's: `topBar.css.test.tsx`).
+// UI's compact steps for its own controls are its own (the Specification Explorer's: `topBar.css.test.tsx`).
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -16,7 +16,7 @@ const rule = (selector: string) => {
   return css.slice(css.indexOf("{", at) + 1, css.indexOf("}", at));
 };
 
-describe("the bar's layout (VISUALIZER-TOP-BAR)", () => {
+describe("the bar's layout (EXPLORER-TOP-BAR)", () => {
   it("is a flex row and a size container, not a three-track grid", () => {
     const bar = rule(".mw-bar");
     expect(bar).toMatch(/display:\s*flex/);

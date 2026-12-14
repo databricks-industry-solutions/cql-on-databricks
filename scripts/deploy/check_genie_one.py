@@ -3,8 +3,8 @@ can open an MCP Apps session with Genie One and is offered ``view_ask``.
 
 The panel reaches Genie One as each reader. The deployer is the one identity the deploy can test, so a workspace
 without Genie One, or a deployer without EXECUTE on ``system.ai.genie_one_mcp``, stops the deploy here, before
-anything is built, rather than leaving a panel that fails for everyone. It uses the Visualizer's own client
-(``cql_databricks_visualizer.genie_one``), so the check and the panel open the same session.
+anything is built, rather than leaving a panel that fails for everyone. It uses the Specification Explorer's own client
+(``cql_databricks_explorer.genie_one``), so the check and the panel open the same session.
 
     DATABRICKS_CONFIG_PROFILE=<profile> python scripts/deploy/check_genie_one.py
 
@@ -16,7 +16,7 @@ import sys
 
 from databricks.sdk import WorkspaceClient
 
-from cql_databricks_visualizer.genie_one import SERVICE, GenieOneClient, GenieOneError
+from cql_databricks_explorer.genie_one import SERVICE, GenieOneClient, GenieOneError
 
 
 def check(client, genie: GenieOneClient | None = None) -> list[str]:

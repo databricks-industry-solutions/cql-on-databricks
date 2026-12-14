@@ -63,7 +63,7 @@ flowchart LR
 | Calculate measure populations over everyone, and keep the results as tables | Available |
 | Dashboards, alerts and pipelines on the results | Available. Results are ordinary Delta tables |
 | Ask questions about results from Genie or any MCP client | Available. Read-only MCP tools ([agent](agent/README.md)) |
-| Read a measure as a document, run it, and trace a count down to one patient | Available ([Visualizer](visualizer/README.md)) |
+| Read a measure as a document, run it, and trace a count down to one patient | Available ([Specification Explorer](explorer/README.md)) |
 | Find each patient's open care gap, with the evidence, from the measure's own definitions | Planned |
 | Care-management cohorts, model features, payment-integrity rules | Build on the result tables. Not separate features |
 
@@ -110,7 +110,7 @@ This accelerator supports most of the 2026 draft FHIR dQMs on the eCQI Resource 
 | [Python client](compiler/client/README.md) (`cql-databricks`) | Run CQL from a notebook or Job and get a DataFrame back |
 | [Durable calculations](compiler/client/docs/calculation-architecture.md) | Compute the defines you ask for, and what they depend on, into Delta tables you own, with reuse |
 | [Compiler service](compiler/README.md) | Compiles CQL to run on Spark. Stateless; stores nothing |
-| [Visualizer](visualizer/README.md) | An App to read, run and review a measure |
+| [Specification Explorer](explorer/README.md) | An App to read, run and review a measure |
 | [Agent](agent/README.md) | MCP tools and skills over the results |
 
 ## Get started
@@ -128,7 +128,7 @@ cql('define "Two": 2 + 2').exec("Two").display()
 ```
 
 [docs/getting-started.md](docs/getting-started.md) has a path for each kind of user: business users in a
-notebook, Genie One or the Visualizer; named environments such as PROD and UAT; engineers bringing their own data;
+notebook, Genie One or the Specification Explorer; named environments such as PROD and UAT; engineers bringing their own data;
 and contributors building locally. [docs/concepts.md](docs/concepts.md) explains environments, resolvers, the
 data contract and results, and [docs/usage-scenarios.md](docs/usage-scenarios.md) what people use it for.
 
@@ -215,7 +215,7 @@ Each feature has a `README.md` in its folder.
 | [Compiler](compiler/README.md) | `compiler/{core,service,server,runtime}` | CQL to Spark, the compile service and its App, the runtime functions |
 | [Client](compiler/client/README.md) | `compiler/client` | The `cql-databricks` Python package. Includes Data Bindings and durable calculations |
 | Conformance | `compiler/conformance`, `compiler/cqf` | Measure corpus, test patients, expected results, the reference engine |
-| [Visualizer](visualizer/README.md) | `visualizer/`, `visualizer/server/` | An App to read, edit and run measures |
+| [Specification Explorer](explorer/README.md) | `explorer/`, `explorer/server/` | An App to read, edit and run measures |
 | [Agent](agent/README.md) | `agent/` | MCP tools and skills |
 | [Common](common/README.md) | `common/` | The shared server library |
 | [Deploy](docs/deploy.md) | `databricks.yml`, `scripts/deploy/`, `scripts/jobs/` | The Asset Bundle, its deploy scripts and Job entry points |

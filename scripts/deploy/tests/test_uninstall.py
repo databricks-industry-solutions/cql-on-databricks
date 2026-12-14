@@ -64,7 +64,7 @@ def test_a_shared_plan_names_what_it_leaves_for_an_admin():
     p = uninstall.plan(_Workspace(), audience="shared", catalog="prod", skills_schema="prod.agent")
     assert any("/Workspace/.assistant/skills" in r for r in p.removes)
     # APP-RUN-LOG: the run log's schema is a bundle resource, so the bundle's destroy removes it.
-    assert any("bundle resource" in r and "visualizer schema" in r for r in p.removes)
+    assert any("bundle resource" in r and "explorer schema" in r for r in p.removes)
     assert any("prod.agent" in k for k in p.keeps) and any("account OAuth integration" in k for k in p.keeps)
     assert any("cql_databricks_environment_version" in k for k in p.keeps)
 

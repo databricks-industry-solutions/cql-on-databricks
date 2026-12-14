@@ -1,7 +1,7 @@
 # Welcome tour
 
 The welcome tour is a UI of the [UI App](../ui/README.md). It tells the product's story one step at a time, and each
-step ends in a real place: the example measure in the Visualizer, or a published notebook.
+step ends in a real place: the example measure in the Specification Explorer, or a published notebook.
 
 ## What it does
 
@@ -9,7 +9,7 @@ step ends in a real place: the example measure in the Visualizer, or a published
   step there and it appears in the tour.
 - Intro. `uis.json` lists the tour as the UI App's intro, so `/` opens it the first time a browser opens the App,
   and the bar's welcome button opens it from any UI (`APP-WELCOME`).
-- Links. It opens the Visualizer by a Visualizer URL, never by an import (`APP-UI-LINKS`).
+- Links. It opens the Specification Explorer by a Specification Explorer URL, never by an import (`APP-UI-LINKS`).
 
 It has no server of its own: it reads the workspace host from the UI App's `/api/workspace-host`.
 

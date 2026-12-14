@@ -83,7 +83,7 @@ export {
 
 import {
   CircleHelp,
-  // VISUALIZER-TOP-BAR — the appearance button's three faces. Each names the STATE it is in, not the one a
+  // EXPLORER-TOP-BAR — the appearance button's three faces. Each names the STATE it is in, not the one a
   // press would move to: a sun is light, a moon is dark, and SYSTEM IS `SunMoon` — the two of them in one
   // mark, which is exactly what "follow the OS" means here: whichever of the other two faces this machine
   // is on. Building the third glyph out of the other two is what makes the cycle legible as a cycle.

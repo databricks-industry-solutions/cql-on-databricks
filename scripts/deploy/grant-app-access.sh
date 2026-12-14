@@ -6,7 +6,7 @@
 # a privilege on an environment. Each Python App's principal does need USE CATALOG on uc_catalog, in both kinds of
 # deploy: the Apps platform installs the client wheel from the runtime volume as the App's principal, and the App's
 # `uc_securable` volume resource gives READ VOLUME but not USE CATALOG, so without it the App fails "Error installing
-# packages". In a shared deploy the Visualizer's principal also writes the run log in visualizer_catalog, so it gets
+# packages". In a shared deploy the Specification Explorer's principal also writes the run log in explorer_catalog, so it gets
 # USE CATALOG there too (APP-RUN-LOG); its schema grants are the bundle's. The compiler App installs no wheel from the
 # volume and reads no data (SVC-STATELESS), so it gets nothing.
 #
@@ -34,7 +34,7 @@ cfg="$(cd "$here" && databricks bundle validate -t "$target" ${profile_args[@]+"
 jqpy() { printf '%s' "$cfg" | python3 -c "import sys,json;d=json.load(sys.stdin);$1"; }
 
 catalog="$(jqpy "v=d.get('variables') or {};print((v.get('uc_catalog') or {}).get('value') or '')")"
-visualizer_catalog="$(jqpy "v=d.get('variables') or {};print((v.get('visualizer_catalog') or {}).get('value') or '')")"
+explorer_catalog="$(jqpy "v=d.get('variables') or {};print((v.get('explorer_catalog') or {}).get('value') or '')")"
 audience="$(jqpy "v=d.get('variables') or {};print((v.get('audience') or {}).get('value') or '')")"
 # APP-PER-FEATURE — two Python Apps. The compiler App is a JVM host that touches no data (SVC-STATELESS,
 # EXEC-SQL-BACKEND), so it gets no catalog privileges.
@@ -52,5 +52,5 @@ echo "==> catalog=$catalog audience=$audience apps=$ui_app $agent_app"
 venv_py="$here/.venv/bin/python"
 [ -x "$venv_py" ] || { echo "!!! $venv_py is missing — run scripts/setup.sh"; exit 1; }
 ( [ ${#profile_args[@]} -eq 0 ] || export DATABRICKS_CONFIG_PROFILE="${profile_args[1]}"
-  "$venv_py" "$here/scripts/deploy/app_grants.py" --catalog "$catalog" --visualizer-catalog "$visualizer_catalog" \
+  "$venv_py" "$here/scripts/deploy/app_grants.py" --catalog "$catalog" --explorer-catalog "$explorer_catalog" \
     --audience "$audience" --ui-app "$ui_app" --agent-app "$agent_app" )

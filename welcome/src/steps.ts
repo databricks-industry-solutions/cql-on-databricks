@@ -2,14 +2,14 @@
 
 import { uiPath } from "@cql-databricks/ui-kit/contract.ts";
 
-/** APP-UI-LINKS — a step that opens the Visualizer names it by URL, never by import: the Visualizer's id, a view and
- *  the execution mode the link opens in (`APP-VISUALIZER-URL`). With no `open`, the Visualizer opens the example
+/** APP-UI-LINKS — a step that opens the Specification Explorer names it by URL, never by import: the Specification Explorer's id, a view and
+ *  the execution mode the link opens in (`APP-EXPLORER-URL`). With no `open`, the Specification Explorer opens the example
  *  measure (`APP-DEFAULT-EXAMPLE`). */
 export interface ExampleTarget { view: "define" | "cql"; mode: "static" | "deck" }
 
-/** The Visualizer URL an example target opens. */
+/** The Specification Explorer URL an example target opens. */
 export function exampleUrl(t: ExampleTarget): string {
-  return uiPath("visualizer", `${t.view}?mode=${t.mode}`);
+  return uiPath("explorer", `${t.view}?mode=${t.mode}`);
 }
 
 /** SVC-EXAMPLE-NOTEBOOKS / SVC-EXAMPLE-INDEX — where every deploy publishes the runnable notebooks. Mirrored by

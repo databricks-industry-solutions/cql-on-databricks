@@ -54,7 +54,7 @@ import time
 import uuid
 from typing import Any, Callable, Iterable
 
-log = logging.getLogger("cql_databricks_visualizer.cache_stamp")
+log = logging.getLogger("cql_databricks_explorer.cache_stamp")
 
 #: Which GETs are cacheable is each UI's to say (`Mount.cacheable`, `APP-UI-CONTRACT`), as an ALLOWLIST: a route
 #: added without a thought about caching is revalidated by a round trip, never pinned at an answer that was true once.

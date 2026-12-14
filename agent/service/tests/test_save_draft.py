@@ -1,5 +1,5 @@
-"""AGENT-SAVE-DRAFT-LIBRARY, AGENT-VISUALIZER-LINK — save_library writes a draft measure into the user's own folder,
-refuses what it must, and links to the Visualizer."""
+"""AGENT-SAVE-DRAFT-LIBRARY, AGENT-EXPLORER-LINK — save_library writes a draft measure into the user's own folder,
+refuses what it must, and links to the Specification Explorer."""
 from __future__ import annotations
 
 import base64
@@ -83,7 +83,7 @@ def _save(cql=DRAFT_CQL, base="BPControl", folder_files=None, translate=None, **
     folder_files = folder_files if folder_files is not None else _Folder()
     out = drafts.save_library(cql, base, corpus=_corpus, translate=translate or _translate(),
                               files=lambda: folder_files, writer=lambda: folder_files, home=lambda: HOME,
-                              visualizer=lambda: UI, **kwargs)
+                              explorer=lambda: UI, **kwargs)
     return out, folder_files
 
 
@@ -100,7 +100,7 @@ class TestSave:
                                      f"{FOLDER}/resources/measure-BPControl130-0.1.0.json"}
         assert folder.files[f"{FOLDER}/libraries/BPControl130.cql"] == DRAFT_CQL
 
-    def test_the_visualizer_reads_the_saved_folder_as_a_measure(self):
+    def test_the_explorer_reads_the_saved_folder_as_a_measure(self):
         _, folder = _save()
         [lib] = folder_libraries(folder, FOLDER)
         assert (lib.name, lib.version, lib.kind) == ("BPControl130", "0.1.0", "measure")
@@ -146,7 +146,7 @@ class TestLink:
     def test_the_link_opens_the_draft_at_its_folder_in_the_specification(self):
         out, _ = _save(define="Numerator")
         url = urlsplit(out["link"])
-        assert f"{url.scheme}://{url.netloc}{url.path}" == f"{UI}/visualizer/define"
+        assert f"{url.scheme}://{url.netloc}{url.path}" == f"{UI}/explorer/define"
         assert parse_qs(url.query) == {"at": [f"folder:{FOLDER}"], "open": ["BPControl130@0.1.0"],
                                        "crit": ["Numerator"]}
 
