@@ -166,6 +166,11 @@ A date-time inside a Choice value reads with no offset.
 A CQL quantity has a unit. Arithmetic and comparison need UCUM conversion (`sema/Ucum.scala`, the
 `cql_convert_quantity` UDF). A quantity is a struct of `value` and `unit`.
 
+A FHIR quantity becomes a System quantity as FHIRHelpers 4.0.1 `ToQuantity` makes it: its unit is its `code`, else
+its `unit`, else `'1'`, and a UCUM duration code is read as its calendar unit (`ToCalendarUnit`: `d` is `day`, `wk`
+is `week`, `a` is `year`). A comparison of a quantity whose unit is known only per row with one of a known unit scales
+the first to the second's unit, and is null when the two are not commensurable.
+
 `LANG-INSTANCE`: ELM's `Instance` builds a typed value from named slots, usually in FHIRHelpers
 (`ToQuantity`, `ToRatio`, `ToCode`). The IR node keeps the declared type, so it types as the System type
 and lowers to the canonical struct.
@@ -199,7 +204,9 @@ A FHIR choice element used whole (`Condition.onset` passed to a function whose p
 or passed on) is the choice of the members its `value[x]` slots hold. Each slot is converted to its System type, and
 the populated one is the value.
 
-- `LANG-CHOICE-MODEL`: `value[x]` slots are used only for genuine FHIR choice elements, as the model says.
+- `LANG-CHOICE-MODEL`: `value[x]` slots are used only for an element that is a choice of its own type, as the model
+  says (`quantity` is a choice of ServiceRequest but a plain Quantity of MedicationDispense). A choice a profile fixes
+  to one primitive type, read for its `value` (`O.effective.value`), is the one of its primitive slots present.
   On a single-type element (`Encounter.status`), `as` and `is` are ordinary navigation.
 - `LANG-CHOICE-RESOURCE`: a choice member can be a whole resource. `[Encounter] union [Condition]` stays
   relation-encoded with tagged rows.
@@ -237,7 +244,10 @@ aggregation. Every clause lowers to set-at-a-time operations that keep `__ordina
 - `where` (`LANG-QUERY-WHERE`): a filter through 3VL, so null excludes the row.
 - Define references (`LANG-QUERY-DEFREF`): a clause can read another define. A per-subject scalar define
   joins onto the query's frame by `__subject_id`.
-- `with` / `without` (`LANG-QUERY-WITH`): semi- and anti-joins with a 3VL `such that`.
+- `with` / `without` (`LANG-QUERY-WITH`): semi- and anti-joins with a 3VL `such that`. A related source that is no
+  relation (a define that holds one value, or a list held in a row) is tested in the `where` as
+  `exists (R where such that)`, or `(R where such that) is not null` for one value. A related source that reads the
+  enclosing alias in the `where` of its union arms is each arm's source, with that `where` joined to the `such that`.
 - Reference follow (`LANG-REFERENCE-FOLLOW`): resources with no subject (`Medication`) join on reference
   equality in `such that`, not on `__subject_id`. `LANG-REFERENCE-FOLLOW-VALUE`:
   `singleton from ([Encounter] E where E.id = <ref>)` lowers to a left outer join.

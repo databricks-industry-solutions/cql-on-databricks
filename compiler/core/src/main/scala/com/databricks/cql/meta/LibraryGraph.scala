@@ -118,7 +118,7 @@ object LibraryDescribe {
     // EMIT-DESCRIBE-ENCODING: publish the encoding + the per-resource demand contract the runtime/customer
     // validates against (the SAME RetrieveDemand the lowering wired).
     val encoding = "struct" // EMIT-SQL-FLAT-CHOICE is the sole het-Choice encoding
-    val typeOf: Expr => CqlType = { val ctx = TypeEncoding.ctxOf(optimized); e => TypeEncoding.typeOf(e, ctx) }
+    val typeOf: Expr => CqlType = TypeEncoding.typer(TypeEncoding.ctxOf(optimized))
     val demand = RetrieveDemand.analyze(optimized, typeOf).map {
       case (rt, RetrieveDemand.Full)          => rt -> Seq("*")
       case (rt, RetrieveDemand.Narrow(fields)) => rt -> fields.toSeq.sorted

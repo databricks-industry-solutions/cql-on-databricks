@@ -224,13 +224,17 @@ class SqlColumnLoweringSpec extends AnyFunSuite {
     assert(out == "array_distinct(transform(array('Condition', 'condition'), X_1 -> X_1))")
   }
 
-  test("with/without over an array source fails loudly (retrieve relationships only)") {
-    val q = Query(
-      sources = Seq(QuerySource("X", ListExpr(Seq(lit("Integer", "1"))))),
+  test("with and without over an array source test the related list in the where (LANG-QUERY-WITH)") {
+    val src = ListExpr(Seq(lit("Integer", "1"), lit("Integer", "2")))
+    val rel = ListExpr(Seq(lit("Integer", "2")))
+    def q(negated: Boolean) = Query(
+      sources = Seq(QuerySource("X", src)),
       where = None, returnExpr = None, returnDistinct = false, sort = Nil, aggregate = None,
-      relationships = Seq(RelationshipClause("Y", ListExpr(Nil), lit("Boolean", "true"), negated = false)))
-    val ex = intercept[com.databricks.cql.error.UnsupportedNode](SqlColumnLowering.lower(q))
-    assert(ex.getMessage.toLowerCase.contains("relationship") || ex.getMessage.contains("with/without"))
+      relationships = Seq(RelationshipClause("Y", rel, Equal(AliasRef("Y"), AliasRef("X")), negated = negated)))
+    val typer: PartialFunction[Expr, CqlType] = { case `src` | `rel` => ListType(IntegerType); case _ => IntegerType }
+    assert(sql(q(negated = false), typer) ==
+      "transform(filter(array(1, 2), X_1 -> (size(transform(filter(array(2), Y_1 -> (Y_1 = X_1)), Y_2 -> Y_2)) > 0)), X_2 -> X_2)")
+    assert(sql(q(negated = true), typer).contains("NOT (size(transform(filter(array(2)"), sql(q(negated = true), typer))
   }
 
   test("Length of a List fails loudly: only Length of a String is built (LANG-STRING)") {

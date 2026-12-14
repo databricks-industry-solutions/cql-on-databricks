@@ -145,6 +145,16 @@ object Ucum {
     "year"  -> ("year", true),  "years"  -> ("year", true),  "a"  -> ("year", false),
     "month" -> ("month", true), "months" -> ("month", true), "mo" -> ("month", false))
 
+  /** The units commensurable with `target`, each with its factor to a common base, and the target's own factor, so a
+    * value in unit `u` is `value * factor(u) / factor(target)` in `target`: the precise duration units, calendar
+    * keywords included (`day` and `d`), in milliseconds for a precise duration target; the UCUM table's units and
+    * factors otherwise. `None` for an imprecise or unknown target. */
+  def baseFactors(target: String): Option[(Seq[(String, BigDecimal)], BigDecimal)] =
+    durationPreciseMsTable.get(target) match {
+      case Some(t) => Some(durationPreciseMsTable.toSeq.sortBy(_._1) -> t)
+      case None    => factor(target).map(t => commensurableUnits(target).flatMap(u => factor(u).map(u -> _)) -> t)
+    }
+
   /** The exact millisecond factor of a PRECISE duration unit (`None` for imprecise / non-duration). */
   def durationPreciseMs(unit: String): Option[BigDecimal] = durationPreciseMsTable.get(unit)
 

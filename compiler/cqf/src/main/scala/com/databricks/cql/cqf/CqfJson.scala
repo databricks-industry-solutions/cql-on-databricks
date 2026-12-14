@@ -20,6 +20,9 @@ object CqfJson {
     // keyed by the engine's struct field names, so the differential compares structurally.
     case q: org.opencds.cqf.cql.engine.runtime.Quantity =>
       ujson.Obj("value" -> recurse(q.getValue), "unit" -> recurse(Option(q.getUnit).getOrElse("1")))
+    // A Ratio (LANG-QUANTITY) as the engine's `{numerator, denominator}` struct of quantities.
+    case r: org.opencds.cqf.cql.engine.runtime.Ratio =>
+      ujson.Obj("numerator" -> recurse(r.getNumerator), "denominator" -> recurse(r.getDenominator))
     case iv: org.opencds.cqf.cql.engine.runtime.Interval =>
       ujson.Obj("low" -> recurse(iv.getStart), "high" -> recurse(iv.getEnd))
     // A Code or Concept (LANG-TERMINOLOGY) renders as the FHIR Coding / CodeableConcept struct the engine

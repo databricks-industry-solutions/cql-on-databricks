@@ -75,8 +75,16 @@ use: a timing phrase against a `let` point and a query over a fluent function's 
 Condition profiles (`FhirUnionProfileElement`, `FhirProfileElementInFluent`), choice elements in `sort by` and passed
 to choice parameters (`FhirChoiceSortKey`, `FhirPlainToChoiceParam`), a property of a union of lists
 (`FhirUnionListProperty`), uncertain durations and ages (`FhirUncertaintySingleValue`, `FhirAgeInMonths`), Task
-(`FhirTaskRejected`), overloads across a linked library (`FhirOverloadPrune`), `Sum` of Decimals (`FhirSumDecimal`)
-and `expand` (`FhirExpandPerDay`). Their patients are apart from `data/qicore/`, so they move no other fixture's
+(`FhirTaskRejected`), overloads across a linked library (`FhirOverloadPrune`), `Sum` of Decimals (`FhirSumDecimal`),
+`expand` (`FhirExpandPerDay`), an episode from the earliest dispense and supply from quantity and dosage
+(`FhirEarliestDispenseEpisode`), Claim (`FhirClaimForStay`), function results in timing phrases and hour arithmetic
+(`FhirFunctionResultTiming`, `FhirIncludedFunctionResults`, `FhirLetChainSize`), choices in fluent functions
+(`FhirChoiceIsInFluent`, `FhirChoiceParamProfiles`), list fields of unions and of an included define
+(`FhirUnionTupleListField`, `FhirCrossLibraryUnionField`), related sources that are no relation or read the enclosing
+alias (`FhirNonRelationRelatedSource`, `FhirRelatedSourceOuterAlias`, `FhirWithArrayList`, `FhirHetUnionRelatedSource`),
+ages added to a birth date (`FhirAgeOnsetPrevalence`), a picked resource's value (`FhirLastResourceValue`,
+`FhirSingletonUnionCode`), Quantity and Ratio choices (`FhirValueQuantityMultiSource`) and `convert` and `Message` in
+helpers (`FhirMessageNullBranch`). Their patients are apart from `data/qicore/`, so they move no other fixture's
 answers.
 
 `-Dcqldatabricks.skipMeasures=true` drops the measures from the executing gates for a fast focused run.

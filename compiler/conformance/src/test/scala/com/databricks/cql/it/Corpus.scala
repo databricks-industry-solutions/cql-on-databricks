@@ -139,7 +139,9 @@ object Corpus {
       val resources = Option(dir.listFiles((_, n) => n.endsWith(".ndjson"))).getOrElse(Array.empty[File])
         .map(f => f.getName.stripSuffix(".ndjson") -> Paths.read(f).linesIterator.filter(_.trim.nonEmpty).toSeq)
         .toMap
-      val expansions = Pipeline().normalize(Paths.read(Paths.elm(library))).valueSets
+      // The value sets of the fixture and of the libraries it includes: an included define's retrieve is filtered by
+      // its own library's value set, on both sides.
+      val expansions = (library +: deps).flatMap(l => Pipeline().normalize(Paths.read(Paths.elm(l))).valueSets)
         .map(vs => vs.id -> measureExpansion(vs.id)).toMap
       Differential.Case(
         library,
@@ -288,6 +290,7 @@ object Corpus {
     scalar("SingleValueQuery", "SingleValueQuery: a query over a single value returns one value of its return type diff clean (LANG-QUERY)"),
     scalar("DateTimeOffsetReturned", "DateTimeOffsetReturned: a date-time computed from an offset-less parameter is returned with the evaluation offset (LANG-DATETIME-OFFSET)"),
     scalar("QuantitySelectorUnit", "QuantitySelectorUnit: date-time arithmetic with a selector-built quantity of a literal unit inside a query diff clean (LANG-QUANTITY)"),
+    scalar("ConvertQuantity", "ConvertQuantity: convert of a quantity to a commensurable unit, null for a null quantity, diff clean (LANG-QUANTITY)"),
     scalar("IntervalIntersect", "IntervalIntersect: the overlap of two intervals, null when apart or null, diff clean (LANG-INTERVAL)"),
     scalar("StringConcatenate", "StringConcatenate: `+` and `&` on strings, null operands included, diff clean (LANG-STRING)"),
     scalar("DurationBetween", "DurationBetween: whole-unit duration between dates and date-times, and of an interval, diff clean (LANG-INTERVAL)"),
@@ -429,11 +432,7 @@ object Corpus {
         // CONF-REF-DEVIATION: ab2 to ab4 and cm1 to cm3 have no onset. The CQL spec says `null is T` is false (Types
         // Operators, Is); the reference answers null.
         Seq("ab2", "ab3", "ab4", "cm1", "cm2", "cm3").map(s => Differential.ValueFor("Onset Returned Whole Is Quantity", s,
-          "CQF 4.8.0 answers null for `is` on a null value; the CQL spec says false (Types Operators, Is)")) ++
-        // CONF-REF-DEVIATION: an Age returned as a value keeps its UCUM code `a`; FHIRHelpers.ToQuantity maps it to the
-        // calendar unit `year`, which the reference returns.
-        Seq("a1", "a2", "a3", "a5").map(s => Differential.ValueFor("Onset Returned Whole", s,
-          "a FHIR Quantity's UCUM calendar code is returned as is (`a`), not as the calendar unit (`year`) (LANG-QUANTITY)"))),
+          "CQF 4.8.0 answers null for `is` on a null value; the CQL spec says false (Types Operators, Is)"))),
     qicore("FhirChoiceCaseDispatch", "FhirChoiceCaseDispatch: a case dispatch on a choice parameter reads low and high off the uncast choice, and a singleton query binds its interval, diff clean (LANG-CHOICE)",
       deviations = Seq(Differential.ValueFor("Onset Spans", "a5", noBirthDateSpan))),
     qicore("FhirPartialBirthDate", "FhirPartialBirthDate: an age and a duration from a birth date known to the year or month diff clean (LANG-INTERVAL-UNCERTAINTY)"),
@@ -470,7 +469,35 @@ object Corpus {
       deviations = Seq("am3", "um1").map(s => Differential.ValueFor("Months At Start", s,
         "an uncertain age returned is null here (DEC-UNCERTAIN-INTEGER); the reference returns its uncertainty interval"))),
     construct("FhirSumDecimal", "FhirSumDecimal: Sum over a list of Decimals diff clean (LANG-AGGREGATE-FUNCTIONS)"),
-    construct("FhirExpandPerDay", "FhirExpandPerDay: expand of a list of date and date-time intervals per day diff clean (LANG-INTERVAL)"))
+    construct("FhirExpandPerDay", "FhirExpandPerDay: expand of a list of date and date-time intervals per day diff clean (LANG-INTERVAL)"),
+    construct("FhirEarliestDispenseEpisode", "FhirEarliestDispenseEpisode: an episode at the earliest dispense in a window, a diagnosis and visit near it, and days supplied from quantity and dosage diff clean (LANG-QUERY-LET/LANG-QUERY-SORT/LANG-INTERVAL)",
+      // CONF-REF-DEVIATION: ep3 has no index date, so its window has two null closed bounds. The CQL Reference makes
+      // a closed null bound the point type's minimum or maximum (Interval Operators, Start and End), so every supply
+      // day overlaps it; CQF 4.8.0 counts none.
+      deviations = Seq(Differential.ValueFor("Acute Days", "ep3",
+        "a window with two null closed bounds is unbounded (CQL Reference, Interval Operators); CQF 4.8.0 overlaps nothing"))),
+    construct("FhirClaimForStay", "FhirClaimForStay: a Claim linked to a stay through its items, and the diagnoses and procedures its items name by sequence diff clean (DATA-MODEL-SCHEMA/LANG-QUERY-LET)"),
+    construct("FhirFunctionResultTiming", "FhirFunctionResultTiming: a timing phrase and hour arithmetic on a point read off a fluent function's result, directly, through a let and inside a let chain diff clean (LANG-QUERY-LET/LANG-INTERVAL/LANG-QUANTITY)"),
+    construct("FhirChoiceIsInFluent", "FhirChoiceIsInFluent: is and as inside a fluent function over a choice, called with a plain dateTime and an instant, with overlaps day of and in sort by diff clean (LANG-CHOICE/LANG-QUERY-SORT)"),
+    construct("FhirUnionTupleListField", "FhirUnionTupleListField: a query over a list field of a union of tuple-returning queries, one arm a list literal, diff clean (LANG-QUERY/LANG-LIST/LANG-TERMINOLOGY)"),
+    construct("FhirCrossLibraryUnionField", "FhirCrossLibraryUnionField: a query over an included define's list field that unions one concept and a list diff clean (LANG-QUERY/LANG-LIST)",
+      deps = Seq("FhirCodedAnswersLib")),
+    construct("FhirChoiceParamProfiles", "FhirChoiceParamProfiles: a choice element read through a fluent parameter of a choice of two Condition profiles, on a union alias, diff clean (LANG-CHOICE-MODEL/LANG-FUNCTION)"),
+    construct("FhirNonRelationRelatedSource", "FhirNonRelationRelatedSource: a define of one element and a query over a union of defines as related sources diff clean (LANG-QUERY-WITH)"),
+    construct("FhirRelatedSourceOuterAlias", "FhirRelatedSourceOuterAlias: a related source and a nested let that read the enclosing alias diff clean (LANG-QUERY-WITH/LANG-QUERY-LET)"),
+    construct("FhirWithArrayList", "FhirWithArrayList: with and without over a filtered define and a list of dates, in a define, a fluent function and a nested query, diff clean (LANG-QUERY-WITH)"),
+    construct("FhirAgeOnsetPrevalence", "FhirAgeOnsetPrevalence: a prevalence interval from age-coded onset and abatement added to the birth date diff clean (LANG-CHOICE/LANG-INTERVAL/LANG-QUANTITY)",
+      // CONF-REF-DEVIATION: co2's prevalence has two null closed bounds, unbounded in the CQL Reference.
+      deviations = Seq(Differential.ValueFor("Active In 2021", "co2",
+        "an interval with two null closed bounds is unbounded (CQL Reference, Interval Operators); CQF 4.8.0 overlaps nothing"))),
+    construct("FhirLastResourceValue", "FhirLastResourceValue: value of the resource Last or First picks compared with an Integer, and a choice interval in during day of and a sort key, diff clean (LANG-CHOICE-MODEL/LANG-QUERY-SORT)"),
+    construct("FhirSingletonUnionCode", "FhirSingletonUnionCode: the code of a Condition picked by singleton from over a union of two profiles, beside a list of reason codes, in a value set diff clean (LANG-TERMINOLOGY/LANG-QUERY)"),
+    construct("FhirHetUnionRelatedSource", "FhirHetUnionRelatedSource: a union of three resource types as a related source with Coalesce of their dates diff clean (LANG-QUERY-WITH/LANG-CHOICE-MODEL)"),
+    construct("FhirValueQuantityMultiSource", "FhirValueQuantityMultiSource: value as Quantity in a multi-source query with a with clause, and value as Ratio in a return, diff clean (LANG-QUERY-MULTISOURCE/LANG-CHOICE-MODEL/LANG-QUANTITY)"),
+    construct("FhirMessageNullBranch", "FhirMessageNullBranch: a helper's untyped Message null branch read for a field, and Sum over Decimals a fluent function returns, diff clean (LANG-QUANTITY/LANG-FUNCTION)"),
+    construct("FhirIncludedFunctionResults", "FhirIncludedFunctionResults: timing phrases, a choice element and a value-set test on the results of fluent functions from an included library diff clean (LANG-FUNCTION/LANG-QUERY-LET/LANG-CHOICE-MODEL)",
+      deps = Seq("FhirTimingHelpersLib")),
+    construct("FhirLetChainSize", "FhirLetChainSize: hour arithmetic on a let chain inside a fluent function and on a relation query, the chain read several times, diff clean (LANG-QUERY-LET/LANG-QUANTITY)"))
 
   /** Every differential fixture the executing suites iterate (SqlDifferentialSpec, the primary gate): the
     * fixtures above, then every discovered measure ([[measureDefs]]).

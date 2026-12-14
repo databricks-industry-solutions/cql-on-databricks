@@ -44,9 +44,9 @@ object FhirModelGenerator {
     "MedicationDispense", "Medication", "Immunization", "AllergyIntolerance", "DiagnosticReport",
     // `DeviceRequest`: a device criterion retrieves `[DeviceRequest: "<VS>"]`.
     "Specimen", "Device", "DeviceRequest", "Location", "Practitioner", "Organization",
-    // QI-Core measures retrieve `[AdverseEvent]` and `[Communication]` (and `[CommunicationNotDone]`), and
-    // `[TaskRejected]`, a Task.
-    "AdverseEvent", "Communication", "Task")
+    // QI-Core measures retrieve `[AdverseEvent]` and `[Communication]` (and `[CommunicationNotDone]`),
+    // `[TaskRejected]`, a Task, and `[Claim]`.
+    "AdverseEvent", "Communication", "Task", "Claim")
 
   def main(args: Array[String]): Unit = {
     require(args.length == 2, "usage: FhirModelGenerator <xsdDir> <outDir>")
