@@ -17,6 +17,7 @@ import type { Definition } from "../catalog.ts";
 import type { SpecificationOverlay } from "../library-client.ts";
 import { MeasureNarrative, lensPlacement, terminologyAnchor } from "./MeasureNarrative.tsx";
 import { CqlFoldContext, type CqlFoldState } from "./cqlFold.tsx";
+import { PrintContext } from "./specPrint.tsx";
 import { buildSpecModel, sortSpecModel, type SpecLibraryInput, type SpecSortKey } from "./specModel.ts";
 import { buildSpecDocument } from "./specDocument.ts";
 import { buildRetrieves } from "./specRetrieves.ts";
@@ -1607,5 +1608,69 @@ describe("MeasureNarrative — the document header (SPEC-DOCUMENT-HEADER)", () =
     const metrics = { ...runMetrics({ "Initial Population": 120 }, null), provenance: "sample" as const };
     const { container } = renderWithOverlay({ overlay: { scoring: "proportion" }, live: true, metrics });
     expect(container.querySelector(".mw-spec-keys")).toBeNull();
+  });
+});
+
+// ── SPEC-EXPORT-PDF — a printed page holds the whole document ────────────────────────────────────
+
+describe("MeasureNarrative — printing opens everything (SPEC-EXPORT-PDF)", () => {
+  function renderPrinting(printing: boolean, withReads = false) {
+    const f = fixtures.demo;
+    const info = parseElmDefines(f.elm)!;
+    const input: SpecLibraryInput = { info, elm: JSON.parse(f.elm), source: f.source };
+    const helpers = library("Shared", [
+      { name: "Has Excluded Care", body: "true", expression: literal("true") },
+    ]);
+    const model = filterSpecModel(buildSpecModel({ root: input, includes: [helpers] }), false);
+    const elms = new Map<string, unknown>([[model.root, input.elm], ["Shared", helpers.elm]]);
+    const doc = buildDoc(model, elms);
+    const retrieves = withReads ? buildRetrieves(model, REFSETS, new Map()) : [];
+    const ui = (p: boolean) => (
+      <PrintContext.Provider value={p}>
+        {/* The reader pressed Collapse all CQL (SPEC-CQL-FOLD-ALL), so every block starts closed. */}
+        <CqlFoldContext.Provider value={{ fold: "collapsed", epoch: 1 }}>
+          <MeasureNarrative definition={DEFINITION} metrics={null} funnel={null} live={false}
+            selected={null} onSelect={() => {}} onNavigate={() => {}} onRunCell={() => {}}
+            spec={model} elmInfo={info} doc={doc} retrieves={retrieves}
+            namedTerminology={{ valueSets: new Set(), codes: new Set() }} />
+        </CqlFoldContext.Provider>
+      </PrintContext.Provider>
+    );
+    const r = render(ui(printing));
+    return { ...r, print: (p: boolean) => r.rerender(ui(p)) };
+  }
+  const shut = (c: HTMLElement) => [...c.querySelectorAll("[aria-expanded='false']")]
+    // A reference lens trigger is a popover, not a fold, and prints as its text.
+    .filter((el) => el.getAttribute("aria-haspopup") === null);
+
+  it("opens every section, card, library, define, read and CQL block, then gives the reader's folds back", () => {
+    const { container, print } = renderPrinting(false, true);
+    const blocks = () => [...container.querySelectorAll(".mw-cqlblock")];
+    const closed = () => blocks().filter((b) => !b.classList.contains("open")).length;
+    const closedBlocks = closed();
+    expect(closedBlocks).toBeGreaterThan(0);
+    // The reader folds one of each kind.
+    const firstOf = (sel: string) => container.querySelector<HTMLButtonElement>(sel)!;
+    for (const sel of [".mw-spec-card-toggle", ".mw-defs-lib-toggle", ".mw-define-toggle", ".mw-dreq-head"]) {
+      expect(firstOf(sel), sel).not.toBeNull();
+    }
+    fireEvent.click(firstOf(".mw-define-toggle"));
+    fireEvent.click(firstOf(".mw-spec-card-toggle"));
+    fireEvent.click(firstOf(".mw-defs-lib-toggle"));
+    const sections = [...container.querySelectorAll<HTMLButtonElement>(".mw-spec-sec-head")];
+    fireEvent.click(sections[sections.length - 1]!);
+    const folded = shut(container).length;
+    expect(folded).toBeGreaterThan(0);
+
+    print(true);
+    expect(shut(container)).toEqual([]);
+    expect(blocks().length).toBeGreaterThan(0);
+    expect(blocks().every((b) => b.classList.contains("open"))).toBe(true);
+    expect(container.querySelectorAll(".mw-dreq-body").length)
+      .toBe(container.querySelectorAll(".mw-dreq-row").length);
+
+    print(false);
+    expect(shut(container).length).toBe(folded);
+    expect(closed()).toBe(blocks().length);
   });
 });

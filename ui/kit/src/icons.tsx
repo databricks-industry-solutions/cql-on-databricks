@@ -20,6 +20,8 @@ export {
   // SPEC-CQL-FOLD-ALL — expand and collapse every CQL block.
   ChevronsUpDown,
   ChevronsDownUp,
+  // SPEC-EXPORT-PDF — the Specification as a PDF.
+  FileDown as ExportPdf,
   X,
   ChevronDown,
   ChevronLeft,

@@ -2723,3 +2723,39 @@
 /* The CQL view's compile problems, under the library's CQL. */
 .mw-cql-diags { margin: 0; padding: 8px 12px 8px 28px; max-height: 140px; overflow-y: auto; border-top: 1px solid var(--tline-2);
   font-family: var(--f-mono); font-size: 11.5px; color: var(--tcrit, #b91c1c); }
+
+/* SPEC-EXPORT-PDF — the printed Specification: the reading column alone, light, at the page's full width.
+   `specPrint.tsx` opens every collapsible and stamps the light theme before the browser lays the page out, so these
+   rules only take the app's frame away. The frame is a fixed-height grid of scrollports, which would print one
+   screen of the document, so every container of the column becomes plain block flow. */
+.mw-print-head { display: none; }
+@media print {
+  @page { margin: 16mm 14mm; }
+  /* WHITE PAPER, NO SHADOWS. The canvas would stop at the page margins and frame every page in oat, and a PDF draws a
+     blurred shadow as a solid grey band. The cards keep their borders, which is what separates them on paper. */
+  .mw { height: auto; overflow: visible; -webkit-print-color-adjust: exact; print-color-adjust: exact;
+    background: var(--panel); }
+  .mw *, .mw *::before, .mw *::after { box-shadow: none !important; }
+  .mw-app { height: auto; display: block; }
+  .mw-body { display: block; }
+  .mw-doc { overflow: visible; padding: 0; scrollbar-gutter: auto; }
+  .mw-doc-inner, .mw-doc-inner.read { max-width: none; padding: 0; }
+  /* The app's frame and every floating surface: the bar, the panes, the Genie panel, banners, lenses and the
+     charts' hover cards. A chart prints as it rests on screen. */
+  .mw-bar, .mw-outline, .mw-workbench, .mw-genie, .mw-error, .mw-lens-layer, .mw-chart-card,
+  .mw-cell-actions { display: none !important; }
+  .mw-print-head { display: block; margin: 0 0 6px; font-family: var(--f-mono); font-size: 9.5px;
+    letter-spacing: .04em; color: var(--tink-2); }
+  /* Controls with nothing to do on paper. The carets of an opened document say nothing, and "Hide CQL" over
+     every block would read as part of the text. The headings they sit in stay. */
+  .mw-collapse-chevron, .mw-spec-caret, .mw-cqlblock-toggle { display: none; }
+  .mw-cqlblock.open { padding-top: 10px; }
+  /* Selection and hover are the reader's state, not the document's. */
+  .mw-define::before, .mw-define:hover::before { background: transparent; }
+  .mw-define.selected .mw-define-title { color: inherit; }
+  /* A wide table prints whole rather than scrolled. */
+  .mw-dev-tablewrap, .mw-spec-variants-wrap { overflow: visible; }
+  /* A heading stays with what follows it, and a figure or a chart never splits across pages. */
+  .mw-spec-sec-head, .mw-define-head, .mw-defs-lib-head, .mw-spec-card-head { break-after: avoid; }
+  .mw-chart, .mw-spec-result { break-inside: avoid; }
+}
