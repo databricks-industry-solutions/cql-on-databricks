@@ -9,6 +9,7 @@ import { analyzeDataRequirements } from "../authoring/dataRequirements.ts";
 import type { RunStage } from "../wire.ts";
 import { stageLabel } from "./Inspector.tsx";
 import type { Funnel, PatientRow } from "./model.ts";
+import { Spinner } from "./Wait.tsx";
 
 /** Format a RunStage for inline display, sentence-cased for this lens (SVC-RUN-STAGE).
  *
@@ -128,7 +129,7 @@ function gapPct(type: string): number {
 }
 
 function RunPill({ running, error, onRun }: { running: boolean; error: string | null; onRun: () => void }) {
-  if (running) return <span className="mw-pill wait"><span className="mw-spin" style={{ width: 11, height: 11 }} /> running</span>;
+  if (running) return <span className="mw-pill wait"><Spinner /> running</span>;
   if (error) return <span className="mw-pill fail">run failed</span>;
   return <button className="mw-run" onClick={onRun}>↻ Re-run</button>;
 }

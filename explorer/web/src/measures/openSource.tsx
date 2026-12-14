@@ -12,6 +12,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Category, Definition } from "../catalog.ts";
 import { fetchDefinitions, fetchFolder, fetchLocations, type FolderListing, type Locations } from "../library-client.ts";
 import { ChevronRight, Database, Folder } from "@cql-databricks/ui-kit/icons.tsx";
+import { Spinner } from "./Wait.tsx";
 
 /** RUN-ADDRESS-LOCATION — a location's name: the environment for its knowledge, a store by its schema, a folder by
  *  its last segment. */
@@ -181,7 +182,7 @@ export function SourceMenu({ locations, source, environment, onChoose, className
   return (
     <div className={className} role="listbox" aria-label="Sources">
       {row(null, locationLabel(null, environment), "Every library in its knowledge", <Database size={15} />)}
-      {!locations && <div className="mw-pop-foot"><span className="mw-spin" /> Loading sources…</div>}
+      {!locations && <div className="mw-pop-foot"><Spinner /> Loading sources…</div>}
       {locations && "error" in locations && <div className="mw-pop-foot err" role="alert">{locations.error}</div>}
       {locations && "stores" in locations && <>
         {locations.stores.map((s) => row(s.location, `${s.catalog}.${s.schema}`, "One knowledge store", <Database size={15} />))}

@@ -74,6 +74,7 @@ import { formatShare, metricTitle, resolveMetric, type MetricSet } from "./specM
 import { PaneControls, PaneRail } from "./NavPane.tsx";
 import type { PaneSize } from "./model.ts";
 import { partitions, rankedCriteria, type FlowGateDto } from "./specFlow.ts";
+import { Spinner } from "./Wait.tsx";
 
 /* THREE TABS: Details · Data · Terminology.
    `APP-INSPECTOR` had split one Data tab into five — Preview · Demographics · Codes · Timing ·
@@ -1311,5 +1312,5 @@ function Group({ label, hint, mark, children }: {
 const Lead = ({ children }: { children: React.ReactNode }) => <p className="mw-wb-lead">{children}</p>;
 const Empty = ({ children }: { children: React.ReactNode }) => <p className="mw-wb-empty">{children}</p>;
 const Pending = ({ children }: { children: React.ReactNode }) => (
-  <p className="mw-wb-empty"><span className="mw-spin" /> {children}</p>
+  <p className="mw-wb-empty"><Spinner /> {children}</p>
 );

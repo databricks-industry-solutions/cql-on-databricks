@@ -986,8 +986,31 @@
 /* empty / loading states */
 .mw-empty { padding: 40px 20px; text-align: center; color: var(--tink-2); font-size: 13px; line-height: 1.6; }
 .mw-empty b { color: var(--tink-2); } .mw-empty .err { color: var(--tfail); font-family: var(--f-mono); font-size: 11px; }
-.mw-spin { width: 18px; height: 18px; border: 2px solid var(--tline); border-top-color: var(--tacc); border-radius: 50%; display: inline-block; animation: mw-spin 0.8s linear infinite; vertical-align: middle; }
-@keyframes mw-spin { to { transform: rotate(360deg); } }
+/* APP-WAIT-INDICATOR — the breathing arc, the one mark for a wait with no measured progress (`Wait.tsx`).
+   A lava arc on a faint track turns, and its length grows and shrinks while it turns. Two sizes: `inline` (14px)
+   before words in a line, `page` (30px) above the words of a wait that fills a page or pane. The stroke is wider
+   in the viewBox at the small size, so both draw a line of about the same visual weight. */
+.mw-spinner { display: inline-block; flex: none; vertical-align: middle; animation: mw-wait-turn 1.6s linear infinite; }
+.mw-spinner.inline { width: 14px; height: 14px; }
+.mw-spinner.page { width: 30px; height: 30px; }
+.mw-spinner circle { fill: none; stroke-width: 3.2; }
+.mw-spinner.inline circle { stroke-width: 4.5; }
+.mw-spinner .track { stroke: var(--tline); }
+/* The circumference of r=20 is about 125.7, so a dash of 85 is two thirds of the ring at its longest. */
+.mw-spinner .arc { stroke: var(--tacc); stroke-linecap: round; stroke-dasharray: 1 150;
+  animation: mw-wait-breathe 1.4s ease-in-out infinite; }
+.mw-page-wait { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+@keyframes mw-wait-turn { to { transform: rotate(360deg); } }
+@keyframes mw-wait-breathe {
+  0% { stroke-dasharray: 1 150; stroke-dashoffset: 0; }
+  50% { stroke-dasharray: 85 150; stroke-dashoffset: -20; }
+  100% { stroke-dasharray: 85 150; stroke-dashoffset: -124; } }
+/* With reduced motion the arc stops turning and fades slowly, so the wait still reads as a wait. It must beat the
+   workspace's blanket `.mw * { animation: none !important }`, hence `.mw` in front and `!important`. */
+@keyframes mw-wait-fade { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) {
+  .mw .mw-spinner { animation: mw-wait-fade 2s ease-in-out infinite !important; }
+  .mw .mw-spinner .arc { animation: none !important; stroke-dasharray: 60 150; } }
 
 /* ── Narrative: a published measure technical spec (spec register on oat) ── */
 /* APP-STYLE-GUIDE — THE DOCUMENT IS A PAGE; A SECTION IS A CARD.

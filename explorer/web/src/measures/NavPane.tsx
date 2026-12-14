@@ -25,6 +25,7 @@ import type { SpecDocument } from "./specDocument.ts";
 import type { MetricSet } from "./specMetrics.ts";
 import type { SpecModel, SpecSortKey } from "./specModel.ts";
 import type { SpecRetrieve } from "./specRetrieves.ts";
+import { Spinner } from "./Wait.tsx";
 
 export const NAV_TAB_DEFS: { id: NavTab; label: string; icon: typeof ListTree }[] = [
   { id: "outline", label: "Outline", icon: ListTree },
@@ -107,7 +108,7 @@ export function NavPane({ definition, source, selected, onSelectDefine, onAnchor
             <div className="mw-out-head">
               <span className="t">{definition.cat === "lib" ? "Library" : "Measure"}</span>
             </div>
-            <div className="mw-nav-foot"><span className="mw-spin" /> Reading the definitions…</div>
+            <div className="mw-nav-foot"><Spinner /> Reading the definitions…</div>
           </div>
         </div>
       </nav>
