@@ -274,6 +274,8 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
                               mode="recompute" if req.recompute else "skip_if_computed",
                               computed_since=req.computed_since, on_plan=progress.planned, on_start=progress.started,
                               on_step=lambda step: (recorder.step(step), progress.step(step)))
+        # SVC-RUN-STAGE — every definition is done, and the counts below are warehouse reads of their own.
+        yield {"stage": "counting", "message": "Counting the results"}
         yield {"stage": "done", "status": "completed", **completed(results, prepared, instance, a)}
 
     def completed(results, prepared, instance, a) -> dict:

@@ -60,7 +60,7 @@ describe("complete-selection derivations (RUN-CLIENT-RESULT-SETS)", () => {
     const { result } = renderHook(() => useSelectionDerivations(input));
     await waitFor(() => expect(api.fetchReadMetrics).toHaveBeenCalled());
     await act(async () => {});
-    expect(result.current).toEqual({ metrics: null, reads: null, flow: null, error: null });
+    expect(result.current).toEqual({ metrics: null, reads: null, flow: null, error: null, loading: false });
   });
 
   it("reports a failed read with the server's error, without retaining a partial measure", async () => {
@@ -68,5 +68,35 @@ describe("complete-selection derivations (RUN-CLIENT-RESULT-SETS)", () => {
     const { result } = renderHook(() => useSelectionDerivations(request));
     await waitFor(() => expect(result.current.error).toBe("warehouse unavailable"));
     expect(result.current.metrics).toBeNull();
+    expect(result.current.loading).toBe(false);
+  });
+});
+
+describe("figure loading (APP-COMPUTE-ACTIVITY)", () => {
+  it("is loading from the first render of a request until its reads settle", async () => {
+    const metrics = deferred<object>();
+    api.fetchMeasureMetrics.mockReturnValue(metrics.promise);
+    const { result } = renderHook(() => useSelectionDerivations(request));
+    expect(result.current.loading).toBe(true);
+    await act(async () => {});
+    expect(result.current.loading).toBe(true);
+    await act(async () => { metrics.resolve({ selection: "first" }); });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.metrics).toEqual({ selection: "first" });
+  });
+
+  it("is loading again as soon as the selection changes", async () => {
+    api.fetchMeasureMetrics.mockResolvedValueOnce({ selection: "first" }).mockReturnValueOnce(new Promise(() => {}));
+    const { result, rerender } = renderHook(({ input }) => useSelectionDerivations(input), {
+      initialProps: { input: request },
+    });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    rerender({ input: { ...request, scope: { ...request.scope, draft: "durable.second" } } });
+    expect(result.current.loading).toBe(true);
+    expect(result.current.metrics).toBeNull();
+  });
+
+  it("is not loading with no request", () => {
+    expect(renderHook(() => useSelectionDerivations(null)).result.current.loading).toBe(false);
   });
 });

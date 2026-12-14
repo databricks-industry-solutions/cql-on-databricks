@@ -34,7 +34,7 @@ import { CqlFoldButton, CqlFoldContext, useCqlFoldState } from "./cqlFold.tsx";
 import { CodeView, codeLibraries, type CodeJump } from "./CodeView.tsx";
 import { stageLabel, stageProgress } from "./Inspector.tsx";
 import { Workbench, type ProfileScope } from "./Workbench.tsx";
-import { ComputeMenu, type ExecStatus } from "./ComputeMenu.tsx";
+import { ComputeMenu, figureStatus, type ExecStatus } from "./ComputeMenu.tsx";
 import { ExecParamBar } from "./ExecParamBar.tsx";
 import { NavPane } from "./NavPane.tsx";
 import { GeniePanel, useGenieShortcut } from "./GeniePanel.tsx";
@@ -851,6 +851,11 @@ export function MeasureWorkspace({ chrome }: {
   // APP-ERROR-DISMISS — the failed read the reader closed. The hook returns one object per settled read,
   // so comparing identity hides exactly that failure.
   const [dismissedDerivations, setDismissedDerivations] = useState<typeof derivations | null>(null);
+  // APP-COMPUTE-ACTIVITY — the work is not over until the figures are on the page. After a run, and after
+  // results reopen, the page reads its figures, so the pill keeps working until they arrive. It says
+  // "Last Data Refresh" only once they have, and a failed read is a failed status, not a shown one.
+  const loadingFigures = !running && derivations.loading;
+  const pillStatus = figureStatus(execStatus, { running, loading: derivations.loading, error: derivations.error });
   const metrics = useMemo(
     () => buildMetricSet(derivations.metrics, overlay?.scoring ?? null, metricCohorts),
     [derivations.metrics, overlay, metricCohorts]);
@@ -1070,10 +1075,10 @@ export function MeasureWorkspace({ chrome }: {
             <ExecParamBar params={execParams} />
             {/* APP-EXECUTION-PILL — Refresh, the run status and the menu of Environment, Compute (the SQL
                 warehouse) and Automatic (APP-UPDATE-MODE). While running, the label names the step and the
-                hairline shows how far it has got (APP-COMPUTE-ACTIVITY). */}
-            <ComputeMenu mode={mode} running={running} compiling={compiling}
-              progress={running && runStage ? stageProgress(runStage) : null}
-              status={execStatus}
+                hairline shows how far it has got. While the figures load, the hairline sweeps (APP-COMPUTE-ACTIVITY). */}
+            <ComputeMenu mode={mode} running={running || loadingFigures} compiling={compiling}
+              progress={running && runStage ? stageProgress(runStage) : loadingFigures ? "indeterminate" : null}
+              status={pillStatus}
               environments={environments} environment={runEnvironment}
               warehouses={warehouses} defaultWarehouseId={defaultWarehouseId} warehouseId={warehouseId}
               warehouseError={warehouseError}

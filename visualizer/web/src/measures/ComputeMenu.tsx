@@ -12,7 +12,7 @@
 //
 // The execution PARAMETERS stay in the bar (`ExecParamBar`): they are changed while reading.
 
-import { PillMenu, type PillSection, type PillStatus } from "./PillMenu.tsx";
+import { PillMenu, type PillProgress, type PillSection, type PillStatus } from "./PillMenu.tsx";
 import { Play } from "@cql-databricks/ui-kit/icons.tsx";
 import type { EnvironmentRecord, WarehouseRecord } from "../wire.ts";
 import {
@@ -29,6 +29,16 @@ export interface ExecStatus {
   tone: "none" | "good" | "running" | "failed";
   head?: string;
   text: string;
+}
+
+/** APP-COMPUTE-ACTIVITY — the status once a run is over, given the page's figure reads. While they load, the
+ *  work goes on; a failed read is a failed status. Otherwise it is the run's own status. */
+export function figureStatus(status: ExecStatus, figures: { running: boolean; loading: boolean;
+                             error: string | null }): ExecStatus {
+  if (figures.running) return status;
+  if (figures.loading) return { tone: "running", text: "Loading figures…" };
+  if (figures.error) return { tone: "failed", text: "Figures failed to load" };
+  return status;
 }
 
 /** APP-UPDATE-MODE — Refresh's tooltip. APP-VISUALIZER-URL: whoever opens a link runs it as themselves, and the
@@ -58,11 +68,12 @@ export function ComputeMenu({ mode, running, compiling = false, progress = null,
                              updateMode, runDisabled = false, onModeChange, onEnvironmentChange, onWarehouseChange,
                              onUpdateModeChange, onRefresh }: {
   mode: ExecMode;
+  /** APP-COMPUTE-ACTIVITY — true while a run goes or its figures load: the hairline shows. */
   running: boolean;
   compiling?: boolean;
-  /** APP-COMPUTE-ACTIVITY — 0–1 through the run, for the trigger's hairline. Passed through untouched:
-   *  the pill draws progress, it does not decide what progress means. */
-  progress?: number | null;
+  /** APP-COMPUTE-ACTIVITY — 0–1 through the run, or `"indeterminate"`, for the trigger's hairline. Passed
+   *  through untouched: the pill draws progress, it does not decide what progress means. */
+  progress?: PillProgress | null;
   /** APP-UPDATE-MODE / APP-COMPUTE-ACTIVITY — the status label: the run status, or the step while running. */
   status: ExecStatus;
   /** DOC-ENVIRONMENT-PICKER — the environments the signed-in user can see (`GET /api/environments`). */

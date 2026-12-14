@@ -281,11 +281,17 @@ describe("stageProgress (RUN-PROGRESS-TASKS)", () => {
       { stage: "executing", tasks: [task("a", "running"), task("b", "pending")] },
       { stage: "executing", tasks: [task("a", "completed"), task("b", "running")] },
       { stage: "executing", tasks: [task("a", "completed"), task("b", "completed")] },
+      { stage: "counting" },
       DONE,
     ];
-    const pcts = frames.map(stageProgress);
+    const pcts = frames.map(stageProgress).filter((p): p is number => typeof p === "number");
+    expect(pcts).toHaveLength(frames.length - 1);
     expect(pcts).toEqual([...pcts].sort((x, y) => x - y));
     expect(pcts.at(-1)).toBe(1);
+  });
+
+  it("has no fraction while the results are counted, so the bar sweeps instead of holding at 99% (SVC-RUN-STAGE)", () => {
+    expect(stageProgress({ stage: "counting" })).toBe("indeterminate");
   });
 
   it("advances WITHIN the compute phase, instead of pinning at one value", () => {
@@ -294,7 +300,7 @@ describe("stageProgress (RUN-PROGRESS-TASKS)", () => {
     const at = (done: number, total: number) => stageProgress({
       stage: "executing",
       tasks: Array.from({ length: total }, (_, i) => task(`t${i}`, i < done ? "completed" : "pending")),
-    });
+    }) as number;
     expect(at(0, 10)).toBeLessThan(at(5, 10));
     expect(at(5, 10)).toBeLessThan(at(9, 10));
     expect(at(10, 10)).toBeCloseTo(0.99, 5);
@@ -313,6 +319,10 @@ describe("stageProgress (RUN-PROGRESS-TASKS)", () => {
 });
 
 describe("stageLabel (RUN-PROGRESS-TASKS)", () => {
+  it("names the count after the last definition (SVC-RUN-STAGE)", () => {
+    expect(stageLabel({ stage: "counting" })).toBe("counting results…");
+  });
+
   it("states how many barriers of how many have finished", () => {
     expect(stageLabel({
       stage: "executing",

@@ -100,6 +100,16 @@
 .mw-selpill:not(.open) .mw-selpill-trigger[data-running]::before {
   content: ""; position: absolute; left: 9px; right: 9px; bottom: 0; height: 2px; border-radius: 2px;
   background: linear-gradient(to right, var(--fun-3) var(--run-pct, 0%), var(--tline-2) var(--run-pct, 0%)); }
+/* APP-COMPUTE-ACTIVITY — INDETERMINATE work (counting the results, loading the figures) has no fraction to fill,
+   and a still bar at 99% reads as stuck. A 40% segment sweeps the same track instead. It runs only for that
+   work, which ends when the figures arrive. Reduced motion holds a still, half-strength bar. */
+.mw-selpill:not(.open) .mw-selpill-trigger[data-running][data-progress="indeterminate"]::before {
+  background: linear-gradient(var(--fun-3), var(--fun-3)) no-repeat var(--tline-2);
+  background-size: 40% 100%; animation: mw-run-sweep 1.4s ease-in-out infinite; }
+@keyframes mw-run-sweep { from { background-position: -67% 0; } to { background-position: 167% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .mw-selpill:not(.open) .mw-selpill-trigger[data-running][data-progress="indeterminate"]::before {
+    background: var(--fun-3); opacity: .45; animation: none; } }
 /* a plain trailing chevron (no well) — the one thing that distinguishes this from the parameter stepper */
 .mw-selpill-trigger .caret { display: grid; place-items: center; color: var(--tink-2); transition: transform .15s, color .15s; }
 .mw-selpill-trigger:hover .caret, .mw-selpill.open .mw-selpill-trigger .caret { color: var(--tink); }

@@ -13,6 +13,7 @@
 import { useMemo, useState } from "react";
 import { Check, X, ArrowUp, ArrowRight, Search } from "@cql-databricks/ui-kit/icons.tsx";
 import type { RunStage } from "../wire.ts";
+import type { PillProgress } from "./PillMenu.tsx";
 import type { PatientRow } from "./model.ts";
 import { POPULATIONS, isTruthy, landingLabel, landingChip, decidingCriterion, pathwayFor } from "./model.ts";
 
@@ -34,6 +35,7 @@ export function stageLabel(s: RunStage | null): string {
       const t = taskCounts(s);
       return t ? `computing ${t.done}/${t.total}` : "starting compute…";
     }
+    case "counting": return "counting results…";
     case "done": return "done";
     case "error": return "error";
   }
@@ -52,7 +54,8 @@ function taskCounts(s: RunStage): { done: number; total: number } | null {
   return { done: tasks.filter((t) => terminal.has(t.status)).length, total: tasks.length };
 }
 
-/** SVC-RUN-STAGE / RUN-PROGRESS-TASKS — derive a 0–1 progress fraction from the current stage event.
+/** SVC-RUN-STAGE / RUN-PROGRESS-TASKS — derive a 0–1 progress fraction from the current stage event, or
+ *  `"indeterminate"` for a stage that has no unit of work to count (APP-COMPUTE-ACTIVITY).
  *
  *  **THE COMPUTE BAND IS REAL PROGRESS, MEASURED IN DEFINITIONS.** `/api/visualizer/run-stream` ships the run's
  *  whole closure before it runs, then again as each definition is reused or computed — so N-of-M over
@@ -65,8 +68,11 @@ function taskCounts(s: RunStage): { done: number; total: number } | null {
  *  would mis-score three of the four frames the backend sends, and the gauge would look stuck.
  *
  *  Band layout:
- *    connecting 0–5 | compiling 5–15 | computing 15–99 (by task) | done 100 */
-export function stageProgress(s: RunStage | null): number {
+ *    connecting 0–5 | compiling 5–15 | computing 15–99 (by task) | counting indeterminate | done 100
+ *
+ *  `counting` follows the last definition: the server reads the result counts, one warehouse read with no
+ *  fraction of its own. Holding the bar at 99% would look stuck, so the bar sweeps instead. */
+export function stageProgress(s: RunStage | null): PillProgress {
   if (!s) return 0;
   switch (s.stage) {
     case "connecting": return 0;
@@ -81,6 +87,7 @@ export function stageProgress(s: RunStage | null): number {
       if (!t) return 0.15;
       return 0.15 + 0.84 * (t.done / t.total);
     }
+    case "counting": return "indeterminate";
     case "done": return 1;
     case "error": return 1;
   }
