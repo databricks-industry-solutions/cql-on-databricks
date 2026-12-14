@@ -1228,16 +1228,50 @@ object SqlColumnLowering {
           case _ => throw UnsupportedNode("Split", "only a constant string separator is supported")
         }
         Call("split", Seq(go(s), str(pattern)))
-      // String operators (LANG-STRING). All but Length are the matching Spark function.
+      // String operators (LANG-STRING). Upper, Lower, StartsWith and EndsWith are the matching Spark function.
       case Upper(o)         => Call("upper", Seq(go(o)))             // CQL Reference, String Operators, Upper
       case Lower(o)         => Call("lower", Seq(go(o)))             // CQL Reference, String Operators, Lower
       case Length(o) if isList(o) => throw UnsupportedNode("Length", "only Length of a String is supported")
       // CQL Reference, String Operators, Length. The Java CQF reference counts UTF-16 code units, so a character
-      // outside the Basic Multilingual Plane counts 2. Spark `length` counts code points, so halve the UTF-16 bytes.
-      case Length(o) =>
-        Cast(Infix("div", Call("octet_length", Seq(Call("encode", Seq(go(o), str("UTF-16BE"))))), int(2)), "INT")
+      // outside the Basic Multilingual Plane counts 2.
+      case Length(o) => unitCount(utf16(go(o)))
       case StartsWith(s, p) => Call("startswith", Seq(go(s), go(p))) // CQL Reference, String Operators, StartsWith
       case EndsWith(s, x)   => Call("endswith", Seq(go(s), go(x)))   // CQL Reference, String Operators, EndsWith
+      // CQL Reference, String Operators, Substring: null when the string or the start is null, or the start is outside
+      // the string. The CQF reference indexes UTF-16 code units, as Length counts them, so the slice is cut from the
+      // string's UTF-16 bytes. A null length reads to the end, as in the reference, and a negative one gives ''.
+      // The length is clamped to the string before it is doubled, so a large one cannot overflow. Each hoisted operand
+      // is safe to compute on every row. The arithmetic on the start runs only once the start is inside the string.
+      // A non-empty slice that starts or ends between the two code units of a character outside the Basic
+      // Multilingual Plane is null, since a Spark string cannot hold half of one (LANG-RUNTIME-COND).
+      case Substring(s, start, length) =>
+        val bytes = hoist(utf16(go(s)))
+        val units = hoist(unitCount(bytes))
+        val i     = hoist(go(start))
+        val take  = length.map(n =>
+          hoist(Call("least", Seq(Call("greatest", Seq(Call("coalesce", Seq(go(n), units)), int(0))), units))))
+        // True when the code unit at index `at` has a high byte from `lo` to `hi`. DC to DF marks the second unit of
+        // a pair, and D8 to DB the first.
+        def unitIn(at: SqlExpr, lo: String, hi: String): SqlExpr = {
+          val high = Call("substring", Seq(bytes, at * int(2) + int(1), int(1)))
+          (high >= Lit(s"X'$lo'")) && (high <= Lit(s"X'$hi'"))
+        }
+        val splits = take match {
+          case None    => unitIn(i, "DC", "DF")
+          case Some(t) =>
+            (t > int(0)) && (unitIn(i, "DC", "DF") || unitIn(Call("least", Seq(i + t, units)) - int(1), "D8", "DB"))
+        }
+        whenChain(Seq(
+          (i.isNull || units.isNull || (i < int(0)) || (i >= units)) -> Null,
+          splits -> Null),
+          Call("decode", Seq(Call("substring", Seq(bytes, i * int(2) + int(1)) ++ take.map(_ * int(2))), str("UTF-16BE"))))
+      // CQL Reference, String Operators, PositionOf: the zero-based index of the first `pattern`, -1 when there is
+      // none. Spark `instr` gives the one-based code-point position, 0 when there is none. The index counts the UTF-16
+      // code units before it, as the CQF reference does.
+      case PositionOf(p, s) =>
+        val text = hoist(go(s))
+        val at   = hoist(Call("instr", Seq(text, go(p))))
+        ifc(at === int(0), int(-1), unitCount(utf16(Call("substring", Seq(text, int(1), at - int(1))))))
       // CQL Reference, Terminology Operators, In (Codes): true when a coding of the code is in the value set, false
       // for a null code. Reached only on the Array path (EMIT-SQL-CORRELATED-ARRAY), where a semi-join cannot run:
       // the caller rewrote the value set to a reference to one constant column, the expansion's `system|code` keys
@@ -1971,6 +2005,13 @@ object SqlColumnLowering {
     }.reduce(_ || _)
     ifc(a.isNull || b.isNull || oneSidedNull, Null, fields.map(f => a.getField(f) <=> b.getField(f)).reduce(_ && _))
   }
+
+  /** LANG-STRING: the big-endian UTF-16 bytes of the string `s`. The CQF reference counts and indexes strings by UTF-16
+    * code units and Spark by code points, so the string operators that count or index work on these bytes. */
+  private def utf16(s: SqlExpr): SqlExpr = Call("encode", Seq(s, str("UTF-16BE")))
+
+  /** LANG-STRING: the number of code units in the UTF-16 bytes `bytes`, as a 32-bit Integer. */
+  private def unitCount(bytes: SqlExpr): SqlExpr = Cast(Infix("div", Call("octet_length", Seq(bytes)), int(2)), "INT")
 
   /** True when some element of `list` satisfies `test`, false for a null or empty list (List Operators, In). `test`
     * must not answer null. */

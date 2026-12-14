@@ -252,9 +252,9 @@ object TypeEncoding {
       case Count(_)               => IntegerType
       case AggregateFunction(op, src) => aggregateType(op, elementOf(go(src)))
       case _: Split              => ListType(StringType) // split a string -> List<String>
-      // Upper and Lower return a String, and Length an Integer (LANG-STRING).
-      case _: Upper | _: Lower | _: Concatenate => StringType
-      case _: Length              => IntegerType
+      // Upper, Lower, Concatenate and Substring return a String, and Length and PositionOf an Integer (LANG-STRING).
+      case _: Upper | _: Lower | _: Concatenate | _: Substring => StringType
+      case _: Length | _: PositionOf => IntegerType
       // List set operators yield a list whose element type unifies the two operands' elements.
       case Union(a, b)            => ListType(CqlType.join(elementOf(go(a)), elementOf(go(b))))
       // Interval intersect is an interval of the joined point type (LANG-INTERVAL); list intersect a list.

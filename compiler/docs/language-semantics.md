@@ -297,15 +297,27 @@ environment (Developer's Guide, Libraries).
 ## 13. Strings — `LANG-STRING`
 
 The CQL string operators follow the CQL Reference, String Operators, operator by operator, including its null
-rules. `Upper`, `Lower`, `Length` of a string, `StartsWith` and `EndsWith` are each null when an operand is
-null, as the spec says. The CQF reference agrees, except for `Length` of a null computed by another expression
-(`Length(Lower(null as String))`): it raises `InvalidOperatorArgument`. The harness has no deviation kind for a
-reference error (`CONF-REF-DEVIATION`), so the fixture checks only `Length(null as String)`. `Length` counts
-UTF-16 code units, as the reference does, so a character outside the Basic Multilingual Plane counts 2. `&`
-treats a null operand as the empty string, and `+` on strings returns null when either operand is null. Indexes
-are zero-based.
+rules. `Upper`, `Lower`, `Length` of a string, `StartsWith`, `EndsWith` and `PositionOf` are each null when an
+operand is null, as the spec says. `Substring` is null when the string or the start is null. The CQF reference
+agrees, except for `Length` of a null computed by another expression (`Length(Lower(null as String))`): it raises
+`InvalidOperatorArgument`. The harness has no deviation kind for a reference error (`CONF-REF-DEVIATION`), so the
+fixture checks only `Length(null as String)`. `&` treats a null operand as the empty string, and `+` on strings
+returns null when either operand is null. Indexes are zero-based.
 
-Not built: `Substring`, `PositionOf`, `LastPositionOf`, `Combine`, `Matches`, `ReplaceMatches`, `SplitOnMatches`
-and concatenation with `&` or `+` fail at Normalize (`UnknownExpr`), loudly. Indexing a string (`'abc'[0]`)
-fails in Spark at run time (`DATATYPE_MISMATCH`). `Split` takes only a constant separator. `Length` of a list
-fails at lowering (`UnsupportedNode`).
+`Length`, `Substring` and `PositionOf` count UTF-16 code units, as the reference does, so a character outside the
+Basic Multilingual Plane counts 2. `Substring` is null when its start is below 0 or at or past the end of the
+string. A null length, or one past the end, reads to the end, as in the reference. A negative length gives the
+empty string. `PositionOf` is -1 when the pattern is absent and 0 when the pattern is empty.
+
+The compiler differs from the reference in two cases, and the `Strings` fixture declares both
+(`CONF-REF-DEVIATION`):
+
+- A non-empty `Substring` that starts or ends between the two code units of a character outside the Basic
+  Multilingual Plane is null. A Spark string cannot hold half of a character, and one patient's text must not fail
+  the run (`LANG-RUNTIME-COND`). The reference returns the half.
+- When the start plus the length passes the Integer maximum, `Substring` reads to the end. The reference adds them
+  in 32 bits, so the end wraps and it returns the empty string.
+
+Not built: `LastPositionOf`, `Combine`, `Matches`, `ReplaceMatches` and `SplitOnMatches` fail at Normalize
+(`UnknownExpr`), loudly. Indexing a string (`'abc'[0]`) fails in Spark at run time (`DATATYPE_MISMATCH`). `Split`
+takes only a constant separator. `Length` of a list fails at lowering (`UnsupportedNode`).

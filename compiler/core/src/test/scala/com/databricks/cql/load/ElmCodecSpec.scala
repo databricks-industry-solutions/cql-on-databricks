@@ -105,14 +105,25 @@ class ElmCodecSpec extends AnyFunSuite {
     def lib(expr: String) =
       s"""{"library":{"identifier":{"id":"A","version":"1"},"statements":{"def":[
          |  {"type":"ExpressionDef","name":"X","context":"Unfiltered","expression":$expr}]}}}""".stripMargin
-    val s = """{"type":"Literal","valueType":"{urn:hl7-org:elm-types:r1}String","value":"abc"}"""
+    def literal(t: String, v: String) = s"""{"type":"Literal","valueType":"{urn:hl7-org:elm-types:r1}$t","value":"$v"}"""
+    val (s, b, one, two) = (literal("String", "abc"), literal("String", "b"), literal("Integer", "1"), literal("Integer", "2"))
+    val substring = s"""{"type":"Substring","stringToSub":$s,"startIndex":$one,"length":$two}"""
+    val positionOf = s"""{"type":"PositionOf","pattern":$b,"string":$s}"""
     Seq(s"""{"type":"Upper","operand":$s}""", s"""{"type":"Lower","operand":$s}""",
         s"""{"type":"Length","operand":$s}""", s"""{"type":"StartsWith","operand":[$s,$s]}""",
-        s"""{"type":"EndsWith","operand":[$s,$s]}""").foreach { expr =>
+        s"""{"type":"EndsWith","operand":[$s,$s]}""",
+        s"""{"type":"Substring","stringToSub":$s,"startIndex":$one}""", substring, positionOf).foreach { expr =>
       val ir = ElmCodec.loadString(lib(expr))
       assert(ir.collect { case u: UnknownExpr => u.elmType }.isEmpty, s"$expr loads as UnknownExpr")
       assert(ElmCodec.loadString(ElmCodec.emitString(ir)) == ir)
     }
+    // Each named operand lands in its own field, so a swapped pair cannot round-trip unnoticed.
+    assert(ElmCodec.loadString(lib(substring)).collect {
+      case Substring(Literal(_, Some(text)), Literal(_, Some(start)), Some(Literal(_, Some(length)))) => (text, start, length)
+    } == Seq(("abc", "1", "2")))
+    assert(ElmCodec.loadString(lib(positionOf)).collect {
+      case PositionOf(Literal(_, Some(pattern)), Literal(_, Some(text))) => (pattern, text)
+    } == Seq(("b", "abc")))
   }
 
   // LANG-INTERVAL-PRECISION: a relation's named precision is kept at load and emitted again, never dropped.

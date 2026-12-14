@@ -332,6 +332,15 @@ object ElmCodec {
       case "Split" =>
         Split(field(v, "stringToSplit").map(loadExpr).getOrElse(throw ElmLoadError("Split missing 'stringToSplit'")),
               field(v, "separator").map(loadExpr).getOrElse(throw ElmLoadError("Split missing 'separator'")))
+      // Substring and PositionOf carry named operands, and Substring's `length` is optional (LANG-STRING).
+      case "Substring" =>
+        Substring(
+          field(v, "stringToSub").map(loadExpr).getOrElse(throw ElmLoadError("Substring missing 'stringToSub'")),
+          field(v, "startIndex").map(loadExpr).getOrElse(throw ElmLoadError("Substring missing 'startIndex'")),
+          field(v, "length").map(loadExpr))
+      case "PositionOf" =>
+        PositionOf(field(v, "pattern").map(loadExpr).getOrElse(throw ElmLoadError("PositionOf missing 'pattern'")),
+                   field(v, "string").map(loadExpr).getOrElse(throw ElmLoadError("PositionOf missing 'string'")))
 
       case "Null"      => NullExpr()
       case "Literal"   => Literal(str(v, "valueType").getOrElse(""), str(v, "value"))
@@ -799,6 +808,15 @@ object ElmCodec {
     case Split(stringToSplit, separator) =>
       ujson.Obj("type" -> ujson.Str("Split"),
         "stringToSplit" -> emitExpr(stringToSplit), "separator" -> emitExpr(separator))
+    // Substring and PositionOf carry named operands too, so `loadExpr` reads them back the same way (LANG-STRING).
+    // PositionOf is binary, so it is emitted before the generic binary case.
+    case Substring(stringToSub, startIndex, length) =>
+      val o = scala.collection.mutable.LinkedHashMap[String, ujson.Value](
+        "type" -> ujson.Str("Substring"), "stringToSub" -> emitExpr(stringToSub), "startIndex" -> emitExpr(startIndex))
+      length.foreach(n => o("length") = emitExpr(n))
+      ujson.Obj.from(o)
+    case PositionOf(pattern, string) =>
+      ujson.Obj("type" -> ujson.Str("PositionOf"), "pattern" -> emitExpr(pattern), "string" -> emitExpr(string))
 
     // Expand carries its point type as an ELM result type; emit before the generic binary case. It is written as a list
     // of intervals, the shape a list argument gives, which the loader reads back the same way.
