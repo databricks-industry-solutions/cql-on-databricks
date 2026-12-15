@@ -49,7 +49,7 @@ class RoundTripAndPipelineSpec extends AnyFunSuite {
   }
 
   test("an unmodeled construct fails loudly right after Load (CORE-NO-SILENT-MISLOWER)") {
-    // Unsupported.cql uses `Substring`, which the IR does not model; it becomes UnknownExpr and
+    // Unsupported.cql uses `ReplaceMatches`, which the IR does not model. It becomes UnknownExpr and
     // MUST trip the OnlyKernelNodes check — never silently lowered to a plausible-but-wrong plan.
     val elm = Paths.read(Paths.elm("Unsupported"))
     val loaded = ElmCodec.loadString(elm)

@@ -237,6 +237,39 @@ class SqlColumnLoweringSpec extends AnyFunSuite {
       "CAST((octet_length(encode('Hello World', 'UTF-16BE')) div 2) AS INT)")
   }
 
+  /** Lower `e` with the hoister a define body gets (ARCH-SQL-CSE): the hoisted projection and the expression. */
+  private def hoisted(e: Expr): (String, String) = {
+    val (rel, out) = SqlHoist.hoisted(SqlRel.TableRef("t"), new AtomicInteger(0)) { h =>
+      SqlColumnLowering.lower(e, typeOf = _ => StringType, hoist = h, hoistT = h)
+    }
+    (SqlRender.renderRel(rel, 0), SqlRender.expr(out))
+  }
+
+  test("Substring cuts the string's UTF-16 bytes from the zero-based start, null outside the string (LANG-STRING)") {
+    val (rel, out) = hoisted(Substring(lit("String", "Hello"), lit("Integer", "1"), None))
+    // The string, its UTF-16 bytes and their unit count are each computed once, in a hoisted column.
+    assert(countOf("'Hello'", rel) == 1 && rel.contains("encode('Hello', 'UTF-16BE')"), rel)
+    assert(out.contains("(__h2 < 0)") && out.contains("(__h2 >= __h1)"), out)
+    // Without a length the slice runs to the end, so only its start can split a pair.
+    assert(out.contains("X'DC'") && !out.contains("X'D8'"), out)
+    assert(out.endsWith("ELSE decode(substring(__h0, ((__h2 * 2) + 1)), 'UTF-16BE') END"), out)
+  }
+
+  test("Substring clamps its length before doubling it, and checks both ends of a non-empty slice (LANG-STRING)") {
+    val (rel, out) = hoisted(Substring(lit("String", "Hello"), lit("Integer", "1"), Some(lit("Integer", "2"))))
+    // A hoisted column is computed on every row, so none holds arithmetic that can overflow.
+    assert(rel.contains("least(greatest(coalesce(2, __h1), 0), __h1) AS __h3") && !rel.contains("* 2"), rel)
+    assert(out.contains("(__h3 > 0)") && out.contains("X'DC'") && out.contains("X'D8'"), out)
+    assert(out.endsWith("ELSE decode(substring(__h0, ((__h2 * 2) + 1), (__h3 * 2)), 'UTF-16BE') END"), out)
+  }
+
+  test("PositionOf counts the UTF-16 code units before the first match, -1 for none (LANG-STRING)") {
+    val (rel, out) = hoisted(PositionOf(lit("String", "l"), lit("String", "Hello")))
+    assert(countOf("'Hello'", rel) == 1 && rel.contains("instr(__h0, 'l') AS __h1"), rel)
+    assert(out == "CASE WHEN (__h1 = 0) THEN -1 " +
+      "ELSE CAST((octet_length(encode(substring(__h0, 1, (__h1 - 1)), 'UTF-16BE')) div 2) AS INT) END", out)
+  }
+
   test("ELM Instance of Quantity builds the canonical {value,unit} struct (LANG-INSTANCE)") {
     val inst = InstanceExpr("{urn:hl7-org:elm-types:r1}Quantity",
       Seq(TupleElement("value", lit("Decimal", "7")), TupleElement("unit", lit("String", "d"))))

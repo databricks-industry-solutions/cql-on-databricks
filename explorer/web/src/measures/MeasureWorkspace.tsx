@@ -31,6 +31,7 @@ import { EXPLORER_ID } from "../ui-id.ts";
 import { OpenControl } from "./OpenPalette.tsx";
 import { OpenPage } from "./OpenPage.tsx";
 import { CqlFoldButton, CqlFoldContext, useCqlFoldState } from "./cqlFold.tsx";
+import { ExportPdfButton, PrintContext, printHeaderText, printTitle, usePrintMode } from "./specPrint.tsx";
 import { CodeView, codeLibraries, type CodeJump } from "./CodeView.tsx";
 import { stageLabel, stageProgress } from "./Inspector.tsx";
 import { Workbench, type ProfileScope } from "./Workbench.tsx";
@@ -857,6 +858,14 @@ export function MeasureWorkspace({ chrome }: {
   // "Last Data Refresh" only once they have, and a failed read is a failed status, not a shown one.
   const loadingFigures = !running && derivations.loading;
   const pillStatus = figureStatus(execStatus, { running, loading: derivations.loading, error: derivations.error });
+  // SPEC-EXPORT-PDF — the Specification prints opened, light, and under a file name of its own. The button waits
+  // until the page holds the whole document and every figure the run will put on it.
+  const printing = usePrintMode(view === "define" && definition && elmInfo
+    ? printTitle(definition.name, elmInfo.version) : null);
+  const exportDisabled: string | null = view !== "define" ? "in the Specification view"
+    : sourceLoading || compiling || !elmInfo ? "once the document is on the page"
+    : running || loadingFigures || runStatus.kind === "checking" ? "once the figures are on the page"
+    : null;
   const metrics = useMemo(
     () => buildMetricSet(derivations.metrics, overlay?.scoring ?? null, metricCohorts),
     [derivations.metrics, overlay, metricCohorts]);
@@ -1004,7 +1013,7 @@ export function MeasureWorkspace({ chrome }: {
   ) : null;
 
   return (
-    <div className="mw" data-mw-theme={themeAttr(chrome.theme)}>
+    <div className="mw" data-mw-theme={printing ? "light" : themeAttr(chrome.theme)}>
       <div className="mw-app">
 
         {/* EXPLORER-TOP-BAR — ONE bar, three zones. The left zone is the title that opens the Open palette
@@ -1070,6 +1079,7 @@ export function MeasureWorkspace({ chrome }: {
                 (APP-STABLE-LAYOUT). A view that gains an option adds it here, enabled in that view only. */}
             <div className="mw-view-tools" role="group" aria-label="View options">
               <CqlFoldButton fold={cqlFold.state.fold} onToggle={cqlFold.toggle} disabled={view !== "define"} />
+              <ExportPdfButton disabledReason={exportDisabled} />
             </div>
             {/* APP-EXEC-PARAMS — the execution parameters, dialled in the bar. They scope every count,
                 rate and funnel on the page, and a value a reader changes while reading is right here. */}
@@ -1143,7 +1153,17 @@ export function MeasureWorkspace({ chrome }: {
                   ) : sourceError ? (
                     <div className="mw-empty"><span className="err">{sourceError}</span></div>
                   ) : elmInfo && visibleSpec && specDoc ? (
+                    <PrintContext.Provider value={printing}>
                     <CqlFoldContext.Provider value={cqlFold.state}>
+                    {/* SPEC-EXPORT-PDF — what the printed figures are from, on paper only. */}
+                    {printing && (
+                      <p className="mw-print-head">{printHeaderText({
+                        name: definition.name, version: elmInfo.version,
+                        environment: computed && run ? runEnvironment : null,
+                        refreshedAt: computed && run ? runStatusWhen({ kind: "shown", computedAt: run.computedAt }) ?? null : null,
+                        printedAt: new Date(),
+                      })}</p>
+                    )}
                     <MeasureNarrative definition={definition} metrics={dispMetrics} live={computed}
                       readCounts={computed ? readCounts : null}
                       funnel={dispFunnel}
@@ -1158,6 +1178,7 @@ export function MeasureWorkspace({ chrome }: {
                          a sentence and the same define pinned in the pane profile one evaluation. */
                       profileScope={profileScope} />
                     </CqlFoldContext.Provider>
+                    </PrintContext.Provider>
                   ) : compiling ? <PageWait>Compiling…</PageWait>
                   : <div className="mw-empty">{broken ? "The CQL does not compile." : "Waiting for source…"}</div>
                 ) : view === "cql" ? (
