@@ -201,6 +201,18 @@ def test_a_lookup_rejects_tables_and_tags_it_did_not_ask_for():
     assert layered(lambda *a: pytest.fail("issued SQL")).find([]) == {}
 
 
+def test_every_catalog_read_filters_names_with_array_contains():
+    """CLIENT-RESULT-RESOLVER: the lookups and the column read filter by array_contains, which narrows the
+    information_schema scan. An ``IN (SELECT explode(...))`` filter reads every table in the schema."""
+    run = Catalog()
+    layered(run).find([KEY])
+    own(run).columns([TableRef(catalog="env", schema="draft_results", table=name())])
+    reads = [sql for sql, _ in run.statements if "information_schema" in sql]
+    assert len(reads) == 3
+    for sql in reads:
+        assert "array_contains(from_json(" in sql and "explode" not in sql
+
+
 def test_a_resolver_reads_one_schema_and_an_overlay_is_addressed_by_its_first_layer():
     """CLIENT-RESULT-RESOLVER, RUN-CLIENT-RESULT-SETS: a resolver holds only its schema; an overlay holds either
     layer's and is addressed by the first."""

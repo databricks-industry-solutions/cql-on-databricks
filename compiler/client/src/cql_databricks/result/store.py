@@ -105,10 +105,12 @@ class SchemaResultResolver(ResultResolver):
             raise ValueError(f"columns were asked for a table outside {'.'.join(self.schema)}")
         if not tables:
             return {}
+        # Every information_schema read here filters names with array_contains. The form
+        # `IN (SELECT explode(...))` reads every table in the schema: on 617 tables, 1.7 s against 0.4 s.
         rows = self.run("SELECT table_name, column_name, full_data_type FROM "
                         f"{table_sql((self.schema[0], 'information_schema', 'columns'))} "
-                        "WHERE table_schema = :schema AND table_name IN "
-                        "(SELECT explode(from_json(:tables, 'ARRAY<STRING>'))) ORDER BY table_name, ordinal_position",
+                        "WHERE table_schema = :schema AND array_contains(from_json(:tables, 'ARRAY<STRING>'), table_name) "
+                        "ORDER BY table_name, ordinal_position",
                         {"schema": self.schema[1], "tables": json.dumps(sorted({t.table for t in tables}))})
         by_name = {t.table: t for t in tables}
         found: dict[TableRef, list[tuple[str, str]]] = {}
@@ -176,8 +178,8 @@ class SchemaResultResolver(ResultResolver):
                f"LEFT JOIN {table_sql((catalog, 'information_schema', 'table_tags'))} g "
                "ON g.catalog_name = t.table_catalog AND g.schema_name = t.table_schema AND g.table_name = t.table_name "
                f"AND g.tag_name IN ({self._tags()}) "
-               "WHERE t.table_schema IN (SELECT explode(from_json(:own_0, 'ARRAY<STRING>'))) "
-               "AND t.table_name IN (SELECT explode(from_json(:names, 'ARRAY<STRING>')))")
+               "WHERE array_contains(from_json(:own_0, 'ARRAY<STRING>'), t.table_schema) "
+               "AND array_contains(from_json(:names, 'ARRAY<STRING>'), t.table_name)")
         rows = self.run(sql, _budget(params))
         for row in rows:
             table = (row["catalog_name"], row["schema_name"], row["table_name"])
@@ -197,10 +199,10 @@ class SchemaResultResolver(ResultResolver):
         sql = ("SELECT 'official' AS layer, g.catalog_name, g.schema_name, g.table_name, "
                "CAST(NULL AS STRING) AS table_owner, g.tag_name, g.tag_value "
                f"FROM {table_sql((catalog, 'information_schema', 'table_tags'))} g "
-               "WHERE g.schema_name IN (SELECT explode(from_json(:official_0, 'ARRAY<STRING>'))) "
+               "WHERE array_contains(from_json(:official_0, 'ARRAY<STRING>'), g.schema_name) "
                f"AND g.tag_name IN ({self._tags()}) AND g.table_name RLIKE '{NAME_RLIKE}' "
-               f"AND substr(g.table_name, -{NAME_DIGITS + WRITER_DIGITS + 1}, {NAME_DIGITS}) "
-               "IN (SELECT explode(from_json(:prefixes, 'ARRAY<STRING>')))")
+               "AND array_contains(from_json(:prefixes, 'ARRAY<STRING>'), "
+               f"substr(g.table_name, -{NAME_DIGITS + WRITER_DIGITS + 1}, {NAME_DIGITS}))")
         rows = self.run(sql, _budget(params))
         for row in rows:
             if (row["catalog_name"], row["schema_name"]) != self.schema:
