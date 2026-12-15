@@ -89,8 +89,10 @@ def databricks_serverless() -> bool:
 
 
 def spa_dist_dir() -> Path:
-    """The built React SPA (Vite `dist/`) the backend serves as static files. Absent in a fresh checkout
-    until `npm run ui:build`; the app tolerates that (API still serves) and logs a hint."""
+    """APP-UI-HOST, DEC-SPA-OUTPUT — the one path the UI App serves the built shell SPA from: `dist/` beside its
+    packages. The build writes `ui/web/dist`. The deploy copies the release's copy of it here
+    (`scripts/deploy/stage-app.sh`), and `scripts/run-app.sh` copies the build here for a local run. Absent under
+    `run-app.sh --dev`, where Vite serves the SPA: the App then serves the API only and logs it."""
     return Path(__file__).resolve().parent.parent / "dist"
 
 

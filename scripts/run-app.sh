@@ -62,9 +62,26 @@ if [ ! -x "$compiler_bin" ]; then
   echo "ERROR: Compiler not built. Run: ./gradlew :compiler:server:installDist" >&2
   exit 1
 fi
-if ! $dev && [ ! -d "$shell/dist" ]; then
-  echo "ERROR: SPA not built. Run: npm run ui:build" >&2
+if ! $dev && [ ! -f "$shell/dist/index.html" ]; then
+  echo "ERROR: SPA not built at $shell/dist. Run: npm run ui:build" >&2
   exit 1
+fi
+
+# APP-UI-HOST, DEC-SPA-OUTPUT — the UI App serves the SPA from one path, config.spa_dist_dir(): `dist/` beside its
+# packages. The deploy copies the release's ui-dist there (scripts/deploy/stage-app.sh). A local run copies the
+# shell's build there the same way. `--dev` copies nothing: Vite serves the SPA.
+if ! $dev; then
+  spa_dist="$("$venv_py" -c 'from cql_databricks_common.config import spa_dist_dir; print(spa_dist_dir())')"
+  if [ "$(basename "$spa_dist")" != dist ]; then
+    echo "ERROR: config.spa_dist_dir() is $spa_dist, not a dist/ folder; refusing to replace it" >&2
+    exit 1
+  fi
+  rm -rf "$spa_dist"
+  cp -R "$shell/dist" "$spa_dist"
+  if [ ! -f "$spa_dist/index.html" ]; then
+    echo "ERROR: the SPA is not at $spa_dist after the copy" >&2
+    exit 1
+  fi
 fi
 
 # ── 2. Free ports from any stale run ───────────────────────────────────────
