@@ -11,6 +11,8 @@ library FhirRelatedSourceOuterAlias version '1.0.0'
 //   oa3: a visit 2026-04-01 to 04-02; a resolved problem with onset 2026-03-01
 //   Visits After A Diagnosis:  oa1 {oa1-v}   oa2 {}   oa3 {}
 //   Location References:       oa1 {Location/oa-l1, Location/oa-l2}   others {}
+//   Visit Locations:           oa1 {{e: oa1-v, r: Location/oa-l1}, {e: oa1-v, r: Location/oa-l2}}   (the inner query's
+//                              return reads the outer alias too)
 using QICore version '6.0.0'
 
 include FHIRHelpers version '4.0.1' called FHIRHelpers
@@ -43,3 +45,10 @@ define "Location References":
     return Ls L
       let R: L.location
       return R.reference)
+
+define "Visit Locations":
+  flatten ([Encounter] E
+    let Ls: E.location
+    return Ls L
+      let R: L.location
+      return Tuple { e: E.id, r: R.reference })

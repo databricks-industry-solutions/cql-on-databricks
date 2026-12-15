@@ -64,12 +64,10 @@ final case class SqlEvalEnv(
       * re-inlining the mount call and its predicates. The object carries the SAME
       * `(__subject_id, __resource)` shape the inlined form produces, so every consumer is unaffected. */
     materializedReads: Map[com.databricks.cql.ir.Retrieve, String] = Map.empty,
-    /** ARCH-SQL-CSE: the WITHIN-DEFINE hoist-column namer ([[SqlHoist]]). Reset to a fresh counter per
-      * define by [[SqlFrameLowering]] so the `__h<N>` names a define's duplication-prone temporal/interval
-      * operands hoist to are UNIQUE across every (possibly nested) projection level of that ONE define — a
-      * hoisted select propagates its prior `__h<N>` through `*`, so an outer level must never reuse a
-      * number. Fresh per define keeps the numbers small/readable (and golden-stable under sibling
-      * reordering); shared by every `hoisted` call within the define via the copied env reference. */
+    /** ARCH-SQL-CSE: the WITHIN-DEFINE namer of synthetic columns (the `__h<N>` columns a relationship's operands are
+      * routed to, the `__arr_<N>` value arrays, the `__vs_<N>` value-set keys). Reset to a fresh counter per define by
+      * [[SqlFrameLowering]] so the names are UNIQUE across every projection level of that ONE define, and small and
+      * golden-stable under sibling reordering. */
     hoistCounter: java.util.concurrent.atomic.AtomicInteger = new java.util.concurrent.atomic.AtomicInteger(0),
     /** PIPE-SQL-DAG-REUSE — the cross-dataset DAG-cut boundary set. When `Some`, a REFERENCE to a define
       * in this set resolves to a bare read of its PUBLISHED dataset ([[SqlNames.datasetName]]) instead of

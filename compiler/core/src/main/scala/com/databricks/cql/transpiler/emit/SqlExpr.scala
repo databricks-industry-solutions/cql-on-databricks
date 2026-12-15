@@ -10,9 +10,33 @@ package com.databricks.cql.transpiler.emit
   * Kept deliberately small and total; grows as the node families are re-targeted (Phase 2). Every
   * construction goes through the smart constructors in the companion so callers do not hand-build raw
   * SQL fragments (which is where quoting/precedence bugs hide). */
-sealed trait SqlExpr
+sealed trait SqlExpr extends Product {
+  /** EMIT-SQL-EXECUTE: the structural hash, computed once per node. The lowering shares a subtree it reuses, so an
+    * expression is a graph whose tree can be far larger than it; a hash recomputed over the tree on every lookup would
+    * cost that tree's size each time. */
+  override lazy val hashCode: Int = scala.util.hashing.MurmurHash3.orderedHash(productIterator, productPrefix.hashCode)
+
+  /** The column names this expression reads, minus a lambda's own parameters, computed once per node like [[hashCode]]. */
+  lazy val colRefs: Set[String] = SqlExpr.colRefsOf(this)
+}
 
 object SqlExpr {
+
+  private def colRefsOf(e: SqlExpr): Set[String] = e match {
+    case Col(n)            => Set(n)
+    case Field(b, _)       => b.colRefs
+    case Call(_, as)       => as.iterator.flatMap(_.colRefs).toSet
+    case Infix(_, l, r)    => l.colRefs ++ r.colRefs
+    case Prefix(_, x)      => x.colRefs
+    case Postfix(x, _)     => x.colRefs
+    case Cast(x, _)        => x.colRefs
+    case TryCast(x, _)     => x.colRefs
+    case Case(ws, oe)      => ws.iterator.flatMap { case (c, v) => c.colRefs ++ v.colRefs }.toSet ++ oe.map(_.colRefs).getOrElse(Set.empty)
+    case Struct(fs)        => fs.iterator.flatMap { case (_, v) => v.colRefs }.toSet
+    case Lambda(ps, b)     => b.colRefs -- ps.toSet
+    case Over(fn, pb, ob)  => fn.colRefs ++ pb.flatMap(_.colRefs).toSet ++ ob.flatMap(k => k.expr.colRefs).toSet
+    case _: Lit            => Set.empty
+  }
 
   /** A column / identifier reference (`__subject_id`, `E`, a define name). Rendered with identifier
     * quoting by [[SqlRender]] (backticks only when needed), so callers pass the bare name. */

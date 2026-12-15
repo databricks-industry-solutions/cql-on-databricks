@@ -507,7 +507,21 @@ object Corpus {
     construct("FhirMessageNullBranch", "FhirMessageNullBranch: a helper's untyped Message null branch read for a field, and Sum over Decimals a fluent function returns, diff clean (LANG-QUANTITY/LANG-FUNCTION)"),
     construct("FhirIncludedFunctionResults", "FhirIncludedFunctionResults: timing phrases, a choice element and a value-set test on the results of fluent functions from an included library diff clean (LANG-FUNCTION/LANG-QUERY-LET/LANG-CHOICE-MODEL)",
       deps = Seq("FhirTimingHelpersLib")),
-    construct("FhirLetChainSize", "FhirLetChainSize: hour arithmetic on a let chain inside a fluent function and on a relation query, the chain read several times, diff clean (LANG-QUERY-LET/LANG-QUANTITY)"))
+    construct("FhirLetChainSize", "FhirLetChainSize: hour arithmetic on let chains inside fluent functions and on a relation query, read several times, and a first-of-kind singleton read from several where and with predicates against a stay helper, diff clean (LANG-QUERY-LET/LANG-QUANTITY/ARCH-SQL-CSE)"),
+    construct("FhirQuantityQuotient", "FhirQuantityQuotient: a product of quantities divided by a quantity, in the quotient's unit and compared with one, diff clean (LANG-QUANTITY)",
+      // CONF-REF-DEVIATION: the CQL Reference gives a quotient of quantities the quotient of their units (Arithmetic
+      // Operators, Divide); CQF 4.8.0 returns it in base units rounded to 8 places (10 mg/d as 1.1E-7 g.s-1).
+      deviations = Seq("qq1", "qq2", "qq3").map(s => Differential.ValueFor("Daily Rates", s,
+        "a quotient of quantities keeps the quotient of its units (CQL Reference, Divide); CQF 4.8.0 converts it to base units rounded to 8 places"))),
+    construct("FhirChoiceTupleUnion", "FhirChoiceTupleUnion: is DateTime inside a fluent function on a tuple element filled from two resources' choice elements in a union of tuple queries diff clean (LANG-CHOICE/LANG-LIST)"),
+    construct("FhirChoiceIsNarrow", "FhirChoiceIsNarrow: an element read off a choice-typed fluent parameter in the branch whose is test picks the type that has it, over a union and over one type, diff clean (LANG-CHOICE-MODEL/LANG-FUNCTION)"),
+    construct("FhirTupleChoiceUnion", "FhirTupleChoiceUnion: a union of tuple lists of different shapes, and of strings with tuples, read for an element, diff clean (LANG-LIST/LANG-CHOICE)"),
+    construct("FhirUnionMissingChoice", "FhirUnionMissingChoice: a choice element read through a union of two resource types where one lacks it, and medication[x] read as a Reference through a union, diff clean (LANG-CHOICE-MODEL)"),
+    construct("FhirTimingBounds", "FhirTimingBounds: Timing.repeat.bounds[x] read whole, turned into intervals by a choice helper and collapsed, diff clean (LANG-CHOICE-MODEL/LANG-INTERVAL)"),
+    construct("FhirExceptSource", "FhirExceptSource: except of a union of defines and a define as a query source diff clean (LANG-QUERY/LANG-LIST)"),
+    construct("FhirWithSingletonDefine", "FhirWithSingletonDefine: with over a define holding one element, inside exists, with a day-precision timing phrase, diff clean (LANG-QUERY-WITH)"),
+    construct("FhirCodingInValueSet", "FhirCodingInValueSet: a value-set, code and code-field test on a Coding element diff clean (LANG-TERMINOLOGY)"),
+    construct("FhirDateTimePropertyPrecision", "FhirDateTimePropertyPrecision: an instant element in an interval, during a period and plus hours keeps its time, diff clean (LANG-INTERVAL/LANG-INTERVAL-PRECISION)"))
 
   /** Every differential fixture the executing suites iterate (SqlDifferentialSpec, the primary gate): the
     * fixtures above, then every discovered measure ([[measureDefs]]).

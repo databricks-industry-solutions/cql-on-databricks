@@ -100,6 +100,25 @@ object Ucum {
       case _                                            => None
     }
 
+  /** LANG-QUANTITY: the unit of a product of quantities in units `a` and `b`, when both are known: the other unit for a
+    * dimensionless `'1'`, the square of one unit, else the UCUM product `a.b`. */
+  def product(a: Option[String], b: Option[String]): Option[String] = (a, b) match {
+    case (Some("1"), u)               => u
+    case (u, Some("1"))               => u
+    case (Some(x), Some(y)) if x == y => Some(squared(x))
+    case (Some(x), Some(y))           => Some(s"$x.$y")
+    case _                            => None
+  }
+
+  /** LANG-QUANTITY: the unit of a quotient of quantities in units `a` and `b`, when both are known: `'1'` for
+    * commensurable units, `a` for a dimensionless divisor, else the UCUM quotient `a/b` (`mg` ÷ `d` is `mg/d`). */
+  def quotient(a: Option[String], b: Option[String]): Option[String] = (a, b) match {
+    case (u, Some("1"))                                => u
+    case (Some(x), Some(y)) if commensurable(x, y)     => Some("1")
+    case (Some(x), Some(y))                            => Some(s"$x/$y")
+    case _                                             => None
+  }
+
   /** LANG-AGGREGATE-FUNCTIONS: the unit of a quantity multiplied by itself, spelled as the engine's quantity
     * `Multiply` spells it (`cm` -> `cm2`). The dimensionless `'1'` stays `'1'`. */
   def squared(unit: String): String = if (unit == "1") "1" else unit + "2"

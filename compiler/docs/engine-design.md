@@ -40,6 +40,24 @@ The IR is a sealed ADT that mirrors the ELM node set (`ir/Ir.scala`). Traversal 
 
 Rewrites are grouped into batches run to a fixpoint with an iteration cap (`rules.RuleExecutor`).
 
+A `let` or an inlined function argument is one IR node at every use, so an expression is a graph whose tree can be
+exponentially larger than it. Each transform rewrites a node once per call and every path to it reads that rewrite
+(`ARCH-IR`). Typing (`ARCH-TYPE-ATTR`) and lowering do the same per node object, so the compile is linear in the graph.
+
+### Common subexpressions in a statement — `ARCH-SQL-CSE`
+
+The lowering inlines a function at every call and a relation query's `let` at every reference, so one SELECT can hold
+many copies of one value. The statement pass `SqlCse` binds each repeated value once, inside the expression that reads
+it, in a one-element carrier array: `element_at(transform(array(named_struct('__sh0', <value>)), v -> <expression>),
+1)`. A value of the row is bound at the expression, and a value of a lambda's variable at that lambda. The binding is
+never a projected column: Spark's optimizer substitutes a column into each filter it pushes below the projection, and
+adds a constraint per alias, so a column per value would be copied back and its constraints would explode.
+
+A binding costs Spark's analyzer passes (the bound value resolves before the expression that reads it), so a statement
+binds only what its size needs: one over 256 KB binds the values that save the most, until it is 256 KB or less. A value
+that can raise an error (`raise_error`, a division, an `element_at` out of range, a numeric cast) is bound only where one
+of its uses is evaluated whenever the expression is. Copies that differ only in lambda variable names are one value.
+
 ## 4. Environment
 
 State flows down the tree as an immutable `Env` (`env/Env.scala`, `ARCH-ENV`), never through mutable

@@ -14,12 +14,16 @@ library FhirNonRelationRelatedSource version '1.0.0'
 //   Visits With Either:         nr1 {nr1-v1}   nr2 {}  (a completed exam or surgery during the visit)
 //   Visits With Either Define:  as Visits With Either
 //   Visits Without Either:      nr1 {nr1-v2}   nr2 {nr2-v}
+//   Visits With Any Of Five:    as Visits With Either, over a union of five filtered procedure queries
 using QICore version '6.0.0'
 
 include FHIRHelpers version '4.0.1' called FHIRHelpers
 
 valueset "Exam": 'http://example.org/fhir/ValueSet/cql-test-exam'
 valueset "Surgery": 'http://example.org/fhir/ValueSet/cql-test-surgery'
+valueset "Counseling": 'http://example.org/fhir/ValueSet/cql-test-counseling'
+valueset "Thrombolysis": 'http://example.org/fhir/ValueSet/cql-test-thrombolysis'
+valueset "Therapy": 'http://example.org/fhir/ValueSet/cql-test-therapy'
 
 context Patient
 
@@ -61,4 +65,14 @@ define "Visits With Either Define":
 define "Visits Without Either":
   [Encounter] E
     without "Completed Either" X such that X.performed.asInterval() during E.period
+    return E.id
+
+define "Visits With Any Of Five":
+  [Encounter] E
+    with (([Procedure: "Exam"] P1 where P1.status = 'completed')
+      union ([Procedure: "Surgery"] P2 where P2.status = 'completed')
+      union ([Procedure: "Counseling"] P3 where P3.status = 'completed')
+      union ([Procedure: "Thrombolysis"] P4 where P4.status = 'completed')
+      union ([Procedure: "Therapy"] P5 where P5.status = 'completed')) X
+      such that X.performed.asInterval() during E.period
     return E.id

@@ -109,6 +109,11 @@ needs the unit at compile time, which is a known gap.
   carrier array, and every use reads the field. An operand that reads only an enclosing lambda's variable is built
   at that lambda, and one that reads none at the enclosing row. A column or field read is never bound.
   `EmergencyTimeToGlucose`'s `Visit Observations` went from 382 KB of SQL to 21 KB.
+- `EMIT-SQL-ANALYZER-PASSES`: Spark's analyzer resolves a plan node only after its child, so the analyzer passes of
+  stacked SELECTs add up. Columns computed over a filter's result (`SELECT *, <cols> FROM (SELECT * FROM f WHERE p)`)
+  are computed in one projection with the predicate (`SELECT *, <cols>, p AS __shw FROM f`), and the filter reads the
+  predicate's column, so they resolve together. The optimizer pushes the filter back below the columns, so they are
+  still computed for the kept rows only. Columns that can raise an error stay above the filter that guards them.
 
 ## Known trade-offs
 

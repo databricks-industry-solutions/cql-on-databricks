@@ -38,18 +38,32 @@ trait TreeNode[BaseType <: TreeNode[BaseType]] { self: BaseType =>
   }
 
   /** Pre-order rewrite: apply `rule` to this node, then recurse into the result's
-    * children. Use for rewrites that should see the un-rewritten subtree first. */
+    * children. Use for rewrites that should see the un-rewritten subtree first.
+    *
+    * ARCH-IR: a `let` or an inlined argument is one node at every use, so a tree is a graph whose paths multiply with
+    * the uses. A rule is a function of the node, so each node is rewritten once per call and every path to it reads
+    * that rewrite, which keeps the sharing and the cost linear in the graph. */
   def transformDown(rule: PartialFunction[BaseType, BaseType]): BaseType = {
-    val afterSelf = rule.applyOrElse(this, identity[BaseType])
-    afterSelf.mapChildren(_.transformDown(rule))
+    val done = new java.util.IdentityHashMap[BaseType, BaseType]()
+    def go(n: BaseType): BaseType = {
+      val hit = done.get(n)
+      if (hit != null) hit
+      else { val out = rule.applyOrElse(n, identity[BaseType]).mapChildren(go); done.put(n, out); out }
+    }
+    go(this)
   }
 
   /** Post-order rewrite: recurse into children first, then apply `rule` to the
     * rebuilt node. Use for rewrites that depend on already-rewritten children
     * (e.g. constant folding, desugaring that composes bottom-up). */
   def transformUp(rule: PartialFunction[BaseType, BaseType]): BaseType = {
-    val afterChildren = mapChildren(_.transformUp(rule))
-    rule.applyOrElse(afterChildren, identity[BaseType])
+    val done = new java.util.IdentityHashMap[BaseType, BaseType]()
+    def go(n: BaseType): BaseType = {
+      val hit = done.get(n)
+      if (hit != null) hit
+      else { val out = rule.applyOrElse(n.mapChildren(go), identity[BaseType]); done.put(n, out); out }
+    }
+    go(this)
   }
 
   /** Default transform is top-down, matching Catalyst's `transform`. */
@@ -61,6 +75,18 @@ trait TreeNode[BaseType <: TreeNode[BaseType]] { self: BaseType =>
     children.foreach(_.foreach(f))
   }
 
+  /** Collect over a pre-order walk that visits each node object once: for a caller that uses the matches as a set,
+    * where the plain walk visits a shared node once per path to it. */
+  def collectOnce[A](pf: PartialFunction[BaseType, A]): Seq[A] = {
+    val buf  = mutable.ArrayBuffer.empty[A]
+    val seen = new java.util.IdentityHashMap[BaseType, java.lang.Boolean]()
+    def go(n: BaseType): Unit = if (!seen.containsKey(n)) {
+      seen.put(n, true); pf.lift(n).foreach(buf += _); n.children.foreach(go)
+    }
+    go(this)
+    buf.toSeq
+  }
+
   /** Collect over a pre-order walk. */
   def collect[A](pf: PartialFunction[BaseType, A]): Seq[A] = {
     val buf = mutable.ArrayBuffer.empty[A]
@@ -70,8 +96,9 @@ trait TreeNode[BaseType <: TreeNode[BaseType]] { self: BaseType =>
 
   /** True if any node in the subtree (inclusive) satisfies `p`. */
   def exists(p: BaseType => Boolean): Boolean = {
-    var found = false
-    foreach(n => if (p(n)) found = true)
-    found
+    val seen = new java.util.IdentityHashMap[BaseType, java.lang.Boolean]()
+    def go(n: BaseType): Boolean =
+      if (seen.containsKey(n)) false else { seen.put(n, true); p(n) || n.children.exists(go) }
+    go(this)
   }
 }

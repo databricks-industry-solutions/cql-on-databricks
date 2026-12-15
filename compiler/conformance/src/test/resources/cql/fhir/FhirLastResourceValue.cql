@@ -13,11 +13,14 @@ library FhirLastResourceValue version '1.0.0'
 //   Earliest Lab High:       lv1 true   lv2 true    lv3 false
 //   Labs In Period:          lv1 {lv1-l1, lv1-l2}   lv2 {lv2-l1}   lv3 {}
 //   Visits Soon After A Lab: lv1 {lv1-v}   lv2 {}
+//   lv4: BMI 25 kg/m2 on 2026-02-01 after 20 kg/m2 on 2026-01-01; lv5: BMI 22 kg/m2 on 2026-02-01
+//   Latest BMI High:         lv4 true   lv5 false   (the latest BMI's value compared with a Quantity)
 using QICore version '6.0.0'
 
 include FHIRHelpers version '4.0.1' called FHIRHelpers
 
 valueset "Lab": 'http://example.org/fhir/ValueSet/cql-test-lab-test'
+valueset "BMI": 'http://example.org/fhir/ValueSet/cql-test-bmi'
 
 parameter "Measurement Period" Interval<DateTime>
   default Interval[@2026-01-01T00:00:00.000Z, @2027-01-01T00:00:00.000Z)
@@ -49,3 +52,6 @@ define "Visits Soon After A Lab":
       sort by start of effective.asInterval())
     where Latest.effective.asInterval() starts 3 days or less on or before start of E.period
     return E.id
+
+define "Latest BMI High":
+  (Last([ObservationClinicalResult: "BMI"] O sort by start of effective.asInterval())).value >= 23 'kg/m2'

@@ -14,11 +14,20 @@ library FhirChoiceParamProfiles version '1.0.0'
 //   Statuses:         co1 {active}   co2 {resolved}
 //   Earliest Onset:   co1 2025-12-01T00:00   co2 null
 //   Onsets Of Defines: as Onsets, over a union of two defines   Onsets After 2025: co1 {co1-d, co1-p}
+//   ap1: a problem from 2026-03-01 to 04-01; ap2: an encounter diagnosis from 2024-01-01 to 06-01; ap3: a problem
+//        over 2025-12-01 to 12-05 that abated on 2026-01-10 (all in "Active Dx")
+//   Active:           ap1 true   ap2 false   ap3 true   co1 false   (a condition whose prevalence, from its onset to
+//                     its abatement, overlaps the measurement period, through two levels of fluent functions over a
+//                     choice of profiles written with quoted names)
 using QICore version '6.0.0'
 
 include FHIRHelpers version '4.0.1' called FHIRHelpers
 
 valueset "Dx": 'http://example.org/fhir/ValueSet/cql-test-onset-dx'
+valueset "Active Dx": 'http://example.org/fhir/ValueSet/cql-test-active-dx'
+
+parameter "Measurement Period" Interval<DateTime>
+  default Interval[@2026-01-01T00:00:00.000Z, @2027-01-01T00:00:00.000Z)
 
 context Patient
 
@@ -61,3 +70,26 @@ define "Onsets After 2025":
 define "Earliest Onset":
   Min(([ConditionEncounterDiagnosis: "Dx"] union [ConditionProblemsHealthConcerns: "Dx"]) X
     return X.onsetStart())
+
+// A choice-to-interval helper of the shared-library style, with a `Timing` arm whose branch is a `Message`.
+define fluent function toInterval(choice Choice<DateTime, Quantity, Interval<DateTime>, Interval<Quantity>, String, Timing>):
+  case
+    when choice is DateTime then Interval[choice as DateTime, choice as DateTime]
+    when choice is Interval<DateTime> then choice as Interval<DateTime>
+    when choice is Timing then Message(null as Interval<DateTime>, true, 'NOT_SUPPORTED', 'Error',
+      'An interval from a Timing value is not supported')
+    else null as Interval<DateTime>
+  end
+
+define fluent function abatementInterval(C Choice<"ConditionEncounterDiagnosis", "ConditionProblemsHealthConcerns">):
+  C.abatement.toInterval()
+
+define fluent function prevalence(C Choice<"ConditionEncounterDiagnosis", "ConditionProblemsHealthConcerns">):
+  Interval[start of C.onset.toInterval(), end of C.abatementInterval()]
+
+define fluent function activeDuring(C Choice<ConditionEncounterDiagnosis, ConditionProblemsHealthConcerns>):
+  C.prevalence() overlaps "Measurement Period"
+
+define "Active":
+  exists (([ConditionEncounterDiagnosis: "Active Dx"] union [ConditionProblemsHealthConcerns: "Active Dx"]) X
+    where X.activeDuring())
