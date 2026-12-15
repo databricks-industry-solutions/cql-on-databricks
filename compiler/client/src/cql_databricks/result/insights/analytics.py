@@ -21,7 +21,8 @@ from ..relation import ORDINAL, SUBJECT_ID, literal, met_expr, patient_rows, quo
 from ..results import Execute, PinnedRelation, relation_columns, result_relation
 from .evaluation import ClosureSource, MetricsUnavailable, locate
 from .metrics import cohort_count_sql
-from .profile import PATIENT_RESOURCE, subject_cuts
+from .extractors import UNKNOWN_BIN
+from .profile import AGE_BANDS, PATIENT_RESOURCE, _band_label, subject_cuts
 from .score import (CASCADES, DENOMINATOR, EXCEPTIONS, EXCLUSIONS, INITIAL, NUMERATOR, POPULATIONS, StratumScore,
                     stratified_scores, subjects_sql)
 
@@ -75,9 +76,22 @@ def selection_strata(*, library: str, data_source_id: str, eval_id: str, draft: 
     out = []
     for cut_id, label, _, expression, note in subject_cuts(period_start):
         bins_sql = f"SELECT p.{SUBJECT_ID}, {expression.replace(PATIENT_RESOURCE, 'p.__resource')} AS bin FROM {patients} p"
-        out.append(StratifiedCut(id=cut_id, label=label, note=note, bins=stratified_scores(
-            scoring=scoring, declared=declared, subjects=subjects, bins_sql=bins_sql, execute=execute)))
+        bins = stratified_scores(scoring=scoring, declared=declared, subjects=subjects, bins_sql=bins_sql,
+                                 execute=execute)
+        out.append(StratifiedCut(id=cut_id, label=label, note=note, bins=sorted(bins, key=_bin_order(cut_id))))
     return out
+
+
+def _bin_order(cut_id: str):
+    """APP-RATE-BY-STRATUM — age bands low to high, any other cut by its base, largest first; ``Unknown`` last."""
+    bands = [_band_label(lo, hi) for lo, hi in AGE_BANDS]
+
+    def key(b: StratumScore) -> tuple:
+        unknown = b.bin == UNKNOWN_BIN
+        if cut_id == "age":
+            return (unknown, bands.index(b.bin) if b.bin in bands else len(bands), b.bin)
+        return (unknown, -(b.score.base or 0), b.bin)
+    return key
 
 
 # ── APP-COMPARE-DEFINES ───────────────────────────────────────────────────────────────────────────────────────────
@@ -261,7 +275,7 @@ def member_detail(*, library: str, data_source_id: str, eval_id: str, draft: str
         if ORDINAL in cols and col is not None:
             branches.append(
                 f"SELECT {i} AS i, MAX(CASE WHEN met IS NULL THEN 0 ELSE 1 END) AS met, "
-                f"COUNT(DISTINCT {ORDINAL}) AS elements, "
+                f"COUNT(DISTINCT o) AS elements, "
                 f"to_json(named_struct('v', slice(transform(array_sort(collect_list(named_struct('o', o, 'v', v)), "
                 f"(l, r) -> CASE WHEN l.o < r.o THEN -1 WHEN l.o > r.o THEN 1 ELSE 0 END), e -> e.v), "
                 f"1, {MAX_ELEMENTS}))) AS value "

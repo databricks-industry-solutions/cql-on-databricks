@@ -2784,9 +2784,11 @@
   border-radius: 0 4px 4px 0; background: var(--tinfo); }
 .mw-an-cascade .fill.good { background: var(--tgood); }
 .mw-an-cascade .fill.fail { background: var(--tfail); }
-.mw-an-cascade .n, .mw-an .v { font: 500 12px var(--f-mono); color: var(--tink); text-align: right; }
-.mw-an-cascade .drops { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 6px
-  calc(min(200px, 30%) + 12px); font-size: 11.5px; color: var(--tink-2); }
+.mw-an-cascade .n, .mw-an-cut .v, .mw-an-systems .v, .mw-an-vs .v { font: 500 12px var(--f-mono); color: var(--tink);
+  text-align: right; }
+.mw-an-cascade .drops { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 4px
+  calc(min(200px, 30%) + 12px); padding-left: 10px; border-left: 2px solid var(--tline); font-size: 11.5px;
+  color: var(--tink-2); }
 .mw-an-cascade .drops .lead { color: var(--tink-2); }
 .mw-an-cascade .drops .chip { display: inline-flex; gap: 6px; align-items: center; padding: 2px 8px; border-radius: 6px;
   background: var(--panel-2); color: var(--tink); }
@@ -2880,7 +2882,7 @@
 .mw-an-systems .flag.unbound { color: var(--twarn); font-weight: 600; }
 .mw-an-vs { border-top: 1px solid var(--tline-2); margin-top: 10px; }
 .mw-an-vs .codes { display: flex; flex-direction: column; gap: 4px; }
-.mw-an-vs .crow { display: grid; grid-template-columns: 100px minmax(120px, 260px) 1fr 70px; gap: 10px; align-items: center; }
+.mw-an-vs .crow { display: grid; grid-template-columns: minmax(100px, 180px) minmax(0, 260px) 1fr 70px; gap: 10px; align-items: center; }
 .mw-an-vs .code { font-size: 11.5px; color: var(--tink); }
 .mw-an-vs .disp { font-size: 12px; color: var(--tink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mw-an-vs .track { height: 14px; }

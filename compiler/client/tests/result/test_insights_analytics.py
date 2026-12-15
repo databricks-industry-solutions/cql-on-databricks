@@ -170,6 +170,9 @@ def test_one_patients_detail_reads_every_located_define_in_one_statement_for_tha
                         defines=[(MEASURE, "Numerator"), (MEASURE, "Readings"), (MEASURE, "Not Computed")])
     assert len(statements) == 1
     assert statements[0].count("WHERE __subject_id = 'p''1'") == 2
+    # The list branch reads its inner query's own names: the ordinal is `o` there, never `__ordinal`.
+    outer = statements[0].split("UNION ALL")[1].split(" FROM (SELECT ")[0]
+    assert "COUNT(DISTINCT o)" in outer and "__ordinal" not in outer
     assert [(v.define, v.met, v.value, v.elements) for v in got] == [
         ("Numerator", True, True, None), ("Readings", True, [{"value": 138}, {"value": 146}], 3)]
 

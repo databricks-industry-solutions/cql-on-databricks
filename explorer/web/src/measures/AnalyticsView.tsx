@@ -9,7 +9,7 @@
 // Five sections, one strip (`APP-PANE-TABS`): Overview, Breakdowns, Compare, Patients, Terminology. The section is
 // in the URL (`?section=`), so a link opens the same section (`APP-URL-ROUTING`).
 
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { fetchComparison, fetchMemberDetail, fetchMembers, fetchStrata, fetchValueSetHits,
          type ResultReadScope } from "../library-client.ts";
 import { Search } from "@cql-databricks/ui-kit/icons.tsx";
@@ -108,9 +108,11 @@ function useRead<T>(key: string | null, read: () => Promise<T | null>): { data: 
   return state?.key === key ? { ...state, loading: false } : { data: null, error: null, loading: true };
 }
 
-function Card({ title, sub, children, wide }: { title: string; sub?: ReactNode; children: ReactNode; wide?: boolean }) {
+function Card({ title, sub, children, wide, cardRef }: {
+  title: string; sub?: ReactNode; children: ReactNode; wide?: boolean; cardRef?: React.Ref<HTMLElement>;
+}) {
   return (
-    <section className={"mw-an-card" + (wide ? " wide" : "")}>
+    <section ref={cardRef} className={"mw-an-card" + (wide ? " wide" : "")}>
       <h3>{title}</h3>
       {sub && <p className="sub">{sub}</p>}
       {children}
@@ -146,7 +148,8 @@ function Overview({ funnel, readout, flow, scope, loading }: Scoped) {
       <Card wide title="Where patients stop"
         sub={<>Each bar is a population, counted as written. Under each gate, the criterion that alone stopped a patient
           leads, and patients stopped by two or more are counted together. Those parts add up to everyone who
-          entered (<span className="mono">APP-DECISIVE-COUNT</span>).</>}>
+          entered (<span className="mono">APP-DECISIVE-COUNT</span>). A decisive count is about its own gate: those
+          patients would pass there, which does not mean they would reach the Numerator.</>}>
         {funnel ? <Cascade funnel={funnel} flow={flow} /> : <p className="mw-an-none">No population figures for this run.</p>}
       </Card>
     </div>
@@ -172,7 +175,6 @@ function Cascade({ funnel, flow }: { funnel: Funnel; flow: CohortFlowDto | null 
         const gate = gateOf(s.name);
         return (
           <div key={s.name} className="stage">
-            {gate && <Departures gate={gate} />}
             <div className="row">
               <span className="nm">{s.name}</span>
               <span className="track">
@@ -182,6 +184,7 @@ function Cascade({ funnel, flow }: { funnel: Funnel; flow: CohortFlowDto | null 
               </span>
               <span className="n tnum">{fmt(s.count)}</span>
             </div>
+            {gate && <Departures gate={gate} />}
           </div>
         );
       })}
@@ -193,7 +196,9 @@ function Cascade({ funnel, flow }: { funnel: Funnel; flow: CohortFlowDto | null 
 function Departures({ gate }: { gate: FlowGateDto }) {
   const left = gate.entered - gate.passed;
   if (left <= 0) return null;
-  const verb = gate.polarity === "any-of" ? "Removed by" : "Stopped by";
+  // The detail sits under the population's own bar, so it names that population: which criteria kept patients out of
+  // it, or, for an exclusion, which criteria put them in it.
+  const verb = gate.polarity === "any-of" ? `In ${gate.stage} by` : `Kept out of ${gate.stage} by`;
   return (
     <div className="drops" aria-label={`${gate.stage}: ${fmt(left)} of ${fmt(gate.entered)} did not pass`}>
       <span className="lead">{verb}</span>
@@ -207,10 +212,13 @@ function Departures({ gate }: { gate: FlowGateDto }) {
         <span className="chip" data-tip="Failed two or more of these criteria">Two or more <b className="tnum">{fmt(gate.multiple)}</b></span>
       )}
       {!partitions(gate) && <span className="warn">These parts do not add up to {fmt(gate.entered)}.</span>}
-      <span className="note">Scoped to this gate: a decisive patient would pass here, which does not mean they would
-        reach the Numerator.</span>
-      {gate.reached !== gate.passed && (
-        <span className="note">{fmt(gate.reached)} reached {gate.stage}, {fmt(gate.passed)} met every criterion listed.</span>
+      {gate.polarity === "any-of" ? (
+        gate.reached !== left && (
+          <span className="note">{fmt(gate.reached)} are in {gate.stage}, and {fmt(left)} meet at least one criterion
+            listed.</span>)
+      ) : gate.reached !== gate.passed && (
+        <span className="note">{fmt(gate.reached)} reached {gate.stage}, and {fmt(gate.passed)} met every criterion
+          listed.</span>
       )}
     </div>
   );
@@ -232,7 +240,7 @@ function Breakdowns({ library, version, scope, scoring, flow, readout }: Scoped)
         {!stratifiable ? <p className="mw-an-none">This measure's scoring is not stratified.</p>
           : strata.loading ? <p className="mw-an-wait"><Spinner /> Scoring each stratum…</p>
           : strata.error ? <Failed error={strata.error} />
-          : strata.data ? <div className="mw-an-cuts">{strata.data.cuts.map((c) => <CutChart key={c.id} cut={c} overall={overall} />)}</div>
+          : strata.data ? <Cuts cuts={strata.data.cuts} overall={overall} />
           : <p className="mw-an-none">No strata for this run.</p>}
       </Card>
       <Card wide title="Which criteria fail together"
@@ -242,6 +250,22 @@ function Breakdowns({ library, version, scope, scoring, flow, readout }: Scoped)
           : gates.map((g) => <Combinations key={g.stage} gate={g} />)}
       </Card>
     </div>
+  );
+}
+
+/** A cut every patient is `Unknown` in says nothing about the rate, only that the field is not recorded, so those
+ *  cuts are named on one line rather than drawn. */
+function Cuts({ cuts, overall }: { cuts: StratifiedCutDto[]; overall: number | null }) {
+  const blank = (c: StratifiedCutDto) => c.bins.every((b) => b.bin === "Unknown");
+  const drawn = cuts.filter((c) => !blank(c));
+  const unrecorded = cuts.filter(blank);
+  return (
+    <>
+      <div className="mw-an-cuts">{drawn.map((c) => <CutChart key={c.id} cut={c} overall={overall} />)}</div>
+      {unrecorded.length > 0 && (
+        <p className="note">Not recorded for any patient in the denominator: {unrecorded.map((c) => c.label).join(", ")}.</p>
+      )}
+    </>
   );
 }
 
@@ -475,6 +499,9 @@ function PatientDetail({ library, version, scope, subject, model, onClose, onOpe
   onClose: () => void; onOpenDefine: (name: string) => void;
 }) {
   const defines = useMemo(() => analyticDefines(model), [model]);
+  // The list is long, so an opened patient would sit below it out of sight. It scrolls into view as it opens.
+  const card = useRef<HTMLElement>(null);
+  useEffect(() => { card.current?.scrollIntoView?.({ behavior: "smooth", block: "start" }); }, []);
   const key = JSON.stringify(["member", library, version, scope, subject, defines.map(keyOf)]);
   const got = useRead<MemberDetailDto>(key, () => fetchMemberDetail(library, version, scope, subject, defines.map(pick)));
   const byKey = new Map<string, MemberDetailDto["values"][number]>(
@@ -485,7 +512,7 @@ function PatientDetail({ library, version, scope, subject, model, onClose, onOpe
       title: lib, rows: defines.filter((d) => !d.population && d.library === lib) })),
   ];
   return (
-    <Card wide title={`Patient ${subject}`} sub="Their result at every define this run computed. A define the run holds no result for is left out.">
+    <Card wide cardRef={card} title={`Patient ${subject}`} sub="Their result at every define this run computed. A define the run holds no result for is left out.">
       <button className="mw-an-close" onClick={onClose} aria-label="Close the patient">Close</button>
       {got.loading ? <p className="mw-an-wait"><Spinner /> Reading this patient's results…</p>
         : got.error ? <Failed error={got.error} />
