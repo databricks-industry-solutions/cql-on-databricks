@@ -906,3 +906,17 @@ def test_a_change_before_the_results_leaves_them_reused(setup):
     client.post("/api/explorer/run", json=BODY)
     again = client.post("/api/explorer/run", json=BODY).json()
     assert len(state.writes) == 1 and again["resultSet"]["computed_since"].startswith("2026-01-01")
+
+
+def test_a_repeated_sweep_scores_every_window_from_its_record(setup, monkeypatch):
+    """APP-RESULT-RECORD, APP-ROLLING-WINDOWS — a second sweep over the same windows finds and counts nothing: each
+    window returns its record and is scored from the record's results."""
+    client, state = setup
+    monkeypatch.setattr(runs, "selection_score", lambda **_: SimpleNamespace(to_dict=lambda: {"kind": "rate"}))
+    body = {**{k: v for k, v in BODY.items() if k != "trigger"}, "windows": 2, "scoring": "proportion"}
+    client.post("/api/explorer/sweep-stream", json=body)
+    since = len(state.sql)
+    response = client.post("/api/explorer/sweep-stream", json=body)
+    windows = [json.loads(line[6:]) for line in response.text.split("\n\n") if line.startswith("data: ")]
+    assert [w["score"] for w in windows if w["stage"] == "window"] == [{"kind": "rate"}, {"kind": "rate"}]
+    assert lookups(state, since) == []
