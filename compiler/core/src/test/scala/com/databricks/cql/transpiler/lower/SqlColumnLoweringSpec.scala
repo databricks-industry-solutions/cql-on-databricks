@@ -2,12 +2,10 @@ package com.databricks.cql.transpiler.lower
 
 import com.databricks.cql.ir._
 import com.databricks.cql.ir.CqlType._
-import com.databricks.cql.transpiler.emit.{SqlRel, SqlRender}
+import com.databricks.cql.transpiler.emit.{SqlExpr, SqlRender}
 import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatestplus.junit.JUnitRunner
-
-import java.util.concurrent.atomic.AtomicInteger
 
 /** Increment-1 tests for SqlColumnLowering (EMIT-SQL-EXECUTE). Lowers real IR `Expr` nodes to the SQL
   * AST and locks the rendered SQL TEXT — server-free, no Spark. Correctness vs the Java reference is the
@@ -237,17 +235,22 @@ class SqlColumnLoweringSpec extends AnyFunSuite {
       "CAST((octet_length(encode('Hello World', 'UTF-16BE')) div 2) AS INT)")
   }
 
-  /** Lower `e` with the hoister a define body gets (ARCH-SQL-CSE): the hoisted projection and the expression. */
+  /** Lower `e` with a hoister that binds each hoisted part to `__h<n>`, as a query's lambda carrier does
+    * (ARCH-SQL-CSE): the bound parts as `expr AS name`, and the expression. */
   private def hoisted(e: Expr): (String, String) = {
-    val (rel, out) = SqlHoist.hoisted(SqlRel.TableRef("t"), new AtomicInteger(0)) { h =>
-      SqlColumnLowering.lower(e, typeOf = _ => StringType, hoist = h, hoistT = h)
+    val bound = scala.collection.mutable.ArrayBuffer.empty[String]
+    val h: SqlColumnLowering.Hoister = x => {
+      val name = s"__h${bound.size}"
+      bound += s"${SqlRender.expr(x)} AS $name"
+      SqlExpr.Col(name)
     }
-    (SqlRender.renderRel(rel, 0), SqlRender.expr(out))
+    val out = SqlColumnLowering.lower(e, typeOf = _ => StringType, hoist = h, hoistT = h)
+    (bound.mkString(", "), SqlRender.expr(out))
   }
 
   test("Substring cuts the string's UTF-16 bytes from the zero-based start, null outside the string (LANG-STRING)") {
     val (rel, out) = hoisted(Substring(lit("String", "Hello"), lit("Integer", "1"), None))
-    // The string, its UTF-16 bytes and their unit count are each computed once, in a hoisted column.
+    // The string, its UTF-16 bytes and their unit count are each computed once, in a hoisted part.
     assert(countOf("'Hello'", rel) == 1 && rel.contains("encode('Hello', 'UTF-16BE')"), rel)
     assert(out.contains("(__h2 < 0)") && out.contains("(__h2 >= __h1)"), out)
     // Without a length the slice runs to the end, so only its start can split a pair.
@@ -257,7 +260,7 @@ class SqlColumnLoweringSpec extends AnyFunSuite {
 
   test("Substring clamps its length before doubling it, and checks both ends of a non-empty slice (LANG-STRING)") {
     val (rel, out) = hoisted(Substring(lit("String", "Hello"), lit("Integer", "1"), Some(lit("Integer", "2"))))
-    // A hoisted column is computed on every row, so none holds arithmetic that can overflow.
+    // A hoisted part is computed on every row, so none holds arithmetic that can overflow.
     assert(rel.contains("least(greatest(coalesce(2, __h1), 0), __h1) AS __h3") && !rel.contains("* 2"), rel)
     assert(out.contains("(__h3 > 0)") && out.contains("X'DC'") && out.contains("X'D8'"), out)
     assert(out.endsWith("ELSE decode(substring(__h0, ((__h2 * 2) + 1), (__h3 * 2)), 'UTF-16BE') END"), out)
