@@ -8,7 +8,8 @@ the caller. A result is found by its table name, which carries its fingerprint, 
 from ._catalog_runtime import PlanObserver, StepObserver, StepRecord
 from .calculation import PreparedCalculation, prepare_calculation
 from .inline import InlineRun, run_inline
-from .durable import MaterializedResults, ResultsUnavailable, materialize, open_result_set, resolve_results
+from .durable import (MaterializedResults, ResultsUnavailable, materialize, open_result_set, request_key,
+                      resolve_results)
 # CLIENT-RESULT-RESOLVER: kept results in one schema, found and written, in Delta; layer them with Overlay.
 from .store import OFFICIAL, OWN, SchemaResultResolver, SchemaResultStore
 # CLIENT-SESSION-RESULTS: kept results that live as long as one SQL session, in temporary tables.
@@ -16,6 +17,6 @@ from .session_store import SessionResultStore
 
 __all__ = ["SchemaResultResolver", "SchemaResultStore", "SessionResultStore", "OWN", "OFFICIAL",
            "MaterializedResults", "ResultsUnavailable", "materialize", "open_result_set",
-           "resolve_results",
+           "request_key", "resolve_results",
            "PreparedCalculation", "prepare_calculation", "PlanObserver", "StepObserver", "StepRecord",
            "InlineRun", "run_inline"]

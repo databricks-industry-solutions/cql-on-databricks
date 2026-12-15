@@ -337,3 +337,31 @@ def test_an_environment_builds_its_result_resolvers_as_overlays_of_one_schema_ea
     assert (official_reader.schema, official_reader.reuse) == (RESULTS, "official")
     with pytest.raises(ValueError, match="not a result schema"):
         environments.reader(env, ("env", "elsewhere"))
+
+
+def test_standing_checks_each_recorded_table_in_one_read_per_schema():
+    """APP-RESULT-RECORD, RUN-CLIENT-RESULT-OWNERSHIP: a recorded table stands while it exists, the caller owns it in
+    the destination, and it still holds the recorded completion. One read of tables and tags per schema."""
+    from cql_databricks.result.store import standing
+
+    mine, theirs = ("env", "draft_results", name()), ("env", "results", name(writer=OTHER))
+    recorded = {mine: (FP, WHEN), theirs: (FP, WHEN)}
+    tables = {mine: (OWNER, tags()), theirs: ("publisher@example.com", tags())}
+    statements = []
+
+    def run(sql, params):
+        statements.append((sql, params))
+        return [dict(catalog_name=t[0], schema_name=t[1], table_name=t[2], table_owner=owner, tag_name=k, tag_value=v)
+                for t, (owner, held) in tables.items()
+                if t[1] == params["schema"] and t[2] in json.loads(params["names"]) for k, v in held.items()]
+
+    assert standing(run, recorded, owner=OWNER, destination=DRAFT) is None
+    assert len(statements) == 2 and all("array_contains(from_json(" in sql for sql, _ in statements)
+    tables[mine] = ("someone-else@example.com", tags())
+    assert "owned by someone-else" in standing(run, recorded, owner=OWNER, destination=DRAFT)
+    tables[mine] = (OWNER, tags(**{TAG_STATE: "pending"}))
+    assert "no longer holds" in standing(run, recorded, owner=OWNER, destination=DRAFT)
+    tables[mine] = (OWNER, tags(when=WHEN + timedelta(minutes=1)))
+    assert "no longer holds" in standing(run, recorded, owner=OWNER, destination=DRAFT)
+    del tables[mine]
+    assert "no longer exists" in standing(run, recorded, owner=OWNER, destination=DRAFT)

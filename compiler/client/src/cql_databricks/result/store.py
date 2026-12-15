@@ -233,6 +233,39 @@ def _completions(rows) -> list[Completion]:
     return [c for c in (Completion.from_tags(table, held) for table, held in values.items()) if c is not None]
 
 
+def standing(run: SqlRunner, results: Mapping[tuple[str, str, str], tuple[str, datetime]], *, owner: str,
+             destination: Sequence[str]) -> str | None:
+    """APP-RESULT-RECORD, RUN-CLIENT-RESULT-OWNERSHIP — None when every table in ``results`` (table: its fingerprint
+    and completion time) still holds that complete result, and ``owner`` owns each one in ``destination``; otherwise
+    why not. One read of a schema's tables and completion tags per schema, as the caller. A table in another schema
+    (an official result) needs no owner. A refresh that marks a table pending, or completes it again, moves it."""
+    by_schema: dict[Schema, list[str]] = {}
+    for catalog, schema, table in results:
+        by_schema.setdefault((catalog, schema), []).append(table)
+    for (catalog, schema), names in by_schema.items():
+        tags = ", ".join(_literal(tag) for tag in TAGS)
+        rows = run("SELECT t.table_catalog AS catalog_name, t.table_schema AS schema_name, t.table_name, "
+                   "t.table_owner, g.tag_name, g.tag_value "
+                   f"FROM {table_sql((catalog, 'information_schema', 'tables'))} t "
+                   f"LEFT JOIN {table_sql((catalog, 'information_schema', 'table_tags'))} g "
+                   "ON g.catalog_name = t.table_catalog AND g.schema_name = t.table_schema "
+                   f"AND g.table_name = t.table_name AND g.tag_name IN ({tags}) "
+                   "WHERE t.table_schema = :schema AND array_contains(from_json(:names, 'ARRAY<STRING>'), t.table_name)",
+                   {"schema": schema, "names": json.dumps(sorted(names))})
+        owners = {row["table_name"]: row["table_owner"] for row in rows}
+        held = {c.table[2]: c for c in _completions(rows)}
+        for name in names:
+            where = f"{catalog}.{schema}.{name}"
+            if name not in owners:
+                return f"{where} no longer exists"
+            if (catalog, schema) == tuple(destination) and owners[name] != owner:
+                return f"{where} is owned by {owners[name]}, not {owner}"
+            fingerprint, computed_at = results[(catalog, schema, name)]
+            if name not in held or (held[name].fingerprint, held[name].computed_at) != (fingerprint, computed_at):
+                return f"{where} no longer holds the result completed at {computed_at.isoformat()}"
+    return None
+
+
 class SchemaResultStore(SchemaResultResolver, ResultStore):
     """CLIENT-RESULT-RESOLVER: the caller's own results in ``schema``, found as a ``reuse="own"``
     :class:`SchemaResultResolver` finds them and written there, as the caller. ``capacity`` caps the result tables the
