@@ -72,8 +72,8 @@ describe("the Specification Explorer edits nothing (APP-READ-ONLY)", () => {
     // The source arrives after the card, so wait for it rather than read it on the card's first render.
     await waitFor(() => expect(container.querySelector(".mw-code-src")?.textContent).toContain('define "Initial Population"'));
     expect(container.querySelector("textarea, .monaco-editor, [contenteditable='true']")).toBeNull();
-    // APP-PANE-TABS — the Specification tab takes the reader back from the Code view.
-    fireEvent.click(screen.getByRole("tab", { name: "Specification" }));
+    // APP-LOGIC-VIEW — the CQL toggle takes the reader back to the document.
+    fireEvent.click(screen.getByRole("button", { name: "CQL source" }));
     expect(screen.queryByRole("region", { name: "Example 1.0.0" })).toBeNull();
   });
 });

@@ -55,7 +55,7 @@ export function useCqlFoldState() {
 }
 
 /** SPEC-CQL-FOLD-ALL — the button in the bar's view options. Pressed while every block is expanded; its label says what
- *  a press does. In the Code view it stays in its place, disabled, so the bar does not move (`APP-STABLE-LAYOUT`). */
+ *  a press does. With the CQL source on it stays in its place, disabled, so the bar does not move (`APP-STABLE-LAYOUT`). */
 export function CqlFoldButton({ fold, onToggle, disabled = false }: {
   fold: CqlFold | null; onToggle: () => void; disabled?: boolean;
 }) {
@@ -63,7 +63,7 @@ export function CqlFoldButton({ fold, onToggle, disabled = false }: {
   const label = expanded ? "Collapse all CQL" : "Expand all CQL";
   return (
     <button className="mw-icon-btn" aria-pressed={expanded} aria-label={label}
-      title={disabled ? `${label}: in the Specification view` : label} disabled={disabled} onClick={onToggle}>
+      title={disabled ? `${label}: in the document` : label} disabled={disabled} onClick={onToggle}>
       {expanded ? <ChevronsDownUp size={16} aria-hidden="true" /> : <ChevronsUpDown size={16} aria-hidden="true" />}
     </button>
   );

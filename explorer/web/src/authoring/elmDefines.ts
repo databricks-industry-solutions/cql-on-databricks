@@ -58,6 +58,8 @@ export interface ElmValueSetDef {
   name: string;
   /** The canonical url or OID (`http://example.org/fhir/ValueSet/office-visit`, `urn:oid:2.25.1`). */
   id: string | null;
+  /** The version the declaration pins (`LANG-VALUESET-VERSION`), null when it pins none. */
+  version: string | null;
 }
 
 /** A direct-reference `code` declaration, with its code system already resolved from the library's
@@ -163,7 +165,7 @@ export function elmReferenceData(elm: unknown): {
 
   const vsDef = (libObj["valueSets"] as Record<string, unknown[]> | undefined)?.["def"] ?? [];
   const valueSets: ElmValueSetDef[] = (vsDef as Record<string, string>[])
-    .map((v) => ({ name: v["name"] ?? "", id: v["id"] ?? null }))
+    .map((v) => ({ name: v["name"] ?? "", id: v["id"] ?? null, version: v["version"] ?? null }))
     .filter((v) => v.name);
 
   // Direct reference codes resolve their system through the library's own `codeSystems`: the ELM

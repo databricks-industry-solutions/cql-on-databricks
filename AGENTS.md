@@ -102,6 +102,7 @@ Commit messages:
 - A requirement that stops being true is deleted from its registry, in the same change that removes every
   citation of it. Search the whole repository for the ID first; none may remain. Git keeps its history.
 - For CQL semantics, cite the HL7 CQL spec clause in a code comment.
+- Never show a requirement ID in the product's UI text (`PROC-NO-ID-IN-UI`). Cite it in comments only.
 - Docs say what is true now. History lives in git. A durable design rationale goes in `docs/decisions/`.
 
 ## Where to look

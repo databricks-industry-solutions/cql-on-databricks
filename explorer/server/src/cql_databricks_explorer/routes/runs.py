@@ -6,8 +6,9 @@ in the environment the Specification Explorer has picked (None is the default), 
 folder's libraries over its knowledge, and writes its draft schema as the user. It reuses the caller's own results
 there, then the environment's official ones in its ``results``, never another user's (`RUN-CLIENT-RESULT-OWNERSHIP`).
 APP-COMPUTE-TARGET: every request may name the SQL warehouse it runs on; none means the deployment's.
-APP-RUN-LOG: every Refresh and Automatic run, completed or failed, is handed to the background run log
-before its last frame is sent.
+APP-RUN-LOG: every Refresh and Automatic run, and every window of a sweep, completed or failed, is handed to the
+background run log before its last frame is sent.
+APP-ROLLING-WINDOWS: ``/api/explorer/sweep-stream`` runs one library over several windows, one run per window.
 RUN-PROGRESS-TASKS: ``/api/run-stream`` sends the run's definitions and their states as each one finishes.
 """
 from __future__ import annotations
@@ -39,14 +40,25 @@ from cql_databricks.result import (ResultsUnavailable, StepRecord, materialize, 
 from cql_databricks.result.change_log import latest_change
 from cql_databricks.result.store import current_principal
 from cql_databricks.result.insights.evaluation import MetricsUnavailable
-from cql_databricks.result.insights.flow import GateRequest, cohort_flow as build_cohort_flow
+from cql_databricks.result.insights.flow import (GateRequest, cohort_flow as build_cohort_flow,
+                                                 combinations_by_stratum)
 from cql_databricks.result.insights.metrics import Cohort, measure_metrics as build_measure_metrics
 from cql_databricks.result.insights.profile import define_profile as build_define_profile
 from cql_databricks.result.insights.reads import read_metrics as build_read_metrics
 from cql_databricks.result.insights.score import selection_score
 from cql_databricks.result.selection_reading import (SelectionClosure, open_selection, selection_address,
                                                        selection_counts)
-from cql_databricks_explorer.dto import CohortFlowRequest, MeasureMetricsRequest, ReadMetricsRequest, RunRequest
+from cql_databricks.result.insights.analytics import (ValueSetRead, compare_defines, member_detail, member_list,
+                                                      rate_at_risk, selection_strata, value_set_hits)
+from cql_databricks.result.insights.fitness import TypeRead, data_fitness
+from cql_databricks.result.insights.journey import RecordRead, StandingRequest, member_standing, member_timeline
+from cql_databricks.result.insights.shapes import DateRead
+from cql_databricks.result.insights.trend import movement, rolling_windows, window_landings
+from cql_databricks_explorer.dto import (CohortFlowRequest, CompareRequest, FitnessRequest, MeasureMetricsRequest,
+                                         MemberDetailRequest, MembersRequest, MemberStandingRequest,
+                                         MemberTimelineRequest, MemberWindowsRequest, MovementRequest,
+                                         RateAtRiskRequest, ReadMetricsRequest, RunRequest, StrataRequest,
+                                         StratumCombinationsRequest, ValueSetHitsRequest)
 from cql_databricks_explorer.result_record import Record, ResultRecords, record_key, standing
 from cql_databricks_explorer.run_log import RunContext, RunLogEntry, RunRecorder
 
@@ -95,6 +107,17 @@ class CalculationRequest(RunRequest):
     warehouse_id: str | None = None
     #: APP-RUN-LOG — the Specification Explorer action that started the run. Recorded, never acted on.
     trigger: Literal["refresh", "automatic"]
+
+
+class SweepRequest(CalculationRequest):
+    """APP-ROLLING-WINDOWS — a run request whose period the windows step back from, and the scoring each window's
+    score is read with."""
+    windows: int = 12
+    #: How far apart the windows end: ``month`` (rolling) or ``year`` (the same season each year).
+    step: Literal["month", "year"] = "month"
+    scoring: str | None = None
+    #: APP-RUN-LOG — each window is logged as a run started by a sweep.
+    trigger: Literal["sweep"] = "sweep"
 
 
 class ReopenRequest(BaseModel):
@@ -260,7 +283,9 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
                 "draft": handle, "defines": defines}
 
     def run_events(req: RunRequest, a: Acting, instance: str, recorder: RunRecorder,
-                   progress: TaskProgress) -> Iterator[dict]:
+                   progress: TaskProgress, kept: list | None = None) -> Iterator[dict]:
+        """``kept``, when given, receives the run's results, so a caller in this process reads them without
+        reopening the selection (`APP-ROLLING-WINDOWS`)."""
         overrides = req.overrides or {}
         unknown = set(overrides) - {"periodStart", "periodEnd"}
         if unknown:
@@ -284,7 +309,7 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
         if record is not None:
             why = standing(record, a.run, owner=owner, destination=resolvers.results.destination)
             if why is None:
-                yield from recorded_run(record, prepared, instance, a, resolvers, recorder, progress)
+                yield from recorded_run(record, prepared, instance, a, resolvers, recorder, progress, kept)
                 return
             log.warning("APP-RESULT-RECORD: %s, so the run looks its results up again", why)
             records.forget(record)
@@ -295,6 +320,8 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
                               mode="recompute" if req.recompute else "skip_if_computed",
                               computed_since=since, on_plan=progress.planned, on_start=progress.started,
                               on_step=lambda step: (steps.append(step), recorder.step(step), progress.step(step)))
+        if kept is not None:
+            kept.append(results)
         # SVC-RUN-STAGE — every definition is done, and the counts below are warehouse reads of their own.
         yield {"stage": "counting", "message": "Counting the results"}
         counted = selection_counts(results, execute=a.execute)
@@ -311,7 +338,8 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
         given = req.computed_since.astimezone(timezone.utc) if req.computed_since else None
         return max((t for t in (changed, given) if t is not None), default=None)
 
-    def recorded_run(record: Record, prepared, instance, a, resolvers, recorder, progress) -> Iterator[dict]:
+    def recorded_run(record: Record, prepared, instance, a, resolvers, recorder, progress,
+                     kept: list | None) -> Iterator[dict]:
         """APP-RESULT-RECORD — a run that matches a standing record: every define is reused from it, logged and shown
         as reused, and its counts are the record's."""
         progress.planned(tuple(step.definition for step in record.steps))
@@ -321,6 +349,8 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
             recorder.step(reused)
             progress.step(reused)
         results = record.results.over(resolvers.results, a.run)
+        if kept is not None:
+            kept.append(results)
         yield {"stage": "counting", "message": "Counting the results"}
         yield {"stage": "done", "status": "completed",
                **completed(results, prepared, instance, a, record.counted, reason=RECORDED)}
@@ -344,12 +374,13 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
         except Exception:
             log.exception("APP-RUN-LOG: run %s was not logged", recorder.run_id)
 
-    def guarded(req, a, instance, recorder: RunRecorder, emit: Callable[[dict], None]):
+    def guarded(req, a, instance, recorder: RunRecorder, emit: Callable[[dict], None], kept: list | None = None):
         """APP-RUN-LOG — the run is logged before its last frame, so a closed stream cannot lose the row.
 
-        RUN-PROGRESS-TASKS — ``emit`` receives the progress frames sent while the definitions run."""
+        RUN-PROGRESS-TASKS — ``emit`` receives the progress frames sent while the definitions run. ``kept`` goes to
+        ``run_events``."""
         try:
-            for event in run_events(req, a, instance, recorder, TaskProgress(emit)):
+            for event in run_events(req, a, instance, recorder, TaskProgress(emit), kept):
                 if event["stage"] == "done":
                     logged(recorder, None)
                     event = {**event, "runId": recorder.run_id}
@@ -391,6 +422,75 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
         Thread(target=copy_context().run, args=(work,), daemon=True, name="explorer-run").start()
         while (event := frames.get()) is not None:
             yield event
+
+    def sweep_events(req: SweepRequest, a: Acting, instance: str, recorders: list) -> Iterator[dict]:
+        """APP-ROLLING-WINDOWS — one run per window, oldest first, each through ``guarded`` like any run, so each is
+        logged (`APP-RUN-LOG`). A window that fails says so and the sweep goes on to the next. A window that
+        completes carries its address and its score, read from the results its run returned, without a reopen."""
+        overrides = req.overrides or {}
+        start, end = overrides.get("periodStart"), overrides.get("periodEnd")
+        if not (start and end):
+            raise ValueError("a sweep steps back from a measurement period, and the request names none")
+        windows = rolling_windows(start, end, req.windows, req.step)
+        yield {"stage": "planned", "windows": [{"periodStart": s, "periodEnd": e} for s, e in windows]}
+        for index, (s, e) in enumerate(windows):
+            window = req.model_copy(update={"overrides": {"periodStart": s, "periodEnd": e}})
+            recorder = RunRecorder(context=recorders[0], environment=req.environment, period=(s, e),
+                                   trigger=req.trigger, mode="recompute" if req.recompute else "skip_if_computed")
+            recorders[1] = recorder
+            last: dict = {}
+            kept: list = []
+            for event in guarded(window, a, instance, recorder, lambda frame: None, kept):
+                if event["stage"] not in ("done", "error"):
+                    yield {**event, "window": index}
+                last = event
+            frame = {"stage": "window", "window": index, "periodStart": s, "periodEnd": e}
+            if last.get("stage") != "done":
+                yield {**frame, "error": last.get("error", "the window did not complete")}
+                continue
+            score = None
+            if req.scoring:
+                try:
+                    name, version, handle = (last["identity"][k] for k in ("library", "version", "draft"))
+                    (results,) = kept
+                    opts = selection_options(a, name, version, handle, (s, e), results,
+                                             SelectionClosure(results, root=name, draft=handle))
+                    score = selection_score(**opts, scoring=req.scoring, declared=declared_of(opts, name)).to_dict()
+                except _REFUSED as error:
+                    score = {"error": str(error)}
+            yield {**frame, "draft": last["identity"]["draft"], "resultSet": last["resultSet"], "score": score}
+        yield {"stage": "done", "status": "completed"}
+
+    @router.post("/api/explorer/sweep-stream")
+    def sweep_stream(req: SweepRequest, x_explorer_instance: str | None = Header(default=None)):
+        """APP-ROLLING-WINDOWS — the windows' runs, streamed as each completes. The user's session and the run
+        context are taken here, on the request thread (`SEC-OBO`); each window's recorder observes it in turn."""
+        try:
+            recorders: list = [env.run_context(req.warehouse_id), None]
+            a = acting(req.warehouse_id, req.environment,
+                       lambda statement: recorders[1].observe(statement) if recorders[1] else None)
+        except Exception as error:
+            return JSONResponse(status_code=503, content={"ok": False, "error": str(error)})
+        instance = req.session_id or x_explorer_instance or ""
+        frames: SimpleQueue = SimpleQueue()
+
+        def work() -> None:
+            try:
+                for event in sweep_events(req, a, instance, recorders):
+                    frames.put(event)
+            except Exception as error:
+                log.exception("sweep failed")
+                frames.put({"stage": "error", "error": f"{type(error).__name__}: {error}"})
+            finally:
+                frames.put(None)
+
+        Thread(target=copy_context().run, args=(work,), daemon=True, name="explorer-sweep").start()
+
+        def events() -> Iterator[str]:
+            while (event := frames.get()) is not None:
+                yield f"data: {json.dumps(event)}\n\n"
+        return StreamingResponse(events(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     @router.post("/api/explorer/run-stream")
     def run_measure_stream(req: CalculationRequest, x_explorer_instance: str | None = Header(default=None)):
@@ -444,7 +544,11 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
         return record.results.over(resolver, a.run)
 
     def options(a, name, version, handle, period, address):
-        results, closure = evaluation(a, name, version, handle, period, address)
+        return selection_options(a, name, version, handle, period, *evaluation(a, name, version, handle, period,
+                                                                                address))
+
+    def selection_options(a, name, version, handle, period, results, closure):
+        """The derivations' arguments over one complete selection: reopened, or just returned by its run."""
         return dict(library=name, version=version, data_source_id=a.environment.name,
                     period_start=period[0], period_end=period[1], eval_id=results.selection.selection_id,
                     draft=handle, closure=closure, results_catalog=results.selection.destination[0],
@@ -547,10 +651,173 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
         try:
             a = acting(req.warehouse_id, req.environment)
             opts = options(a, name, version, req.draft, (req.period_start, req.period_end), req.result_set)
-            return build_cohort_flow(**opts, gates=[GateRequest(
-                stage=g.stage, stage_library=g.stage_library, base=g.base, base_library=g.base_library,
-                polarity=g.polarity, criteria=[(c.library, c.name) for c in g.criteria]) for g in req.gates],
-                patient_relation=a.patient).to_dict()
+            return build_cohort_flow(**opts, gates=[gate_of(g) for g in req.gates], patient_relation=a.patient).to_dict()
+        except _REFUSED as error:
+            return refused(error)
+
+    def gate_of(g) -> GateRequest:
+        return GateRequest(stage=g.stage, stage_library=g.stage_library, base=g.base, base_library=g.base_library,
+                           polarity=g.polarity, criteria=[(c.library, c.name) for c in g.criteria])
+
+    def declared_of(opts, name: str) -> list[str]:
+        """RUN-CLIENT-MEASURE-SCORE — the defines the root library declares, which name its populations."""
+        libraries = opts["closure"].libraries
+        return list(libraries[name].relations) if name in libraries else []
+
+    def scoped(name: str, version: str, req):
+        a = acting(req.warehouse_id, req.environment)
+        return a, options(a, name, version, req.draft, (req.period_start, req.period_end), req.result_set)
+
+    @router.post("/api/explorer/libraries/{name}/{version}/strata")
+    def measure_strata(name: str, version: str, req: StrataRequest):
+        """APP-RATE-BY-STRATUM — the measure's score in each bin of each subject cut."""
+        try:
+            a, opts = scoped(name, version, req)
+            cuts = selection_strata(**opts, scoring=req.scoring, declared=declared_of(opts, name),
+                                    patient_relation=a.patient)
+            return {"cuts": [c.to_dict() for c in cuts]}
+        except _REFUSED as error:
+            return refused(error)
+
+    @router.post("/api/explorer/libraries/{name}/{version}/strata/combinations")
+    def measure_stratum_combinations(name: str, version: str, req: StratumCombinationsRequest):
+        """APP-FAILURE-COMBINATIONS-BY-STRATUM — one gate's failure sets within each bin of each subject cut."""
+        try:
+            a, opts = scoped(name, version, req)
+            cuts = combinations_by_stratum(**opts, gate=gate_of(req.gate), patient_relation=a.patient)
+            return {"cuts": [c.to_dict() for c in cuts]}
+        except _REFUSED as error:
+            return refused(error)
+
+    @router.post("/api/explorer/libraries/{name}/{version}/at-risk")
+    def measure_at_risk(name: str, version: str, req: RateAtRiskRequest):
+        """APP-RATE-AT-RISK — the not-met patients whose every failed criterion reads a thin month."""
+        try:
+            _, opts = scoped(name, version, req)
+            return rate_at_risk(**opts, scoring=req.scoring, declared=declared_of(opts, name),
+                                criteria=[(c.library, c.name) for c in req.criteria], polarity=req.polarity,
+                                risky=req.risky).to_dict()
+        except _REFUSED as error:
+            return refused(error)
+
+    @router.post("/api/explorer/libraries/{name}/{version}/compare")
+    def measure_compare(name: str, version: str, req: CompareRequest):
+        """APP-COMPARE-DEFINES — who meets one define only, both, and the other only."""
+        try:
+            _, opts = scoped(name, version, req)
+            return compare_defines(**opts, a=(req.a.library, req.a.name), b=(req.b.library, req.b.name),
+                                   within=(req.within.library, req.within.name) if req.within else None).to_dict()
+        except _REFUSED as error:
+            return refused(error)
+
+    @router.post("/api/explorer/libraries/{name}/{version}/members")
+    def measure_members(name: str, version: str, req: MembersRequest):
+        """APP-MEMBER-LIST — one page of the Initial Population, as the user, under their grants."""
+        try:
+            _, opts = scoped(name, version, req)
+            return member_list(**opts, scoring=req.scoring, declared=declared_of(opts, name),
+                               criteria=[(c.library, c.name) for c in req.criteria], landing=req.landing,
+                               search=req.search, limit=req.limit, offset=req.offset).to_dict()
+        except _REFUSED as error:
+            return refused(error)
+
+    @router.post("/api/explorer/libraries/{name}/{version}/members/detail")
+    def measure_member_detail(name: str, version: str, req: MemberDetailRequest):
+        """APP-MEMBER-DETAIL — one patient's result at each define, as the user, under their grants."""
+        try:
+            _, opts = scoped(name, version, req)
+            values = member_detail(**opts, subject=req.subject, defines=[(d.library, d.name) for d in req.defines])
+            return {"subject": req.subject, "values": [v.to_dict() for v in values]}
+        except _REFUSED as error:
+            return refused(error)
+
+    @router.post("/api/explorer/libraries/{name}/{version}/movement")
+    def measure_movement(name: str, version: str, req: MovementRequest):
+        """APP-RATE-MOVEMENT — how many patients moved between each pair of landings from one window to a later one."""
+        try:
+            a = acting(req.warehouse_id, req.environment)
+            sides = [options(a, name, version, w.draft, (w.period_start, w.period_end), w.result_set)
+                     for w in (req.earlier, req.later)]
+            moved = movement(earlier=sides[0], later=sides[1], scoring=req.scoring, library=name,
+                             declared=declared_of(sides[1], name), execute=a.execute)
+            return {"transitions": [t.to_dict() for t in moved]}
+        except _REFUSED as error:
+            return refused(error)
+
+    @router.post("/api/explorer/libraries/{name}/{version}/members/windows")
+    def measure_member_windows(name: str, version: str, req: MemberWindowsRequest):
+        """APP-PATIENT-WINDOWS — one patient's landing in each swept window, as the user."""
+        try:
+            a = acting(req.warehouse_id, req.environment)
+            sides = [options(a, name, version, w.draft, (w.period_start, w.period_end), w.result_set)
+                     for w in req.windows]
+            if not sides:
+                raise ValueError("a patient's landings read at least one window")
+            got = window_landings(windows=sides, subject=req.subject, scoring=req.scoring, library=name,
+                                  declared=declared_of(sides[-1], name), execute=a.execute)
+            return {"subject": req.subject, "landings": got}
+        except _REFUSED as error:
+            return refused(error)
+
+    @router.post("/api/explorer/libraries/{name}/{version}/members/timeline")
+    def measure_member_timeline(name: str, version: str, req: MemberTimelineRequest):
+        """APP-PATIENT-TIMELINE — one patient's records of each type the measure reads, as the user."""
+        try:
+            a, opts = scoped(name, version, req)
+            types = member_timeline(
+                **opts, subject=req.subject, defines=[(d.library, d.name) for d in req.defines],
+                reads=[RecordRead(type=r.type, dates=tuple(DateRead(path=d.path, types=tuple(d.types)) for d in r.dates),
+                                  code_path=r.code_path,
+                                  value_sets=tuple(ValueSetRead(type=r.type, path=r.code_path or "", name=v.name,
+                                                                id=v.id, version=v.version) for v in r.value_sets))
+                       for r in req.reads],
+                data={n: quoted(*address) for n, address in a.environment.data},
+                valueset_table=quoted(*a.environment.knowledge_table("valueset")))
+            return {"subject": req.subject, "types": [t.to_dict() for t in types]}
+        except KeyError as error:
+            return refused(EnvironmentLookupError(f"the environment has no knowledge table {error}"))
+        except _REFUSED as error:
+            return refused(error)
+
+    @router.post("/api/explorer/libraries/{name}/{version}/members/standing")
+    def measure_member_standing(name: str, version: str, req: MemberStandingRequest):
+        """APP-PATIENT-STANDING — where one patient's values sit among the Initial Population's, as the user."""
+        try:
+            _, opts = scoped(name, version, req)
+            got = member_standing(**opts, subject=req.subject,
+                                  defines=[StandingRequest(d.library, d.name, d.kind) for d in req.defines])
+            return {"subject": req.subject, "standings": [s.to_dict() for s in got]}
+        except _REFUSED as error:
+            return refused(error)
+
+    @router.post("/api/explorer/fitness")
+    def fitness(req: FitnessRequest):
+        """APP-DATA-FITNESS — the environment's data for each type the measure reads, as the user."""
+        try:
+            a = acting(req.warehouse_id, req.environment)
+            types, history = data_fitness(
+                reads=[TypeRead(type=r.type, elements=tuple(r.elements),
+                                dates=tuple(DateRead(path=d.path, types=tuple(d.types)) for d in r.dates))
+                       for r in req.reads],
+                data={n: quoted(*address) for n, address in a.environment.data}, period_end=req.period_end,
+                months=req.months, reaches=req.reaches, execute=a.execute)
+            return {"types": [t.to_dict() for t in types], **({"history": history.to_dict()} if history else {})}
+        except _REFUSED as error:
+            return refused(error)
+
+    @router.post("/api/explorer/valueset-hits")
+    def valueset_hits(req: ValueSetHitsRequest):
+        """APP-VALUESET-HITS — the codes the environment's data carries for each value set a measure reads."""
+        try:
+            a = acting(req.warehouse_id, req.environment)
+            data = {name: quoted(*address) for name, address in a.environment.data}
+            elements = value_set_hits(
+                reads=[ValueSetRead(type=r.type, path=r.path, name=r.name, id=r.id, version=r.version)
+                       for r in req.reads],
+                data=data, valueset_table=quoted(*a.environment.knowledge_table("valueset")), execute=a.execute)
+            return {"elements": [e.to_dict() for e in elements]}
+        except KeyError as error:
+            return refused(EnvironmentLookupError(f"the environment has no knowledge table {error}"))
         except _REFUSED as error:
             return refused(error)
 

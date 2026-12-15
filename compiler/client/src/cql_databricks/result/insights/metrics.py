@@ -209,8 +209,31 @@ def cohort_count_sql(subjects: list[str], cohorts: list[tuple[list[int], list[in
     relation carries, and ``COUNT(DISTINCT …)`` keeps it so (`relation.py`: no ``COUNT(*)`` on a
     metric path). Public so a test can run it on a real SQL engine.
     """
+    ctes = _cohort_ctes(subjects, cohorts)
+    branches = [f"SELECT {j} AS k, -1 AS d, COUNT(DISTINCT {SUBJECT_ID}) AS n FROM k_{j}"
+                for j in range(len(cohorts))]
+    for j, i in targets:
+        branches.append(f"SELECT {j}, {i}, COUNT(DISTINCT m.{SUBJECT_ID}) "
+                        f"FROM s_{i} m JOIN k_{j} c ON c.{SUBJECT_ID} = m.{SUBJECT_ID}")
+    return "WITH " + ",\n".join(ctes) + "\n" + "\nUNION ALL\n".join(branches)
+
+
+def cohort_count_by_sql(subjects: list[str], cohorts: list[tuple[list[int], list[int]]], bins_sql: str) -> str:
+    """APP-RATE-BY-STRATUM — each cohort's size within each bin, over the operands :func:`cohort_count_sql` takes.
+
+    ``bins_sql`` selects ``(__subject_id, bin)``, one row per subject. Each row is ``(cohort, bin, n)``. A subject
+    with no row in ``bins_sql`` is in no bin and is not counted. Public so a test can run it on a real SQL engine."""
+    ctes = _cohort_ctes(subjects, cohorts) + [f"__bins AS ({bins_sql})"]
+    branches = [f"SELECT {j} AS k, g.bin AS bin, COUNT(DISTINCT c.{SUBJECT_ID}) AS n FROM k_{j} c "
+                f"JOIN __bins g ON g.{SUBJECT_ID} = c.{SUBJECT_ID} GROUP BY g.bin"
+                for j in range(len(cohorts))]
+    return "WITH " + ",\n".join(ctes) + "\n" + "\nUNION ALL\n".join(branches)
+
+
+def _cohort_ctes(subjects: list[str], cohorts: list[tuple[list[int], list[int]]]) -> list[str]:
+    """SPEC-POPULATION-CASCADE — one CTE per operand (``s_i``) and one per cohort (``k_j``), the shared core of the
+    counting statements. Every operand is distinct subjects, so every join is 1:1."""
     ctes = [f"s_{i} AS ({sql})" for i, sql in enumerate(subjects)]
-    branches: list[str] = []
     for j, (all_of, none_of) in enumerate(cohorts):
         first, *rest = all_of
         joins = [f"JOIN s_{i} a_{n} ON a_{n}.{SUBJECT_ID} = b.{SUBJECT_ID}" for n, i in enumerate(rest)]
@@ -219,11 +242,7 @@ def cohort_count_sql(subjects: list[str], cohorts: list[tuple[list[int], list[in
         ctes.append(f"k_{j} AS (SELECT b.{SUBJECT_ID} FROM s_{first} b"
                     + "".join(f" {join}" for join in joins)
                     + (f" WHERE {where}" if where else "") + ")")
-        branches.append(f"SELECT {j} AS k, -1 AS d, COUNT(DISTINCT {SUBJECT_ID}) AS n FROM k_{j}")
-    for j, i in targets:
-        branches.append(f"SELECT {j}, {i}, COUNT(DISTINCT m.{SUBJECT_ID}) "
-                        f"FROM s_{i} m JOIN k_{j} c ON c.{SUBJECT_ID} = m.{SUBJECT_ID}")
-    return "WITH " + ",\n".join(ctes) + "\n" + "\nUNION ALL\n".join(branches)
+    return ctes
 
 
 def _evaluated_subjects(patient_relation: str | None, *, execute: Execute) -> int:
