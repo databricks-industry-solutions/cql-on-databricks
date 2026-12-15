@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from types import MappingProxyType
 from typing import Literal
@@ -40,6 +40,11 @@ class MaterializedResults:
         if self._backend.spark is not None:
             return self._backend.spark.sql(sql)
         return self._backend.run(sql)
+
+    def over(self, results: ResultResolver, run: SqlRunner) -> MaterializedResults:
+        """APP-RESULT-RECORD — the same completed selection, read through ``results`` and ``run``: a later request's
+        resolver and SQL session, as the same caller. Nothing is looked up again."""
+        return replace(self, _backend=CatalogReader(results, run, None))
 
     def sql(self, name: str) -> str:
         """RUN-CLIENT-OPTIMISTIC — validate local descriptors and expose the current table read."""
@@ -132,13 +137,7 @@ def _run(query, targets, *, spark, run, results, mode, session_id, computed_sinc
         raise ValueError("duplicate materialization targets")
     compiled = query.compile_pipeline(durable=True)
     prepared = PreparedPlan(compiled)
-    selected = {}
-    for target in targets:
-        matches = [recipe.name for recipe in compiled.datasets
-                   if recipe.define == target or f"{recipe.library}.{recipe.define}" == target]
-        if len(matches) != 1:
-            raise ValueError(f"target {target!r} must identify exactly one materialized definition")
-        selected[target] = matches[0]
+    selected = _targets(compiled, targets)
     planned = _selected(prepared.definitions, tuple(selected.values()))
     if read_only and any(not definition.reusable for definition in planned):
         raise ResultsUnavailable("request contains non-reusable definitions; open an explicit result set to inspect it")
@@ -162,6 +161,26 @@ def _run(query, targets, *, spark, run, results, mode, session_id, computed_sinc
     by_key = {outcome.definition: outcome for outcome in outcomes}
     return MaterializedResults(MappingProxyType({name: by_key[key] for name, key in selected.items()}),
                                outcomes, backend, selection, getattr(query, "request", None))
+
+
+def request_key(query: CqlQuery | PreparedCalculation, *targets: str, destination: tuple[str, str]) -> str:
+    """RUN-CLIENT-RESULT-SETS, APP-RESULT-RECORD — the identity of a requested closure, before it runs: the hash a
+    completed selection's ``request_hash`` takes, over every planned definition's fingerprint, the targets and
+    ``destination``. Two requests share it only if every result they need is the same calculation."""
+    compiled = query.compile_pipeline(durable=True)
+    return request_identity(PreparedPlan(compiled).definitions, _targets(compiled, targets), tuple(destination))
+
+
+def _targets(compiled, targets) -> dict[str, str]:
+    """Each target's materialized definition, which it must name exactly once."""
+    selected = {}
+    for target in targets:
+        matches = [recipe.name for recipe in compiled.datasets
+                   if recipe.define == target or f"{recipe.library}.{recipe.define}" == target]
+        if len(matches) != 1:
+            raise ValueError(f"target {target!r} must identify exactly one materialized definition")
+        selected[target] = matches[0]
+    return selected
 
 
 def _failure_note(error: BaseException, message: str) -> None:

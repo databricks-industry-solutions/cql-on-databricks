@@ -43,7 +43,8 @@ def setup(monkeypatch):
     monkeypatch.setattr(environment, "_ungoverned", ())
     state = SimpleNamespace(files=object(), tables={}, writes=[], sql=[], sessions={}, failed=False, denied=False,
                             results=None,
-                            provisioned=False, warehouses=[], unusable=set(), logged=[], log_fails=False)
+                            provisioned=False, warehouses=[], unusable=set(), logged=[], log_fails=False,
+                            changed=None)
     owner = "synthetic-user"
     lock = Lock()
 
@@ -95,6 +96,16 @@ def setup(monkeypatch):
                                       table_owner=owner, tag_name=k, tag_value=v)
                                  for k, v in (tags.items() or [(None, None)])]
                 return rows
+            if sql.startswith("SELECT CAST(unix_micros(max(changed_at))"):
+                # APP-CHANGE-LOG-CUTOFF — the latest change naming the period, in microseconds, or none.
+                return [{"changed": state.changed}]
+            if sql.startswith("SELECT t.table_catalog AS catalog_name"):
+                # APP-RESULT-RECORD — a record's tables, their owner and their completion tags.
+                return [dict(catalog_name=t[0], schema_name=t[1], table_name=t[2], table_owner=owner, tag_name=k,
+                             tag_value=v)
+                        for t, tags in state.tables.items()
+                        if t[0] == parts[0] and t[1] == params["schema"] and t[2] in json.loads(params["names"])
+                        for k, v in (tags.items() or [(None, None)])]
             if sql.startswith("SELECT table_name, column_name"):
                 return [dict(table_name=t[2], column_name=k, full_data_type=v)
                         for t in state.tables if t[0] == parts[0] and t[1] == params["schema"]
@@ -796,3 +807,116 @@ def test_the_location_scopes_the_run_session():
     assert runs._session("tab", "M", "1", "pop", period, "folder:/W/m") != plain
     assert runs._session("tab", "M", "1", "pop", period, "store:k.s") != runs._session(
         "tab", "M", "1", "pop", period, "folder:/W/m")
+
+
+def lookups(state, since=0):
+    """The result-finding statements a run sent after ``since``: tag lookups, column reads and counts."""
+    return [sql for sql in state.sql[since:]
+            if sql.startswith(("SELECT 'own' AS layer", "SELECT 'official' AS layer", "SELECT table_name, column_name"))
+            or " AS d" in sql]
+
+
+def test_a_repeated_run_returns_its_record_without_finding_or_counting(setup):
+    """APP-RESULT-RECORD — the second identical run checks the recorded tables in one read and returns the record's
+    results and counts: every define reused, logged as reused, no lookup, column read or count."""
+    client, state = setup
+    first = client.post("/api/explorer/run", json=BODY).json()
+    since = len(state.sql)
+    second = client.post("/api/explorer/run", json=BODY).json()
+    assert lookups(state, since) == []
+    assert [sql for sql in state.sql[since:] if sql.startswith("SELECT t.table_catalog")]
+    assert second["resultSet"] == first["resultSet"] and second["results"] == first["results"]
+    assert [(o["decision"], o["reason"]) for o in second["outcomes"]] == [("reused", runs.RECORDED)]
+    steps = state.logged[-1].steps
+    assert [(s["decision"], s["reason"]) for s in steps] == [("reused", "recorded complete result (APP-RESULT-RECORD)")]
+    assert len(state.writes) == 1
+
+
+def test_the_record_key_is_the_selections_request_identity(setup):
+    """APP-RESULT-RECORD, RUN-CLIENT-RESULT-SETS — the key computed before a run is the request hash its
+    completed selection carries."""
+    client, state = setup
+    client.post("/api/explorer/run", json=BODY)
+    prepared = state.prepare(**state.preparation)
+    selection = state.results.selection
+    assert runs.request_key(prepared, *prepared.targets, destination=selection.destination) == selection.request_hash
+
+
+@pytest.mark.parametrize("change", ["dropped", "pending"])
+def test_a_record_whose_table_moved_is_looked_up_again_and_logged(setup, caplog, change):
+    """APP-RESULT-RECORD — a recorded table that is gone, or no longer holds the recorded result, sends the run down
+    the full lookup, and the App logs why."""
+    client, state = setup
+    client.post("/api/explorer/run", json=BODY)
+    [table] = state.tables
+    if change == "dropped":
+        del state.tables[table]
+    else:
+        state.tables[table]["cql_result_state"] = "pending"
+    since = len(state.sql)
+    again = client.post("/api/explorer/run", json=BODY).json()
+    assert lookups(state, since)
+    assert again["outcomes"][0]["decision"] == "computed" and len(state.writes) == 2
+    assert any(r.levelname == "WARNING" and "APP-RESULT-RECORD" in r.getMessage() for r in caplog.records)
+
+
+def test_a_refresh_never_uses_the_record(setup):
+    """APP-RESULT-RECORD — Refresh recomputes, and its run becomes the record."""
+    client, state = setup
+    client.post("/api/explorer/run", json=BODY)
+    client.post("/api/explorer/run", json={**BODY, "recompute": True})
+    assert len(state.writes) == 2
+    since = len(state.sql)
+    client.post("/api/explorer/run", json=BODY)
+    assert lookups(state, since) == [] and len(state.writes) == 2
+
+
+def test_a_result_read_uses_the_record_without_recompiling(setup):
+    """APP-RESULT-RECORD — a read of a recorded selection uses the record: no compile, no lookup."""
+    client, state = setup
+    first = client.post("/api/explorer/run", json=BODY).json()
+    state.preparation = None
+    since = len(state.sql)
+    assert client.post("/api/explorer/results", json=result_request(first)).status_code == 200
+    assert state.preparation is None
+    assert not [sql for sql in state.sql[since:] if sql.startswith(("SELECT 'own' AS layer", "SELECT table_name"))]
+
+
+def micros(when: datetime) -> int:
+    return int(when.timestamp() * 1_000_000)
+
+
+def test_a_change_after_the_results_recomputes_them(setup):
+    """APP-CHANGE-LOG-CUTOFF — a change the log records after the results were computed moves the cutoff: the next
+    run reuses nothing computed before it, so it computes again."""
+    client, state = setup
+    client.post("/api/explorer/run", json=BODY)
+    state.changed = micros(datetime.now(timezone.utc))
+    again = client.post("/api/explorer/run", json=BODY).json()
+    assert again["outcomes"][0]["decision"] == "computed" and len(state.writes) == 2
+    assert state.compute_options["computed_since"] == datetime.fromtimestamp(state.changed / 1e6, tz=timezone.utc)
+    client.post("/api/explorer/run", json=BODY)
+    assert len(state.writes) == 2
+
+
+def test_a_change_before_the_results_leaves_them_reused(setup):
+    """APP-CHANGE-LOG-CUTOFF — results computed after the latest change are reused."""
+    client, state = setup
+    state.changed = micros(datetime(2026, 1, 1, tzinfo=timezone.utc))
+    client.post("/api/explorer/run", json=BODY)
+    again = client.post("/api/explorer/run", json=BODY).json()
+    assert len(state.writes) == 1 and again["resultSet"]["computed_since"].startswith("2026-01-01")
+
+
+def test_a_repeated_sweep_scores_every_window_from_its_record(setup, monkeypatch):
+    """APP-RESULT-RECORD, APP-ROLLING-WINDOWS — a second sweep over the same windows finds and counts nothing: each
+    window returns its record and is scored from the record's results."""
+    client, state = setup
+    monkeypatch.setattr(runs, "selection_score", lambda **_: SimpleNamespace(to_dict=lambda: {"kind": "rate"}))
+    body = {**{k: v for k, v in BODY.items() if k != "trigger"}, "windows": 2, "scoring": "proportion"}
+    client.post("/api/explorer/sweep-stream", json=body)
+    since = len(state.sql)
+    response = client.post("/api/explorer/sweep-stream", json=body)
+    windows = [json.loads(line[6:]) for line in response.text.split("\n\n") if line.startswith("data: ")]
+    assert [w["score"] for w in windows if w["stage"] == "window"] == [{"kind": "rate"}, {"kind": "rate"}]
+    assert lookups(state, since) == []

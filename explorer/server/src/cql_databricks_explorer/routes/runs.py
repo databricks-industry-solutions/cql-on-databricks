@@ -19,7 +19,7 @@ import json
 import logging
 from collections.abc import Callable, Iterator
 from contextvars import copy_context
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 from queue import SimpleQueue
 from threading import Thread
@@ -36,7 +36,9 @@ from cql_databricks.compiler.resolve import ResolutionError
 from cql_databricks.data_bindings import ContentResolver, StatementObserver, WarehouseSession
 from cql_databricks_explorer.data_bindings import user_workspace_files
 from cql_databricks.result import (ResultsUnavailable, StepRecord, materialize, open_result_set,
-                                     prepare_calculation)
+                                     prepare_calculation, request_key)
+from cql_databricks.result.change_log import latest_change
+from cql_databricks.result.store import current_principal
 from cql_databricks.result.insights.evaluation import MetricsUnavailable
 from cql_databricks.result.insights.flow import (GateRequest, cohort_flow as build_cohort_flow,
                                                  combinations_by_stratum)
@@ -57,9 +59,13 @@ from cql_databricks_explorer.dto import (CohortFlowRequest, CompareRequest, Fitn
                                          MemberTimelineRequest, MemberWindowsRequest, MovementRequest,
                                          RateAtRiskRequest, ReadMetricsRequest, RunRequest, StrataRequest,
                                          StratumCombinationsRequest, ValueSetHitsRequest)
+from cql_databricks_explorer.result_record import Record, ResultRecords, record_key, standing
 from cql_databricks_explorer.run_log import RunContext, RunLogEntry, RunRecorder
 
 log = logging.getLogger(__name__)
+
+#: APP-RESULT-RECORD — why a define a recorded run returns was reused.
+RECORDED = "recorded complete result (APP-RESULT-RECORD)"
 
 
 @dataclass(frozen=True)
@@ -220,6 +226,8 @@ _REFUSED = (ResolutionError, ResultsUnavailable, MetricsUnavailable, ValueError,
 def router(*, compiler, env: CalculationEnv) -> APIRouter:
     """RUN-CLIENT-MIGRATION — one durable path for execution and result derivations."""
     router = APIRouter()
+    #: APP-RESULT-RECORD — this process's records of each user's last complete runs.
+    records = ResultRecords()
 
     @dataclass
     class Acting:
@@ -258,8 +266,9 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
         picked = environments.resolve(environment)
         return Acting(env.settings(), run.rows, run, picked, environments.content(picked), env.files(), environments)
 
-    def counts(results, root, handle, execute):
-        counted = selection_counts(results, execute=execute)
+    def counts(results, root, handle, execute, counted=None):
+        """The root library's defines and their counts: ``counted`` when a record holds them, else counted now."""
+        counted = counted if counted is not None else selection_counts(results, execute=execute)
         origins = {d.key: json.loads(d.origin_json) for d in results.selection.definitions}
         defines = []
         for name, key in results.selection.targets.items():
@@ -293,26 +302,69 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
         recorder.compiled(prepared.library, prepared.version, compile_started, a.environment.name)
         session = _session(instance, prepared.library, prepared.version, prepared.population, period, req.location)
         yield {"stage": "executing", "status": "running", "message": "Computing or reusing completed results"}
+        since = cutoff(a, period, req)
+        owner = current_principal(a.run)
+        key = record_key(request_key(prepared, *prepared.targets, destination=resolvers.results.destination), since)
+        record = None if req.recompute else records.for_run(owner, key)
+        if record is not None:
+            why = standing(record, a.run, owner=owner, destination=resolvers.results.destination)
+            if why is None:
+                yield from recorded_run(record, prepared, instance, a, resolvers, recorder, progress, kept)
+                return
+            log.warning("APP-RESULT-RECORD: %s, so the run looks its results up again", why)
+            records.forget(record)
+        steps: list[StepRecord] = []
         # RUN-CLIENT-DRAFT-RESULTS: a Specification Explorer run reuses the user's own and the official results, and writes the
         # rest to the environment's draft schema, as the user.
         results = materialize(prepared, *prepared.targets, results=resolvers.results, run=a.run, session_id=session,
                               mode="recompute" if req.recompute else "skip_if_computed",
-                              computed_since=req.computed_since, on_plan=progress.planned, on_start=progress.started,
-                              on_step=lambda step: (recorder.step(step), progress.step(step)))
+                              computed_since=since, on_plan=progress.planned, on_start=progress.started,
+                              on_step=lambda step: (steps.append(step), recorder.step(step), progress.step(step)))
         if kept is not None:
             kept.append(results)
         # SVC-RUN-STAGE — every definition is done, and the counts below are warehouse reads of their own.
         yield {"stage": "counting", "message": "Counting the results"}
-        yield {"stage": "done", "status": "completed", **completed(results, prepared, instance, a)}
+        counted = selection_counts(results, execute=a.execute)
+        records.put(Record(owner=owner, key=key, results=results, counted=counted, steps=tuple(steps)))
+        yield {"stage": "done", "status": "completed", **completed(results, prepared, instance, a, counted)}
 
-    def completed(results, prepared, instance, a) -> dict:
-        """RUN-CLIENT-REQUEST-REOPEN — one payload for a finished run and a reopened selection."""
+    def cutoff(a: Acting, period, req: RunRequest) -> datetime | None:
+        """APP-CHANGE-LOG-CUTOFF — the run reuses no result computed before the latest change that names its period
+        in the environment's change log, nor before a resumed refresh's own cutoff. A Refresh with no cutoff of its own
+        recomputes everything, as before."""
+        if req.recompute and req.computed_since is None:
+            return None
+        changed = latest_change(a.run, a.environment.change_log, period) if a.environment.change_log else None
+        given = req.computed_since.astimezone(timezone.utc) if req.computed_since else None
+        return max((t for t in (changed, given) if t is not None), default=None)
+
+    def recorded_run(record: Record, prepared, instance, a, resolvers, recorder, progress,
+                     kept: list | None) -> Iterator[dict]:
+        """APP-RESULT-RECORD — a run that matches a standing record: every define is reused from it, logged and shown
+        as reused, and its counts are the record's."""
+        progress.planned(tuple(step.definition for step in record.steps))
+        for step in record.steps:
+            reused = replace(step, decision="reused", reason=RECORDED,
+                             statement=None, started_at=None, ended_at=None, error=None)
+            recorder.step(reused)
+            progress.step(reused)
+        results = record.results.over(resolvers.results, a.run)
+        if kept is not None:
+            kept.append(results)
+        yield {"stage": "counting", "message": "Counting the results"}
+        yield {"stage": "done", "status": "completed",
+               **completed(results, prepared, instance, a, record.counted, reason=RECORDED)}
+
+    def completed(results, prepared, instance, a, counted=None, reason: str | None = None) -> dict:
+        """RUN-CLIENT-REQUEST-REOPEN — one payload for a finished run and a reopened selection. With ``reason``, every
+        outcome is reused for it (`APP-RESULT-RECORD`)."""
         handle = _handle(instance, results.selection.selection_id)
         return {"identity": {"library": prepared.library, "version": prepared.version,
                              "environment": prepared.population, "draft": handle},
                 "resultSet": selection_address(results),
-                "results": counts(results, prepared.library, handle, a.execute),
-                "outcomes": [{"definition": o.definition, "decision": o.decision, "reason": o.reason,
+                "results": counts(results, prepared.library, handle, a.execute, counted),
+                "outcomes": [{"definition": o.definition, "decision": "reused" if reason else o.decision,
+                              "reason": reason or o.reason,
                               "completedAt": o.result.completed_at.isoformat()} for o in results.outcomes]}
 
     def logged(recorder: RunRecorder, error: str | None) -> None:
@@ -462,8 +514,8 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
                 "results": last["results"], "outcomes": last["outcomes"], "resultSet": last["resultSet"]}
 
     def evaluation(a, name, version, handle, period, address):
-        results = open_selection(address, run=a.run, resolvers=a.resolvers(), content=a.content, compiler=compiler,
-                                 files=a.files)
+        results = recorded(a, address) or open_selection(address, run=a.run, resolvers=a.resolvers(),
+                                                         content=a.content, compiler=compiler, files=a.files)
         request = results.request
         if not request or list(period) != request["period"]:
             raise ResultsUnavailable("complete selection does not match the requested measurement period")
@@ -471,6 +523,25 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
         if closure.environment != a.environment.name or closure.libraries[name].scope.version != version:
             raise ResultsUnavailable("complete selection does not match the requested library and environment")
         return results, closure
+
+    def recorded(a, address):
+        """APP-RESULT-RECORD — the user's standing record of the selection ``address`` names, read through this
+        request's session, or None. A record whose tables no longer stand is dropped and the selection reopened."""
+        if not isinstance(address, dict) or not records.has_selection(address.get("selection_id")):
+            return None
+        owner = current_principal(a.run)
+        record = records.for_selection(owner, address.get("selection_id") or "")
+        if record is None or record.results.selection.request_hash != address.get("request_hash"):
+            return None
+        resolver = a.resolvers().results
+        if tuple(address.get("destination") or ()) != tuple(resolver.destination):
+            return None
+        why = standing(record, a.run, owner=owner, destination=resolver.destination)
+        if why is not None:
+            log.warning("APP-RESULT-RECORD: %s, so the selection is reopened", why)
+            records.forget(record)
+            return None
+        return record.results.over(resolver, a.run)
 
     def options(a, name, version, handle, period, address):
         return selection_options(a, name, version, handle, period, *evaluation(a, name, version, handle, period,
