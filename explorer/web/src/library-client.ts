@@ -10,6 +10,8 @@ import type { Category, Definition, MeasureFacts, Status } from "./catalog.ts";
 import type { MeasureMetricsDto } from "./measures/specMetrics.ts";
 import type { CohortFlowDto, FlowGateRequest } from "./measures/specFlow.ts";
 import type { DefineProfile, ResultSetAddress } from "./wire.ts";
+import type { ComparisonDto, DefineRef, MemberDetailDto, MemberPageDto, StrataDto, ValueSetHitsResponse,
+              ValueSetReadDto } from "./measures/analytics.ts";
 
 /** RUN-CLIENT-REQUEST-REOPEN — compilation request context belongs in the POST body. */
 export interface ResultReadScope {
@@ -619,4 +621,41 @@ export async function fetchReadMetrics(
     `/api/explorer/libraries/${encodeURIComponent(name)}/${encodeURIComponent(version)}/reads`,
     { reads, ...scope },
     figures<ReadMetricsDto>);
+}
+
+// ── APP-ANALYTICS — the Analytics view's reads ─────────────────────────────────────────────────
+
+const libraryPath = (name: string, version: string, rest: string) =>
+  `/api/explorer/libraries/${encodeURIComponent(name)}/${encodeURIComponent(version)}/${rest}`;
+
+/** APP-RATE-BY-STRATUM — the measure scored in each bin of each subject cut. Null on a 409 (`figures`). */
+export async function fetchStrata(name: string, version: string, scope: ResultReadScope,
+                                  scoring: string): Promise<StrataDto | null> {
+  return cachedPost(libraryPath(name, version, "strata"), { ...scope, scoring }, figures<StrataDto>);
+}
+
+/** APP-COMPARE-DEFINES — who meets `a` only, both, and `b` only, within `within` when it is given. */
+export async function fetchComparison(name: string, version: string, scope: ResultReadScope,
+                                      a: DefineRef, b: DefineRef, within: DefineRef | null): Promise<ComparisonDto | null> {
+  return cachedPost(libraryPath(name, version, "compare"), { ...scope, a, b, within }, figures<ComparisonDto>);
+}
+
+/** APP-MEMBER-LIST — one page of the Initial Population, with the criteria of one gate. */
+export async function fetchMembers(name: string, version: string, scope: ResultReadScope, query: {
+  scoring: string; criteria: DefineRef[]; landing: string | null; search: string | null; limit: number; offset: number;
+}): Promise<MemberPageDto | null> {
+  return cachedPost(libraryPath(name, version, "members"), { ...scope, ...query }, figures<MemberPageDto>);
+}
+
+/** APP-MEMBER-DETAIL — one patient's result at each define. The id goes in the body, never in the URL. */
+export async function fetchMemberDetail(name: string, version: string, scope: ResultReadScope, subject: string,
+                                        defines: DefineRef[]): Promise<MemberDetailDto | null> {
+  return cachedPost(libraryPath(name, version, "members/detail"), { ...scope, subject, defines },
+                    figures<MemberDetailDto>);
+}
+
+/** APP-VALUESET-HITS — the codes the environment's data carries for each value set the measure reads. */
+export async function fetchValueSetHits(environment: string, warehouseId: string | null | undefined,
+                                        reads: ValueSetReadDto[]): Promise<ValueSetHitsResponse | null> {
+  return cachedPost("/api/explorer/valueset-hits", { environment, warehouseId, reads }, figures<ValueSetHitsResponse>);
 }

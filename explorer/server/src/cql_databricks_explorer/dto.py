@@ -186,3 +186,70 @@ class RunRequest(BaseModel):
     #: RUN-CLIENT-REFRESH-RESUME — explicit cutoff and stable logical session for retries.
     computed_since: datetime | None = None
     session_id: str | None = None
+
+
+class SelectionScopeRequest(BaseModel):
+    """APP-ANALYTICS — the evaluation an Analytics read is about: one complete selection of one environment and period.
+    Module scope for the reason `MeasureMetricsRequest` records."""
+
+    model_config = {"populate_by_name": True}
+    #: DOC-ENVIRONMENT-PICKER — the environment the figures are read in; None is the default.
+    environment: str | None = None
+    period_start: str | None = Field(default=None, alias="periodStart")
+    period_end: str | None = Field(default=None, alias="periodEnd")
+    #: RUN-CLIENT-RESULT-SETS — the label of the complete selection to read, as its run returned it.
+    draft: str = ""
+    result_set: dict | None = Field(default=None, alias="resultSet")
+    #: APP-COMPUTE-TARGET — the SQL warehouse to read on; None means the deployment's.
+    warehouse_id: str | None = Field(default=None, alias="warehouseId")
+
+
+class StrataRequest(SelectionScopeRequest):
+    """APP-RATE-BY-STRATUM — the measure scored in each bin of each subject cut, under its declared scoring."""
+
+    scoring: str
+
+
+class CompareRequest(SelectionScopeRequest):
+    """APP-COMPARE-DEFINES — two defines, and optionally the population both are counted within."""
+
+    a: DefineRefDto
+    b: DefineRefDto
+    within: DefineRefDto | None = None
+
+
+class MembersRequest(SelectionScopeRequest):
+    """APP-MEMBER-LIST — one page of the Initial Population, with the criteria of one gate."""
+
+    scoring: str
+    criteria: list[DefineRefDto] = []
+    landing: str | None = None
+    search: str | None = None
+    limit: int = 100
+    offset: int = 0
+
+
+class MemberDetailRequest(SelectionScopeRequest):
+    """APP-MEMBER-DETAIL — one patient's result at each define. The id travels in the body, never in the URL."""
+
+    subject: str
+    defines: list[DefineRefDto] = []
+
+
+class ValueSetReadDto(BaseModel):
+    """APP-VALUESET-HITS — one read filtered by a value set: the type, the coded element and the value set."""
+
+    type: str
+    path: str
+    name: str
+    id: str
+    version: str | None = None
+
+
+class ValueSetHitsRequest(BaseModel):
+    """APP-VALUESET-HITS — the value-set reads of a measure, counted over the environment's data."""
+
+    model_config = {"populate_by_name": True}
+    reads: list[ValueSetReadDto] = []
+    environment: str | None = None
+    warehouse_id: str | None = Field(default=None, alias="warehouseId")

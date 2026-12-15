@@ -115,6 +115,9 @@ class FlowGate:
     #: Failed two or more of the sibling criteria — the remainder that completes the partition.
     multiple: int
     criteria: list[CriterionDrop] = field(default_factory=list)
+    #: APP-FAILURE-COMBINATIONS — each exact set of failed sibling criteria and how many entering subjects failed
+    #: exactly that set. The sets partition the departures: their subjects sum to ``entered - passed``.
+    combinations: list[FailureCombination] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return _clean({
@@ -127,7 +130,19 @@ class FlowGate:
             "passed": self.passed,
             "multiple": self.multiple,
             "criteria": [c.to_dict() for c in self.criteria],
+            "combinations": [c.to_dict() for c in self.combinations],
         })
+
+
+@dataclass
+class FailureCombination:
+    """APP-FAILURE-COMBINATIONS — one exact set of failed criteria, as indexes into the gate's ``criteria``."""
+
+    failed: list[int]
+    subjects: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"failed": self.failed, "subjects": self.subjects}
 
 
 @dataclass
@@ -373,6 +388,11 @@ def _crosstab(gates: list[GateRequest], cte_of: dict[tuple[str, str], str], ctes
         branches.append(
             f"SELECT {literal(str(gi))}, {literal('__multiple')}, "
             f"COUNT(DISTINCT CASE WHEN k >= 2 THEN {SUBJECT_ID} END), CAST(NULL AS BIGINT) FROM {kt}")
+        # APP-FAILURE-COMBINATIONS — each failing subject's exact set of failed criteria, as a bit mask in `d`.
+        mask = " + ".join(f"f{ci} * {1 << ci}" for ci in range(len(gate.criteria)))
+        branches.append(
+            f"SELECT {literal(str(gi))}, {literal('__combination')}, COUNT(DISTINCT {SUBJECT_ID}), "
+            f"CAST({mask} AS BIGINT) FROM {kt} WHERE k >= 1 GROUP BY {mask}")
         for ci in range(len(gate.criteria)):
             branches.append(
                 f"SELECT {literal(str(gi))}, {literal(f'c{ci}')}, "
@@ -385,8 +405,14 @@ def _crosstab(gates: list[GateRequest], cte_of: dict[tuple[str, str], str], ctes
 def _read_rows(gates: list[GateRequest], rows: list[tuple]) -> list[FlowGate]:
     """Fold the crosstab back into one `FlowGate` per gate."""
     by_gate: dict[int, dict[str, tuple[int, int | None]]] = {}
+    combos: dict[int, list[FailureCombination]] = {}
     for row in rows:
         gi = int(row[0])
+        if str(row[1]) == "__combination":
+            mask = int(row[3])
+            combos.setdefault(gi, []).append(FailureCombination(
+                failed=[ci for ci in range(len(gates[gi].criteria)) if mask >> ci & 1], subjects=int(row[2] or 0)))
+            continue
         by_gate.setdefault(gi, {})[str(row[1])] = (
             int(row[2] or 0), int(row[3]) if row[3] is not None else None)
 
@@ -407,5 +433,6 @@ def _read_rows(gates: list[GateRequest], rows: list[tuple]) -> list[FlowGate]:
             passed=cells.get("__passed", (0, None))[0],
             multiple=cells.get("__multiple", (0, None))[0],
             criteria=criteria,
+            combinations=sorted(combos.get(gi, []), key=lambda c: (-c.subjects, c.failed)),
         ))
     return out

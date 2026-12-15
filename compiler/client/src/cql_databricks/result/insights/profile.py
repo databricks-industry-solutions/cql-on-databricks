@@ -246,32 +246,11 @@ def _subject_strata(ref: PinnedRelation, columns: dict[str, str], *, patient_rel
     met = met_expr(col, columns.get(col) if col else None)
     subjects_sql = (f"SELECT DISTINCT {met} AS {SUBJECT_ID} FROM {result_relation(ref, eval_id)}")
 
-    # Age at the START of the measurement period, which is what the label says and what an eCQM means
-    # by an age criterion. With no period stated there is no age to state either — the band cut is
-    # dropped rather than silently measured from today, which would drift with the wall clock.
-    age_expr = (f"floor(months_between({literal(period_start)}, "
-                f"CAST(p.__resource.birthDate AS DATE)) / 12)" if period_start else None)
-
-    # DATA-INSIGHT-EXTRACTION — the cuts come from the shared catalog, not from a list here. The same
-    # curation feeds the Terminology sections; adding a demographic is an entry in `extractors.py`
-    # rather than an edit to this function, which is the point of naming the mechanism.
-    cuts: list[tuple[str, str, str, str, str | None]] = [
-        (e.id or e.path, e.label, e.id or e.path, e.accessor.replace("{r}", "p.__resource"), e.note)
-        for e in elements_for(DEFAULT_MODEL, "Patient", kind=KIND_SCALAR)
-    ]
-    # AGE IS COMPOSED HERE, NOT CURATED. Its bands depend on the measurement period — a property of the
-    # evaluation, not of the data model — so the catalog would have to carry an evaluation's parameter
-    # to hold it. With no period stated there is no age to state either, and the cut is dropped rather
-    # than silently measured from the wall clock.
-    if age_expr:
-        band = " ".join(
-            f"WHEN {age_expr} >= {lo} AND {age_expr} < {hi} THEN {literal(_band_label(lo, hi))}"
-            for lo, hi in AGE_BANDS)
-        cuts.insert(1, ("age", "Age band", "age", f"CASE {band} END",
-                        "Age at the start of the measurement period."))
+    cuts = subject_cuts(period_start)
 
     out: list[Stratum] = []
     for sid, label, dimension, expression, note in cuts:
+        expression = expression.replace(PATIENT_RESOURCE, "p.__resource")
         sql = (f"SELECT {expression} AS bin, COUNT(DISTINCT p.{SUBJECT_ID}) AS n "
                f"FROM {patient_relation} p "
                f"JOIN ({subjects_sql}) d ON d.{SUBJECT_ID} = p.{SUBJECT_ID} "
@@ -291,6 +270,42 @@ def _subject_strata(ref: PinnedRelation, columns: dict[str, str], *, patient_rel
             note=note,
         ))
     return out
+
+
+#: The placeholder a cut's expression uses for the Patient resource (:func:`subject_cuts`).
+PATIENT_RESOURCE = "{r}"
+
+
+def subject_cuts(period_start: str | None) -> list[tuple[str, str, str, str, str | None]]:
+    """APP-PROFILE-STRATA, APP-RATE-BY-STRATUM — the subject-grain cuts, ``(id, label, dimension, expression, note)``.
+
+    ``expression`` reads the Patient resource as ``{r}`` (:data:`PATIENT_RESOURCE`). The define profile's strata
+    and the measure's rate by stratum cut by these, so one patient falls in one bin on both."""
+    # Age at the START of the measurement period, which is what the label says and what an eCQM means
+    # by an age criterion. With no period stated there is no age to state either — the band cut is
+    # dropped rather than silently measured from today, which would drift with the wall clock.
+    age_expr = (f"floor(months_between({literal(period_start)}, "
+                f"CAST({PATIENT_RESOURCE}.birthDate AS DATE)) / 12)" if period_start else None)
+
+    # DATA-INSIGHT-EXTRACTION — the cuts come from the shared catalog, not from a list here. The same
+    # curation feeds the Terminology sections; adding a demographic is an entry in `extractors.py`
+    # rather than an edit to this function, which is the point of naming the mechanism.
+    cuts: list[tuple[str, str, str, str, str | None]] = [
+        (e.id or e.path, e.label, e.id or e.path, e.accessor, e.note)
+        for e in elements_for(DEFAULT_MODEL, "Patient", kind=KIND_SCALAR)
+    ]
+    # AGE IS COMPOSED HERE, NOT CURATED. Its bands depend on the measurement period — a property of the
+    # evaluation, not of the data model — so the catalog would have to carry an evaluation's parameter
+    # to hold it. With no period stated there is no age to state either, and the cut is dropped rather
+    # than silently measured from the wall clock.
+    if age_expr:
+        band = " ".join(
+            f"WHEN {age_expr} >= {lo} AND {age_expr} < {hi} THEN {literal(_band_label(lo, hi))}"
+            for lo, hi in AGE_BANDS)
+        cuts.insert(1, ("age", "Age band", "age", f"CASE {band} END",
+                        "Age at the start of the measurement period."))
+
+    return cuts
 
 
 def _band_label(lo: int, hi: int) -> str:

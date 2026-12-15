@@ -71,12 +71,12 @@ function renderWorkspace(path: string) {
 
 const tab = (name: string) => screen.getByRole("tab", { name });
 
-describe("the Specification and Code tabs (APP-PANE-TABS)", () => {
-  it("offers two tabs at the top of the canvas, and no CQL icon in the top bar", async () => {
+describe("the Specification, Code and Analytics tabs (APP-PANE-TABS, APP-ANALYTICS)", () => {
+  it("offers three tabs at the top of the canvas, and no CQL icon in the top bar", async () => {
     renderWorkspace("/explorer/define?open=Example%401.0.0");
     await screen.findByText("Example Measure");
     const tabs = screen.getByRole("tablist", { name: "Measure views" });
-    expect(within(tabs).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Specification", "Code"]);
+    expect(within(tabs).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Specification", "Code", "Analytics"]);
     expect(screen.queryByRole("button", { name: "CQL" })).toBeNull();
   });
 
@@ -109,6 +109,28 @@ describe("the Specification and Code tabs (APP-PANE-TABS)", () => {
     await screen.findByRole("region", { name: "Example 1.0.0" });
     expect(seen.path).toContain("/explorer/cql");
     expect(tab("Code")).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("wraps from the last tab to the first with the arrow keys", async () => {
+    const seen = renderWorkspace("/explorer/analytics?open=Example%401.0.0");
+    await screen.findByRole("tablist", { name: "Analytics sections" });
+    fireEvent.keyDown(tab("Analytics"), { key: "ArrowRight" });
+    expect(seen.path).toContain("/explorer/define");
+    fireEvent.keyDown(tab("Specification"), { key: "ArrowLeft" });
+    expect(seen.path).toContain("/explorer/analytics");
+  });
+
+  it("opens Analytics at /explorer/analytics, on the section the URL names", async () => {
+    const seen = renderWorkspace("/explorer/analytics?open=Example%401.0.0&section=patients");
+    const sections = await screen.findByRole("tablist", { name: "Analytics sections" });
+    expect(tab("Analytics")).toHaveAttribute("aria-selected", "true");
+    expect(within(sections).getByRole("tab", { name: "Patients" })).toHaveAttribute("aria-selected", "true");
+    // The compile is not under test here, so the body says why there is nothing to analyse.
+    expect(await screen.findByText("The CQL does not compile.")).toBeInTheDocument();
+    fireEvent.click(within(sections).getByRole("tab", { name: "Terminology" }));
+    expect(seen.path).toBe("/explorer/analytics?open=Example%401.0.0&section=terminology");
+    fireEvent.click(within(sections).getByRole("tab", { name: "Overview" }));
+    expect(seen.path).toBe("/explorer/analytics?open=Example%401.0.0");
   });
 });
 

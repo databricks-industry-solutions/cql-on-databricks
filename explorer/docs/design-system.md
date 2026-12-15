@@ -132,9 +132,9 @@ text. Run is a button.
 - Lens bar: switches views within an artifact. The active tab has an accent underline only, at constant
   weight, so switching doesn't reflow.
 - Pane tabs: switch the arrangement within a pane. Same style as the lens bar.
-- View switch: Specification and Code as one segmented control, first in the top bar's centre zone. 30px high
+- View switch: Specification, Code and Analytics as one segmented control, first in the top bar's centre zone. 30px high
   with the bar's outline and radius, sans `ui` 12.5px at one weight, the active segment in the accent wash.
-  Same size and place in both views, and no height taken from the canvas (`APP-PANE-TABS`, `APP-URL-ROUTING`).
+  Same size and place in every view, and no height taken from the canvas (`APP-PANE-TABS`, `APP-URL-ROUTING`).
 
 ### Toolbar
 

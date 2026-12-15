@@ -68,6 +68,12 @@ EXPECTED: dict[tuple[str, str], str] = {
     ("/api/explorer/libraries/{name}/{version}/metrics", "POST"): "measure_metrics",
     ("/api/explorer/libraries/{name}/{version}/reads", "POST"): "read_metrics",
     ("/api/explorer/libraries/{name}/{version}/flow", "POST"): "cohort_flow",
+    # APP-ANALYTICS — the Analytics view's reads.
+    ("/api/explorer/libraries/{name}/{version}/strata", "POST"): "measure_strata",
+    ("/api/explorer/libraries/{name}/{version}/compare", "POST"): "measure_compare",
+    ("/api/explorer/libraries/{name}/{version}/members", "POST"): "measure_members",
+    ("/api/explorer/libraries/{name}/{version}/members/detail", "POST"): "measure_member_detail",
+    ("/api/explorer/valueset-hits", "POST"): "valueset_hits",
     ("/api/explorer/sample-run", "POST"): "sample_run",
     # --- compiler proxy ---------------------------------------------------------------------
     ("/api/explorer/translate", "POST"): "translate",

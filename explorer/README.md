@@ -13,6 +13,12 @@ figures in the document come from the results.
   nothing. CQL is written elsewhere, such as in Genie Code or a notebook (`APP-READ-ONLY`).
 - Code. The Code tab shows the CQL of the measure and of every library it includes, one full-height card each on
   one scroll. The nav stays in Code and marks the define it picks (`APP-LOGIC-VIEW`).
+- Analytics. The Analytics view shows the population through the measure, from the run's results and the
+  environment's data, as you (`APP-ANALYTICS`). Overview states the rate, the open gaps and where patients stop, with
+  the criterion that stopped them. Breakdowns scores the measure by stratum and shows which criteria fail together.
+  Compare splits the patients two defines name. Patients lists the Initial Population with where each patient lands,
+  and opens one patient's result at every define. Terminology shows which codes carry each value set the measure
+  reads, and which code systems no value set uses.
 - Export PDF. A button in the top bar prints the Specification through the browser, which saves it as a PDF. The
   PDF holds the whole document opened, with its figures and inline charts, and names the environment and refresh its
   figures come from (`SPEC-EXPORT-PDF`).

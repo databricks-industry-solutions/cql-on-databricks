@@ -15,7 +15,8 @@ import { NUMERATOR, type Readout } from "./specScoring.ts";
 // `cql` is not a tab (APP-CQL-AUTHORITATIVE) — it is the dependency view, reached by following an include.
 // The type stays a union rather than collapsing to a string because the router, the tour's deep links
 // and the palette all address a view by name.
-export type MeasureView = "define" | "cql";
+/** APP-PANE-TABS — the measure's three views: Specification, Code and Analytics (`APP-ANALYTICS`). */
+export type MeasureView = "define" | "cql" | "analytics";
 
 /** The lens bar's entries. ONE, so the bar does not render (`MeasureWorkspace`): a switcher between one
  *  destination and itself is chrome that costs a reader a glance and gives nothing back. Kept as a list

@@ -57,8 +57,11 @@ import { buildSpecDocument, withRootTags, type SpecDocument } from "./specDocume
 import { buildRetrieves, referencedTerminology, type SpecRetrieve } from "./specRetrieves.ts";
 import { scoringMethodology } from "./specScoring.ts";
 import { PageWait, Spinner } from "./Wait.tsx";
+import { AnalyticsView, analyticsSection } from "./AnalyticsView.tsx";
 
-const VALID_VIEWS = new Set<MeasureView>(["define", "cql"]);
+const VALID_VIEWS = new Set<MeasureView>(["define", "cql", "analytics"]);
+/** APP-PANE-TABS — the views in the switch's order, which the arrow keys follow. */
+const VIEW_TABS = [["define", "Specification"], ["cql", "Code"], ["analytics", "Analytics"]] as const;
 
 /** One compile of one library's CQL. */
 type Compiled = { lib: string; source: string; result: TranslateResult };
@@ -1046,21 +1049,24 @@ export function MeasureWorkspace({ chrome }: {
               onOpenPage={() => setParams({ crit: null }, { view: "open" })} onPage={showOpenPage} />
           }
           context={definition && !showOpenPage && <>
-            {/* APP-PANE-TABS / APP-LOGIC-VIEW — the two views of this measure, Specification and Code, as one
+            {/* APP-PANE-TABS / APP-LOGIC-VIEW / APP-ANALYTICS — the three views of this measure, Specification, Code and
+                Analytics, as one
                 segmented control first in the bar's centre. In the bar it takes no height from the canvas and
                 never moves: the same size and place in both views. A segment drives `view`, so the URL is the
                 state it shows (`APP-URL-ROUTING`). */}
             <div className="mw-view-switch"
-              role="tablist" aria-label="Measure views" data-tabs={2}
+              role="tablist" aria-label="Measure views" data-tabs={VIEW_TABS.length}
               onKeyDown={(e) => {
-                // APG tabs: the arrow keys move between the two tabs and select the one they land on.
+                // APG tabs: the arrow keys move between the tabs, wrapping, and select the one they land on.
                 if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-                const next: MeasureView = view === "define" ? "cql" : "define";
+                const at = VIEW_TABS.findIndex(([id]) => id === view);
+                const step = e.key === "ArrowRight" ? 1 : VIEW_TABS.length - 1;
+                const next: MeasureView = VIEW_TABS[(at + step) % VIEW_TABS.length]![0];
                 e.preventDefault();
                 document.getElementById(`mw-view-tab-${next}`)?.focus();
                 setView(next);
               }}>
-              {([["define", "Specification"], ["cql", "Code"]] as const).map(([id, label]) => {
+              {VIEW_TABS.map(([id, label]) => {
                 const selected = id === view;
                 return (
                   <button key={id} id={`mw-view-tab-${id}`} role="tab" aria-selected={selected}
@@ -1146,7 +1152,7 @@ export function MeasureWorkspace({ chrome }: {
 
             <main className="mw-doc">
               <div id="mw-view-panel" role="tabpanel" aria-labelledby={`mw-view-tab-${view}`}
-                className={"mw-doc-inner" + (view === "define" ? " read" : view === "cql" ? " code" : "")}>
+                className={"mw-doc-inner" + (view === "define" ? " read" : view === "cql" ? " code" : " analytics")}>
                 {view === "define" ? (
                   sourceLoading ? (
                     <PageWait>Loading source…</PageWait>
@@ -1186,6 +1192,24 @@ export function MeasureWorkspace({ chrome }: {
                   sourceLoading ? <PageWait>Loading source…</PageWait>
                   : sourceError ? <div className="mw-empty"><span className="err">{sourceError}</span></div>
                   : <CodeView libraries={codeLibs} selected={selected?.kind === "define" ? selected.name : null} jump={codeJump} />
+                ) : view === "analytics" ? (
+                  /* APP-ANALYTICS — the population through the measure, from this run's results. */
+                  sourceLoading ? <PageWait>Loading source…</PageWait>
+                  : sourceError ? <div className="mw-empty"><span className="err">{sourceError}</span></div>
+                  : (
+                    <AnalyticsView library={definition.name} version={definition.version}
+                      unavailable={elmInfo && visibleSpec && specDoc ? null
+                        : compiling ? "Compiling…" : broken ? "The CQL does not compile." : "Waiting for source…"}
+                      scope={computed ? profileScope : null} scoring={overlay?.scoring ?? null}
+                      model={visibleSpec} funnel={dispFunnel} readout={dispMetrics?.readout ?? null}
+                      flow={computed ? derivations.flow : null} gates={flowGates}
+                      retrieves={retrieves} valueSets={specDoc?.appendix.valuesets ?? []}
+                      loading={derivations.loading} running={running}
+                      section={analyticsSection(new URLSearchParams(location.search).get("section"))}
+                      onSection={(sec) => setParams({ section: sec === "overview" ? null : sec }, { replace: true })}
+                      onOpenDefine={(name) => setParams({ crit: selectionToken({ kind: "define", name }), section: null },
+                                                        { view: "define" })} />
+                  )
                 ) : null}
               </div>
             </main>

@@ -44,7 +44,11 @@ from cql_databricks.result.insights.reads import read_metrics as build_read_metr
 from cql_databricks.result.insights.score import selection_score
 from cql_databricks.result.selection_reading import (SelectionClosure, open_selection, selection_address,
                                                        selection_counts)
-from cql_databricks_explorer.dto import CohortFlowRequest, MeasureMetricsRequest, ReadMetricsRequest, RunRequest
+from cql_databricks.result.insights.analytics import (ValueSetRead, compare_defines, member_detail, member_list,
+                                                      selection_strata, value_set_hits)
+from cql_databricks_explorer.dto import (CohortFlowRequest, CompareRequest, MeasureMetricsRequest, MemberDetailRequest,
+                                         MembersRequest, ReadMetricsRequest, RunRequest, StrataRequest,
+                                         ValueSetHitsRequest)
 from cql_databricks_explorer.run_log import RunContext, RunLogEntry, RunRecorder
 
 log = logging.getLogger(__name__)
@@ -483,6 +487,73 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
                 stage=g.stage, stage_library=g.stage_library, base=g.base, base_library=g.base_library,
                 polarity=g.polarity, criteria=[(c.library, c.name) for c in g.criteria]) for g in req.gates],
                 patient_relation=a.patient).to_dict()
+        except _REFUSED as error:
+            return refused(error)
+
+    def declared_of(opts, name: str) -> list[str]:
+        """RUN-CLIENT-MEASURE-SCORE — the defines the root library declares, which name its populations."""
+        libraries = opts["closure"].libraries
+        return list(libraries[name].relations) if name in libraries else []
+
+    def scoped(name: str, version: str, req):
+        a = acting(req.warehouse_id, req.environment)
+        return a, options(a, name, version, req.draft, (req.period_start, req.period_end), req.result_set)
+
+    @router.post("/api/explorer/libraries/{name}/{version}/strata")
+    def measure_strata(name: str, version: str, req: StrataRequest):
+        """APP-RATE-BY-STRATUM — the measure's score in each bin of each subject cut."""
+        try:
+            a, opts = scoped(name, version, req)
+            cuts = selection_strata(**opts, scoring=req.scoring, declared=declared_of(opts, name),
+                                    patient_relation=a.patient)
+            return {"cuts": [c.to_dict() for c in cuts]}
+        except _REFUSED as error:
+            return refused(error)
+
+    @router.post("/api/explorer/libraries/{name}/{version}/compare")
+    def measure_compare(name: str, version: str, req: CompareRequest):
+        """APP-COMPARE-DEFINES — who meets one define only, both, and the other only."""
+        try:
+            _, opts = scoped(name, version, req)
+            return compare_defines(**opts, a=(req.a.library, req.a.name), b=(req.b.library, req.b.name),
+                                   within=(req.within.library, req.within.name) if req.within else None).to_dict()
+        except _REFUSED as error:
+            return refused(error)
+
+    @router.post("/api/explorer/libraries/{name}/{version}/members")
+    def measure_members(name: str, version: str, req: MembersRequest):
+        """APP-MEMBER-LIST — one page of the Initial Population, as the user, under their grants."""
+        try:
+            _, opts = scoped(name, version, req)
+            return member_list(**opts, scoring=req.scoring, declared=declared_of(opts, name),
+                               criteria=[(c.library, c.name) for c in req.criteria], landing=req.landing,
+                               search=req.search, limit=req.limit, offset=req.offset).to_dict()
+        except _REFUSED as error:
+            return refused(error)
+
+    @router.post("/api/explorer/libraries/{name}/{version}/members/detail")
+    def measure_member_detail(name: str, version: str, req: MemberDetailRequest):
+        """APP-MEMBER-DETAIL — one patient's result at each define, as the user, under their grants."""
+        try:
+            _, opts = scoped(name, version, req)
+            values = member_detail(**opts, subject=req.subject, defines=[(d.library, d.name) for d in req.defines])
+            return {"subject": req.subject, "values": [v.to_dict() for v in values]}
+        except _REFUSED as error:
+            return refused(error)
+
+    @router.post("/api/explorer/valueset-hits")
+    def valueset_hits(req: ValueSetHitsRequest):
+        """APP-VALUESET-HITS — the codes the environment's data carries for each value set a measure reads."""
+        try:
+            a = acting(req.warehouse_id, req.environment)
+            data = {name: quoted(*address) for name, address in a.environment.data}
+            elements = value_set_hits(
+                reads=[ValueSetRead(type=r.type, path=r.path, name=r.name, id=r.id, version=r.version)
+                       for r in req.reads],
+                data=data, valueset_table=quoted(*a.environment.knowledge_table("valueset")), execute=a.execute)
+            return {"elements": [e.to_dict() for e in elements]}
+        except KeyError as error:
+            return refused(EnvironmentLookupError(f"the environment has no knowledge table {error}"))
         except _REFUSED as error:
             return refused(error)
 

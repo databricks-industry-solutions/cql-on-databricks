@@ -336,6 +336,59 @@ def test_all_derivation_routes_receive_one_current_closure(setup, monkeypatch):
     assert len(captured) == 4 and len(state.writes) == 1
 
 
+def test_analytics_routes_read_one_current_closure_and_pass_the_question_through(setup, monkeypatch):
+    """APP-RATE-BY-STRATUM, APP-COMPARE-DEFINES, APP-MEMBER-LIST, APP-MEMBER-DETAIL — each Analytics read takes the
+    selection the run returned, and the patient's id travels in the body."""
+    client, state = setup
+    result = client.post("/api/explorer/run", json=BODY).json()
+    request = result_request(result)
+    captured = {}
+
+    def derive(name):
+        def build(**kwargs):
+            assert kwargs["closure"].results.selection.selection_id == result["resultSet"]["selection_id"]
+            captured[name] = kwargs
+            return [] if name in ("strata", "detail") else SimpleNamespace(to_dict=lambda: {"ok": True})
+        return build
+    for name, attr in (("strata", "selection_strata"), ("compare", "compare_defines"), ("members", "member_list"),
+                       ("detail", "member_detail")):
+        monkeypatch.setattr(runs, attr, derive(name))
+    ref = {"library": "Synthetic", "name": "Output"}
+    assert client.post("/api/explorer/libraries/Synthetic/1/strata",
+                       json={**request, "scoring": "proportion"}).json() == {"cuts": []}
+    assert client.post("/api/explorer/libraries/Synthetic/1/compare",
+                       json={**request, "a": ref, "b": ref}).json() == {"ok": True}
+    assert client.post("/api/explorer/libraries/Synthetic/1/members",
+                       json={**request, "scoring": "proportion", "criteria": [ref], "landing": "not-met",
+                             "limit": 50}).json() == {"ok": True}
+    detail = client.post("/api/explorer/libraries/Synthetic/1/members/detail",
+                         json={**request, "subject": "pt-1", "defines": [ref]}).json()
+    assert detail == {"subject": "pt-1", "values": []}
+    assert captured["strata"]["declared"] == ["Output"] and captured["strata"]["patient_relation"]
+    assert (captured["compare"]["a"], captured["compare"]["within"]) == (("Synthetic", "Output"), None)
+    assert (captured["members"]["criteria"], captured["members"]["landing"], captured["members"]["limit"]) == (
+        [("Synthetic", "Output")], "not-met", 50)
+    assert captured["detail"]["subject"] == "pt-1"
+
+
+def test_valueset_hits_read_the_environments_data_and_value_sets(setup, monkeypatch):
+    """APP-VALUESET-HITS — the reads go to the environment's data tables and its knowledge valueset table."""
+    client, _ = setup
+    captured = {}
+
+    def hits(**kwargs):
+        captured.update(kwargs)
+        return []
+    monkeypatch.setattr(runs, "value_set_hits", hits)
+    body = {"environment": "synthetic", "reads": [
+        {"type": "Condition", "path": "code", "name": "Example", "id": "http://example.org/vs/x"}]}
+    response = client.post("/api/explorer/valueset-hits", json=body)
+    assert response.status_code == 200, response.text
+    assert response.json() == {"elements": []}
+    assert captured["reads"][0].id == "http://example.org/vs/x"
+    assert captured["valueset_table"].endswith("valueset")
+
+
 REOPEN = {"cql": BODY["cql"], "environment": "synthetic", "periodStart": "2026-01-01", "periodEnd": "2026-12-31"}
 TAB = {"x-explorer-instance": "tab"}
 

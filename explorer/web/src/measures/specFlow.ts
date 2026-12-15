@@ -62,6 +62,9 @@ export interface FlowGateDto {
   /** Failed two or more of the sibling criteria — the remainder that completes the partition. */
   multiple: number;
   criteria: CriterionDropDto[];
+  /** APP-FAILURE-COMBINATIONS — each exact set of failed criteria, as indexes into `criteria`, and its patients.
+   *  The sets partition the departures: their patients sum to `entered - passed`. */
+  combinations?: { failed: number[]; subjects: number }[];
 }
 
 export interface CohortFlowDto {
