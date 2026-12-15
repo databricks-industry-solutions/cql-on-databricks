@@ -146,6 +146,7 @@ object SqlColumnLowering {
             hoist: Hoister = noHoist,
             hoistT: Hoister = noHoist,
             temporalUdf: Boolean = false): SqlExpr = {
+    val lowered = new java.util.IdentityHashMap[Expr, SqlExpr]() // each IR node's lowering ([[go]])
 
     def isDate(e: Expr): Boolean = typeOf(e) match { case _: DateType | _: DateTimeType | _: TimeType => true; case _ => false }
     def isDateType(t: CqlType): Boolean = t match { case _: DateType | _: DateTimeType | _: TimeType => true; case _ => false }
@@ -495,7 +496,11 @@ object SqlColumnLowering {
     }
 
     def dateArith(a: Expr, b: Expr, minus: Boolean): SqlExpr = {
-      val s = a match { case _: Property => fhirTemporal(go(a), DateTimePrecision.Day.rank, hoist); case _ => go(a) }
+      val s = a match {
+        case _: Property if !typeOf(a).isInstanceOf[DateTimeType] => fhirTemporal(go(a), DateTimePrecision.Day.rank, hoist)
+        case _: Property => fhirTemporal(go(a), DateTimePrecision.Millisecond.rank, hoist)
+        case _           => go(a)
+      }
       // The calendar unit is a RUNTIME value whenever the Quantity comes from DATA rather than a literal:
       // a FHIR `Age`/`Range` bound carries its UCUM code in `code`/`unit` (a helper's age arms —
       // `Patient.birthDate + (choice as Quantity)`), so the TYPE has no static unit. Baking the
@@ -850,7 +855,16 @@ object SqlColumnLowering {
       }
     }
 
-    def go(e: Expr): SqlExpr = e match {
+    // EMIT-SQL-EXECUTE: a `let` or an inlined function argument is one IR node at every use, so the IR is a graph whose
+    // paths multiply with the uses. Each node lowers once and every path to it reads that lowering, keeping the compile
+    // linear in the graph. Within one call the resolvers and hoisters are fixed, so a node's lowering is the same on
+    // every path.
+    def go(e: Expr): SqlExpr = {
+      val hit = lowered.get(e)
+      if (hit != null) hit else { val out = goOnce(e); lowered.put(e, out); out }
+    }
+
+    def goOnce(e: Expr): SqlExpr = e match {
       case NullExpr()             => Null
       case l: Literal             => literal(l)
       case ExpressionRef(name, _) => resolveRef(name)
@@ -988,11 +1002,23 @@ object SqlColumnLowering {
       case Subtract(a, b) if isQuantity(a) || isQuantity(b) => quantityArith(a, b)(_ - _)
       case Divide(a, b) if isQuantity(a) && isQuantity(b) && qUnit(b) == "1" =>
         val d = qValue(b); ifc(d === int(0), Null, qStruct(decDivide(qValue(a), d), qUnit(a)))
+      // CQL Reference, Arithmetic Operators, Divide: the quotient of quantities has the quotient of their units (UCUM).
+      // Commensurable units are converted to the dimensionless ratio; others give `a/b`, per row when a unit is
+      // known only per row.
       case Divide(a, b) if isQuantity(a) && isQuantity(b) =>
-        requireCommensurable(qUnit(a), qUnit(b))
-        val (va, vb) = if (qUnit(a) == qUnit(b)) (qValue(a), qValue(b))
-          else (qValue(a) * decimal(ucumFactor(qUnit(a))), qValue(b) * decimal(ucumFactor(qUnit(b))))
-        ifc(vb === int(0), Null, qStruct(decDivide(va, vb), "1"))
+        (qStaticUnit(a), qStaticUnit(b)) match {
+          case (Some(ua), Some(ub)) if Ucum.commensurable(ua, ub) =>
+            val (va, vb) = if (ua == ub) (qValue(a), qValue(b))
+              else (qValue(a) * decimal(ucumFactor(ua)), qValue(b) * decimal(ucumFactor(ub)))
+            ifc(vb === int(0), Null, qStruct(decDivide(va, vb), "1"))
+          case (Some(ua), Some(ub)) =>
+            val vb = qValue(b); ifc(vb === int(0), Null, qStruct(decDivide(qValue(a), vb), s"$ua/$ub"))
+          case _ =>
+            val (ua, ub) = (qUnitCol(a), qUnitCol(b)); val vb = qValue(b)
+            val unit = SqlExpr.Case(Seq((ub === str("1")) -> ua, (ua === ub) -> str("1")),
+              Some(Call("concat", Seq(ua, str("/"), ub))))
+            ifc(vb === int(0), Null, Struct(Seq("value" -> decDivide(qValue(a), vb).cast("decimal(28,8)"), "unit" -> unit)))
+        }
       case Divide(a, b) if isQuantity(a) =>
         val d = go(b); ifc(d === int(0), Null, qStruct(decDivide(qValue(a), d), qUnit(a)))
       case Modulo(a, b) if isQuantity(a) && isQuantity(b) =>
@@ -1004,8 +1030,18 @@ object SqlColumnLowering {
         val vb = if (qUnit(a) == qUnit(b)) qValue(b) else qValue(b) * decimal(Ucum.conversion(qUnit(b), qUnit(a)).get)
         val qq = qValue(a) / vb
         ifc(vb === int(0), Null, qStruct(ifc(qq < int(0), Call("ceil", Seq(qq)), Call("floor", Seq(qq))), qUnit(a)))
-      case Multiply(a, b) if isQuantity(a) && isQuantity(b) && qUnit(a) == qUnit(b) =>
-        qStruct(qValue(a) * qValue(b), qUnit(a) + "2")
+      // CQL Reference, Arithmetic Operators, Multiply: the product of quantities has the product of their units (UCUM);
+      // a dimensionless `'1'` leaves the other unit.
+      case Multiply(a, b) if isQuantity(a) && isQuantity(b) && (qStaticUnit(a).isEmpty || qStaticUnit(b).isEmpty ||
+          Ucum.product(qStaticUnit(a), qStaticUnit(b)).isDefined) =>
+        Ucum.product(qStaticUnit(a), qStaticUnit(b)) match {
+          case Some(u) => qStruct(qValue(a) * qValue(b), u)
+          case None    =>
+            val (ua, ub) = (qUnitCol(a), qUnitCol(b))
+            val unit = SqlExpr.Case(Seq((ub === str("1")) -> ua, (ua === str("1")) -> ub),
+              Some(Call("concat", Seq(ua, str("."), ub))))
+            Struct(Seq("value" -> (qValue(a) * qValue(b)).cast("decimal(28,8)"), "unit" -> unit))
+        }
       case (_: Multiply | _: Power | _: TruncatedDivide) if isQuantity(e) =>
         throw UnsupportedNode(e.elmType, "quantity multiply/power (compound-unit algebra) arrives in a later phase")
 
@@ -1154,6 +1190,17 @@ object SqlColumnLowering {
         Call("transform", Seq(go(src).getField("coding"), Lambda(Seq("__coding"), codeOfCoding(Col("__coding")))))
       // FHIRHelpers 4.0.1, ToConcept: `display: concept.text.value`, so a Concept's display is its CodeableConcept's text.
       case Property(Some(src), _, "display") if typeOf(src) == NamedType("Concept") => go(src).getField("text")
+      // LANG-LIST, LANG-CHOICE: an element of a choice of tuple types (a union of tuple lists of different shapes)
+      // is read off the member the value holds; a member without the element gives null. HL7 CQL 1.5.3 Author's
+      // Guide, Queries: the union of lists of different types is a list of a choice of the types.
+      case Property(Some(src), _, path) if isChoice(src) && choiceMembers(src).exists(_.isInstanceOf[TupleType]) =>
+        val c = hoist(go(src))
+        val segs = path.split("\\.").toList
+        val arms = choiceMembers(src).collect {
+          case m @ TupleType(es) if es.exists(_._1 == segs.head) =>
+            (c.getField("__choice") === str(choiceTag(m))) -> navigate(c.getField(choiceSlot(m)), segs)
+        }
+        if (arms.isEmpty) Null else SqlExpr.Case(arms, None)
       case Property(Some(src), _, path)  => navigate(go(src), path.split("\\.").toList)
       case FunctionRef("ToDateTime", Some("FHIRHelpers"), Seq(arg), _) => fhirTemporal(go(arg), DateTimePrecision.Millisecond.rank, hoist)
       case FunctionRef("ToDate", Some("FHIRHelpers"), Seq(arg), _)     => fhirTemporal(go(arg), DateTimePrecision.Day.rank, hoist)
@@ -1259,7 +1306,9 @@ object SqlColumnLowering {
         val dm = ivIsDate(iv)
         val (il0, ih0) = ivOperand(iv)
         val pcc = constTemporal(point)
-        val dayPoint = dm && pcc.isEmpty && point.isInstanceOf[Property]
+        // A FHIR `date` property (`birthDate`) is a Date point; a `dateTime` or `instant` one (QICore reads
+        // `Observation.issued` as `issued.value`) keeps its time, so a 09:00 instant is not in an interval from 10:00.
+        val dayPoint = dm && pcc.isEmpty && point.isInstanceOf[Property] && !typeOf(point).isInstanceOf[DateTimeType]
         val pcRaw = if (dayPoint) fhirTemporal(go(point), DateTimePrecision.Day.rank, hoist) else go(point)
         val pc = if (dm && pcc.isEmpty) hoist(pcRaw) else pcRaw
         // Point truncated to day -> truncate the bounds to day too, so the compare is at ONE precision.
@@ -1303,9 +1352,9 @@ object SqlColumnLowering {
         // the empty list.
         val elemT = typeOf(u) match { case ListType(el) => primitiveSparkType(el); case _ => None }
         def typed(x: Expr): SqlExpr = elemT.fold(go(x))(t => Cast(go(x), s"array<$t>"))
-        val (ca, cb) = (hoist(typed(a)), hoist(typed(b)))
-        val empty = elemT.map(t => Cast(Call("array", Nil), s"array<$t>"))
-        Call("coalesce", Seq(Call("array_union", Seq(ca, cb)), ca, cb) ++ empty)
+        // Each operand is read once: the lists that are not null, concatenated, without duplicates, in the order
+        // `array_union` gives them.
+        Call("array_distinct", Seq(Call("flatten", Seq(Call("array_compact", Seq(Call("array", Seq(typed(a), typed(b)))))))))
       // CQL Reference, Interval Operators, Intersect: the interval where both overlap, null when they do not or
       // either is null. Intervals lower closed, a null bound unbounded, so the low is the greater low and the high
       // the lesser high, `greatest`/`least` skipping a null (unbounded) bound as an unbounded bound is skipped.
@@ -1608,6 +1657,9 @@ object SqlColumnLowering {
     // member typed by the short name) agree on the discriminated slot — a het-union navigation dispatches
     // to `asFHIR_Encounter` regardless of which type-name form each side carries (LANG-CHOICE-RESOURCE).
     case NamedType(n)    => "FHIR." + FhirModel.localName(n)
+    // A tuple member is tagged by its element names: the arm that builds it types its elements from their values,
+    // and the choice that reads it from the cast's tuple type, which may type an element more precisely.
+    case TupleType(es)   => es.map(_._1).mkString("Tuple<", ",", ">")
     case other           => other.show
   }
   private[lower] def choiceSlot(t: CqlType): String = "as" + choiceTag(t).replaceAll("[^A-Za-z0-9]", "_")
@@ -1722,6 +1774,22 @@ object SqlColumnLowering {
     case _ => col
   }
 
+  /** LANG-LIST, LANG-CHOICE: a value of type `from` encoded as a value of the joined type `to`, as a union of lists
+    * whose elements have those types holds it: a tuple element by element, and a choice with every member of `to`,
+    * the members `from` lacks null. Any other value is unchanged. */
+  private[lower] def coerceTo(e: SqlExpr, from: CqlType, to: CqlType): SqlExpr = (from, to) match {
+    case _ if from == to => e
+    case (TupleType(fs), TupleType(ts)) if fs.map(_._1) == ts.map(_._1) =>
+      Struct(fs.zip(ts).map { case ((n, f), (_, t)) => n -> coerceTo(Field(e, n), f, t) })
+    case (ChoiceType(fms), ChoiceType(tms)) =>
+      val have = fms.map(choiceTag).toSet
+      Struct(("__choice" -> Field(e, "__choice")) +: tms.map { m =>
+        choiceSlot(m) -> (if (have(choiceTag(m))) Field(e, choiceSlot(m)) else Cast(Null, sparkType(m)))
+      })
+    case (x, ChoiceType(tms)) if tms.exists(m => choiceTag(m) == choiceTag(x)) => choiceStructOf(e, choiceTag(x), tms)
+    case _ => e
+  }
+
   private[lower] def choiceStructOf(value: SqlExpr, tag: String, members: Seq[CqlType]): SqlExpr =
     Struct(("__choice" -> str(tag)) +: members.map { m =>
       val slot = if (choiceTag(m) == tag) value else Null
@@ -1738,14 +1806,14 @@ object SqlColumnLowering {
     def closeBound(c: SqlExpr, low: Boolean): SqlExpr =
       if (temporalUdf) hoistT(Call(SqlNames.TemporalStep, Seq(c, bool(!low))))
       else hoistT(closeTemporal(c, low, hoistT))
-    // ARCH-SQL-CSE: hoist each interval BOUND value to a `__h<N>` column (SqlHoist). A closed bound was
+    // ARCH-SQL-CSE: hoist each interval BOUND value through the caller's hoister. A closed bound was
     // previously inlined verbatim into BOTH slots, so a POINT interval `Interval[x, x]` — the QICore
     // `onsetSpan` DateTime case — spelled its choice-dispatch tower `x` twice; the
     // structural dedup collapses the two identical bounds (and a bound shared across sibling intervals) to
     // ONE column, so `Start`/`End`/`.low`/`.high` reads become a scalar column ref instead of re-inlining
     // (and re-exploding, via Catalyst `GetStructField` pushdown through the nested `CASE`) the whole tower.
-    // A no-op inside `array` HOF lambdas (where `hoist` is `noHoist`). The OR-of-temporal-`exists` exclusion
-    // blowup (SqlHoist doc). `boundH` hoists the bound FIRST, then closes it if the bound is open.
+    // A no-op where the hoister is `noHoist` (a define body or a `where`, whose repeated values [[SqlCse]] binds).
+    // `boundH` hoists the bound FIRST, then closes it if the bound is open.
     // Hoist each interval BOUND via `hoistT` (the fine-temporal-tower hoister), NOT `hoist`. In the normal
     // define-body path `hoist eq hoistT`, so this is byte-identical. It matters ONLY for the `such that`
     // two-sided carrier (EMIT-SQL-LET-CARRIER, [[SqlQueryLowering.combined]]): a bound is a date/scalar

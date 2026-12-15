@@ -132,18 +132,6 @@ class SqlColumnLoweringSpec extends AnyFunSuite {
       s"expected the ts tower to appear once (2 TIMESTAMP_NTZ casts), got:\n$out")
   }
 
-  test("hoisting lifts the precision ladder to a __h<N> column referenced by name (ARCH-SQL-CSE)") {
-    val counter = new AtomicInteger(0)
-    val (rel, _) = SqlHoist.hoisted(SqlRel.TableRef("t"), counter) { h =>
-      SqlColumnLowering.lower(openHighDateInterval, typeOf = dateIntervalTypes, hoist = h, hoistT = h)
-    }
-    val relSql = SqlRender.renderRel(rel, 0)
-    // The 6-way `rankOfLen` precision ladder (`length(...) <= 4` … `<= 19`) is emitted ONCE as a hoisted
-    // column, not re-expanded per interval slot inside `make_interval`.
-    assert(relSql.contains("__h"), s"expected a hoisted __h column, got:\n$relSql")
-    assert(countOf("<= 4)", relSql) == 1, s"expected the precision ladder emitted once, got:\n$relSql")
-  }
-
   test("same-unit quantity comparison compares the raw values (LANG-QUANTITY)") {
     val q1 = QuantityExpr(BigDecimal(1), Some("mg"))
     val q2 = QuantityExpr(BigDecimal(2), Some("mg"))

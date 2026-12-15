@@ -15,7 +15,11 @@ import com.databricks.cql.ir._
   * LANG-CHOICE-MODEL, LANG-RETRIEVE-PROFILE: a choice cast whose members are all one type is dropped. Two QI-Core
   * profiles of one resource (`Choice<ConditionEncounterDiagnosis, ConditionProblemsHealthConcerns>`, on a union of
   * their retrieves or on an argument bound to such a parameter) both read as that resource, so the choice is the
-  * resource, the common base type of its members. A choice cast used any other way is left as it is. */
+  * resource, the common base type of its members.
+  *
+  * An element read through a choice cast, `As(x, c).path`, reads `x.path`: the cast leaves a value of a member type
+  * as it is, so its element is the value's own (an `is AllergyIntolerance` branch reading `P.lastOccurrence` where `P`
+  * is bound to an AllergyIntolerance). A choice cast used any other way is left as it is. */
 object ChoiceArgumentCast {
 
   def normalize(lib: Library): Library =
@@ -31,5 +35,6 @@ object ChoiceArgumentCast {
     case As(x, _, _, cts) if cts.nonEmpty && cts.map(CqlType.parse).distinct.sizeIs == 1 => x
     case Is(As(x, _, _, cts), t) if cts.nonEmpty && member(t, cts)                  => Is(x, t)
     case As(As(x, _, _, cts), t, strict, Nil) if cts.nonEmpty && member(t, cts)     => As(x, t, strict)
+    case Property(Some(As(x, _, _, cts)), None, path) if cts.nonEmpty                => Property(Some(x), None, path)
   })
 }

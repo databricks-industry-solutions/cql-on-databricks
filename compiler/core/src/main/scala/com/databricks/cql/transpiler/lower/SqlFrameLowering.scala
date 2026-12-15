@@ -90,7 +90,13 @@ object SqlFrameLowering {
     * scheduled define); the runtime `SELECT`s it after running the statements. */
   def lower(lib: Library, env0: SqlEvalEnv, target: Option[String] = None): SqlLoweredLibrary = {
     val tctx   = TypeEncoding.ctxOf(lib)
-    val typeOf: Expr => CqlType = TypeEncoding.typer(tctx)
+    // ARCH-TYPE-ATTR, LANG-CHOICE-MODEL: a FHIR choice element read whole (`A.effective`) is the choice of its slots'
+    // System types, and `ToValue` of it has its type, in a define as in a query scope, so a define that returns it in a
+    // tuple types the tuple's element (a union of such tuples then types `is DateTime` on it).
+    val typeOf: Expr => CqlType = TypeEncoding.extend(TypeEncoding.extendNav(TypeEncoding.typer(tctx)) {
+      case (CqlType.NamedType(n), p) if FhirModel.isModeled(n) => SqlQueryLowering.wholeChoiceType(FhirModel.localName(n), p)
+      case _                                                    => None
+    }) { case (FunctionRef("ToValue", Some("FHIRHelpers"), Seq(a), _), self) => Some(self(a)); case _ => None }
     // DATA-PATH-IN-SCHEMA, DATA-MODEL-SUBSET: an element the bound data's shape leaves out fails here, not when
     // the SQL runs; choice dispatch below reads only the slots the shapes hold.
     SchemaPaths.check(lib, typeOf, env0.shapes)
@@ -172,8 +178,8 @@ object SqlFrameLowering {
     }
 
     defines.foreach { d =>
-      // ARCH-SQL-CSE: a FRESH hoist-column counter per define so `__h<N>` names stay small/readable and
-      // are unique across this define's (possibly nested) projection levels (SqlHoist).
+      // ARCH-SQL-CSE: a FRESH counter per define so the `__h<N>` columns a relationship's operands are routed to
+      // stay small and unique across this define's projection levels.
       // PIPE-SQL-DAG-REUSE: in pipeline-cut mode, bind the reference resolvers to the GROWING `matDefs`
       // set so a reference to an already-materialized sibling resolves to its published dataset. `matDefs`
       // is complete for every define this one depends on (Schedule lowers dependencies first), so ONE pass
@@ -397,6 +403,7 @@ object SqlFrameLowering {
     // value[x] dispatch (`bodyTypeOf`, below). Boxing to a synthetic ref otherwise loses the type
     // (`Last( [Observation: "…"] … ) L where L.value ~ …`).
     val boxTypes = mutable.LinkedHashMap.empty[String, CqlType]
+    val boxKeys = new IrFingerprint // the key of a boxed query or retrieve
     def boxRel(key: String, source: SqlRel, distinct: Boolean, boxType: CqlType = CqlType.AnyType): Expr = {
       val nm = memo.getOrElseUpdate(key, {
         val c = fresh("box")
@@ -424,7 +431,7 @@ object SqlFrameLowering {
         else SqlQueryLowering.relationFrameSortedDirect(q, env, lib, typeOf, relDefs)
       // Carry the query's LIST type so a `Last(box)`/singleton-source over the box resolves the element
       // FHIR type for value[x] dispatch (LANG-CHOICE-MODEL).
-      boxRel(s"boxq:${q.toString}", rel, q.returnDistinct, typeOf(q))
+      boxRel(s"boxq:${boxKeys.of(q)}", rel, q.returnDistinct, typeOf(q))
     }
 
     // `X is null` over a relation define (ARCH-LIST-NULL-SIDECAR, LANG-LIST-NULL-STATE): true iff the
@@ -488,7 +495,7 @@ object SqlFrameLowering {
         InValueSet(rw(code, scope), ExpressionRef(col, None), anyOf)
       // A retrieve read as a value inside an Array-path query: its per-subject array of resources.
       case r: Retrieve =>
-        boxRel(s"boxr:${r.toString}", SqlQueryLowering.retrieveRelationFrame(r, env, lib, typeOf), distinct = false, typeOf(r))
+        boxRel(s"boxr:${boxKeys.of(r)}", SqlQueryLowering.retrieveRelationFrame(r, env, lib, typeOf), distinct = false, typeOf(r))
       // An INLINE relation query in scalar position (not exists/count, which matched above) — e.g. the
       // source of `Last(…)` or a singleton-source outer query: box it to a per-subject array so the
       // enclosing First/Last/where flows through the Array path (LANG-QUERY / DATA-LIST-ENCODING).
@@ -545,9 +552,7 @@ object SqlFrameLowering {
     // LANG-CHOICE-MODEL: a value[x] read off a define reference that holds one resource has no query
     // alias for the query-path rewrites to key on, so dispatch it here on the reference's static type.
     val typed = SqlQueryLowering.rewriteTypedChoiceValueX(rewritten, bodyTypeOf)
-    val (fromH, expr) = SqlHoist.hoisted(from, env.hoistCounter)(h =>
-      SqlColumnLowering.lower(typed, resolveRef, typeOf = bodyTypeOf, hoist = h, hoistT = h,
-        temporalUdf = true))
+    val (fromH, expr) = (from, SqlColumnLowering.lower(typed, resolveRef, typeOf = bodyTypeOf, temporalUdf = true))
     // EMIT-SQL-VALUE-COLUMN: a scalar define publishes `(__subject_id, __val)` — the SAME value column a
     // grain-first relation define publishes, so a consumer's read is kind-agnostic. `name` names the OBJECT
     // only; it is never part of the result schema.
@@ -702,10 +707,18 @@ object SqlFrameLowering {
           SqlRel.Proj(Col(ValueCol), ValueCol)),
         from = SqlRel.LateralView(SqlRel.TableRef(baseView(env.config.objectPrefix)), Call("posexplode", Seq(arr)), "__cl",
           Seq("__pos", ValueCol)))
-    case Union(a, b) =>
-      SqlRel.Select(projections = Nil, distinct = true,
-        from = asFrom(SqlRel.UnionAll(Seq(
-          branchRelation(a, env, lib, typeOf, relDefs), branchRelation(b, env, lib, typeOf, relDefs))), "__u"))
+    case u @ Union(a, b) =>
+      // An arm whose element type is narrower than the union's (a tuple whose choice element has fewer members) is
+      // encoded as the union's, so the arms have one row shape.
+      val unionT = elemOf(typeOf(u))
+      def arm(x: Expr): SqlRel = {
+        val r = branchRelation(x, env, lib, typeOf, relDefs)
+        val armT = elemOf(typeOf(branchInner(x)))
+        if (armT == unionT || armT == CqlType.AnyType || unionT == CqlType.AnyType) r
+        else SqlRel.Select(Seq(SqlRel.Proj(Col(SubjectId)), SqlRel.Proj(Col("__ordinal")),
+          SqlRel.Proj(SqlColumnLowering.coerceTo(Col(ValueCol), armT, unionT), ValueCol)), from = asFrom(r, "__arm"))
+      }
+      SqlRel.Select(projections = Nil, distinct = true, from = asFrom(SqlRel.UnionAll(Seq(arm(a), arm(b))), "__u"))
     case other => throw UnsupportedNode(other.elmType, "ARCH-COND-UNION branch must be relation-valued")
   }
 
@@ -749,12 +762,16 @@ object SqlFrameLowering {
       val member = branchElemType(arm, typeOf).map(SqlColumnLowering.collapseChoice).getOrElse(
         throw UnsupportedNode("Union", s"union arm of define '$name' is not list-typed"))
       val br = branchRelation(arm, env, lib, typeOf, relDefs)
+      // CQL Reference, List Operators, Union: duplicates are removed by equality. A resource is keyed by its identity;
+      // a value of any other type (a string, a tuple) by the value itself, so equal values are one element.
+      val resource = member match { case CqlType.NamedType(n) => FhirModel.isModeled(n); case _ => false }
+      val key = if (resource) Cast(Col("__ordinal"), "STRING") else Call("to_json", Seq(Struct(Seq("v" -> Col(ValueCol)))))
       SqlRel.Select(
         projections = Seq(
           SqlRel.Proj(Col(SubjectId)),
-          SqlRel.Proj(Call("concat", Seq(str(f"$i%04d|"), Cast(Col("__ordinal"), "STRING"))), "__ordinal"),
+          SqlRel.Proj(Call("concat", Seq(str(f"$i%04d|"), key)), "__ordinal"),
           SqlRel.Proj(SqlColumnLowering.choiceTagArm(Col(ValueCol), member, members, demand, true), ValueCol)),
-        from = asFrom(br, "__arm"))
+        from = asFrom(br, "__arm"), distinct = !resource)
     }
     SqlRel.UnionAll(armRels)
   }
@@ -766,6 +783,8 @@ object SqlFrameLowering {
     case CqlType.ChoiceType(ms) => ms.nonEmpty && ms.forall(_.isInstanceOf[CqlType.ListType])
     case _                      => false
   }
+
+  private def elemOf(t: CqlType): CqlType = t match { case CqlType.ListType(el) => el; case other => other }
 
   private def branchInner(e: Expr): Expr = e match {
     case As(inner, _, _, cts) if cts.nonEmpty => inner
@@ -971,9 +990,8 @@ object SqlFrameLowering {
     * what it was when the define name was the published column.
     *
     * WHY NOT ALIAS THE JOINED RELATION instead (`LEFT JOIN <obj(n)> AS __sc0` + `__sc0.__val`): a define's
-    * value projection sits OUTSIDE a derived-table wrap ([[asFrom]] at the end of [[scalarRel]]), and
-    * [[SqlHoist]] re-projects the frame through `*` when it hoists — both of which flatten join-level
-    * aliases out of scope and leave the duplicate `__val` names behind. This is the same reason the
+    * value projection sits OUTSIDE a derived-table wrap ([[asFrom]] at the end of [[scalarRel]]), which
+    * takes join-level aliases out of scope and leaves the duplicate `__val` names behind. This is the same reason the
     * `__is_null` sidecar is read through a renaming join rather than a qualified reference. */
   private def scalarDepJoin(env: SqlEvalEnv, n: String): SqlRel =
     SqlRel.AliasRel(

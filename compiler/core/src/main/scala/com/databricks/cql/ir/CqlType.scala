@@ -123,6 +123,22 @@ object CqlType {
       return IntervalType(parse(t.substring("Interval<".length, t.length - 1)))
     if (t.startsWith("List<") && t.endsWith(">"))
       return ListType(parse(t.substring("List<".length, t.length - 1)))
+    // `Tuple{name:type,…}`, the form ElmCodec renders a TupleTypeSpecifier in; a type may itself hold braces.
+    if (t.startsWith("Tuple{") && t.endsWith("}")) {
+      val body = t.substring("Tuple{".length, t.length - 1)
+      val parts = scala.collection.mutable.ArrayBuffer.empty[String]
+      var depth = 0; var from = 0
+      body.indices.foreach { i =>
+        body(i) match {
+          case '{' | '<' => depth += 1
+          case '}' | '>' => depth -= 1
+          case ',' if depth == 0 => parts += body.substring(from, i); from = i + 1
+          case _ =>
+        }
+      }
+      if (body.nonEmpty) parts += body.substring(from)
+      return TupleType(parts.toSeq.map { p => val c = p.indexOf(':'); p.take(c) -> parse(p.drop(c + 1)) })
+    }
     val afterBrace = t.substring(t.lastIndexOf('}') + 1)
     val bare       = afterBrace.substring(afterBrace.lastIndexOf('.') + 1)
     bare match {
@@ -160,6 +176,11 @@ object CqlType {
     case (TimeType(_), TimeType(_))                 => TimeType(None)
     case (ListType(x), ListType(y))                 => ListType(join(x, y))
     case (IntervalType(x), IntervalType(y))         => IntervalType(join(x, y))
+    // LANG-CHOICE, LANG-LIST: a value of either choice is a value of the choice of both members; tuples with the same
+    // elements join element by element (a union of tuple lists whose element is a different choice in each arm).
+    case (ChoiceType(xs), ChoiceType(ys))           => ChoiceType((xs ++ ys).distinct)
+    case (TupleType(xs), TupleType(ys)) if xs.map(_._1) == ys.map(_._1) =>
+      TupleType(xs.zip(ys).map { case ((n, x), (_, y)) => n -> join(x, y) })
     case _                                          => AnyType
   }
 }

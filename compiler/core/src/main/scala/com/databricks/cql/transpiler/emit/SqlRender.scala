@@ -155,41 +155,65 @@ object SqlRender {
     * temporal-tower duplication the proto path also hit) BEFORE a hundreds-of-MB script is built or
     * shipped to Spark. Approximate (ignores indentation/keywords), but monotone in the real size, which
     * is all the gate needs. */
-  def sizeOf(stmt: SqlStmt): Long = stmt match {
-    case SqlStmt.CreateView(n, r)     => n.length + 30L + sizeOf(r)
-    case SqlStmt.TempTable(n, r)      => n.length + 36L + sizeOf(r)
-    case SqlStmt.Table(n, r)          => n.length + 16L + sizeOf(r)
-    case SqlStmt.DropTable(n)         => n.length + 21L
-  }
+  def sizeOf(stmt: SqlStmt): Long = new SizeOf().stmt(stmt)
+  def sizeOf(rel: SqlRel): Long = new SizeOf().rel(rel)
+  def sizeOf(e: SqlExpr): Long = new SizeOf().expr(e)
 
-  def sizeOf(rel: SqlRel): Long = rel match {
-    case SqlRel.With(ctes, body)   => ctes.map { case (n, r) => n.length + 10L + sizeOf(r) }.sum + sizeOf(body)
-    case s: SqlRel.Select          =>
-      s.projections.map(p => sizeOf(p.expr) + p.alias.map(_.length + 6L).getOrElse(3L)).sum +
-        sizeOf(s.from) + s.where.map(sizeOf).getOrElse(0L) + s.groupBy.map(sizeOf).sum +
-        s.having.map(sizeOf).getOrElse(0L) + s.orderBy.map(k => sizeOf(k.expr) + 8L).sum + 12L
-    case SqlRel.UnionAll(parts)    => parts.map(sizeOf).sum + parts.size * 12L
-    case SqlRel.TableRef(n)        => n.length + 16L
-    case SqlRel.OneRow             => 10L
-    case SqlRel.AliasRel(r, a)     => sizeOf(r) + a.length + 6L
-    case SqlRel.LateralView(in, g, ta, cols, _) => sizeOf(in) + sizeOf(g) + ta.length + cols.map(_.length + 4L).sum + 20L
-    case SqlRel.Join(l, r, _, on, using) => sizeOf(l) + sizeOf(r) + on.map(sizeOf).getOrElse(0L) + using.map(_.length + 4L).sum + 18L
-  }
+  /** EMIT-SQL-EXECUTE: one size estimate, memoized per node object. The lowering shares a subtree it reuses, so a
+    * statement whose text runs to gigabytes is a small graph of objects: counting each object once keeps the estimate
+    * linear in that graph, and a refusal fast. A size past `Long.MaxValue` saturates. */
+  private final class SizeOf {
+    private val exprs = new java.util.IdentityHashMap[SqlExpr, java.lang.Long]()
+    private val rels  = new java.util.IdentityHashMap[SqlRel, java.lang.Long]()
+    private def add(xs: Long*): Long = xs.foldLeft(0L) { (a, b) => val s = a + b; if (s < 0 || s < a) Long.MaxValue else s }
+    private def sum(xs: Iterable[Long]): Long = add(xs.toSeq: _*)
 
-  def sizeOf(e: SqlExpr): Long = e match {
-    case SqlExpr.Col(n)            => n.length + 2L
-    case SqlExpr.Field(b, n)       => sizeOf(b) + n.length + 3L
-    case SqlExpr.Lit(t)            => t.length.toLong
-    case SqlExpr.Call(fn, args)    => fn.length + 2L + args.map(a => sizeOf(a) + 2L).sum
-    case SqlExpr.Infix(op, l, r)   => sizeOf(l) + sizeOf(r) + op.length + 4L
-    case SqlExpr.Prefix(op, x)     => sizeOf(x) + op.length + 2L
-    case SqlExpr.Postfix(x, op)    => sizeOf(x) + op.length + 2L
-    case SqlExpr.Case(ws, orElse)  => ws.map { case (c, v) => sizeOf(c) + sizeOf(v) + 12L }.sum + orElse.map(sizeOf).getOrElse(0L) + 10L
-    case SqlExpr.Cast(x, ty)       => sizeOf(x) + ty.length + 10L
-    case SqlExpr.TryCast(x, ty)    => sizeOf(x) + ty.length + 14L
-    case SqlExpr.Lambda(ps, body)  => ps.map(_.length + 2L).sum + sizeOf(body) + 6L
-    case SqlExpr.Struct(fields)    => fields.map { case (n, v) => n.length + sizeOf(v) + 16L }.sum + 14L
-    case SqlExpr.Over(fn, p, o)    => sizeOf(fn) + p.map(sizeOf).sum + o.map(k => sizeOf(k.expr) + 8L).sum + 20L
+    def stmt(st: SqlStmt): Long = st match {
+      case SqlStmt.CreateView(n, r)     => add(n.length + 30L, rel(r))
+      case SqlStmt.TempTable(n, r)      => add(n.length + 36L, rel(r))
+      case SqlStmt.Table(n, r)          => add(n.length + 16L, rel(r))
+      case SqlStmt.DropTable(n)         => n.length + 21L
+    }
+
+    def rel(r: SqlRel): Long = {
+      val hit = rels.get(r)
+      if (hit != null) return hit
+      val v = r match {
+        case SqlRel.With(ctes, body)   => add(sum(ctes.map { case (n, x) => add(n.length + 10L, rel(x)) }), rel(body))
+        case s: SqlRel.Select          =>
+          add(sum(s.projections.map(p => add(expr(p.expr), p.alias.map(_.length + 6L).getOrElse(3L)))),
+            rel(s.from), s.where.map(expr).getOrElse(0L), sum(s.groupBy.map(expr)),
+            s.having.map(expr).getOrElse(0L), sum(s.orderBy.map(k => add(expr(k.expr), 8L))), 12L)
+        case SqlRel.UnionAll(parts)    => add(sum(parts.map(rel)), parts.size * 12L)
+        case SqlRel.TableRef(n)        => n.length + 16L
+        case SqlRel.OneRow             => 10L
+        case SqlRel.AliasRel(x, a)     => add(rel(x), a.length + 6L)
+        case SqlRel.LateralView(in, g, ta, cols, _) => add(rel(in), expr(g), ta.length, sum(cols.map(_.length + 4L)), 20L)
+        case SqlRel.Join(l, x, _, on, using) => add(rel(l), rel(x), on.map(expr).getOrElse(0L), sum(using.map(_.length + 4L)), 18L)
+      }
+      rels.put(r, v); v
+    }
+
+    def expr(e: SqlExpr): Long = {
+      val hit = exprs.get(e)
+      if (hit != null) return hit
+      val v = e match {
+        case SqlExpr.Col(n)            => n.length + 2L
+        case SqlExpr.Field(b, n)       => add(expr(b), n.length + 3L)
+        case SqlExpr.Lit(t)            => t.length.toLong
+        case SqlExpr.Call(fn, args)    => add(fn.length + 2L, sum(args.map(a => add(expr(a), 2L))))
+        case SqlExpr.Infix(op, l, r)   => add(expr(l), expr(r), op.length + 4L)
+        case SqlExpr.Prefix(op, x)     => add(expr(x), op.length + 2L)
+        case SqlExpr.Postfix(x, op)    => add(expr(x), op.length + 2L)
+        case SqlExpr.Case(ws, orElse)  => add(sum(ws.map { case (c, x) => add(expr(c), expr(x), 12L) }), orElse.map(expr).getOrElse(0L), 10L)
+        case SqlExpr.Cast(x, ty)       => add(expr(x), ty.length + 10L)
+        case SqlExpr.TryCast(x, ty)    => add(expr(x), ty.length + 14L)
+        case SqlExpr.Lambda(ps, body)  => add(sum(ps.map(_.length + 2L)), expr(body), 6L)
+        case SqlExpr.Struct(fields)    => add(sum(fields.map { case (n, x) => add(n.length.toLong, expr(x), 16L) }), 14L)
+        case SqlExpr.Over(fn, p, o)    => add(expr(fn), sum(p.map(expr)), sum(o.map(k => add(expr(k.expr), 8L))), 20L)
+      }
+      exprs.put(e, v); v
+    }
   }
 
   // ---------------------------------------------------------------- structural dependency scan

@@ -11,6 +11,8 @@ library FhirHetUnionRelatedSource version '1.0.0'
 //   hu3: a therapy procedure 2026-04-04; a visit 2026-05-05
 //   Visits With Therapy:     hu1 {hu1-v}   hu2 {hu2-v}   hu3 {}
 //   Therapy Ids:             hu1 {hu1-s}   hu2 {hu2-m, hu2-p}   hu3 {hu3-p}
+//   Therapy Counts:          each visit with the number of therapy orders and procedures during it, the union of the
+//                            three types written inline in a nested query
 using QICore version '6.0.0'
 
 include FHIRHelpers version '4.0.1' called FHIRHelpers
@@ -38,3 +40,9 @@ define "Visits With Therapy":
     with "Therapy Orders And Procedures" X
       such that Coalesce(X.performed.asInterval(), X.authoredOn.asInterval()) during E.period
     return E.id
+
+define "Therapy Counts":
+  [Encounter] E
+    return Tuple { id: E.id, n: Count(([ServiceRequest: "Therapy"] union [MedicationRequest: "Therapy Medication"]
+      union [Procedure: "Therapy"]) X
+        where Coalesce(X.performed.asInterval(), X.authoredOn.asInterval()) during E.period) }

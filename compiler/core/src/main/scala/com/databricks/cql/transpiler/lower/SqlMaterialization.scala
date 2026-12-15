@@ -22,7 +22,9 @@ object SqlMaterialization {
   /** The statements for object `name` and their kind: a logical view when `materialize` is false, else a barrier
     * stored as `env.config.materializeAs` says. A `table` barrier off the pipeline cut is named `<schema>.<name>`,
     * the name every reference to it reads ([[SqlEvalEnv.storedName]]). */
-  def statements(name: String, rel: SqlRel, materialize: Boolean, env: SqlEvalEnv): (Seq[SqlStmt], String) =
+  def statements(name: String, rel0: SqlRel, materialize: Boolean, env: SqlEvalEnv): (Seq[SqlStmt], String) = {
+    // ARCH-SQL-CSE: the statement computes each repeated row value once.
+    val rel = SqlCse(rel0)
     if (!materialize) (Seq(SqlStmt.CreateView(name, rel)), "view")
     else env.config.materializeAs match {
       case Config.MaterializeAs.TempTable => (Seq(SqlStmt.TempTable(name, rel)), "temp_table")
@@ -30,4 +32,5 @@ object SqlMaterialization {
         val stored = if (env.qualifiesTables) env.storedName(name) else name
         (Seq(SqlStmt.DropTable(stored), SqlStmt.Table(stored, rel)), "table")
     }
+  }
 }

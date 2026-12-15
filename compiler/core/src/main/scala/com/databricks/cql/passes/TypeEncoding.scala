@@ -49,7 +49,7 @@ object TypeEncoding {
   /** The result type of an expression under a typing context. Total over the kernel:
     * throws [[TypeError]] only for an unmodeled node (which the OnlyKernelNodes check after Load
     * has already rejected). */
-  def typeOf(expr: Expr, ctx: TypeCtx): CqlType = infer(expr, ctx, Set.empty, Rules.none)
+  def typeOf(expr: Expr, ctx: TypeCtx): CqlType = infer(expr, ctx, Set.empty, Rules.none, new Memo)
 
   /** A typing rule a later stage adds for names only it knows: a query alias's element type, a `let`'s type, a
     * boxed list's type (ARCH-TYPE-ATTR). It sees a node and the typer for that node's scope, and answers or passes
@@ -71,7 +71,8 @@ object TypeEncoding {
     * the root, so `Start + 1 day` with `Start` a `let` typed its operand with no scope: `Any + Quantity` is a
     * Quantity, and the date arithmetic lowered as quantity arithmetic. */
   final class Typer private[TypeEncoding] (ctx: TypeCtx, rules: Rules) extends (Expr => CqlType) {
-    def apply(e: Expr): CqlType = infer(e, ctx, Set.empty, rules)
+    private val memo = new Memo
+    def apply(e: Expr): CqlType = infer(e, ctx, Set.empty, rules, memo)
     /** This typer with `rule` consulted first. */
     def withRule(rule: Rule): Typer = new Typer(ctx, rules.copy(node = rule :: rules.node))
     /** This typer with navigation rule `nav` consulted first. */
@@ -113,10 +114,25 @@ object TypeEncoding {
     case _           => Encoding.Scalar
   }
 
+  /** ARCH-TYPE-ATTR: the types one typer has inferred, per scope and node object. A `let` or an inlined argument is
+    * one node at every use, so the expression is a graph whose paths multiply with the uses; each node in a scope is
+    * typed once. A type inferred inside a define reference's body (`visiting` not empty) is not kept. */
+  private final class Memo {
+    val byCtx = new java.util.IdentityHashMap[TypeCtx, java.util.IdentityHashMap[Expr, CqlType]]()
+  }
+
   // `visiting` guards `ExpressionRef` chains against runaway recursion; Resolve already
   // rejects true cycles (DefineGraph), so this only bounds the walk defensively.
-  private def infer(expr: Expr, ctx: TypeCtx, visiting: Set[String], rules: Rules): CqlType = {
-    def go(e: Expr): CqlType = infer(e, ctx, visiting, rules)
+  private def infer(expr: Expr, ctx: TypeCtx, visiting: Set[String], rules: Rules, memo: Memo): CqlType =
+    if (visiting.nonEmpty) inferOnce(expr, ctx, visiting, rules, memo)
+    else {
+      val m = { val x = memo.byCtx.get(ctx); if (x != null) x else { val n = new java.util.IdentityHashMap[Expr, CqlType](); memo.byCtx.put(ctx, n); n } }
+      val hit = m.get(expr)
+      if (hit != null) hit else { val t = inferOnce(expr, ctx, visiting, rules, memo); m.put(expr, t); t }
+    }
+
+  private def inferOnce(expr: Expr, ctx: TypeCtx, visiting: Set[String], rules: Rules, memo: Memo): CqlType = {
+    def go(e: Expr): CqlType = infer(e, ctx, visiting, rules, memo)
     // A binding of a query inside the typed expression shadows every rule; otherwise the newest rule that answers.
     val bound = expr match {
       case AliasRef(n)    => ctx.aliases.get(n)
@@ -124,10 +140,11 @@ object TypeEncoding {
       case _              => None
     }
     bound.orElse(rules.node.iterator.map(r => r(expr, go)).collectFirst { case Some(t) => t })
-      .getOrElse(builtin(expr, ctx, visiting, rules, go))
+      .getOrElse(builtin(expr, ctx, visiting, rules, go, memo))
   }
 
-  private def builtin(expr: Expr, ctx: TypeCtx, visiting: Set[String], rules: Rules, go: Expr => CqlType): CqlType = {
+  private def builtin(expr: Expr, ctx: TypeCtx, visiting: Set[String], rules: Rules, go: Expr => CqlType,
+                      memo: Memo): CqlType = {
     expr match {
       // -- Leaves --
       case NullExpr()             => AnyType            // null is typeless in CQL; refined by context
@@ -156,7 +173,7 @@ object TypeEncoding {
       case ExpressionRef(name, None) =>
         ctx.defines.get(name) match {
           case Some(_) if visiting.contains(name) => AnyType
-          case Some(body)                         => infer(body, ctx, visiting + name, rules)
+          case Some(body)                         => infer(body, ctx, visiting + name, rules, memo)
           case None                               => AnyType // cross-library / external
         }
       case _: ExpressionRef       => AnyType
@@ -187,15 +204,19 @@ object TypeEncoding {
       //    Quantity arithmetic keeps the (left) operand's unit (LANG-QUANTITY). --
       case Add(a, b)              => arith(go(a), go(b))
       case Subtract(a, b)         => arith(go(a), go(b))
-      case Multiply(a, b)         => arith(go(a), go(b))
+      case Multiply(a, b)         => (go(a), go(b)) match {
+        case (QuantityType(ua), QuantityType(ub)) => QuantityType(Ucum.product(ua, ub))
+        case (ta, tb)                             => arith(ta, tb)
+      }
       case Modulo(a, b)           => arith(go(a), go(b))
       case TruncatedDivide(a, b)  => arith(go(a), go(b))
       case Power(a, b)            => arith(go(a), go(b))
       case Negate(o)              => go(o)
-      // Quantity ÷ scalar keeps the unit; quantity ÷ quantity is the dimensionless ratio (unit '1');
+      // Quantity ÷ scalar keeps the unit; quantity ÷ quantity has the quotient of the units (UCUM: `mg` ÷ `d` is
+      // `mg/d`, commensurable units give the dimensionless `'1'`), known only per row when a unit is;
       // scalar ÷ scalar is Decimal (LANG-QUANTITY).
       case Divide(a, b)           => (go(a), go(b)) match {
-        case (qa: QuantityType, _: QuantityType) => QuantityType(Some("1"))
+        case (QuantityType(ua), QuantityType(ub)) => QuantityType(Ucum.quotient(ua, ub))
         case (qa: QuantityType, _)               => qa
         case _                                   => DecimalType
       }
@@ -342,7 +363,7 @@ object TypeEncoding {
         def aliasType(t: CqlType): CqlType = t match { case ListType(e) => e; case other => other }
         // Each source is typed in the scope of the earlier ones.
         val (boundSrc, srcTypesRev) = q.sources.foldLeft((ctx, List.empty[CqlType])) { case ((c, ts), s) =>
-          val t = infer(s.expr, c, visiting, rules); (c.withAlias(s.alias, aliasType(t)), t :: ts)
+          val t = infer(s.expr, c, visiting, rules, memo); (c.withAlias(s.alias, aliasType(t)), t :: ts)
         }
         val srcTypes = srcTypesRev.reverse
         // A query whose one source is a single value returns a single value, not a list (CQL Author's Guide,
@@ -354,15 +375,15 @@ object TypeEncoding {
         // `let` bindings are query-iteration-scoped VALUES (not list elements): each sees the source
         // aliases + earlier lets, so type them in order into the scope (LANG-QUERY-LET).
         val bound = q.lets.foldLeft(boundSrc) { (c, l) =>
-          c.withAlias(l.identifier, infer(l.expr, c, visiting, rules))
+          c.withAlias(l.identifier, infer(l.expr, c, visiting, rules, memo))
         }
         q.aggregate match {
           case Some(a) =>
-            val startT = infer(a.starting, ctx, visiting, rules)
-            CqlType.join(startT, infer(a.body, bound.withAlias(a.identifier, startT), visiting, rules))
+            val startT = infer(a.starting, ctx, visiting, rules, memo)
+            CqlType.join(startT, infer(a.body, bound.withAlias(a.identifier, startT), visiting, rules, memo))
           case None =>
             val elemT = q.returnExpr match {
-              case Some(r)                     => infer(r, bound, visiting, rules)
+              case Some(r)                     => infer(r, bound, visiting, rules, memo)
               case None if q.sources.size == 1 => aliasType(srcTypes.head)
               case None                        => AnyType // multi-source implicit tuple
             }

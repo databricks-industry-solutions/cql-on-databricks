@@ -44,8 +44,8 @@ object SystemColumns {
     * a frame that reads N dependency defines RENAMES each `__val` to that dependency's object name inside
     * the join subquery (`SqlFrameLowering.scalarDepJoin`) — the same rename-at-join the `__is_null` sidecar
     * already uses. Aliasing the joined relation instead does NOT work: a define's projection sits outside a
-    * derived-table wrap (`asFrom`) and `SqlHoist` re-projects through `*`, so join-level aliases are out of
-    * scope by the time the value expression is built. */
+    * derived-table wrap (`asFrom`), so join-level aliases are out of scope by the time the value expression is
+    * built. */
   val Val          = "__val"
 
   /** Marks a value's list-encoding state (Array vs Relation, DATA-LIST-ENCODING). */

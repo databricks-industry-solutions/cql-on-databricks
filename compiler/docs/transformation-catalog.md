@@ -102,8 +102,9 @@ through every stage, see [pipeline-walkthrough.md](pipeline-walkthrough.md).
 37. Quantities (`LANG-QUANTITY`): a `(value, unit)` struct. Arithmetic and comparison convert units.
 38. Scan sharing (`ARCH-SCAN-SHARE`): each retrieve and the context frame are built once and read by
     name.
-39. Hoisting (`ARCH-HOIST`): reused sub-expressions become named columns or CTEs, which keeps the SQL
-    small (`SqlHoist`).
+39. Hoisting (`ARCH-HOIST`, `ARCH-SQL-CSE`): a define read by several others is one view; a relationship's operands
+    are columns of the side they read; within one statement, a repeated value is bound once in the expression that
+    reads it (`SqlCse`).
 40. Context frame projection (`ARCH-GRAIN`): a define that reads the context resource projects only the
     fields it needs.
 41. List membership (`LANG-LIST`): `in` and `contains` on a list are `exists` over it, with `<=>` for a primitive

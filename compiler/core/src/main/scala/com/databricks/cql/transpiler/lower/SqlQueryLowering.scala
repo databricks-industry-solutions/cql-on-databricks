@@ -72,6 +72,16 @@ object SqlQueryLowering {
     val q  = q1.copy(where = q1.where.map(bindScopes), returnExpr = q1.returnExpr.map(bindScopes),
       lets = q1.lets.map(l => l.copy(expr = bindScopes(l.expr))))
 
+    // The heterogeneous resource union an alias iterates inline, if any.
+    def unionSource(s: QuerySource): Option[Union] = if (!hetSources.contains(s.alias)) None else {
+      def strip(e: Expr): Option[Union] = e match {
+        case u: Union                 => Some(u)
+        case As(x, _, _, _)           => strip(x)
+        case _                        => None
+      }
+      strip(s.expr)
+    }
+
     // Fresh, unique lambda-variable names — a lambda param is a SQL identifier, and nested sources must
     // not shadow. Bind alias -> Col(freshVar) in the body's scope. The base is SANITIZED to a bare SQL
     // identifier: a CQL alias like `$this` (the extension-iteration alias) would otherwise emit a lambda
@@ -146,9 +156,27 @@ object SqlQueryLowering {
     def lowerWith(body: Expr, binds: Map[String, SqlExpr], h: SqlColumnLowering.Hoister = hoistOut): SqlExpr =
       SqlColumnLowering.lower(body, resolveRef, alias => binds.getOrElse(alias, resolveAlias(alias)), stypeOf,
         hoist = h, hoistT = h, temporalUdf = false)
-    def srcOf(s: QuerySource, binds: Map[String, SqlExpr], h: SqlColumnLowering.Hoister = hoistOut): SqlExpr =
-      SqlColumnLowering.lower(s.expr, resolveRef, alias => binds.getOrElse(alias, resolveAlias(alias)), typeOf,
-        hoist = h, hoistT = h, temporalUdf = temporalUdf)
+    def srcOf(s: QuerySource, binds: Map[String, SqlExpr], h: SqlColumnLowering.Hoister = hoistOut): SqlExpr = {
+      def lower(e: Expr): SqlExpr = SqlColumnLowering.lower(e, resolveRef, alias => binds.getOrElse(alias, resolveAlias(alias)),
+        typeOf, hoist = h, hoistT = h, temporalUdf = temporalUdf)
+      unionSource(s) match {
+        // LANG-CHOICE-RESOURCE, EMIT-SQL-FLAT-CHOICE: a union of lists of different resource types is a list of the
+        // flat choice carrier the navigation reads (the relation path's [[hetUnionAliasSource]] encoding): each arm's
+        // resources as carriers holding the fields the query reads, the arms' lists concatenated without duplicates.
+        case Some(u) =>
+          val members = unionMembers(u, typeOf)
+          val demand = aliasNavFields(q0, s.alias)
+          val arms = flattenUnion(u).map { arm =>
+            val armMember = flatResourceMembers(typeOf(unionArmInner(arm))).headOption.getOrElse(
+              throw UnsupportedNode("Union", "heterogeneous union arm is not a resource type"))
+            val v = s"__hu${carrierNames.value.get.getAndIncrement()}"; lambdaVars += v
+            Call("transform", Seq(lower(unionArmInner(arm)),
+              Lambda(Seq(v), SqlColumnLowering.choiceTagArm(Col(v), armMember, members, demand, flat = true))))
+          }
+          Call("array_distinct", Seq(Call("flatten", Seq(Call("array_compact", Seq(Call("array", arms)))))))
+        case None => lower(s.expr)
+      }
+    }
 
     def projectElem(binds: Map[String, SqlExpr], aliases: Seq[String], ret: Option[Expr],
                     h: SqlColumnLowering.Hoister = hoistOut): SqlExpr =
@@ -162,7 +190,7 @@ object SqlQueryLowering {
     // lowered against the source aliases + the lets already bound, then added under its own name so a
     // later let / `where` / `return` / `sort` resolves it (via QueryLetRef -> resolveAlias). Applied at
     // the innermost source scope (all aliases bound). Inlined as a sub-expression — a let referenced N
-    // times expands N copies (correct; SqlHoist/CSE dedups downstream).
+    // times expands N copies (correct; the statement pass [[SqlCse]] binds the repeated copies once).
     def withLets(binds: Map[String, SqlExpr], h: SqlColumnLowering.Hoister = hoistOut): Map[String, SqlExpr] =
       q.lets.foldLeft(binds) { (b, l) => b + (l.identifier -> lowerWith(l.expr, b, h)) }
 
@@ -171,7 +199,7 @@ object SqlQueryLowering {
     // referenced; a CQL let-DAG (a medication-request period helper: `dosage → timing → boundsPeriod`, each
     // referenced by later lets and the `return`) then grows COMBINATORIALLY — `singleton from
     // R.dosageInstruction` alone re-inlined 4,542× (554 KB) in one medication define. The
-    // array path has no relation to hang `SqlHoist`'s `__hN` columns on, so this is its twin: the scalar-let
+    // array path has no relation to hang a column on, so this is the scalar-let
     // idiom Spark SQL lacks natively — carry the bindings through a chain of `transform`s over the element
     // array, one per let. Each step CARRIES FORWARD the prior fields as cheap `Col.field` refs and APPENDS
     // the new let, so every later reference reads a struct FIELD, not a re-inlined subtree. Growth drops
@@ -193,7 +221,7 @@ object SqlQueryLowering {
         q.aggregate.toSeq.flatMap(a => Seq(a.starting, a.body))
       val live = scala.collection.mutable.Set.empty[String]
       def visit(e: Expr): Unit =
-        e.collect { case QueryLetRef(n) if letMap.contains(n) => n }.foreach(n => if (live.add(n)) visit(letMap(n)))
+        e.collectOnce { case QueryLetRef(n) if letMap.contains(n) => n }.foreach(n => if (live.add(n)) visit(letMap(n)))
       seeds.foreach(visit)
       live.toSet
     }
@@ -640,10 +668,21 @@ object SqlQueryLowering {
     * hash joins that scale linearly. `<codeProperty>.coding` is `array<coding>`; a 0..* code property
     * flattens the extra list level (cardinality read STATICALLY from the model, ARCH-NO-RUNTIME-SCHEMA).
     * `resourceExpr` navigates the coding/id off the row (a mount navigates `__resource`). */
+  /** LANG-TERMINOLOGY: the codings of code element `codeProperty` of a resource of type `rt`: a CodeableConcept's
+    * `coding`, or a Coding itself (`Encounter.class`), flattened across a list of either. */
+  private def codingsOf(resourceExpr: SqlExpr, rt: Option[String], codeProperty: String, codeIsList: Boolean): SqlExpr =
+    if (rt.exists(t => FhirModel.elementType(t, codeProperty).contains("Coding"))) {
+      val c = navPath(resourceExpr, codeProperty)
+      if (codeIsList) c else Call("array", Seq(c))
+    } else {
+      val c = navPath(resourceExpr, s"$codeProperty.coding")
+      if (codeIsList) Call("flatten", Seq(c)) else c
+    }
+
   private def membershipSemiJoin(resources: SqlRel, resourceExpr: SqlExpr, codeProperty: String,
-                                 vsId: String, env: SqlEvalEnv, codeIsList: Boolean, lib: Library): SqlRel = {
-    val codings0 = navPath(resourceExpr, s"$codeProperty.coding")
-    val codings  = if (codeIsList) Call("flatten", Seq(codings0)) else codings0
+                                 vsId: String, env: SqlEvalEnv, codeIsList: Boolean, lib: Library,
+                                 rt: Option[String]): SqlRel = {
+    val codings = codingsOf(resourceExpr, rt, codeProperty, codeIsList)
     resources match {
       // The RETRIEVE-scan path: `resources` is the shared retrieve MOUNT (a bare `TableRef`), cheap to
       // reference twice, so use the equi-join rewrite (mirrors the compiler `QueryLowering.membershipFilter`):
@@ -680,9 +719,8 @@ object SqlQueryLowering {
   /** Keep rows whose `codeProperty` has a coding matching a SINGLE declared `(system, code)` — the code
     * analog of [[membershipSemiJoin]] (mirrors `QueryLowering.codeFilter`), a `WHERE exists(...)` filter. */
   private def codeFilter(resources: SqlRel, resourceExpr: SqlExpr, codeProperty: String,
-                         system: String, code: String, codeIsList: Boolean): SqlRel = {
-    val codings0 = navPath(resourceExpr, s"$codeProperty.coding")
-    val codings  = if (codeIsList) Call("flatten", Seq(codings0)) else codings0
+                         system: String, code: String, codeIsList: Boolean, rt: Option[String]): SqlRel = {
+    val codings = codingsOf(resourceExpr, rt, codeProperty, codeIsList)
     val pred = Call("exists", Seq(codings, Lambda(Seq("c"),
       Infix("AND", Infix("=", Field(Col("c"), "system"), str(system)),
                    Infix("=", Field(Col("c"), "code"),   str(code))))))
@@ -728,10 +766,10 @@ object SqlQueryLowering {
     def isList: Boolean = FhirModel.isListElement(rt, codeProp)
     val codeFiltered = r.codes match {
       case None                                 => mount
-      case Some(ValueSetRef(name, _))           => membershipSemiJoin(mount, resourceCol, codeProp, valueSetId(lib, name), env, isList, lib)
-      case Some(ToList(ValueSetRef(name, _)))   => membershipSemiJoin(mount, resourceCol, codeProp, valueSetId(lib, name), env, isList, lib)
-      case Some(CodeRef(name, _))               => val (s, c) = codePair(lib, name); codeFilter(mount, resourceCol, codeProp, s, c, isList)
-      case Some(ToList(CodeRef(name, _)))       => val (s, c) = codePair(lib, name); codeFilter(mount, resourceCol, codeProp, s, c, isList)
+      case Some(ValueSetRef(name, _))           => membershipSemiJoin(mount, resourceCol, codeProp, valueSetId(lib, name), env, isList, lib, Some(rt))
+      case Some(ToList(ValueSetRef(name, _)))   => membershipSemiJoin(mount, resourceCol, codeProp, valueSetId(lib, name), env, isList, lib, Some(rt))
+      case Some(CodeRef(name, _))               => val (s, c) = codePair(lib, name); codeFilter(mount, resourceCol, codeProp, s, c, isList, Some(rt))
+      case Some(ToList(CodeRef(name, _)))       => val (s, c) = codePair(lib, name); codeFilter(mount, resourceCol, codeProp, s, c, isList, Some(rt))
       case Some(other)                          => throw UnsupportedNode(other.elmType, s"retrieve [$rt] code filter must be a ValueSetRef or a code")
     }
     // Date-range scan filter (ARCH-PUSHDOWN): keep resources whose `<dateProperty>` point is in the
@@ -866,8 +904,8 @@ object SqlQueryLowering {
       // SQL twin of `QueryLowering.aliasedSource`'s sub-query case.
       val c = combined(q, env, lib, typeOf, relDefs)
       // ARCH-SQL-CSE: hoist the reshaped element's duplication-prone operands onto the inner combined rows.
-      val (fromH, elem) = SqlHoist.hoisted(c.rel, env.hoistCounter)(h =>
-        elemProjection(c.query, c.binds, c.typeOf, c.resolveRef, h, true))
+      val (fromH, elem) = (c.rel,
+        elemProjection(c.query, c.binds, c.typeOf, c.resolveRef, SqlColumnLowering.noHoist, true))
       val ord: SqlExpr =
         if (c.query.sources.sizeIs == 1) Col(ordName(c.query.sources.head.alias))
         else Struct(c.query.sources.map(s => s.alias -> Col(ordName(s.alias))))
@@ -1110,7 +1148,7 @@ object SqlQueryLowering {
     val clauseExprs0: Seq[Expr] =
       qr.where.toSeq ++ qr.returnExpr.toSeq ++ qr.sort.flatMap(_.expr) ++ qr.relationships.map(_.suchThat)
     val scalarRefs: Seq[String] =
-      clauseExprs0.flatMap(_.collect { case ExpressionRef(n, None) if env.scalarDefs.contains(n) => n }).distinct
+      clauseExprs0.flatMap(_.collectOnce { case ExpressionRef(n, None) if env.scalarDefs.contains(n) => n }).distinct
     val joined: SqlRel = scalarRefs.foldLeft(withCtx) { (acc, n) =>
       // EMIT-SQL-VALUE-COLUMN: rename the dependency's uniform `__val` to its object name INSIDE the join
       // subquery, so several referenced scalars stay distinct columns on the combined frame (the twin of
@@ -1194,8 +1232,8 @@ object SqlQueryLowering {
       val relBinds = bindsRF + (rel.alias -> Col(rel.alias))
       // ARCH-SQL-CSE for the `such that`: the temporal towers (`onsetSpan()`, a value[x]
       // interval helper) duplicate per `.low`/`.high`/precision read EXACTLY as in a `where`, but the join
-      // condition references BOTH the source side (`acc`) AND the related side (`relBase`), so a single-
-      // frame hoist (SqlHoist) is not enough — ROUTE each hoisted operand to the side it references
+      // condition references BOTH the source side (`acc`) AND the related side (`relBase`), so ROUTE each
+      // hoisted operand to the side it references
       // (source-only → acc, related-only → relBase; a genuinely two-sided operand stays inline). Without
       // this a `with … such that onsetSpan() overlaps/starts …` emits 50–130 MB and trips the
       // emit-size gate (the condition-overlap and intervention blowups, and the buried-exists
@@ -1353,7 +1391,18 @@ object SqlQueryLowering {
       case QueryLetRef(n)          => scope.contains(n)
       case _                       => false
     }
-    def rw(e: Expr, inWhere: Boolean, inQuery: Boolean, scope: Set[String]): Expr = e match {
+    val fps = new IrFingerprint
+    // Each node is rewritten once for each (where, query, scope) it is reached in, and a node none of whose parts
+    // change is kept as it is, so a node shared by several uses stays one node.
+    val rewritten = scala.collection.mutable.HashMap.empty[(Int, Boolean, Boolean, Set[String]), (Expr, Expr)]
+    def rw(e: Expr, inWhere: Boolean, inQuery: Boolean, scope: Set[String]): Expr = {
+      val key = (System.identityHashCode(e), inWhere, inQuery, scope)
+      rewritten.get(key) match {
+        case Some((from, to)) if from eq e => to
+        case _ => val to = rwOnce(e, inWhere, inQuery, scope); rewritten(key) = (e, to); to
+      }
+    }
+    def rwOnce(e: Expr, inWhere: Boolean, inQuery: Boolean, scope: Set[String]): Expr = e match {
       case ex @ Exists(inner: Query) if inWhere && !inQuery && liftableExists(inner, relDefs) => ex
       case ref @ ExpressionRef(n, None) if relDefs.contains(n) =>
         arrayRef(s"def:$n", env.relRef(n), env.distinctDefs.contains(n), typeOf(ref))
@@ -1361,14 +1410,14 @@ object SqlQueryLowering {
       // retrieve of it is one array of all its rows, the same for every subject.
       case r: Retrieve =>
         val rt = localName(r.dataType)
-        arrayRef(s"ret:${r.toString}", retrieveRelationFrame(r, env, lib, typeOf), distinct = false, typeOf(r),
+        arrayRef(s"ret:${fps.of(r)}", retrieveRelationFrame(r, env, lib, typeOf), distinct = false, typeOf(r),
           perSubject = !(FhirModel.isModeled(rt) && !FhirModel.isPatientContext(rt)))
       case InValueSet(code, ValueSetRef(vs, _), anyOf) if inQuery =>
         val col = vsCols.getOrElseUpdate(vs, s"__vs_${env.hoistCounter.getAndIncrement()}")
         InValueSet(rw(code, inWhere, inQuery, scope), ExpressionRef(col, None), anyOf)
       case q: Query if q.sources.nonEmpty && q.sources.forall(s => isRelationSource(s.expr, relDefs)) &&
           !readsScope(q, scope) && q.aggregate.isEmpty && q.sort.sizeIs <= 1 =>
-        arrayRef(s"q:${q.toString}",
+        arrayRef(s"q:${fps.of(q)}",
           if (q.sort.isEmpty) relationFrameDirect(q, env, lib, typeOf, relDefs)
           else relationFrameSortedDirect(q, env, lib, typeOf, relDefs),
           q.returnDistinct, typeOf(q))
@@ -1385,7 +1434,9 @@ object SqlQueryLowering {
           relationships = q.relationships.map(r => r.copy(expr = rw(r.expr, inWhere, inQuery = true, scope),
                                                           suchThat = rw(r.suchThat, inWhere, inQuery = true, inner))))
       case other =>
-        other.withNewChildren(other.children.map { case c: Expr => rw(c, inWhere, inQuery, scope); case c => c }).asInstanceOf[Expr]
+        val cs = other.children
+        val ncs = cs.map { case c: Expr => rw(c, inWhere, inQuery, scope); case c => c }
+        if (ncs.corresponds(cs)(_ eq _)) other else other.withNewChildren(ncs).asInstanceOf[Expr]
     }
     val own = qr.sources.map(_.alias).toSet ++ qr.relationships.map(_.alias) ++ qr.lets.map(_.identifier)
     val q2 = qr.copy(
@@ -1439,12 +1490,12 @@ object SqlQueryLowering {
 
     val clauseExprs: Seq[Expr] =
       qr.where.toSeq ++ qr.returnExpr.toSeq ++ qr.sort.flatMap(_.expr) ++ qr.relationships.map(_.suchThat)
-    def readsOnlyThisLevel(q: Query): Boolean = q.where.get.collect {
+    def readsOnlyThisLevel(q: Query): Boolean = q.where.get.collectOnce {
       case AliasRef(a)             => a
       case Property(_, Some(a), _) => a
       case QueryLetRef(n)          => n
     }.forall(n => n == q.sources.head.alias || binds.contains(n))
-    val follows: Seq[Query] = clauseExprs.flatMap(_.collect {
+    val follows: Seq[Query] = clauseExprs.flatMap(_.collectOnce {
       case SingletonFrom(q: Query) if isRefFollow(q) && readsOnlyThisLevel(q) => q
     }).distinct
     if (follows.isEmpty) return (joined, binds, qr, Map.empty)
@@ -1514,21 +1565,8 @@ object SqlQueryLowering {
   /** The set of column identifiers a lowered [[SqlExpr]] references (a `Col(name)` anywhere, minus any
     * names bound by an enclosing HOF lambda). Used by the `such that` hoister to decide which JOIN INPUT a
     * temporal operand roots on (source aliases → the left frame, the related alias → the right frame). */
-  private def freeColRefs(e: SqlExpr): Set[String] = e match {
-    case Col(n)            => Set(n)
-    case Field(b, _)       => freeColRefs(b)
-    case Call(_, as)       => as.iterator.flatMap(freeColRefs).toSet
-    case Infix(_, l, r)    => freeColRefs(l) ++ freeColRefs(r)
-    case Prefix(_, x)      => freeColRefs(x)
-    case Postfix(x, _)     => freeColRefs(x)
-    case Cast(x, _)        => freeColRefs(x)
-    case TryCast(x, _)     => freeColRefs(x)
-    case SqlExpr.Case(ws, oe) => ws.iterator.flatMap { case (c, v) => freeColRefs(c) ++ freeColRefs(v) }.toSet ++ oe.map(freeColRefs).getOrElse(Set.empty)
-    case Struct(fs)        => fs.iterator.flatMap { case (_, v) => freeColRefs(v) }.toSet
-    case Lambda(ps, b)     => freeColRefs(b) -- ps.toSet
-    case Over(fn, pb, ob)  => freeColRefs(fn) ++ pb.flatMap(freeColRefs).toSet ++ ob.flatMap(k => freeColRefs(k.expr)).toSet
-    case _: Lit            => Set.empty
-  }
+  private def freeColRefs(e: SqlExpr): Set[String] = e.colRefs
+
 
   /** Rewrite every `Col(n)` with `n ∈ names` to `Field(Col(carrier), n)` — read a carried let/operand as a
     * struct field of the carrier lambda var `carrier` instead of a bare column. The twin of `freeColRefs`
@@ -1576,12 +1614,10 @@ object SqlQueryLowering {
       residualRw.reduceOption(And(_, _)) match {
         case None    => flagged
         case Some(p) =>
-          // ARCH-SQL-CSE: hoist the predicate's duplication-prone temporal/interval operands to `__h<N>`
-          // columns of a derived table, then filter on the lowered predicate referencing them — so a
-          // `during`/`overlaps` interval operand is emitted ONCE, not re-inlined per `.low`/`.high`
-          // access (the OR-of-temporal-`exists` exclusion blowup, SqlHoist).
-          val (fromH, pred) = SqlHoist.hoisted(flagged, env.hoistCounter, "__wf")(h =>
-            lowerClause(p, binds, typeOf, flagResolveRef, h, true))
+          // ARCH-SQL-CSE: the predicate's repeated operands are bound once inside it by [[SqlCse]], not as columns,
+          // which Spark's optimizer would copy back into the pushed-down filter.
+          val (fromH, pred) = (flagged,
+            lowerClause(p, binds, typeOf, flagResolveRef, SqlColumnLowering.noHoist, true))
           wrapWhere(fromH, pred)
       }
   }
@@ -1726,8 +1762,9 @@ object SqlQueryLowering {
                               typeOf: Expr => CqlType): SqlRel = {
     val (alias, path, vs) = RetrieveFilter.membership(conjunct).get
     val srcExpr = q.sources.collectFirst { case QuerySource(`alias`, e) => e }
-    val isList  = srcExpr.flatMap(e => aliasResourceType(e, typeOf)).exists(FhirModel.isListElement(_, path))
-    membershipSemiJoin(SqlRel.AliasRel(frame, "__m"), Col(alias), path, valueSetId(lib, vs.name), env, isList, lib)
+    val rt      = srcExpr.flatMap(e => aliasResourceType(e, typeOf))
+    val isList  = rt.exists(FhirModel.isListElement(_, path))
+    membershipSemiJoin(SqlRel.AliasRel(frame, "__m"), Col(alias), path, valueSetId(lib, vs.name), env, isList, lib, rt)
   }
 
   /** `exists(query)`: the distinct subjects with ≥1 surviving combined row (the SQL twin of
@@ -1755,8 +1792,8 @@ object SqlQueryLowering {
     val c = combined(q, env, lib, typeOf, relDefs)
     val aliases = c.query.sources.map(_.alias)
     // ARCH-SQL-CSE: hoist the `__val` element's duplication-prone operands onto the combined relation.
-    val (fromH, elem) = SqlHoist.hoisted(c.rel, env.hoistCounter)(h =>
-      elemProjection(c.query, c.binds, c.typeOf, c.resolveRef, h, true))
+    val (fromH, elem) = (c.rel,
+      elemProjection(c.query, c.binds, c.typeOf, c.resolveRef, SqlColumnLowering.noHoist, true))
     val ord: SqlExpr =
       if (aliases.size == 1) Col(ordName(aliases.head))
       else Struct(aliases.map(a => a -> Col(ordName(a))))
@@ -1773,8 +1810,8 @@ object SqlQueryLowering {
     val c = combined(q, env, lib, typeOf, relDefs)
     val aliases = c.query.sources.map(_.alias)
     // ARCH-SQL-CSE: hoist the `__val` element's duplication-prone operands onto the combined relation.
-    val (fromH, elem) = SqlHoist.hoisted(c.rel, env.hoistCounter)(h =>
-      elemProjection(c.query, c.binds, c.typeOf, c.resolveRef, h, true))
+    val (fromH, elem) = (c.rel,
+      elemProjection(c.query, c.binds, c.typeOf, c.resolveRef, SqlColumnLowering.noHoist, true))
     val natOrd: SqlExpr =
       if (aliases.size == 1) Col(ordName(aliases.head))
       else Struct(aliases.map(a => a -> Col(ordName(a))))
@@ -1789,8 +1826,8 @@ object SqlQueryLowering {
       from = asFrom(fromH, "__c"))
     // ARCH-SQL-CSE: the key's duplication-prone operands are columns of the element rows, so the window's ORDER BY
     // reads them instead of rebuilding each one (`$this.resultTime()` over a choice `effective`).
-    val (rows, key) = SqlHoist.hoisted(rows0, env.hoistCounter, "__k")(h =>
-      sortKeyExpr(Col(ValueCol), item, aliases, c.binds, c.typeOf, c.resolveRef, true, h))
+    val (rows, key) = (rows0,
+      sortKeyExpr(Col(ValueCol), item, aliases, c.binds, c.typeOf, c.resolveRef, true, SqlColumnLowering.noHoist))
     val ordinal = Infix("-",
       Over(Call("row_number", Nil), Seq(Col(SubjectId)),
         Seq(SqlRel.SortKey(key, ascending = item.direction != "desc"), SqlRel.SortKey(Col("__nat")))),
@@ -1935,7 +1972,7 @@ object SqlQueryLowering {
     case CqlType.StringType                                                  => Seq("String")
     case CqlType.NamedType("Concept")                                        => Seq("CodeableConcept")
     case CqlType.RatioType                                                   => Seq("Ratio")
-    case CqlType.NamedType(n)                                                => Seq(n)
+    case CqlType.NamedType(n)                                                => Seq(localName(n).capitalize)
     case _                                                                   => Nil
   }
 
@@ -2333,6 +2370,17 @@ object SqlQueryLowering {
         slot(base, p, isType).map(s => Not(IsNull(at(base, s))): Expr).getOrElse(boolLitExpr(false))
       case IsNull(TypedChoice(base, p)) if declared(base, p).nonEmpty =>
         declared(base, p).map(s => IsNull(at(base, s)): Expr).reduce(And(_, _))
+      // LANG-CHOICE: the choice element read whole (`repeat.bounds` iterated by a query) is the choice of the members
+      // its slots hold, as [[rewriteChoiceValueXStatic]] reads one off an alias: each slot converted to its System
+      // type (a Duration a Quantity, a Range an Interval<Quantity>, a Period an Interval<DateTime>).
+      case TypedChoice(base, p) if declared(base, p).nonEmpty =>
+        val CqlType.NamedType(rt) = stype(base): @unchecked
+        val bySlot = wholeChoiceMembers(rt, p).filter { case (s, _) => declared(base, p).contains(s) }
+        val cts = bySlot.map(_._2).distinct
+        CqlCase(None, bySlot.map { case (s, m) =>
+          val read = if (m.startsWith("{")) As(at(base, s), m, false, Nil) else valueXConverter(m, at(base, s))
+          CaseItem(Not(IsNull(at(base, s))), As(read, "", false, cts))
+        }, NullExpr())
     })
   }
 
@@ -2413,7 +2461,9 @@ object SqlQueryLowering {
     def rw(e: Expr): Expr = Expr.coerce(e.transformDown {
       case As(HetToValue(a, p), asType, strict, Nil) =>
         val navs = hetMembers(a).flatMap(m => vxSlot(m, p, asType).map(s => valueXConverter(asType, memberNav(a, m, s))))
-        As(coalesceOpt(dedup(navs)).getOrElse(NullExpr()), asType, strict, Nil)
+        val read = coalesceOpt(dedup(navs)).getOrElse(NullExpr())
+        // A FHIR type's slot (`medicationReference` for `as Reference`) holds that type, so it is read as it is.
+        if (asType.startsWith("{http://hl7.org/fhir}")) read else As(read, asType, strict, Nil)
       case As(p0, asType, strict, cts) if hetProp(p0).exists { case (a, p) => hetMembers(a).exists(m => vxSlotFhir(m, p, asType).isDefined) } =>
         val (a, p) = hetProp(p0).get
         val navs = hetMembers(a).flatMap(m => vxSlotFhir(m, p, asType).map(s => memberNav(a, m, s)))

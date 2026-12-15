@@ -44,6 +44,11 @@ object ElmCodec {
       "Interval<" + field(sp, "pointType").map(typeSpecName).getOrElse("") + ">"
     case Some("ListTypeSpecifier") =>
       "List<" + field(sp, "elementType").map(typeSpecName).getOrElse("") + ">"
+    // LANG-LIST: a tuple type, as `CqlType.parse` reads it back (a union of tuple lists of different shapes casts each
+    // arm to a choice of the tuple types).
+    case Some("TupleTypeSpecifier") =>
+      "Tuple{" + arrField(sp, "element").map(e =>
+        str(e, "name").getOrElse("") + ":" + field(e, "elementType").map(typeSpecName).getOrElse("")).mkString(",") + "}"
     case _ => str(sp, "name").getOrElse("") // NamedTypeSpecifier (or a ChoiceTypeSpecifier → "")
   }
 

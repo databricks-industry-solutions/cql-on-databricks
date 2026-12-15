@@ -30,9 +30,9 @@ import org.scalatestplus.junit.JUnitRunner
   *
   *  - No temporal string is cast to a Quantity's DECIMAL. `substr(<x>.start|.end, 1, n) AS DECIMAL` can
   *    only arise from reading a Period endpoint where a Quantity bound belongs (defect 1). This also
-  *    guards the general shape, since `SqlHoist` lifts marked operands to UNCONDITIONAL projection
-  *    columns: a cast that a `CASE` would never select is still evaluated for every row, so a
-  *    type-inappropriate cast is a hard runtime failure and not a dormant branch.
+  *    guards the general shape, since a bound value (`SqlCse`) is evaluated whenever its expression is:
+  *    a cast that a `CASE` would never select may still be evaluated, so a type-inappropriate cast is a
+  *    hard runtime failure and not a dormant branch.
   *  - No `cql_date_add` receives the dimensionless `'1'` as its unit. A calendar-duration Quantity read
   *    from data carries its UCUM code in `code`/`unit`, so the unit argument must be either a
   *    statically-known literal or a column read — never the `'1'` fallback (defect 2).
