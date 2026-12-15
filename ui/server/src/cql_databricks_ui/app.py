@@ -149,6 +149,7 @@ def create_app(uis: Sequence[UI] | None = None) -> FastAPI:
                 return FileResponse(str(candidate))
             return FileResponse(str(index_html))
     else:
-        log.warning("SPA dist not found at %s — run `npm run ui:build`; API-only until then.", dist)
+        log.warning("SPA dist not found at %s; serving the API only. `scripts/run-app.sh` without --dev builds the "
+                    "SPA and copies it here.", dist)
 
     return app

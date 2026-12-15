@@ -12,6 +12,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from cql_databricks.resolvers import environment
 from cql_databricks.resolvers.environment_rows import environment_rows
 from cql_databricks.compiler.providers import DatasetRecipe, DurableIdentity, PipelinePlan
 from cql_databricks.data_bindings import ExecutedStatement
@@ -36,6 +37,10 @@ ENVIRONMENT_TAGS = (environment_rows("synthetic", "synthetic_env", default=True)
 @pytest.fixture
 def setup(monkeypatch):
     """RUN-CLIENT-CATALOG-CHECKPOINTS — only compiler and warehouse I/O are synthesized."""
+    # CLIENT-ENVIRONMENT — the client checks governance once per process. Each test starts unchecked, so each one
+    # sends the check, alone or in a full run.
+    monkeypatch.setattr(environment, "_governance_checked", False)
+    monkeypatch.setattr(environment, "_ungoverned", ())
     state = SimpleNamespace(files=object(), tables={}, writes=[], sql=[], sessions={}, failed=False, denied=False,
                             results=None,
                             provisioned=False, warehouses=[], unusable=set(), logged=[], log_fails=False)
@@ -65,6 +70,9 @@ def setup(monkeypatch):
             parts = re.findall(r"`([^`]+)`", sql)
             if "system.information_schema.catalog_tags" in sql:
                 return ENVIRONMENT_TAGS
+            if "system.tags.governed_tags" in sql:
+                # DEPLOY-ENVIRONMENT-TAG-POLICIES — as the system table answers once a deploy governs both tags.
+                return [{"tag_key": tag} for tag in environment.GOVERNED_TAGS]
             if sql == "SELECT current_user() AS principal":
                 return [{"principal": owner}]
             if sql.startswith("SHOW TABLES"):
@@ -286,8 +294,10 @@ def test_legacy_addresses_fail_without_storage_reads(setup, address):
     """RUN-CLIENT-MIGRATION — no SDP/session-index fallback."""
     client, state = setup
     assert client.post("/api/explorer/results", json={**SCOPE, "resultSet": address}).status_code == 409
-    # Only the environment is looked up (CLIENT-ENVIRONMENT-RESOLVER); no result storage is read.
-    assert all("system.information_schema.catalog_tags" in sql for sql in state.sql)
+    # Only the environment is looked up, with its governance check (CLIENT-ENVIRONMENT-RESOLVER); no result storage is
+    # read.
+    assert all("system.information_schema.catalog_tags" in sql or "system.tags.governed_tags" in sql
+               for sql in state.sql)
 
 
 def test_no_caller_is_refused_before_streaming(setup):
