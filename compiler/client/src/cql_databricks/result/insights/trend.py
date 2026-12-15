@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
-from ..relation import SUBJECT_ID
+from ..relation import SUBJECT_ID, literal
 from ..results import Execute
 from .analytics import LANDINGS, landing_ctes
 
@@ -27,14 +27,21 @@ MAX_WINDOWS = 24
 #: APP-RATE-MOVEMENT — the landing of a patient a window's Initial Population does not hold.
 ABSENT = "absent"
 
+#: APP-ROLLING-WINDOWS — how far apart the windows end, in months: a month (rolling), or a year (the same season
+#: each year).
+STEPS = {"month": 1, "year": 12}
 
-def rolling_windows(period_start: str, period_end: str, count: int) -> list[tuple[str, str]]:
-    """APP-ROLLING-WINDOWS — ``count`` windows as long as the period, stepped back a month at a time, oldest first.
+
+def rolling_windows(period_start: str, period_end: str, count: int, step: str = "month") -> list[tuple[str, str]]:
+    """APP-ROLLING-WINDOWS — ``count`` windows as long as the period, stepped back a month or a year at a time,
+    oldest first.
 
     The last window is the period itself. Each window starts on the first of a month and ends on the last day of a
     month. A period that is not whole months has no month step, so it raises."""
     if not 1 <= count <= MAX_WINDOWS:
         raise ValueError(f"a sweep computes 1 to {MAX_WINDOWS} windows, not {count}")
+    if step not in STEPS:
+        raise ValueError(f"windows step by one of {list(STEPS)}, not {step!r}")
     start, end = date.fromisoformat(period_start[:10]), date.fromisoformat(period_end[:10])
     if start.day != 1 or end.day != calendar.monthrange(end.year, end.month)[1] or end < start:
         raise ValueError(f"rolling windows step by whole months, and the period {period_start} to {period_end} "
@@ -42,7 +49,7 @@ def rolling_windows(period_start: str, period_end: str, count: int) -> list[tupl
     months = (end.year - start.year) * 12 + end.month - start.month + 1
     out = []
     for back in range(count - 1, -1, -1):
-        last = _month(end.year, end.month, -back)
+        last = _month(end.year, end.month, -back * STEPS[step])
         first = _month(last[0], last[1], -(months - 1))
         out.append((date(first[0], first[1], 1).isoformat(),
                     date(last[0], last[1], calendar.monthrange(*last)[1]).isoformat()))
@@ -92,3 +99,31 @@ def movement(*, earlier: dict[str, Any], later: dict[str, Any], scoring: str | N
     rows = execute(sql) or []
     out = [Transition(before=str(r[0]), after=str(r[1]), subjects=int(r[2] or 0)) for r in rows]
     return sorted(out, key=lambda t: (order.get(t.before, 99), order.get(t.after, 99)))
+
+
+def window_landings(*, windows: list[dict[str, Any]], subject: str, scoring: str | None, library: str,
+                    declared: Iterable[str], execute: Execute) -> list[str]:
+    """APP-PATIENT-WINDOWS — one patient's landing in each window, in the order given, :data:`ABSENT` where a window's
+    Initial Population does not hold them.
+
+    ``windows`` are the selections' read options, as :func:`movement` takes them. One statement. The patient id
+    travels in the request body, and only the landings come back (`SEC-OBO`)."""
+    if scoring != "proportion":
+        raise ValueError(f"a patient's landings need a proportion measure; got {scoring!r}")
+    if not subject:
+        raise ValueError("a patient's landings need the patient's id")
+    if not 1 <= len(windows) <= MAX_WINDOWS:
+        raise ValueError(f"a patient's landings read 1 to {MAX_WINDOWS} windows, not {len(windows)}")
+    declared = list(declared)
+    ctes: list[str] = []
+    branches: list[str] = []
+    for i, opts in enumerate(windows):
+        libraries = opts["closure"].closure(opts["data_source_id"], opts["eval_id"], root=library, draft=opts["draft"])
+        made, _ = landing_ctes(libraries, library=library, eval_id=opts["eval_id"],
+                               results_catalog=opts["results_catalog"], scoring=scoring, declared=declared,
+                               criteria=[], prefix=f"w{i}_")
+        ctes.extend(made)
+        branches.append(f"SELECT {i} AS i, landing FROM w{i}_l WHERE {SUBJECT_ID} = {literal(subject)}")
+    rows = execute("WITH " + ",\n".join(ctes) + "\n" + "\nUNION ALL\n".join(branches)) or []
+    got = {int(r[0]): str(r[1]) for r in rows if r[1] is not None}
+    return [got.get(i, ABSENT) for i in range(len(windows))]

@@ -64,7 +64,7 @@ export function usePrintMode(title: string | null): boolean {
 }
 
 /** SPEC-EXPORT-PDF — the button in the bar's view options. It opens the browser's print dialog, where the reader picks
- *  "Save as PDF". It stays in its place, disabled, in the Code view and while a run or its figures are in progress, so
+ *  "Save as PDF". It stays in its place, disabled, with the CQL source on and while a run or its figures are in progress, so
  *  the bar does not move (`APP-STABLE-LAYOUT`) and a PDF never holds half a run. */
 export function ExportPdfButton({ disabledReason }: {
   /** Why a press does nothing now, or null when it prints. */

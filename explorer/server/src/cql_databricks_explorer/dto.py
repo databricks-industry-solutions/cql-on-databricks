@@ -336,3 +336,30 @@ class MemberStandingRequest(SelectionScopeRequest):
 
     subject: str
     defines: list[StandingDefineDto] = []
+
+
+class RateAtRiskRequest(SelectionScopeRequest):
+    """APP-RATE-AT-RISK — the Numerator gate's criteria and polarity, and the criteria the page found reading a thin
+    month, by index."""
+
+    scoring: str
+    criteria: list[DefineRefDto] = []
+    polarity: str = "all-of"
+    risky: list[int] = []
+
+
+class StratumCombinationsRequest(SelectionScopeRequest):
+    """APP-FAILURE-COMBINATIONS-BY-STRATUM — one gate, as `specDocument.ts` derived it, to cut by each stratum."""
+
+    gate: FlowGateDto
+
+
+class MemberWindowsRequest(BaseModel):
+    """APP-PATIENT-WINDOWS — one patient's landing in each swept window. The id travels in the body, never in the URL."""
+
+    model_config = {"populate_by_name": True}
+    environment: str | None = None
+    warehouse_id: str | None = Field(default=None, alias="warehouseId")
+    scoring: str
+    subject: str
+    windows: list[SelectionAddressDto] = []

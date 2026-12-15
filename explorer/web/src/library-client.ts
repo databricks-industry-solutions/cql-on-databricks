@@ -10,7 +10,7 @@ import type { Category, Definition, MeasureFacts, Status } from "./catalog.ts";
 import type { MeasureMetricsDto } from "./measures/specMetrics.ts";
 import type { CohortFlowDto, FlowGateRequest } from "./measures/specFlow.ts";
 import type { DefineProfile, ResultSetAddress } from "./wire.ts";
-import type { ComparisonDto, DefineRef, FitnessDto, MemberDetailDto, MemberPageDto, MovementDto, StandingDefine,
+import type { ComparisonDto, DefineRef, MemberWindowsDto, RateAtRiskDto, StratumCombinationsResponse, FitnessDto, MemberDetailDto, MemberPageDto, MovementDto, StandingDefine,
               StandingsDto, StrataDto, TimelineDto, ValueSetHitsResponse, ValueSetReadDto,
               WindowAddress } from "./measures/analytics.ts";
 import type { RecordReadDto, TypeReadDto } from "./measures/analyticsReads.ts";
@@ -689,4 +689,26 @@ export async function fetchFitness(environment: string, warehouseId: string | nu
                                    periodEnd: string, months: number, reaches: string | null): Promise<FitnessDto | null> {
   return cachedPost("/api/explorer/fitness", { environment, warehouseId, reads, periodEnd, months, reaches },
                     figures<FitnessDto>);
+}
+
+/** APP-RATE-AT-RISK — of the not-met patients, those whose every failed Numerator criterion is one of `risky`. */
+export async function fetchRateAtRisk(name: string, version: string, scope: ResultReadScope, query: {
+  scoring: string; criteria: DefineRef[]; polarity: string; risky: number[];
+}): Promise<RateAtRiskDto | null> {
+  return cachedPost(libraryPath(name, version, "at-risk"), { ...scope, ...query }, figures<RateAtRiskDto>);
+}
+
+/** APP-FAILURE-COMBINATIONS-BY-STRATUM — one gate's failure sets within each bin of each subject cut. */
+export async function fetchStratumCombinations(name: string, version: string, scope: ResultReadScope,
+                                               gate: FlowGateRequest): Promise<StratumCombinationsResponse | null> {
+  return cachedPost(libraryPath(name, version, "strata/combinations"), { ...scope, gate },
+                    figures<StratumCombinationsResponse>);
+}
+
+/** APP-PATIENT-WINDOWS — one patient's landing in each swept window. The id travels in the body. */
+export async function fetchMemberWindows(name: string, version: string, environment: string,
+                                         warehouseId: string | null | undefined, scoring: string, subject: string,
+                                         windows: WindowAddress[]): Promise<MemberWindowsDto | null> {
+  return cachedPost(libraryPath(name, version, "members/windows"),
+                    { environment, warehouseId, scoring, subject, windows }, figures<MemberWindowsDto>);
 }

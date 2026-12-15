@@ -20,15 +20,18 @@ export interface AnalyticsSectionDef {
 
 export const ANALYTICS_SECTIONS: AnalyticsSectionDef[] = [
   { id: "overview", label: "Overview", icon: ChartColumn, cards: [
-    { id: "headline", label: "Headline" }, { id: "cascade", label: "Where patients stop" }] },
+    { id: "headline", label: "Headline" }, { id: "risk", label: "Rate at risk" },
+    { id: "cascade", label: "Where patients stop" }] },
   { id: "trends", label: "Trends", icon: CalendarRange, cards: [
     { id: "windows", label: "Rolling windows" }, { id: "moved", label: "Why the rate moved" },
     { id: "transitions", label: "Who moved" }] },
   { id: "breakdowns", label: "Breakdowns", icon: TableProperties, cards: [
-    { id: "strata", label: "Rate by stratum" }, { id: "combinations", label: "Which criteria fail together" }] },
+    { id: "strata", label: "Rate by stratum" }, { id: "combinations", label: "Which criteria fail together" },
+    { id: "by-group", label: "Failure sets by group" }] },
   { id: "compare", label: "Compare", icon: ArrowLeftRight, cards: [] },
   { id: "journey", label: "Patient Journey", icon: Users, cards: [
-    { id: "list", label: "Patients" }, { id: "timeline", label: "Timeline" }, { id: "standing", label: "Where they sit" },
+    { id: "list", label: "Patients" }, { id: "windows", label: "Across windows" }, { id: "timeline", label: "Timeline" },
+    { id: "standing", label: "Where they sit" },
     { id: "results", label: "Result at each define" }] },
   { id: "terminology", label: "Terminology", icon: Hash, cards: [
     { id: "mix", label: "Code system mix" }, { id: "codes", label: "Hits by code" }] },

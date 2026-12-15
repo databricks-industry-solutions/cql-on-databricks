@@ -11,18 +11,19 @@
 // at its top. A define's name opens its lens (`SPEC-REF-LENS`).
 
 import { Fragment, useMemo, useState, type ReactNode } from "react";
-import { fetchComparison, fetchStrata, fetchValueSetHits, type ResultReadScope } from "../library-client.ts";
-import type { SweepFrame } from "../run-client.ts";
+import { fetchComparison, fetchFitness, fetchRateAtRisk, fetchStrata, fetchStratumCombinations, fetchValueSetHits,
+         type ResultReadScope } from "../library-client.ts";
 import {
-  analyticDefines, daysLeft, systemName, valueSetReads,
-  type AnalyticDefine, type ComparisonDto, type DefineRef, type ElementHitsDto, type StrataDto, type StratifiedCutDto,
-  type ValueSetHitsDto,
+  analyticDefines, daysLeft, numeratorGate, systemName, valueSetReads,
+  type AnalyticDefine, type CombinationCutDto, type ComparisonDto, type DefineRef, type ElementHitsDto, type FitnessDto,
+  type RateAtRiskDto, type StrataDto, type StratifiedCutDto, type StratumCombinationsResponse, type ValueSetHitsDto,
 } from "./analytics.ts";
+import { keyOf as factKey, logicFacts, periodMonths, thinMonths, type LogicFacts } from "./analyticsLogic.ts";
 import { AnalyticsLensContext, Card, DefineName, Failed, fmt, pct, useRead, type AnalyticsLens } from "./analyticsKit.tsx";
 import { ANALYTICS_SECTIONS, cardAnchor, type AnalyticsSection } from "./AnalyticsNav.tsx";
 import { DataFitness } from "./AnalyticsFitness.tsx";
-import { Trends, useSweep } from "./AnalyticsTrends.tsx";
-import { earliestReach, elmReads, typeReads } from "./analyticsReads.ts";
+import { Trends, useSweep, type SweepStart } from "./AnalyticsTrends.tsx";
+import { earliestReach, elmReads, typeReads, type TypeReadDto } from "./analyticsReads.ts";
 import type { Funnel } from "./model.ts";
 import { PatientJourney } from "./PatientJourney.tsx";
 import type { JourneyTabs } from "./journeyTabs.ts";
@@ -61,8 +62,9 @@ interface Props {
   section: AnalyticsSection;
   /** SPEC-REF-LENS — what a define's name opens. */
   lens: AnalyticsLens | null;
-  /** APP-ROLLING-WINDOWS — run the open library over `windows` windows, as the page's own run would. */
-  sweep: (windows: number, onFrame: (f: SweepFrame) => void) => Promise<void>;
+  /** APP-ROLLING-WINDOWS — run the open library over `windows` windows a month or a year apart, as the page's own
+   *  run would. */
+  sweep: SweepStart;
 }
 
 /** The sections that read a run's results. Trends runs its own windows, and Terminology and Data Fitness read the
@@ -84,6 +86,7 @@ export function AnalyticsView(props: Props) {
   const reaches = useMemo(() => earliestReach(elmByLibrary, props.periodStart, props.periodEnd),
                           [elmByLibrary, props.periodStart, props.periodEnd]);
   const types = useMemo(() => typeReads(retrieves, read), [retrieves, read]);
+  const facts = useMemo(() => logicFacts(elmByLibrary), [elmByLibrary]);
   let body: ReactNode;
   if (unavailable) {
     body = unavailable === "Compiling…" ? <PageWait>Compiling…</PageWait> : <div className="mw-empty">{unavailable}</div>;
@@ -93,16 +96,18 @@ export function AnalyticsView(props: Props) {
           period.</div>;
   } else if (!environment) {
     body = <div className="mw-empty">Pick an environment to read its data.</div>;
-  } else if (section === "overview") body = <Overview {...props} scope={scope!} />;
+  } else if (section === "overview") body = <Overview {...props} scope={scope!} types={types} facts={facts} />;
   else if (section === "trends") {
     body = <Trends library={props.library} version={props.version} environment={environment}
-      warehouseId={props.warehouseId} scoring={props.scoring} sweep={sweep} onSweep={startSweep} />;
+      warehouseId={props.warehouseId} scoring={props.scoring} periodStart={props.periodStart}
+      periodEnd={props.periodEnd} sweep={sweep} onSweep={startSweep} />;
   } else if (section === "breakdowns") body = <Breakdowns {...props} scope={scope!} />;
   else if (section === "compare") body = <Compare {...props} scope={scope!} />;
   else if (section === "journey") {
     body = <PatientJourney library={props.library} version={props.version} scope={scope!} scoring={props.scoring}
       gates={props.gates} model={model} retrieves={retrieves} valueSets={props.valueSets} dates={dates}
-      reaches={reaches} tabs={journeyTabs} onTabs={(t) => setTabs({ key: tabKey, tabs: t })} />;
+      reaches={reaches} tabs={journeyTabs} onTabs={(t) => setTabs({ key: tabKey, tabs: t })}
+      context={{ facts, flow: props.flow, windows: sweep?.windows ?? [] }} />;
   } else if (section === "terminology") {
     body = <Terminology environment={environment} warehouseId={props.warehouseId} retrieves={retrieves}
       valueSets={props.valueSets} />;
@@ -124,7 +129,8 @@ type Scoped = Props & { scope: ResultReadScope & { environment: string } };
 
 // ── Overview: SPEC-REPORTED-RESULT, APP-DECISIVE-COUNT ──────────────────────────────────────────────────────────
 
-function Overview({ funnel, readout, flow, scope, loading }: Scoped) {
+function Overview({ funnel, readout, flow, scope, loading, ...rest }: Scoped & { types: TypeReadDto[]; facts: LogicFacts }) {
+  const risk = useRateAtRisk({ ...rest, scope });
   if (loading && !funnel) return <PageWait>Reading the figures…</PageWait>;
   const count = (name: string) => funnel?.stages.find((s) => s.name === name)?.count ?? null;
   const left = daysLeft(scope.periodEnd);
@@ -136,6 +142,10 @@ function Overview({ funnel, readout, flow, scope, loading }: Scoped) {
           detail={readout?.kind === "rate" ? <><b>{fmt(readout.numerator)}</b> of <b>{fmt(readout.base)}</b> after
             removals</> : "The measure's scoring states no rate"} hero />
         <Tile label="Open gaps" value={gaps === null ? "—" : fmt(gaps)} detail="In the denominator, not yet met" />
+        <Tile label="Rate at risk" value={risk.band ? `Up to ${pct(risk.band.high)}`
+            : risk.state === "clear" && readout?.kind === "rate" ? pct(readout.value) : "—"}
+          detail={risk.band ? <>From {pct(risk.band.low)}, if <b>{fmt(risk.band.atRisk)}</b> patients' thin months filled in</>
+            : risk.state === "clear" ? "No thin month in the data the Numerator reads" : risk.note} />
         <Tile label="Initial Population" value={count("Initial Population") === null ? "—" : fmt(count("Initial Population")!)}
           detail={funnel ? <>of <b>{fmt(funnel.total)}</b> patients evaluated</> : null} />
         <Tile label="Exclusions" value={count("Denominator Exclusions") === null ? "—" : fmt(count("Denominator Exclusions")!)}
@@ -143,6 +153,13 @@ function Overview({ funnel, readout, flow, scope, loading }: Scoped) {
         <Tile label="Days left" value={left === null ? "Closed" : fmt(left)}
           detail={left === null ? "The measurement period has ended" : "In the measurement period"} />
       </div>
+      <Card wide id={cardAnchor("overview", "risk")} title="Rate at risk"
+        sub={<>A not-met patient is at risk when every Numerator criterion they fail reads a type with a thin month in
+          the period: a month that has ended with under half that type's median month and under half the same month a
+          year earlier. Only those failing checks widen the band, and only patients who could cross into the Numerator
+          count. The band runs from the reported rate to the rate if they all passed.</>}>
+        <RateAtRiskBody risk={risk} />
+      </Card>
       <Card wide id={cardAnchor("overview", "cascade")} title="Where patients stop"
         sub={<>Each bar is a population, counted as written. Under each gate, the criterion that alone stopped a patient
           leads, and patients stopped by two or more are counted together. Those parts add up to everyone who
@@ -153,6 +170,106 @@ function Overview({ funnel, readout, flow, scope, loading }: Scoped) {
     </div>
   );
 }
+
+// ── Rate at risk: APP-RATE-AT-RISK ──────────────────────────────────────────────────────────────────────────────
+
+interface RiskState {
+  state: "unsupported" | "loading" | "error" | "clear" | "band";
+  note?: string;
+  error?: string;
+  /** The thin months of each type the Numerator's criteria read, by type. */
+  thin: Map<string, string[]>;
+  /** The months under half the median with no record a year earlier, so not judged, by type. */
+  unjudged: Map<string, string[]>;
+  /** The Numerator criteria that read a thin type, with the thin types each reads. */
+  risky: { library: string; name: string; types: string[] }[];
+  band?: { low: number; high: number; atRisk: number; notMet: number; base: number };
+}
+
+/** APP-RATE-AT-RISK — the data checks first (Data Fitness over the period), then the patients they could move. */
+function useRateAtRisk({ library, version, scope, scoring, gates, types, facts }: {
+  library: string; version: string; scope: ResultReadScope & { environment: string }; scoring: string | null;
+  gates: FlowGateRequest[]; types: TypeReadDto[]; facts: LogicFacts;
+}): RiskState {
+  const ps = scope.periodStart, pe = scope.periodEnd;
+  const gate = numeratorGate(gates);
+  // The period and the year before it, so each month has its year-earlier month to compare with.
+  const months = ps && pe ? Math.min(60, periodMonths(ps, pe) + 12) : 0;
+  const usable = scoring === "proportion" && !!gate && gate.criteria.length > 0 && !!ps && !!pe && types.length > 0;
+  const fit = useRead<FitnessDto>(usable ? JSON.stringify(["risk-fitness", scope.environment, scope.warehouseId, types, pe, months]) : null,
+    () => fetchFitness(scope.environment, scope.warehouseId, types, pe!, months, null));
+  const read = useMemo(() => {
+    const crit = gate?.criteria ?? [];
+    const reads = new Map(crit.map((c) => [factKey(c.library, c.name), facts.readTypes(factKey(c.library, c.name))]));
+    const wanted = new Set([...reads.values()].flatMap((t) => [...t]));
+    const thin = new Map<string, string[]>(), unjudged = new Map<string, string[]>();
+    for (const t of fit.data?.types ?? []) {
+      if (t.error || t.datedBy.length === 0 || !wanted.has(t.type)) continue;
+      const m = thinMonths(t.months, ps!, pe!);
+      if (m.thin.length) thin.set(t.type, m.thin);
+      if (m.unjudged.length) unjudged.set(t.type, m.unjudged);
+    }
+    const risky = crit.map((c, i) => ({ i, library: c.library, name: c.name,
+      types: [...(reads.get(factKey(c.library, c.name)) ?? [])].filter((t) => thin.has(t)) })).filter((c) => c.types.length);
+    return { thin, unjudged, risky };
+  }, [fit.data, gate, facts, ps, pe]);
+  const risk = useRead<RateAtRiskDto>(usable && fit.data && read.risky.length
+    ? JSON.stringify(["at-risk", library, version, scope, gate, read.risky.map((r) => r.i)]) : null,
+    () => fetchRateAtRisk(library, version, scope, { scoring: scoring!, polarity: gate!.polarity, risky: read.risky.map((r) => r.i),
+      criteria: gate!.criteria.map((c) => ({ library: c.library, name: c.name })) }));
+  const base = { thin: read.thin, unjudged: read.unjudged, risky: read.risky };
+  if (!usable) {
+    return { ...base, state: "unsupported", note: scoring !== "proportion" ? "Needs a proportion measure"
+      : !gate ? "The Numerator has no criteria to check" : "No type to check" };
+  }
+  if (fit.loading || risk.loading) return { ...base, state: "loading", note: "Checking the data…" };
+  if (fit.error || risk.error) return { ...base, state: "error", note: "The check failed", error: fit.error ?? risk.error ?? "" };
+  if (!fit.data) return { ...base, state: "unsupported", note: "The environment's data could not be read" };
+  if (read.risky.length === 0) return { ...base, state: "clear" };
+  if (!risk.data) return { ...base, state: "unsupported", note: "This run holds no result for a Numerator criterion" };
+  const d = risk.data;
+  if (d.base === 0) return { ...base, state: "unsupported", note: "The measure has no base in this run" };
+  return { ...base, state: "band", band: { low: d.numerator / d.base, high: (d.numerator + d.atRisk) / d.base,
+                                           atRisk: d.atRisk, notMet: d.notMet, base: d.base } };
+}
+
+function RateAtRiskBody({ risk }: { risk: RiskState }) {
+  if (risk.state === "loading") return <p className="mw-an-wait"><Spinner /> Checking the data the Numerator reads…</p>;
+  if (risk.state === "error") return <Failed error={risk.error ?? "the check failed"} />;
+  if (risk.state === "unsupported") return <p className="mw-an-none">{risk.note}.</p>;
+  const unjudged = risk.unjudged.size > 0 && (
+    <p className="note">Not judged, since the data holds no record a year earlier to tell a gap from a season:{" "}
+      {[...risk.unjudged].map(([t, m], i) => <span key={t}>{i > 0 ? "; " : ""}<b>{t}</b> {m.map(monthName).join(", ")}</span>)}.</p>
+  );
+  if (risk.state === "clear") {
+    return <><p className="mw-an-none">No type the Numerator's criteria read has a thin month in the period, so the
+      reported rate stands.</p>{unjudged}</>;
+  }
+  const b = risk.band!;
+  return (
+    <div className="mw-an-risk">
+      <div className="track" aria-hidden="true">
+        <span className="band" style={{ left: `${b.low * 100}%`, width: `${Math.max((b.high - b.low) * 100, 0.4)}%` }}
+          data-tip={`${pct(b.low)} reported, up to ${pct(b.high)} if ${fmt(b.atRisk)} patients passed`} />
+        <span className="ref" style={{ left: `${b.low * 100}%` }} />
+      </div>
+      <p className="note">Reported {pct(b.low)}. Up to {pct(b.high)} if the {fmt(b.atRisk)} of {fmt(b.notMet)} not-met
+        patients who fail only these criteria passed, of a base of {fmt(b.base)}.</p>
+      {unjudged}
+      <ul className="mw-an-riskwhy">
+        {risk.risky.map((c) => (
+          <li key={`${c.library}::${c.name}`}>
+            <DefineName library={c.library} name={c.name} /> reads{" "}
+            {c.types.map((t, i) => <span key={t}>{i > 0 ? ", " : ""}<b>{t}</b> (thin in {risk.thin.get(t)!.map(monthName).join(", ")})</span>)}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+const monthName = (ym: string) =>
+  `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
 
 function Tile({ label, value, detail, hero }: { label: string; value: string; detail?: ReactNode; hero?: boolean }) {
   return (
@@ -224,7 +341,7 @@ function Departures({ gate }: { gate: FlowGateDto }) {
 
 // ── Breakdowns: APP-RATE-BY-STRATUM, APP-FAILURE-COMBINATIONS ────────────────────────────────────────────────────
 
-function Breakdowns({ library, version, scope, scoring, flow, readout }: Scoped) {
+function Breakdowns({ library, version, scope, scoring, flow, readout, gates: requests }: Scoped) {
   const stratifiable = scoring === "proportion" || scoring === "ratio" || scoring === "cohort";
   const key = stratifiable ? JSON.stringify(["strata", library, version, scope, scoring]) : null;
   const strata = useRead<StrataDto>(key, () => fetchStrata(library, version, scope, scoring!));
@@ -246,6 +363,13 @@ function Breakdowns({ library, version, scope, scoring, flow, readout }: Scoped)
           everyone the gate stopped.</>}>
         {gates.length === 0 ? <p className="mw-an-none">No gate has more than one way to fail in this run.</p>
           : gates.map((g) => <Combinations key={g.stage} gate={g} />)}
+      </Card>
+      <Card wide id={cardAnchor("breakdowns", "by-group")} title="Failure sets by group"
+        sub={<>Each row is a set of criteria patients failed, each column a group. A cell is the share of the group's
+          patients who failed exactly that set, shaded by how far it is from the share among everyone who entered the
+          gate. Orange: more than overall. Blue: less.</>}>
+        {gates.length === 0 ? <p className="mw-an-none">No gate has more than one way to fail in this run.</p>
+          : <FailureHeat library={library} version={version} scope={scope} gates={gates} requests={requests} />}
       </Card>
     </div>
   );
@@ -321,6 +445,102 @@ function Combinations({ gate }: { gate: FlowGateDto }) {
           </Fragment>
         ))}
       </div>
+    </div>
+  );
+}
+
+// ── Failure sets by group: APP-FAILURE-COMBINATIONS-BY-STRATUM ─────────────────────────────────────────────────
+
+/** A group smaller than this is too small to compare its shares with the gate's. */
+const MIN_GROUP = 20;
+const MAX_SETS = 8;
+
+function FailureHeat({ library, version, scope, gates, requests }: {
+  library: string; version: string; scope: ResultReadScope; gates: FlowGateDto[]; requests: FlowGateRequest[];
+}) {
+  const [stage, setStage] = useState<string | null>(null);
+  const [cutId, setCutId] = useState<string | null>(null);
+  // The Numerator's gate leads, since its failures are the open gaps.
+  const gate = gates.find((g) => g.stage === stage) ?? gates.find((g) => g.stage === "Numerator") ?? gates[0]!;
+  const request = requests.find((r) => r.stage === gate.stage) ?? null;
+  const got = useRead<StratumCombinationsResponse>(request ? JSON.stringify(["by-group", library, version, scope, request]) : null,
+    () => fetchStratumCombinations(library, version, scope, request!));
+  const cuts = (got.data?.cuts ?? []).filter((c) => !c.bins.every((b) => b.bin === "Unknown"));
+  const cut = cuts.find((c) => c.id === cutId) ?? cuts[0] ?? null;
+  return (
+    <>
+      <div className="mw-an-pick">
+        {gates.length > 1 && (
+          <label><span className="k">Gate</span>
+            <select value={gate.stage} onChange={(e) => setStage(e.target.value)}>
+              {gates.map((g) => <option key={g.stage} value={g.stage}>{g.stage}</option>)}
+            </select></label>
+        )}
+        {cuts.length > 0 && (
+          <label><span className="k">Group by</span>
+            <select value={cut?.id ?? ""} onChange={(e) => setCutId(e.target.value)}>
+              {cuts.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+            </select></label>
+        )}
+      </div>
+      {!request ? <p className="mw-an-none">The page holds no criteria for this gate.</p>
+        : got.loading ? <p className="mw-an-wait"><Spinner /> Cutting the gate by each group…</p>
+        : got.error ? <Failed error={got.error} />
+        : !cut ? <p className="mw-an-none">No group is recorded for the patients who entered this gate.</p>
+        : <HeatGrid gate={gate} cut={cut} />}
+    </>
+  );
+}
+
+function HeatGrid({ gate, cut }: { gate: FlowGateDto; cut: CombinationCutDto }) {
+  const sets = (gate.combinations ?? []).slice(0, MAX_SETS);
+  const overall = (failed: number[]) => (gate.combinations ?? []).find((c) => c.failed.join() === failed.join())?.subjects ?? 0;
+  const cell = (bin: CombinationCutDto["bins"][number], failed: number[]) =>
+    bin.combinations.find((c) => c.failed.join() === failed.join())?.subjects ?? 0;
+  const diffs = cut.bins.filter((b) => b.entered >= MIN_GROUP).flatMap((b) => sets.map((s) =>
+    cell(b, s.failed) / b.entered - overall(s.failed) / Math.max(gate.entered, 1)));
+  // Full shade at the largest distance, and never below 5 points, so a small distance stays near grey.
+  const scale = Math.max(...diffs.map(Math.abs), 0.05);
+  const name = (failed: number[]) => failed.map((f) => gate.criteria[f]?.define ?? "?");
+  return (
+    <div className="mw-an-fheat" role="table" aria-label={`Failure sets by ${cut.label}`}
+      style={{ gridTemplateColumns: `minmax(160px, 260px) 72px repeat(${cut.bins.length}, minmax(56px, 1fr))` }}>
+      <span role="columnheader" className="mh">Failed exactly</span>
+      <span role="columnheader" className="mh">All</span>
+      {cut.bins.map((b) => (
+        <span key={b.bin} role="columnheader" className={"mh" + (b.entered < MIN_GROUP ? " few" : "")}>
+          {b.bin}<span className="base">n={fmt(b.entered)}</span></span>
+      ))}
+      {sets.map((s) => {
+        const all = overall(s.failed) / Math.max(gate.entered, 1);
+        return (
+          <Fragment key={s.failed.join()}>
+            <span role="rowheader" className="nm">
+              {s.failed.map((f, i) => {
+                const c = gate.criteria[f];
+                return <span key={f}>{i > 0 ? " + " : ""}{c ? <DefineName library={c.library} name={c.define} /> : "?"}</span>;
+              })}
+            </span>
+            <span role="cell" className="cell all tnum">{pct(all)}</span>
+            {cut.bins.map((b) => {
+              const share = b.entered ? cell(b, s.failed) / b.entered : 0;
+              const d = share - all;
+              const few = b.entered < MIN_GROUP;
+              return (
+                <span key={b.bin} role="cell" className={"cell tnum" + (few ? " few" : d > 0 ? " up" : d < 0 ? " down" : "")}
+                  style={few ? undefined : { ["--a" as string]: String(Math.min(Math.abs(d) / scale, 1) * 0.75) }}
+                  data-tip={few ? `${b.bin}: ${fmt(b.entered)} entered, too few to compare`
+                    : `${b.bin}: ${fmt(cell(b, s.failed))} of ${fmt(b.entered)} failed exactly ${name(s.failed).join(" and ")} (${pct(share)}), `
+                      + `${d >= 0 ? "+" : "−"}${(Math.abs(d) * 100).toFixed(1)} points against ${pct(all)} overall`}>
+                  {pct(share, 0)}
+                </span>
+              );
+            })}
+          </Fragment>
+        );
+      })}
+      {cut.note && <p className="note wide">{cut.note}</p>}
+      <p className="note wide">Groups of fewer than {MIN_GROUP} patients are not shaded.</p>
     </div>
   );
 }

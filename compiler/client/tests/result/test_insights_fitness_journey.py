@@ -23,7 +23,8 @@ from closure_fixture import CATALOG, DATA_SOURCE, SELECTION_ID, FixedClosure, li
 OBSERVATION = ("struct<resourceType:string,id:string,status:string,"
                "code:struct<coding:array<struct<system:string,code:string,display:string>>,text:string>,"
                "effectiveDateTime:string,effectivePeriod:struct<start:string,end:string>,"
-               "valueQuantity:struct<value:double,unit:string>,component:array<struct<code:string>>>")
+               "valueQuantity:struct<value:double,unit:string>,component:array<struct<code:string>>,"
+               "basedOn:array<struct<reference:string,display:string>>>")
 EFFECTIVE = DateRead(path="effective", types=("dateTime", "Period", "Timing", "instant"))
 
 
@@ -121,8 +122,9 @@ def test_the_timeline_dates_codes_and_marks_each_record_by_value_set_and_by_the_
         (r"^DESCRIBE", DESCRIBED),
         (r"^SELECT COUNT\(\*\) FROM env\.data\.observation", [(2,)]),
         (r"^SELECT resource\.`id`", [
-            ("o1", "2026-11-02", "2026-11-02", json.dumps([{"system": "http://loinc.org", "code": "8480-6"}])),
-            ("o2", "2026-03-09", None, json.dumps([{"system": "http://loinc.org", "code": "1-1"}]))]),
+            ("o1", "2026-11-02", "2026-11-02", json.dumps([{"system": "http://loinc.org", "code": "8480-6"}]),
+             json.dumps(["ServiceRequest/sr1"])),
+            ("o2", "2026-03-09", None, json.dumps([{"system": "http://loinc.org", "code": "1-1"}]), None)]),
     ])
     got = member_timeline(
         library=MEASURE, data_source_id=DATA_SOURCE, eval_id=SELECTION_ID, draft="",
@@ -136,6 +138,9 @@ def test_the_timeline_dates_codes_and_marks_each_record_by_value_set_and_by_the_
     assert (kept.id, kept.date, kept.value_sets, kept.defines) == ("o1", "2026-11-02", ["Systolic"],
                                                                    [(MEASURE, "Readings")])
     assert (other.id, other.value_sets, other.defines) == ("o2", [], [])
+    # APP-PATIENT-CARE-PLAN — a record names the requests it is based on, by the data's own references.
+    assert (kept.based_on, other.based_on) == (["ServiceRequest/sr1"], [])
+    assert "transform(resource.`basedOn`, r -> r.reference)" in wh.sent[-1]
     # The patient id is a literal in the body of the statement, never part of a name.
     assert "CAST(patient_id AS STRING) = 'pt-1'" in wh.sent[-1]
 

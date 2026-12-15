@@ -380,7 +380,8 @@ export interface SweepFrame {
 
 /** APP-ROLLING-WINDOWS — run the library over `windows` windows stepped back a month from the period, one run per
  *  window. `onFrame` sees every frame. Resolves when the stream ends; a sweep that cannot start rejects. */
-export async function sweepWindows(cql: string, opts: RunOptions & { windows: number; scoring: string | null },
+export async function sweepWindows(cql: string, opts: RunOptions & { windows: number; scoring: string | null;
+                                                                     step?: "month" | "year" },
                                    onFrame: (frame: SweepFrame) => void): Promise<void> {
   const res = await fetch("/api/explorer/sweep-stream", {
     method: "POST",
@@ -388,7 +389,7 @@ export async function sweepWindows(cql: string, opts: RunOptions & { windows: nu
     body: JSON.stringify({
       cql, session_id: EXPLORER_INSTANCE_ID, environment: opts.environment, location: opts.location ?? null,
       overrides: { periodStart: opts.periodStart, periodEnd: opts.periodEnd }, warehouse_id: opts.warehouseId,
-      windows: opts.windows, scoring: opts.scoring,
+      windows: opts.windows, scoring: opts.scoring, step: opts.step ?? "month",
     }),
   });
   if (!(res.headers.get("content-type") ?? "").includes("text/event-stream") || !res.body) {

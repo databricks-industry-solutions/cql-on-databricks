@@ -42,7 +42,9 @@ from typing import Any
 from ..relation import SUBJECT_ID, literal, met_expr, patient_rows, quote, value_column
 from ..results import Execute, PinnedRelation, relation_columns, result_relation
 from .evaluation import ClosureSource, MetricsUnavailable, locate
+from .extractors import UNKNOWN_BIN
 from .model import PROVENANCE_RUN, _clean
+from .profile import AGE_BANDS, PATIENT_RESOURCE, _band_label, subject_cuts
 
 log = logging.getLogger("cql_databricks.result.insights.flow")
 
@@ -346,35 +348,7 @@ def _crosstab(gates: list[GateRequest], cte_of: dict[tuple[str, str], str], ctes
     branches: list[str] = []
 
     for gi, gate in enumerate(gates):
-        base_key = (gate.base_library, gate.base) if gate.base and gate.base_library else None
-        base_cte = cte_of[base_key] if base_key else None
-        stage_cte = cte_of[(gate.stage_library, gate.stage)]
-
-        # An `all-of` gate fails a criterion by NOT meeting it; an `any-of` (the exclusion disjunction)
-        # by meeting it. One operator, flipped — 10.3's polarity inversion.
-        miss = "IS NULL" if gate.polarity == POLARITY_ALL else "IS NOT NULL"
-
-        flags = []
-        joins = []
-        for ci, key in enumerate(gate.criteria):
-            cte = cte_of[key]
-            joins.append(f"LEFT JOIN {cte} c{ci} ON c{ci}.{SUBJECT_ID} = b.{SUBJECT_ID}")
-            flags.append(f"CASE WHEN c{ci}.{SUBJECT_ID} {miss} THEN 1 ELSE 0 END AS f{ci}")
-        joins.append(f"LEFT JOIN {stage_cte} st ON st.{SUBJECT_ID} = b.{SUBJECT_ID}")
-
-        # With no declared base the entering cohort is the EVALUATED cohort — see `cohort_flow`. Not
-        # the stage's own relation: that is the population being entered, so the gate would be asking
-        # which criterion the people who already passed had failed, and the answer is none of them.
-        entering = base_cte or EVALUATED
-        k = " + ".join(f"f{ci}" for ci in range(len(gate.criteria)))
-        g = f"g_{gi}"
-        gate_ctes.append(
-            f"{g} AS (SELECT b.{SUBJECT_ID}, "
-            + ", ".join(flags)
-            + f", CASE WHEN st.{SUBJECT_ID} IS NULL THEN 0 ELSE 1 END AS reached "
-            f"FROM {entering} b " + " ".join(joins) + ")")
-        gate_ctes.append(f"k_{gi} AS (SELECT *, {k} AS k FROM {g})")
-
+        gate_ctes.extend(_gate_ctes(gi, gate, cte_of))
         kt = f"k_{gi}"
         branches.append(
             f"SELECT {literal(str(gi))} AS g, {literal('__entered')} AS c, "
@@ -389,7 +363,7 @@ def _crosstab(gates: list[GateRequest], cte_of: dict[tuple[str, str], str], ctes
             f"SELECT {literal(str(gi))}, {literal('__multiple')}, "
             f"COUNT(DISTINCT CASE WHEN k >= 2 THEN {SUBJECT_ID} END), CAST(NULL AS BIGINT) FROM {kt}")
         # APP-FAILURE-COMBINATIONS — each failing subject's exact set of failed criteria, as a bit mask in `d`.
-        mask = " + ".join(f"f{ci} * {1 << ci}" for ci in range(len(gate.criteria)))
+        mask = _mask(gate)
         branches.append(
             f"SELECT {literal(str(gi))}, {literal('__combination')}, COUNT(DISTINCT {SUBJECT_ID}), "
             f"CAST({mask} AS BIGINT) FROM {kt} WHERE k >= 1 GROUP BY {mask}")
@@ -400,6 +374,42 @@ def _crosstab(gates: list[GateRequest], cte_of: dict[tuple[str, str], str], ctes
                 f"COUNT(DISTINCT CASE WHEN f{ci} = 1 AND k = 1 THEN {SUBJECT_ID} END) FROM {kt}")
 
     return "WITH " + ",\n".join(ctes + gate_ctes) + "\n" + "\nUNION ALL\n".join(branches)
+
+
+def _gate_ctes(gi: int, gate: GateRequest, cte_of: dict[tuple[str, str], str]) -> list[str]:
+    """One gate's per-subject CTEs: ``g_<gi>`` carries a failure flag ``f<ci>`` per sibling criterion and whether the
+    subject reached the stage, and ``k_<gi>`` adds their sum ``k``."""
+    base_key = (gate.base_library, gate.base) if gate.base and gate.base_library else None
+    base_cte = cte_of[base_key] if base_key else None
+    stage_cte = cte_of[(gate.stage_library, gate.stage)]
+
+    # An `all-of` gate fails a criterion by NOT meeting it; an `any-of` (the exclusion disjunction)
+    # by meeting it. One operator, flipped — 10.3's polarity inversion.
+    miss = "IS NULL" if gate.polarity == POLARITY_ALL else "IS NOT NULL"
+
+    flags = []
+    joins = []
+    for ci, key in enumerate(gate.criteria):
+        cte = cte_of[key]
+        joins.append(f"LEFT JOIN {cte} c{ci} ON c{ci}.{SUBJECT_ID} = b.{SUBJECT_ID}")
+        flags.append(f"CASE WHEN c{ci}.{SUBJECT_ID} {miss} THEN 1 ELSE 0 END AS f{ci}")
+    joins.append(f"LEFT JOIN {stage_cte} st ON st.{SUBJECT_ID} = b.{SUBJECT_ID}")
+
+    # With no declared base the entering cohort is the EVALUATED cohort — see `cohort_flow`. Not
+    # the stage's own relation: that is the population being entered, so the gate would be asking
+    # which criterion the people who already passed had failed, and the answer is none of them.
+    entering = base_cte or EVALUATED
+    k = " + ".join(f"f{ci}" for ci in range(len(gate.criteria)))
+    g = f"g_{gi}"
+    return [f"{g} AS (SELECT b.{SUBJECT_ID}, " + ", ".join(flags)
+            + f", CASE WHEN st.{SUBJECT_ID} IS NULL THEN 0 ELSE 1 END AS reached "
+            f"FROM {entering} b " + " ".join(joins) + ")",
+            f"k_{gi} AS (SELECT *, {k} AS k FROM {g})"]
+
+
+def _mask(gate: GateRequest) -> str:
+    """APP-FAILURE-COMBINATIONS — a subject's exact set of failed criteria as one bit mask over ``f<ci>``."""
+    return " + ".join(f"f{ci} * {1 << ci}" for ci in range(len(gate.criteria)))
 
 
 def _read_rows(gates: list[GateRequest], rows: list[tuple]) -> list[FlowGate]:
@@ -435,4 +445,90 @@ def _read_rows(gates: list[GateRequest], rows: list[tuple]) -> list[FlowGate]:
             criteria=criteria,
             combinations=sorted(combos.get(gi, []), key=lambda c: (-c.subjects, c.failed)),
         ))
+    return out
+
+
+# ── APP-FAILURE-COMBINATIONS-BY-STRATUM ───────────────────────────────────────────────────────────────────────────
+
+@dataclass
+class StratumCombinations:
+    """APP-FAILURE-COMBINATIONS-BY-STRATUM — one bin of one cut: how many entered the gate, and how many failed each
+    exact set of its criteria. The sets and the passed partition the entered."""
+
+    bin: str
+    entered: int
+    combinations: list[FailureCombination] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"bin": self.bin, "entered": self.entered, "combinations": [c.to_dict() for c in self.combinations]}
+
+
+@dataclass
+class CombinationCut:
+    """APP-FAILURE-COMBINATIONS-BY-STRATUM — one subject cut, such as age band, with a gate's sets in each bin."""
+
+    id: str
+    label: str
+    note: str | None
+    bins: list[StratumCombinations] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return _clean({"id": self.id, "label": self.label, "note": self.note,
+                       "bins": [b.to_dict() for b in self.bins]})
+
+
+def combinations_by_stratum(*, library: str, data_source_id: str, eval_id: str, draft: str, closure: "ClosureSource",
+                            results_catalog: str, execute: Execute, gate: GateRequest, patient_relation: str | None,
+                            period_start: str | None, **_: Any) -> list[CombinationCut]:
+    """APP-FAILURE-COMBINATIONS-BY-STRATUM — one gate's failure sets within each bin of each subject cut.
+
+    The gate is :func:`cohort_flow`'s, built by the same CTEs, and the cuts are the define profile's
+    (:func:`profile.subject_cuts`), so a patient falls in the same bin as in `APP-RATE-BY-STRATUM`. One statement
+    per cut, counts only. A gate with any criterion this selection holds no result for raises, naming it, for the
+    reason :func:`cohort_flow` omits one."""
+    if not patient_relation:
+        raise MetricsUnavailable("the environment has no Patient view, so the gate cannot be cut by stratum")
+    if not gate.criteria:
+        raise ValueError(f"the gate into {gate.stage!r} names no criteria to combine")
+    libraries = closure.closure(data_source_id, eval_id, root=library, draft=draft)
+    keys = [(gate.stage_library, gate.stage), *gate.criteria]
+    if gate.base and gate.base_library:
+        keys.append((gate.base_library, gate.base))
+    wanted = {key: locate(libraries, *key) for key in keys}
+    missing = [name for (_, name), ref in wanted.items() if ref is None]
+    if missing:
+        raise MetricsUnavailable(f"the gate into {gate.stage!r} cannot be decomposed: no result for {missing}")
+    columns = relation_columns(results_catalog, {ref for ref in wanted.values() if ref is not None})
+    ctes, cte_of = _subject_ctes([gate], wanted.get, columns, eval_id)
+    patients = patient_rows(patient_relation, execute)
+    if not (gate.base and gate.base_library):
+        ctes.insert(0, _evaluated_cte(patients))
+    ctes.extend(_gate_ctes(0, gate, cte_of))
+    mask = _mask(gate)
+    bands = [_band_label(lo, hi) for lo, hi in AGE_BANDS]
+    out = []
+    for cut_id, label, _, expression, note in subject_cuts(period_start):
+        bins_sql = (f"SELECT p.{SUBJECT_ID}, {expression.replace(PATIENT_RESOURCE, 'p.__resource')} AS bin "
+                    f"FROM {patients} p")
+        sql = ("WITH " + ",\n".join([*ctes, f"bins AS ({bins_sql})"]) + "\n"
+               f"SELECT bn.bin, CAST({mask} AS BIGINT) AS m, COUNT(DISTINCT k.{SUBJECT_ID}) "
+               f"FROM k_0 k LEFT JOIN bins bn ON bn.{SUBJECT_ID} = k.{SUBJECT_ID} GROUP BY bn.bin, {mask}")
+        by_bin: dict[str, StratumCombinations] = {}
+        for row in execute(sql) or []:
+            name = str(row[0]) if row[0] is not None else UNKNOWN_BIN
+            n, m = int(row[2] or 0), int(row[1] or 0)
+            stratum = by_bin.setdefault(name, StratumCombinations(bin=name, entered=0))
+            stratum.entered += n
+            if m:
+                failed = [ci for ci in range(len(gate.criteria)) if m >> ci & 1]
+                stratum.combinations.append(FailureCombination(failed=failed, subjects=n))
+
+        def order(b: StratumCombinations) -> tuple:
+            unknown = b.bin == UNKNOWN_BIN
+            if cut_id == "age":
+                return (unknown, bands.index(b.bin) if b.bin in bands else len(bands), b.bin)
+            return (unknown, -b.entered, b.bin)
+        for b in by_bin.values():
+            b.combinations.sort(key=lambda c: (-c.subjects, c.failed))
+        out.append(CombinationCut(id=cut_id, label=label, note=note, bins=sorted(by_bin.values(), key=order)))
     return out

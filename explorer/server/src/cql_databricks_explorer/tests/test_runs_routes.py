@@ -390,14 +390,16 @@ def test_valueset_hits_read_the_environments_data_and_value_sets(setup, monkeypa
 
 
 def test_a_sweep_runs_each_window_and_scores_it_from_its_own_results(setup, monkeypatch):
-    """APP-ROLLING-WINDOWS — one run per window, oldest first, each with its own address, and the windows' score."""
+    """APP-ROLLING-WINDOWS — one run per window, oldest first, each with its own address, and the windows' score,
+    read from the results the window's run returned, never by reopening its selection."""
     client, _ = setup
     scored = []
 
     def score(**kwargs):
-        scored.append((kwargs["period_start"], kwargs["period_end"]))
+        scored.append((kwargs["period_start"], kwargs["period_end"], kwargs["eval_id"]))
         return SimpleNamespace(to_dict=lambda: {"kind": "rate", "value": 0.5})
     monkeypatch.setattr(runs, "selection_score", score)
+    monkeypatch.setattr(runs, "open_selection", lambda *a, **kw: pytest.fail("a sweep window reopened its selection"))
     body = {k: v for k, v in BODY.items() if k != "trigger"}
     response = client.post("/api/explorer/sweep-stream", json={**body, "windows": 2, "scoring": "proportion"})
     events = [json.loads(line[6:]) for line in response.text.split("\n\n") if line.startswith("data: ")]
@@ -407,7 +409,8 @@ def test_a_sweep_runs_each_window_and_scores_it_from_its_own_results(setup, monk
     assert [(w["window"], w["periodStart"], w["score"]) for w in windows] == [
         (0, "2025-12-01", {"kind": "rate", "value": 0.5}), (1, "2026-01-01", {"kind": "rate", "value": 0.5})]
     assert all(w["resultSet"] and w["draft"] for w in windows)
-    assert scored == [("2025-12-01", "2026-11-30"), ("2026-01-01", "2026-12-31")]
+    assert [s[:2] for s in scored] == [("2025-12-01", "2026-11-30"), ("2026-01-01", "2026-12-31")]
+    assert [s[2] for s in scored] == [w["resultSet"]["selection_id"] for w in windows]
     assert events[-1] == {"stage": "done", "status": "completed"}
 
 
@@ -462,6 +465,51 @@ def test_movement_timeline_standing_and_fitness_routes_pass_the_question_through
         "reads": [{"type": "Observation", "elements": ["code"], "dates": [{"path": "effective", "types": ["Period"]}]}]})
     assert fit.json() == {"types": []}, fit.text
     assert (captured["fitness"]["months"], captured["fitness"]["reaches"]) == (12, "2017-01-01")
+
+
+def test_at_risk_combinations_and_window_landing_routes_pass_the_question_through(setup, monkeypatch):
+    """APP-RATE-AT-RISK, APP-FAILURE-COMBINATIONS-BY-STRATUM, APP-PATIENT-WINDOWS — each takes the selection or
+    windows it names, and the patient id travels in the body."""
+    client, _ = setup
+    result = client.post("/api/explorer/run", json=BODY).json()
+    request = result_request(result)
+    captured = {}
+
+    def keep(name, answer):
+        def build(**kwargs):
+            captured[name] = kwargs
+            return answer
+        return build
+    monkeypatch.setattr(runs, "rate_at_risk", keep("risk", SimpleNamespace(to_dict=lambda: {"atRisk": 3})))
+    monkeypatch.setattr(runs, "combinations_by_stratum", keep("combos", []))
+    monkeypatch.setattr(runs, "window_landings", keep("windows", ["absent", "numerator"]))
+    ref = {"library": "Synthetic", "name": "Output"}
+    risk = client.post("/api/explorer/libraries/Synthetic/1/at-risk", json={
+        **request, "scoring": "proportion", "criteria": [ref, ref], "polarity": "all-of", "risky": [1]})
+    assert risk.json() == {"atRisk": 3}, risk.text
+    assert (captured["risk"]["criteria"], captured["risk"]["risky"]) == ([("Synthetic", "Output")] * 2, [1])
+    gate = {"stage": "Output", "stageLibrary": "Synthetic", "polarity": "all-of", "criteria": [ref]}
+    combos = client.post("/api/explorer/libraries/Synthetic/1/strata/combinations", json={**request, "gate": gate})
+    assert combos.json() == {"cuts": []}, combos.text
+    assert captured["combos"]["gate"].criteria == [("Synthetic", "Output")] and captured["combos"]["patient_relation"]
+    window = {"periodStart": "2026-01-01", "periodEnd": "2026-12-31", "draft": result["draft"],
+              "resultSet": result["resultSet"]}
+    landings = client.post("/api/explorer/libraries/Synthetic/1/members/windows", json={
+        "environment": "synthetic", "scoring": "proportion", "subject": "pt-1", "windows": [window, window]})
+    assert landings.json() == {"subject": "pt-1", "landings": ["absent", "numerator"]}, landings.text
+    assert captured["windows"]["subject"] == "pt-1" and len(captured["windows"]["windows"]) == 2
+
+
+def test_a_yearly_sweep_steps_back_a_year_at_a_time(setup, monkeypatch):
+    """APP-ROLLING-WINDOWS — the year step plans the same season in each earlier year."""
+    client, _ = setup
+    monkeypatch.setattr(runs, "selection_score", lambda **_: SimpleNamespace(to_dict=lambda: {}))
+    body = {k: v for k, v in BODY.items() if k != "trigger"}
+    response = client.post("/api/explorer/sweep-stream", json={
+        **body, "windows": 2, "step": "year", "overrides": {"periodStart": "2026-10-01", "periodEnd": "2027-03-31"}})
+    events = [json.loads(line[6:]) for line in response.text.split("\n\n") if line.startswith("data: ")]
+    assert events[0] == {"stage": "planned", "windows": [{"periodStart": "2025-10-01", "periodEnd": "2026-03-31"},
+                                                         {"periodStart": "2026-10-01", "periodEnd": "2027-03-31"}]}
 
 
 REOPEN = {"cql": BODY["cql"], "environment": "synthetic", "periodStart": "2026-01-01", "periodEnd": "2026-12-31"}

@@ -1,7 +1,7 @@
 /* EXPLORER-ONE-MODULE — the Specification Explorer's styles. Every UI's shared part (the `.mw` tokens, the resets and the bar) is
    the kit's `chrome.css`, which the shell loads first; these are scoped under `.mw` as it is. */
 
-/* SPEC-CQL-FOLD-ALL — the view's options, right after the Specification and Code switch. */
+/* APP-LOGIC-VIEW, SPEC-CQL-FOLD-ALL, SPEC-EXPORT-PDF — the Specification tab's tools, first in the bar's right zone. */
 .mw-view-tools { display: flex; align-items: center; gap: 6px; }
 /* Inputs inside bordered containers signal focus via the container's border-color, not a redundant outline. */
 .mw-pop-search input:focus-visible,
@@ -812,7 +812,7 @@
 /* Long groups cap the table and scroll inside it, so 251 rows never take over the reading column. */
 .mw-spec-variants-details .mw-spec-variants-wrap { max-height: 340px; overflow-y: auto; }
 
-/* APP-LOGIC-VIEW — the Code view: the measure and every library it includes, on the Specification's surface.
+/* APP-LOGIC-VIEW — the CQL source: the measure and every library it includes, on the Specification's surface.
    ONE SCROLL: the pane scrolls, a card never does vertically. A card is its full height; a long line scrolls
    sideways inside it, because the code does not soft-wrap. The header stays pinned while its code is on screen. */
 .mw-doc-inner.code { max-width: min(1120px, 100%); gap: 14px; }
@@ -2767,7 +2767,7 @@
   font: 500 12px/1.45 var(--f-ui); box-shadow: var(--pshadow); pointer-events: none; }
 
 /* Headline tiles */
-.mw-an-tiles { display: grid; grid-template-columns: 1.4fr repeat(4, minmax(0, 1fr)); gap: 12px; }
+.mw-an-tiles { display: grid; grid-template-columns: 1.3fr repeat(5, minmax(0, 1fr)); gap: 12px; }
 .mw-an-tile { background: var(--panel); border: 1px solid var(--tline); border-radius: 12px; padding: 14px 16px; }
 .mw-an-tile .k { font: 700 9.5px/1 var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--tink); }
 .mw-an-tile .v { font: 400 26px/1.15 var(--f-serif); color: var(--tink); margin-top: 10px; }
@@ -3029,3 +3029,89 @@
 .mw-an-history .track { height: 16px; max-width: 520px; }
 @media (max-width: 1180px) { .mw-an-journey { grid-template-columns: 1fr; } .mw-an-plist { position: static; } }
 @media (max-width: 980px) { .mw-an-grid, .mw-an-tiles { grid-template-columns: 1fr; } }
+
+/* APP-RATE-AT-RISK — the reported rate and the band it could reach. */
+.mw-an-risk .track { position: relative; height: 14px; border-radius: 7px; background: var(--panel-2); margin: 6px 0 10px; }
+.mw-an-risk .band { position: absolute; top: 0; bottom: 0; border-radius: 7px;
+  background: var(--twarn-w); border: 1px solid var(--twarn); }
+.mw-an-risk .ref { position: absolute; top: -4px; height: 22px; width: 0; border-left: 2px solid var(--tink); }
+.mw-an-riskwhy { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--tink-2); display: flex;
+  flex-direction: column; gap: 4px; }
+
+/* APP-FAILURE-COMBINATIONS-BY-STRATUM — failure sets by group, diverging from the gate's overall share: orange above,
+   blue below, grey at it. */
+.mw-an-fheat { display: grid; gap: 2px; align-items: center; overflow-x: auto; }
+.mw-an-fheat .mh { font: 10.5px var(--f-mono); color: var(--tink); text-align: center; display: flex; flex-direction: column;
+  white-space: nowrap; }
+.mw-an-fheat .mh:first-child { text-align: left; }
+.mw-an-fheat .mh.few { color: var(--tink-2); }
+.mw-an-fheat .mh .base { color: var(--tink-2); font-size: 9.5px; }
+.mw-an-fheat .nm { font-size: 12px; color: var(--tink); padding-right: 8px; line-height: 1.3; }
+.mw-an-fheat .cell { height: 26px; border-radius: 3px; display: flex; align-items: center; justify-content: center;
+  font-size: 11.5px; color: var(--tink); background: var(--panel-2); }
+.mw-an-fheat .cell.up { background: color-mix(in srgb, var(--sys-1) calc(var(--a, 0) * 100%), var(--panel-2)); }
+.mw-an-fheat .cell.down { background: color-mix(in srgb, var(--sys-0) calc(var(--a, 0) * 100%), var(--panel-2)); }
+.mw-an-fheat .cell.few { color: var(--tink-2); background: repeating-linear-gradient(45deg, var(--panel-2) 0 4px, var(--panel) 4px 8px); }
+.mw-an-fheat .cell.all { background: var(--panel); border: 1px solid var(--tline); font-weight: 600; }
+.mw-an-fheat .note.wide { grid-column: 1 / -1; margin: 6px 0 0; }
+
+/* APP-PATIENT-TIMELINE — a case feature a reader picked, asserted or inferred. */
+.mw-an-tl .feature { cursor: pointer; outline: none; }
+.mw-an-tl .feature .hit { fill: transparent; }
+.mw-an-tl .feature:hover .hit, .mw-an-tl .feature:focus-visible .hit { fill: var(--panel-2); }
+.mw-an-tl .feature.on .hit { fill: var(--tacc-w); }
+.mw-an-tl .feature.dim { opacity: .45; }
+.mw-an-tl .kind { font: 700 9.5px var(--f-mono); }
+.mw-an-tl .kind.asserted { fill: var(--tgood); }
+.mw-an-tl .kind.inferred { fill: var(--tink-2); }
+.mw-an-tl .rec.dim, .mw-an-tl .req.dim { opacity: .18; }
+.mw-an-tl .rec.focus { stroke: var(--tacc); stroke-width: 2.5; }
+/* APP-PATIENT-CARE-PLAN — a request, filled when a record is based on it, and the link to that record. */
+.mw-an-tl .req { fill: var(--panel); stroke: var(--tinfo); stroke-width: 2; }
+.mw-an-tl .req.done { fill: var(--tinfo); stroke: var(--panel); }
+.mw-an-tl .link { stroke: var(--tinfo); stroke-width: 1.5; stroke-dasharray: 2 3; }
+.mw-an-legend i.req { border: 2px solid var(--tinfo); box-sizing: border-box; }
+.mw-an-legend i.req.done { background: var(--tinfo); }
+.mw-an-legend b { font: 700 10px var(--f-mono); }
+
+/* APP-PATIENT-EVIDENCE */
+.mw-an-evidence { margin-top: 12px; width: 100%; }
+.mw-an-evidence caption { text-align: left; font: 600 12px var(--f-ui); color: var(--tink); padding-bottom: 6px; }
+
+/* APP-PATIENT-WINDOWS — one cell per window, oldest first, in the list's landing colours. */
+.mw-an-across { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 14px; font-size: 12px; }
+.mw-an-across .k { font: 700 9.5px/1 var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--tink); }
+.mw-an-strip { display: inline-flex; gap: 2px; }
+.mw-an .mw-an-strip i.land { width: 14px; height: 18px; padding: 0; border-radius: 3px; display: inline-block; }
+.mw-an-strip-key { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; color: var(--tink-2); font-size: 11.5px; }
+.mw-an .mw-an-strip-key i.land { display: inline-block; width: 10px; height: 10px; padding: 0; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.mw-an .mw-an-strip i.absent, .mw-an .mw-an-strip-key i.absent { background: var(--panel-2); border: 1px dashed var(--tline); box-sizing: border-box; }
+.mw-an .mw-an-strip i.not-met, .mw-an .mw-an-strip-key i.not-met { background: var(--twarn); }
+.mw-an .mw-an-strip i.numerator, .mw-an .mw-an-strip-key i.numerator { background: var(--tgood); }
+.mw-an .mw-an-strip i.excluded, .mw-an .mw-an-strip-key i.excluded { background: var(--tfail); }
+.mw-an .mw-an-strip i.exception, .mw-an .mw-an-strip-key i.exception { background: var(--tinfo); }
+.mw-an .mw-an-strip i.initial-only, .mw-an .mw-an-strip-key i.initial-only { background: var(--texcl); }
+
+/* APP-PATIENT-STANDING — the thresholds the CQL compares a value with, and APP-PATIENT-PEERS. */
+.mw-an-standings .thr { grid-column: 1 / -1; font-size: 11.5px; color: var(--twarn); margin: -2px 0 4px; }
+.mw-an-standings .thr.holds { color: var(--tgood); }
+.mw-an-decide .peers { display: block; color: var(--tink-2); margin-top: 2px; }
+.mw-an-detail .kind { margin-left: 6px; font: 9.5px var(--f-mono); color: var(--tink-2); text-transform: uppercase;
+  letter-spacing: .08em; }
+
+/* APP-RATE-MOVEMENT — who moved, as a Sankey. Each place keeps the colour its landing has in the patient list. */
+.mw-an-sankey { margin: 0 0 14px; }
+.mw-an-sankey svg { width: 100%; height: auto; display: block; overflow: visible; }
+.mw-an-sankey .lbl { font: 11.5px var(--f-ui); fill: var(--tink); }
+.mw-an-sankey .num { font: 10.5px var(--f-mono); fill: var(--tink-2); }
+.mw-an-sankey .tick { font: 10.5px var(--f-mono); fill: var(--tink-2); }
+.mw-an-sankey .band { fill: none; stroke-opacity: .5; transition: stroke-opacity .12s; }
+.mw-an-sankey .band.stay { stroke-opacity: .16; }
+.mw-an-sankey .band.on { stroke-opacity: .8; }
+.mw-an-sankey .band.off { stroke-opacity: .08; }
+.mw-an-sankey .band.not-met { stroke: var(--twarn); } .mw-an-sankey .node.not-met { fill: var(--twarn); }
+.mw-an-sankey .band.numerator { stroke: var(--tgood); } .mw-an-sankey .node.numerator { fill: var(--tgood); }
+.mw-an-sankey .band.excluded { stroke: var(--tfail); } .mw-an-sankey .node.excluded { fill: var(--tfail); }
+.mw-an-sankey .band.exception { stroke: var(--tinfo); } .mw-an-sankey .node.exception { fill: var(--tinfo); }
+.mw-an-sankey .band.initial-only { stroke: var(--texcl); } .mw-an-sankey .node.initial-only { fill: var(--texcl); }
+.mw-an-sankey .band.absent { stroke: var(--tink-2); } .mw-an-sankey .node.absent { fill: var(--tink-2); }

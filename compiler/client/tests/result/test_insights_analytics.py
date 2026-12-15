@@ -20,10 +20,11 @@ from cql_databricks.result.insights.analytics import (
     landing_sql,
     member_detail,
     member_list,
+    rate_at_risk,
     value_set_hits,
 )
 from cql_databricks.result.insights.evaluation import MetricsUnavailable
-from cql_databricks.result.insights.flow import GateRequest, cohort_flow
+from cql_databricks.result.insights.flow import GateRequest, cohort_flow, combinations_by_stratum
 from cql_databricks.result.insights.score import stratified_scores
 from closure_fixture import CATALOG, DATA_SOURCE, SELECTION_ID, FixedClosure, library, pinned
 
@@ -187,6 +188,78 @@ def test_failure_combinations_partition_the_departures_exactly():
     g = flow.gates[0]
     assert [(c.failed, c.subjects) for c in g.combinations] == [([0], 1), ([0, 1], 1), ([1], 1)]
     assert sum(c.subjects for c in g.combinations) == g.entered - g.passed
+
+
+def test_failure_combinations_by_stratum_partition_each_bins_entered_one_statement_per_cut():
+    """APP-FAILURE-COMBINATIONS-BY-STRATUM — the gate's own CTEs, cut by the profile's bins; each bin's sets and its
+    passed sum to its entered."""
+    statements = []
+
+    def execute(sql):
+        if sql.startswith("DESCRIBE "):
+            return [("resource", "struct<id:string,gender:string,birthDate:string>", None)]
+        statements.append(sql)
+        # (bin, mask, n): mask 0 passed, 1 failed A only, 3 both.
+        return [("female", 0, 2), ("female", 1, 1), ("male", 3, 1), ("male", 0, 1), (None, 2, 1)]
+
+    gate = GateRequest(stage="Numerator", stage_library=MEASURE, base="Denominator", base_library=MEASURE,
+                       polarity="all-of", criteria=CRITERIA)
+    cuts = combinations_by_stratum(**_scope(execute), gate=gate, patient_relation="`d`.`patient`",
+                                   period_start="2026-01-01")
+    assert len(statements) == len(cuts) and all("FROM k_0 k LEFT JOIN bins" in s for s in statements)
+    female, male, unknown = cuts[0].bins
+    assert (female.bin, female.entered, [(c.failed, c.subjects) for c in female.combinations]) == (
+        "female", 3, [([0], 1)])
+    assert (male.entered, [c.failed for c in male.combinations]) == (2, [[0, 1]])
+    assert (unknown.bin, unknown.entered) == ("Unknown", 1)
+    with pytest.raises(MetricsUnavailable, match="Patient view"):
+        combinations_by_stratum(**_scope(execute), gate=gate, patient_relation=None, period_start=None)
+
+
+def test_failure_combinations_by_stratum_run_the_gate_on_real_rows():
+    """APP-FAILURE-COMBINATIONS-BY-STRATUM — on SQLite, with one bin for everyone: the bin holds the gate's sets."""
+    base = _sqlite()
+
+    def execute(sql):
+        if sql.startswith("DESCRIBE "):
+            return [("patient_id", "string", None), ("resource", "struct<id:string>", None)]
+        # SQLite gives STRING numeric affinity, so the key's cast is read as TEXT.
+        return base(sql.replace("AS STRING)", "AS TEXT)"))
+    db_patients = "(SELECT 'p1' AS patient_id, 'x' AS resource UNION ALL SELECT 'p5', 'x')"
+    gate = GateRequest(stage="Numerator", stage_library=MEASURE, base="Denominator", base_library=MEASURE,
+                       polarity="all-of", criteria=CRITERIA)
+    import cql_databricks.result.insights.flow as flow
+    original = flow.subject_cuts
+    flow.subject_cuts = lambda _: [("all", "All", "all", "'everyone'", None)]
+    try:
+        (cut,) = combinations_by_stratum(**_scope(execute), gate=gate, patient_relation=db_patients,
+                                         period_start=None)
+    finally:
+        flow.subject_cuts = original
+    # The Denominator is p1-p6; p1, p2, p6 pass. Only p1 and p5 are in the Patient view, so the rest are Unknown.
+    by_bin = {b.bin: b for b in cut.bins}
+    assert (by_bin["everyone"].entered, [(c.failed, c.subjects) for c in by_bin["everyone"].combinations]) == (
+        2, [([0, 1], 1)])
+    assert by_bin["Unknown"].entered == 4
+    assert sum(b.entered for b in cut.bins) == 6
+
+
+# ── APP-RATE-AT-RISK ──────────────────────────────────────────────────────────────────────────────────────────
+
+def test_at_risk_counts_the_not_met_whose_every_failed_criterion_reads_a_thin_month():
+    """p3 fails B only, p4 A only, p5 both. With B thin, only p3 could cross: p5 also fails A."""
+    got = rate_at_risk(**_scope(), scoring="proportion", declared=DECLARED, criteria=CRITERIA, polarity="all-of",
+                       risky=[1])
+    assert got.to_dict() == {"numerator": 2, "notMet": 3, "atRisk": 1, "base": 5}
+    assert rate_at_risk(**_scope(), scoring="proportion", declared=DECLARED, criteria=CRITERIA, polarity="all-of",
+                        risky=[0, 1]).at_risk == 3
+    assert rate_at_risk(**_scope(), scoring="proportion", declared=DECLARED, criteria=CRITERIA, polarity="all-of",
+                        risky=[]).at_risk == 0
+    with pytest.raises(ValueError, match="indexes"):
+        rate_at_risk(**_scope(), scoring="proportion", declared=DECLARED, criteria=CRITERIA, polarity="all-of",
+                     risky=[2])
+    with pytest.raises(ValueError, match="proportion"):
+        rate_at_risk(**_scope(), scoring="ratio", declared=DECLARED, criteria=CRITERIA, polarity="all-of", risky=[0])
 
 
 # ── APP-VALUESET-HITS ─────────────────────────────────────────────────────────────────────────────────────────

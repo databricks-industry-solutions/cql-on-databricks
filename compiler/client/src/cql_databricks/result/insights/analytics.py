@@ -245,6 +245,53 @@ def landing_sql(flag_of: Mapping[str, str]) -> str:
             f"ELSE 'not-met' END")
 
 
+# ── APP-RATE-AT-RISK ──────────────────────────────────────────────────────────────────────────────────────────────
+
+@dataclass(frozen=True)
+class RateAtRisk:
+    """APP-RATE-AT-RISK — the Numerator and base the rate is scored from, and the not-met patients who could cross."""
+
+    numerator: int
+    not_met: int
+    at_risk: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"numerator": self.numerator, "notMet": self.not_met, "atRisk": self.at_risk,
+                "base": self.numerator + self.not_met}
+
+
+def rate_at_risk(*, library: str, data_source_id: str, eval_id: str, draft: str, closure: ClosureSource,
+                 results_catalog: str, execute: Execute, scoring: str | None, declared: Iterable[str],
+                 criteria: list[DefineRef], polarity: str, risky: Iterable[int], **_: Any) -> RateAtRisk:
+    """APP-RATE-AT-RISK — of the not-met patients, those whose every failed criterion is one of ``risky``.
+
+    ``criteria`` are the Numerator gate's, and ``risky`` indexes the ones the page found reading a type with a thin
+    month in the period. A patient who fails any other criterion could not cross into the Numerator if the thin
+    months filled in, so is not counted. An ``all-of`` gate's criterion is failed by not meeting it, an ``any-of``
+    gate's by meeting it (`APP-DECISIVE-COUNT`). The base is the Numerator and the not-met, the cascade's own
+    (`SPEC-POPULATION-CASCADE`). One statement, counts only."""
+    if scoring != "proportion":
+        raise ValueError(f"a rate at risk needs a proportion measure, whose cascade lands each patient; got {scoring!r}")
+    if polarity not in ("all-of", "any-of"):
+        raise ValueError(f"a gate's polarity is all-of or any-of, not {polarity!r}")
+    risky = sorted(set(risky))
+    if any(not 0 <= i < len(criteria) for i in risky):
+        raise ValueError(f"a risky criterion indexes the {len(criteria)} criteria; got {risky}")
+    libraries = closure.closure(data_source_id, eval_id, root=library, draft=draft)
+    ctes, populations = landing_ctes(libraries, library=library, eval_id=eval_id, results_catalog=results_catalog,
+                                     scoring=scoring, declared=declared, criteria=criteria)
+    met = 1 if polarity == "any-of" else 0
+    failed = [f"f_{len(populations) + i} = {met}" for i in range(len(criteria))]
+    others = [failed[i] for i in range(len(criteria)) if i not in risky]
+    could = (" OR ".join(failed[i] for i in risky) or "FALSE") + "".join(f" AND NOT ({o})" for o in others)
+    row = (execute("WITH " + ",\n".join(ctes) + "\n"
+                   f"SELECT COUNT(DISTINCT CASE WHEN landing = 'numerator' THEN {SUBJECT_ID} END), "
+                   f"COUNT(DISTINCT CASE WHEN landing = 'not-met' THEN {SUBJECT_ID} END), "
+                   f"COUNT(DISTINCT CASE WHEN landing = 'not-met' AND ({could}) THEN {SUBJECT_ID} END) FROM l")
+           or [[0, 0, 0]])[0]
+    return RateAtRisk(numerator=int(row[0] or 0), not_met=int(row[1] or 0), at_risk=int(row[2] or 0))
+
+
 # ── APP-MEMBER-DETAIL ─────────────────────────────────────────────────────────────────────────────────────────────
 
 @dataclass(frozen=True)

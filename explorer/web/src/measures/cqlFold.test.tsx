@@ -72,7 +72,7 @@ describe("the bar's button (SPEC-CQL-FOLD-ALL)", () => {
     render(<CqlFoldButton fold={null} onToggle={() => { throw new Error("pressed"); }} disabled />);
     const button = screen.getByRole("button", { name: "Expand all CQL" });
     expect(button).toBeDisabled();
-    expect(button).toHaveAttribute("title", "Expand all CQL: in the Specification view");
+    expect(button).toHaveAttribute("title", "Expand all CQL: in the document");
     fireEvent.click(button);
     expect(readCqlFold()).toBeNull();
   });

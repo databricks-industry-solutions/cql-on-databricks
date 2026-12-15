@@ -10,12 +10,9 @@ import type { Definition } from "../catalog.ts";
 import { NUMERATOR, type Readout } from "./specScoring.ts";
 
 
-// APP-ONE-SURFACE — Specification Explorer is ONE surface, not a set of lenses over a shared spine.
-// The remaining union has ONE reader-facing member.
-// `cql` is not a tab (APP-CQL-AUTHORITATIVE) — it is the dependency view, reached by following an include.
-// The type stays a union rather than collapsing to a string because the router, the tour's deep links
-// and the palette all address a view by name.
-/** APP-PANE-TABS — the measure's three views: Specification, Code and Analytics (`APP-ANALYTICS`). */
+// The router, the tour's deep links and the palette all address a view by name, so the views are a union.
+/** APP-PANE-TABS, APP-LOGIC-VIEW — the measure's three views. The Specification tab holds two: the document (`define`)
+ *  and its CQL source (`cql`), chosen by the CQL toggle. The Analytics tab holds `analytics` (`APP-ANALYTICS`). */
 export type MeasureView = "define" | "cql" | "analytics";
 
 /** The lens bar's entries. ONE, so the bar does not render (`MeasureWorkspace`): a switcher between one

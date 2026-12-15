@@ -1,7 +1,7 @@
-// APP-LOGIC-VIEW — the left nav keeps the reader in the Code view.
+// APP-LOGIC-VIEW — the left nav keeps the reader in the CQL source.
 //
 // THE BUG THIS PINS. Every nav click wrote `view: "define"`, so picking a define while reading the CQL threw the
-// reader back to the Specification. In the Code view a define is selected and marked there, and a heading lands
+// reader back to the document. In the CQL source a define is selected and marked there, and a heading lands
 // on the measure's header; only the Specification's own nav clicks stay in the Specification.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -67,8 +67,8 @@ function renderWorkspace(path: string) {
   return seen;
 }
 
-describe("the nav in the Code view (APP-LOGIC-VIEW)", () => {
-  it("selects and marks a define without leaving the Code view", async () => {
+describe("the nav in the CQL source (APP-LOGIC-VIEW)", () => {
+  it("selects and marks a define without leaving the CQL source", async () => {
     const seen = renderWorkspace("/explorer/cql?open=Demo%401.0.0");
     const demo = await screen.findByRole("region", { name: "Demo 1.0.0" });
     const nav = screen.getAllByRole("navigation", { name: "Navigator" })[0]!;
@@ -76,7 +76,7 @@ describe("the nav in the Code view (APP-LOGIC-VIEW)", () => {
     fireEvent.click(row);
     await waitFor(() => expect(seen.path).toContain("crit=Has+Screening"));
     expect(seen.path.startsWith("/explorer/cql")).toBe(true);
-    expect(screen.getByRole("tab", { name: "Code" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: "CQL source" })).toHaveAttribute("aria-pressed", "true");
     await waitFor(() => expect(demo.querySelector(".mw-code-band")).not.toBeNull());
   });
 
@@ -85,7 +85,7 @@ describe("the nav in the Code view (APP-LOGIC-VIEW)", () => {
     expect(await screen.findByRole("region", { name: "Helpers 1.0.0" })).toBeInTheDocument();
   });
 
-  it("still moves a Specification reader within the Specification", async () => {
+  it("still moves a document reader within the document", async () => {
     const seen = renderWorkspace("/explorer/define?open=Demo%401.0.0");
     const nav = (await screen.findAllByRole("navigation", { name: "Navigator" }))[0]!;
     fireEvent.click(await within(nav).findByText("Has Screening"));

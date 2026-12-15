@@ -104,6 +104,8 @@ export interface TimelineRecordDto {
   type: string; id?: string; date?: string; end?: string;
   codes: { system?: string; code?: string; display?: string }[];
   valueSets: string[]; defines: DefineRef[];
+  /** APP-PATIENT-CARE-PLAN — the requests the record says it fulfils, as `Type/id`. */
+  basedOn?: string[];
 }
 export interface TypeRecordsDto { type: string; records: TimelineRecordDto[]; total: number; dated: boolean; error?: string; }
 export interface TimelineDto { subject: string; types: TypeRecordsDto[]; }
@@ -185,3 +187,15 @@ const SYSTEM_NAMES: Record<string, string> = {
 };
 export const systemName = (s?: string) => (s ? SYSTEM_NAMES[s] ?? s.split(/[/#]/).filter(Boolean).pop() ?? s : "No system");
 
+
+/** APP-RATE-AT-RISK — the Numerator and the base the rate is scored from, and the not-met patients who could cross. */
+export interface RateAtRiskDto { numerator: number; notMet: number; atRisk: number; base: number; }
+
+/** APP-FAILURE-COMBINATIONS-BY-STRATUM — one bin's entered and its failure sets, by cut. */
+export interface FailureComboDto { failed: number[]; subjects: number; }
+export interface StratumCombinationsDto { bin: string; entered: number; combinations: FailureComboDto[]; }
+export interface CombinationCutDto { id: string; label: string; note?: string; bins: StratumCombinationsDto[]; }
+export interface StratumCombinationsResponse { cuts: CombinationCutDto[]; }
+
+/** APP-PATIENT-WINDOWS — one patient's place in each swept window, oldest first. */
+export interface MemberWindowsDto { subject: string; landings: Place[]; }

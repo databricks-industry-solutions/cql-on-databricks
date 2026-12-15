@@ -57,10 +57,14 @@ class TimelineRecord:
     codes: list[dict[str, str]]
     value_sets: list[str] = field(default_factory=list)
     defines: list[DefineRef] = field(default_factory=list)
+    #: APP-PATIENT-CARE-PLAN — the requests this record says it fulfils, as ``Type/id`` references.
+    based_on: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"type": self.type, "codes": self.codes, "valueSets": self.value_sets,
                                "defines": [{"library": lib, "name": name} for lib, name in self.defines]}
+        if self.based_on:
+            out["basedOn"] = self.based_on
         for key, value in (("id", self.id), ("date", self.date), ("end", self.end)):
             if value is not None:
                 out[key] = value
@@ -106,6 +110,7 @@ def member_timeline(*, library: str, data_source_id: str, eval_id: str, draft: s
         when = date_sql(read.dates, fields) if fields else None
         end = _end_sql(read.dates, fields)
         codings = _codings_sql(read.code_path, fields)
+        based_on = _based_on_sql(fields)
         key = "patient_id" if has_patient_id(table, execute) else None
         if key is None:
             out.append(TypeRecords(type=read.type, error=f"the {read.type} data table returns no patient_id, so its "
@@ -115,7 +120,7 @@ def member_timeline(*, library: str, data_source_id: str, eval_id: str, draft: s
         total = int(((execute(f"SELECT COUNT(*) FROM {table} {where}") or [[0]])[0][0]) or 0)
         rows = execute(
             f"SELECT resource.`id`, {when or 'CAST(NULL AS STRING)'}, {end or 'CAST(NULL AS STRING)'}, "
-            f"{codings or 'CAST(NULL AS STRING)'} FROM {table} {where} "
+            f"{codings or 'CAST(NULL AS STRING)'}, {based_on or 'CAST(NULL AS STRING)'} FROM {table} {where} "
             f"ORDER BY 2 DESC LIMIT {MAX_RECORDS}") or []
         records = []
         for r in rows:
@@ -126,7 +131,8 @@ def member_timeline(*, library: str, data_source_id: str, eval_id: str, draft: s
             rid = str(r[0]) if r[0] is not None else None
             records.append(TimelineRecord(type=read.type, id=rid, date=r[1], end=r[2], codes=codes,
                                           value_sets=sorted(set(sets)),
-                                          defines=[d for d, ids in kept.items() if rid in ids.get(read.type, ())]))
+                                          defines=[d for d, ids in kept.items() if rid in ids.get(read.type, ())],
+                                          based_on=[str(x) for x in (json.loads(r[4]) if r[4] else []) or [] if x]))
         out.append(TypeRecords(type=read.type, records=records, total=total, dated=when is not None))
     return out
 
@@ -168,6 +174,14 @@ def _end_sql(dates: tuple[DateRead, ...], fields: Mapping[str, str]) -> str | No
             sub = struct_fields(fields.get(name, ""))
             if "end" in sub:
                 return f"substr(resource.{quote(name)}.`end`, 1, 10)"
+    return None
+
+
+def _based_on_sql(fields: Mapping[str, str]) -> str | None:
+    """APP-PATIENT-CARE-PLAN — the record's ``basedOn`` references as JSON, when its type has that element."""
+    kind = (fields.get("basedOn") or "").lower()
+    if kind.startswith("array<struct<") and "reference" in struct_fields(fields["basedOn"][len("array<"):]):
+        return "to_json(transform(resource.`basedOn`, r -> r.reference))"
     return None
 
 

@@ -43,7 +43,7 @@ import { GeniePanel, useGenieShortcut } from "./GeniePanel.tsx";
 import type { GenieContext } from "./genieContext.ts";
 import { buildFlow, buildFlowRequest } from "./specFlow.ts";
 import { useSelectionDerivations } from "./selection-derivations.ts";
-import { Genie } from "@cql-databricks/ui-kit/icons.tsx";
+import { Genie, ShowCql } from "@cql-databricks/ui-kit/icons.tsx";
 import { ErrorBanner } from "./ErrorBanner.tsx";
 import type { NavScope } from "./ScopeNav.tsx";
 import {
@@ -63,8 +63,11 @@ import { AnalyticsNav } from "./AnalyticsNav.tsx";
 import type { AnalyticsLens } from "./analyticsKit.tsx";
 
 const VALID_VIEWS = new Set<MeasureView>(["define", "cql", "analytics"]);
-/** APP-PANE-TABS — the views in the switch's order, which the arrow keys follow. */
-const VIEW_TABS = [["define", "Specification"], ["cql", "Code"], ["analytics", "Analytics"]] as const;
+/** APP-PANE-TABS — the measure's two tabs in the switch's order, which the arrow keys follow. The Specification tab
+ *  holds two views, the document (`define`) and its CQL source (`cql`), chosen by the CQL toggle (APP-LOGIC-VIEW). */
+const VIEW_TABS = [["spec", "Specification"], ["analytics", "Analytics"]] as const;
+type ViewTab = typeof VIEW_TABS[number][0];
+const tabOf = (v: MeasureView): ViewTab => v === "analytics" ? "analytics" : "spec";
 
 /** One compile of one library's CQL. */
 type Compiled = { lib: string; source: string; result: TranslateResult };
@@ -208,6 +211,11 @@ export function MeasureWorkspace({ chrome }: {
     navigate(`${path}${qs ? `?${qs}` : ""}`, { replace: opts.replace ?? false });
   }, [navigate]);
   const setView = useCallback((v: MeasureView) => setParams({}, { view: v }), [setParams]);
+  // APP-PANE-TABS — the Specification tab returns to the view the reader last had in it: the document or its CQL.
+  const lastSpecView = useRef<"define" | "cql">(view === "cql" ? "cql" : "define");
+  useEffect(() => { if (view !== "analytics") lastSpecView.current = view; }, [view]);
+  const setTab = useCallback((t: ViewTab) => setView(t === "analytics" ? "analytics" : lastSpecView.current),
+    [setView]);
   const setSelected = useCallback((sel: Selection | null) => {
     const name = sel ? selectionToken(sel) : null;
     selfSelected.current = name;
@@ -868,7 +876,7 @@ export function MeasureWorkspace({ chrome }: {
   // until the page holds the whole document and every figure the run will put on it.
   const printing = usePrintMode(view === "define" && definition && elmInfo
     ? printTitle(definition.name, elmInfo.version) : null);
-  const exportDisabled: string | null = view !== "define" ? "in the Specification view"
+  const exportDisabled: string | null = view !== "define" ? "in the document"
     : sourceLoading || compiling || !elmInfo ? "once the document is on the page"
     : running || loadingFigures || runStatus.kind === "checking" ? "once the figures are on the page"
     : null;
@@ -902,9 +910,9 @@ export function MeasureWorkspace({ chrome }: {
   } : null), [analyticsCtx, selected, setSelected, visibleSpec]);
   // APP-ROLLING-WINDOWS — the windows run the source on screen, in the environment, period, warehouse and location
   // the page's own run uses.
-  const sweepRun = useCallback((windows: number, onFrame: (f: SweepFrame) => void) => sweepWindows(source, {
+  const sweepRun = useCallback((windows: number, step: "month" | "year", onFrame: (f: SweepFrame) => void) => sweepWindows(source, {
     environment: runEnvironment ?? environment ?? undefined, periodStart, periodEnd, warehouseId: chosenWarehouse,
-    location: libLocation, windows, scoring: overlay?.scoring ?? null,
+    location: libLocation, windows, step, scoring: overlay?.scoring ?? null,
   }, onFrame), [source, runEnvironment, environment, periodStart, periodEnd, chosenWarehouse, libLocation, overlay?.scoring]);
 
 
@@ -1045,21 +1053,31 @@ export function MeasureWorkspace({ chrome }: {
     <div className="mw" data-mw-theme={printing ? "light" : themeAttr(chrome.theme)}>
       <div className="mw-app">
 
-        {/* EXPLORER-TOP-BAR — ONE bar, three zones. The left zone is the title that opens the Open palette
-            (APP-OPEN-PALETTE); the CENTRE carries the execution context passed below;
-            the right end holds the app's own toggles, which this screen does not supply.
-
-            APP-ONE-SURFACE — the centre holds no view bar at all.
-            With Validate in its own module and Analyze withdrawn there is one destination, and a switcher
-            between one place and itself is chrome a reader pays a glance for and gets nothing back from.
-            Execution sits in the middle of the bar; the compute pill is on the right beside controls
-            touched once a session. */}
-        {/* APP-GENIE-PANEL — `uiTools` holds the panel's door. A toggle, so it shows its state
-            (`aria-pressed`). `Genie`, Genie One's own mark, is the mark for what you can talk to. Rendered only with a measure
-            open: the panel's context is the measure. */}
+        {/* EXPLORER-TOP-BAR — ONE bar, three zones. The left zone is the Open button and the breadcrumb
+            (APP-HOME, APP-OPEN-PALETTE). The CENTRE is the same on both tabs: the Specification | Analytics switch, then
+            the execution context, so a tab press moves nothing in it (APP-STABLE-LAYOUT). The right zone holds the
+            UI's own tools (`uiTools`), then the app's own toggles, which the kit supplies. */}
         <TopBar {...chrome}
           uiTools={definition && !showOpenPage && (<>
-            {/* APP-LOGIC-VIEW — the Specification / Code switch is first in the bar's centre (`context`). */}
+            {/* APP-LOGIC-VIEW, SPEC-CQL-FOLD-ALL, SPEC-EXPORT-PDF — the Specification tab's own tools, first in the
+                right zone. They show on the Specification tab only. The zone is right-aligned, so hiding them on
+                Analytics moves neither Genie, the app toggles, nor anything in the centre. */}
+            {view !== "analytics" && (
+              <div className="mw-view-tools" role="group" aria-label="View options">
+                {/* APP-LOGIC-VIEW — the CQL toggle: pressed, the Specification tab shows the CQL source. The icon is
+                    its only face, and its accessible name stays the same in both states (`aria-pressed` says which). */}
+                <button className="mw-icon-btn" aria-pressed={view === "cql"} aria-label="CQL source"
+                  title={view === "cql" ? "Show the document" : "Show the CQL source"}
+                  onClick={() => setView(view === "cql" ? "define" : "cql")}>
+                  <ShowCql size={16} aria-hidden="true" />
+                </button>
+                <CqlFoldButton fold={cqlFold.state.fold} onToggle={cqlFold.toggle} disabled={view !== "define"} />
+                <ExportPdfButton disabledReason={exportDisabled} />
+              </div>
+            )}
+            {/* APP-GENIE-PANEL — the panel's door. A toggle, so it shows its state (`aria-pressed`). `Genie`, Genie
+                One's own mark, is the mark for what you can talk to. Rendered only with a measure open: the panel's
+                context is the measure. */}
             <button className="mw-icon-btn" aria-pressed={genieOpen}
               aria-label="Genie" title="Ask Genie One about this measure"
               onClick={toggleGenie}>
@@ -1075,43 +1093,34 @@ export function MeasureWorkspace({ chrome }: {
               onOpenPage={() => setParams({ crit: null }, { view: "open" })} onPage={showOpenPage} />
           }
           context={definition && !showOpenPage && <>
-            {/* APP-PANE-TABS / APP-LOGIC-VIEW / APP-ANALYTICS — the three views of this measure, Specification, Code and
-                Analytics, as one
-                segmented control first in the bar's centre. In the bar it takes no height from the canvas and
-                never moves: the same size and place in both views. A segment drives `view`, so the URL is the
-                state it shows (`APP-URL-ROUTING`). */}
+            {/* APP-PANE-TABS / APP-ANALYTICS — the measure's two tabs, Specification and Analytics, as one segmented
+                control first in the bar's centre. In the bar it takes no height from the canvas and never moves. A
+                segment drives `view`, so the URL is the state it shows (`APP-URL-ROUTING`). */}
             <div className="mw-view-switch"
               role="tablist" aria-label="Measure views" data-tabs={VIEW_TABS.length}
               onKeyDown={(e) => {
                 // APG tabs: the arrow keys move between the tabs, wrapping, and select the one they land on.
                 if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-                const at = VIEW_TABS.findIndex(([id]) => id === view);
+                const at = VIEW_TABS.findIndex(([id]) => id === tabOf(view));
                 const step = e.key === "ArrowRight" ? 1 : VIEW_TABS.length - 1;
-                const next: MeasureView = VIEW_TABS[(at + step) % VIEW_TABS.length]![0];
+                const next: ViewTab = VIEW_TABS[(at + step) % VIEW_TABS.length]![0];
                 e.preventDefault();
                 document.getElementById(`mw-view-tab-${next}`)?.focus();
-                setView(next);
+                setTab(next);
               }}>
               {VIEW_TABS.map(([id, label]) => {
-                const selected = id === view;
+                const selected = id === tabOf(view);
                 return (
                   <button key={id} id={`mw-view-tab-${id}`} role="tab" aria-selected={selected}
                     aria-controls="mw-view-panel" tabIndex={selected ? 0 : -1}
                     onClick={() => {
-                      if (view === id) return;
-                      setView(id);
+                      if (selected) return;
+                      setTab(id);
                     }}>
                     {label}
                   </button>
                 );
               })}
-            </div>
-            {/* SPEC-CQL-FOLD-ALL — the view's own options, right after the switch. The same buttons in both views, each
-                disabled where it does nothing, so a switch never resizes the centre and slides the controls beside it
-                (APP-STABLE-LAYOUT). A view that gains an option adds it here, enabled in that view only. */}
-            <div className="mw-view-tools" role="group" aria-label="View options">
-              <CqlFoldButton fold={cqlFold.state.fold} onToggle={cqlFold.toggle} disabled={view !== "define"} />
-              <ExportPdfButton disabledReason={exportDisabled} />
             </div>
             {/* APP-EXEC-PARAMS — the execution parameters, dialled in the bar. They scope every count,
                 rate and funnel on the page, and a value a reader changes while reading is right here. */}
@@ -1137,7 +1146,7 @@ export function MeasureWorkspace({ chrome }: {
               onUpdateModeChange={setUpdateMode}
               runDisabled={running || compiling || !source || !runEnvironment}
               onRefresh={() => { if (runEnvironment) doRunSource(source, runEnvironment, "refresh"); }} />
-            {/* APP-STABLE-LAYOUT — nothing here depends on the view, so a tab press never resizes the centre. */}
+            {/* APP-STABLE-LAYOUT — nothing here depends on the tab, so a tab press never resizes the centre. */}
           </>} />
 
         {/* Loading / empty body — shown while definitions load or when none exist. */}
@@ -1163,8 +1172,8 @@ export function MeasureWorkspace({ chrome }: {
 
           {/* body */}
           <div className="mw-body" data-nav={panes.nav} data-wb={panes.workbench}>
-            {/* APP-ANALYTICS-NAV — the Define nav serves Specification and Code. Analytics has its own tree of
-                sections in the same pane, with the same size control. */}
+            {/* APP-ANALYTICS-NAV — the Define nav serves the Specification tab, document and CQL source alike. Analytics
+                has its own tree of sections in the same pane, with the same size control. */}
             {view === "analytics" ? (
               <AnalyticsNav section={analyticsSection(new URLSearchParams(location.search).get("section"))}
                 onSection={(sec) => setParams({ section: sec === "overview" ? null : sec }, { replace: true })}
@@ -1183,7 +1192,7 @@ export function MeasureWorkspace({ chrome }: {
             />}
 
             <main className="mw-doc">
-              <div id="mw-view-panel" role="tabpanel" aria-labelledby={`mw-view-tab-${view}`}
+              <div id="mw-view-panel" role="tabpanel" aria-labelledby={`mw-view-tab-${tabOf(view)}`}
                 className={"mw-doc-inner" + (view === "define" ? " read" : view === "cql" ? " code" : " analytics")}>
                 {view === "define" ? (
                   sourceLoading ? (
