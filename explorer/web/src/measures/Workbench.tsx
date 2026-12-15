@@ -45,10 +45,8 @@
 //                and any direct reference codes. Structural first, hits as enrichment, so a value set
 //                bound but never exercised still appears; that is a finding, not an absence.
 //
-// DEPARTURES IS EXPORTED AND UNMOUNTED (`APP-ANALYTICS`). It answers operational questions about the
-// POPULATION rather than readings of the document, and is specified into Analytics. It stays to keep
-// `APP-DECISIVE-COUNT` wired (the only implementation) rather than deleting a working surface. Do not
-// EXTEND it in the meantime — the `passed`-vs-`reached` base mismatch travels with it.
+// DEPARTURES ARE IN ANALYTICS (`APP-ANALYTICS`, `APP-DECISIVE-COUNT`). They answer questions about the
+// POPULATION rather than readings of the document, so they are not in this pane.
 //
 // There is no IDENTITY CARD, IMPACT, or REVIEW tab. The identity card would repeat read-once facts already on
 // the page; IMPACT would restate navigation already shown on nav rows; REVIEW would hold coverage metrics.
@@ -73,7 +71,6 @@ import type { ReferenceSet, SpecRetrieve } from "./specRetrieves.ts";
 import { formatShare, metricTitle, resolveMetric, type MetricSet } from "./specMetrics.ts";
 import { PaneControls, PaneRail } from "./NavPane.tsx";
 import type { PaneSize } from "./model.ts";
-import { partitions, rankedCriteria, type FlowGateDto } from "./specFlow.ts";
 import { Spinner } from "./Wait.tsx";
 
 /* THREE TABS: Details · Data · Terminology.
@@ -88,7 +85,7 @@ import { Spinner } from "./Wait.tsx";
    bins. **Terminology** is what the selection BINDS, off the retrieves, with the profile's code hits
    layered on. Codes moved out of Data and into Terminology because a value set is not a distribution:
    it is part of what the logic SAYS, and it belongs beside the direct codes it is an alternative to.
-   Departures left the pane entirely (`APP-ANALYTICS`). */
+   Departures left the pane for the Analytics view (`APP-ANALYTICS`). */
 type WorkbenchTab = "details" | "demographics" | "terminology";
 
 const TABS: { id: WorkbenchTab; label: string; icon: typeof Database }[] = [
@@ -1214,85 +1211,6 @@ function Histogram({ label, bins }: { label: string | null; bins: ProfileBin[] }
 }
 
 // ── shared small parts ────────────────────────────────────────────────────────────────────────────
-
-/** APP-COHORT-ALGEBRA / APP-DECISIVE-COUNT — who left this population, and which criterion
- *  decided it.
- *
- *  THE RIGHT PANE AND NOT THE CANVAS, and the distinction is `APP-WORKBENCH`'s: this pane holds
- *  assertions ABOUT the document and never a second rendering OF it. A population tree re-draws the document's
- *  population structure, which is why it is the nav's. "3,904 left here, and 1,204 of them for Exclusion B
- *  alone" appears nowhere in the document and cannot be read off it — it is the same kind of thing as
- *  the profile below, and it sits in the same place for the same reason.
- *
- *  DECISIVE LEADS, ANY-CAUSE FOLLOWS. Decisive counts a subject for whom flipping THIS criterion alone
- *  would have changed the outcome; any-cause counts everyone who failed it at all. The first is the
- *  only one safe to add up — the second overlaps across criteria and overshoots the cohort, and a
- *  reader WILL sum whatever is put in a column. So the bar is scaled to decisive and the any-cause
- *  figure is stated beside it in words, never as a second bar inviting the comparison.
- *
- *  THE SCOPE OF "DECISIVE" IS STATED, not left to be inferred. It means the subject would pass THIS
- *  gate, and says nothing about whether they would reach the numerator: missing data is correlated
- *  with what comes after it, so a subject with no recorded encounter likely has no recorded reading
- *  either. "Repair the feed and the rate rises" is a counterfactual and a probe. */
-export function Departures({ gate }: { gate: FlowGateDto | null }) {
-  if (!gate || gate.criteria.length === 0) return null;
-  const left = gate.entered - gate.passed;
-  if (left <= 0) return null;
-
-  const ranked = rankedCriteria(gate);
-  const top = ranked[0];
-  const widest = Math.max(...ranked.map((c) => c.decisive), 1);
-  const exact = partitions(gate);
-
-  return (
-    <Group label={`Departures · ${left.toLocaleString()}`}
-      hint={`${gate.entered.toLocaleString()} entered, ${gate.passed.toLocaleString()} passed.`
-        + (gate.polarity === "any-of"
-          ? " Decisive here means excluded by exactly one reason."
-          : " Decisive means that criterion alone held them out — they met the others.")}>
-      <div className="mw-wb-drops">
-        {ranked.map((c) => (
-          <div key={`${c.library}::${c.define}`} className="mw-wb-drop">
-            <div className="tp">
-              <span className="nm">{c.define}</span>
-              <span className="n tnum">{c.decisive.toLocaleString()}</span>
-            </div>
-            <div className="br"><i style={{ width: `${(c.decisive / widest) * 100}%` }} /></div>
-            <div className="sub">
-              {c.anyCause.toLocaleString()} failed it at all
-              {c.library !== gate.library && <> · {c.library}</>}
-            </div>
-          </div>
-        ))}
-        {gate.multiple > 0 && (
-          <div className="mw-wb-drop rest">
-            <div className="tp">
-              <span className="nm">Failed two or more</span>
-              <span className="n tnum">{gate.multiple.toLocaleString()}</span>
-            </div>
-            <div className="br"><i className="mix" style={{ width: `${(gate.multiple / widest) * 100}%` }} /></div>
-            <div className="sub">Attributed to no single criterion.</div>
-          </div>
-        )}
-      </div>
-      {/* The partition is what makes these safe to sum, and it is CHECKED rather than assumed — a
-          column of figures that has quietly stopped adding up is worse than one that says it has. */}
-      <p className="mw-wb-note">
-        {exact
-          ? "These add up: every subject who left is counted once."
-          : "These do not currently sum to the departures — read each figure on its own."}
-        {" "}Scoped to this gate: it says they would pass here, not that they would reach the numerator.
-      </p>
-      {gate.reached !== gate.passed && (
-        <p className="mw-wb-note">
-          {gate.reached.toLocaleString()} are in the population itself, against{" "}
-          {gate.passed.toLocaleString()} who met every criterion above — so the population is not
-          exactly the conjunction of them.
-        </p>
-      )}
-    </Group>
-  );
-}
 
 function Group({ label, hint, mark, children }: {
   label: string; hint?: string;

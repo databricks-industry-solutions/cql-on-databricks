@@ -36,8 +36,8 @@ export function TopBar({ intro, theme, onThemeChange, crumb, context, uiTools }:
   crumb?: ReactNode;
   /** The centre zone: execution context (Data Source · the compute pill). */
   context?: ReactNode;
-  /** The UI's own bar controls, BEFORE the app-toggle cluster: the CQL toggle (APP-LOGIC-VIEW) and
-   *  the Genie panel's button (APP-GENIE-PANEL).
+  /** The UI's own bar controls, BEFORE the app-toggle cluster: the Specification Explorer's view tools (the CQL
+   *  toggle, APP-LOGIC-VIEW, then fold and Export PDF) and the Genie panel's button (APP-GENIE-PANEL).
    *
    *  A separate slot rather than more children of `.mw-bar-tools`, because that cluster's whole claim
    *  is that it holds the controls about the APP and nothing else (design-system section 6). These

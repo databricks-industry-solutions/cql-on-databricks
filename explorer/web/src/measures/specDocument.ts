@@ -274,7 +274,8 @@ export interface SpecScope {
  *  (DATA-ENVIRONMENT-LAYOUT), which the document has no read path to yet, so the columns are omitted
  *  rather than filled from a transcription. */
 export interface SpecAppendix {
-  valuesets: { name: string; oid: string | null; library: string }[];
+  /** APP-VALUESET-HITS — `version` is the version the declaration pins, null when it pins none. */
+  valuesets: { name: string; oid: string | null; version: string | null; library: string }[];
   codes: { name: string; code: string | null; display: string | null; system: string | null; library: string }[];
   parameters: { name: string; type: string | null; library: string }[];
 }
@@ -478,7 +479,7 @@ function buildAppendix(model: SpecModel, elmByLibrary: Map<string, unknown>): Sp
     const elm = elmByLibrary.get(lib.name);
     if (!elm) continue;
     const { valueSets, codes, parameters } = elmReferenceData(elm);
-    for (const v of valueSets) appendix.valuesets.push({ name: v.name, oid: v.id, library: lib.name });
+    for (const v of valueSets) appendix.valuesets.push({ name: v.name, oid: v.id, version: v.version, library: lib.name });
     for (const c of codes) {
       appendix.codes.push({ name: c.name, code: c.code, display: c.display, system: c.system, library: lib.name });
     }

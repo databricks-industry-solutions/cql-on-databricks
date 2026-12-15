@@ -55,6 +55,7 @@ How work in this repository is done and how it is laid out. Sources are relative
 | `PROC-CITE-REQ` | Every change cites the requirement id(s) it realizes in code, commits, PRs, and tests. | `../compiler/docs/overview.md` |
 | `PROC-CURRENT-DEFINITION` | A requirement's text is its whole current definition. A change rewrites it in place. It records no dates, no "added" or "amended" notes, and nothing it used to say. A requirement that stops being true is deleted from its registry, in the same change that removes every citation of it from code, tests and docs. History lives in git. | `../AGENTS.md` |
 | `PROC-DESCRIPTIVE-ID` | Every referenceable label is a descriptive mnemonic, never a bare sequence. Sequence goes in explicit `after` column. | `README.md` |
+| `PROC-NO-ID-IN-UI` | No text a user reads in the product shows a requirement ID: no rendered text, label, tooltip or message. IDs are cited in comments, docstrings, tests, docs and commits. A test scans every UI's source, comments removed, for any registered ID. | `coding-standards.md` |
 | `PROC-DRY` | Every piece of knowledge has one authoritative representation; callers reference it, never restate. | `../compiler/docs/engineering-principles.md` |
 | `PROC-SOLID` | Single-responsibility modules, extension via seams not edits, substitutable providers, minimal interfaces. | `../compiler/docs/engineering-principles.md` |
 | `PROC-TDD` | Each new kernel primitive ships with operator-level + desugaring/lowering tests before done. | `../AGENTS.md` |

@@ -32,7 +32,8 @@ from typing import Any
 from ..relation import ORDINAL, SUBJECT_ID, met_expr, quote, value_column
 from ..results import Execute, PinnedRelation, relation_columns, result_relation
 from .evaluation import ClosureSource, MetricsUnavailable, locate
-from .metrics import cohort_count_sql
+from .metrics import cohort_count_by_sql, cohort_count_sql
+from .extractors import UNKNOWN_BIN
 from .model import PROVENANCE_RUN
 
 INITIAL = "Initial Population"
@@ -256,7 +257,13 @@ def measure_score(*, scoring: str | None, declared: Iterable[str], subjects: Map
         raise MetricsUnavailable(f"the declared population(s) {unread} have no result to score from "
                                  "(SPEC-POPULATION-CASCADE)")
     counted = _cascaded_counts(scoring, present, subjects, execute)
+    return _score_from_counts(scoring, counted)
 
+
+def _score_from_counts(scoring: str, counted: Mapping[str, int]) -> MeasureScore:
+    """RUN-CLIENT-MEASURE-SCORE — the score's arithmetic over the cascaded counts, the one place it is written.
+
+    The whole population score and each stratum's score (:func:`stratified_scores`) divide here, so they agree."""
     if scoring == "cohort":
         return MeasureScore(scoring=scoring, kind="count", population=INITIAL, numerator=counted[INITIAL])
     if scoring == "proportion":
@@ -274,6 +281,60 @@ def measure_score(*, scoring: str | None, declared: Iterable[str], subjects: Map
     base = counted[DENOMINATOR] - counted.get(EXCLUSIONS, 0)
     return MeasureScore(scoring=scoring, kind="ratio", numerator=numerator, base=base,
                         value=numerator / base if base > 0 else None)
+
+
+@dataclass(frozen=True)
+class StratumScore:
+    """APP-RATE-BY-STRATUM — one bin of one cut, with the measure scored among its patients only."""
+
+    bin: str
+    score: MeasureScore
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"bin": self.bin, "score": self.score.to_dict()}
+
+
+def stratified_scores(*, scoring: str | None, declared: Iterable[str], subjects: Mapping[str, str],
+                      bins_sql: str, execute: Execute) -> list[StratumScore]:
+    """APP-RATE-BY-STRATUM — the measure's score within each bin of one cut, in one statement.
+
+    ``bins_sql`` selects ``(__subject_id, bin)``, one row per patient. Each population is counted within the
+    cascade as :func:`measure_score` counts it, then grouped by the patient's bin, and each bin is scored by the
+    same arithmetic (:func:`_score_from_counts`). A bin holds the patients the cut puts there; a patient the cut
+    has no value for falls in the ``Unknown`` bin. Proportion, ratio and cohort scores are stratified. A
+    continuous-variable score is not, and asking raises."""
+    if scoring not in SCORING_KINDS:
+        raise ValueError(f"a score needs a declared scoring type, one of {sorted(SCORING_KINDS)}; got {scoring!r}")
+    if scoring == "continuous-variable":
+        raise ValueError("a continuous-variable score is not stratified (APP-RATE-BY-STRATUM)")
+    rules = CASCADES[scoring]
+    present = [name for name in rules if name in set(declared)]
+    if INITIAL not in present:
+        raise MetricsUnavailable(f"a {scoring} measure must declare an {INITIAL!r} to be scored")
+    unread = [name for name in present if name not in subjects]
+    if unread:
+        raise MetricsUnavailable(f"the declared population(s) {unread} have no result to score from "
+                                 "(SPEC-POPULATION-CASCADE)")
+    index = {name: i for i, name in enumerate(present)}
+    cohorts = []
+    for name in present:
+        all_of, none_of = rules[name]
+        cohorts.append(([index[p] for p in (*all_of, name) if p in index],
+                        [index[p] for p in none_of if p in index]))
+    rows = execute(cohort_count_by_sql([subjects[name] for name in present], cohorts, bins_sql)) or []
+    by_bin: dict[str, dict[str, int]] = {}
+    for row in rows:
+        label = str(row[1]) if row[1] is not None else UNKNOWN_BIN
+        counts = by_bin.setdefault(label, {})
+        name = present[int(row[0])]
+        counts[name] = counts.get(name, 0) + int(row[2] or 0)
+    out = []
+    for label, counts in by_bin.items():
+        if not counts.get(INITIAL):
+            continue
+        out.append(StratumScore(bin=label, score=_score_from_counts(
+            scoring, {name: counts.get(name, 0) for name in present})))
+    return out
 
 
 def selection_score(*, library: str, data_source_id: str, eval_id: str, draft: str, closure: ClosureSource,

@@ -11,8 +11,20 @@ figures in the document come from the results.
   FHIR `Measure` resource: only the author's words ([narrative-tags.md](docs/narrative-tags.md)).
 - Read-only. It opens a library from an environment's knowledge or a workspace folder, as you, and edits
   nothing. CQL is written elsewhere, such as in Genie Code or a notebook (`APP-READ-ONLY`).
-- Code. The Code tab shows the CQL of the measure and of every library it includes, one full-height card each on
-  one scroll. The nav stays in Code and marks the define it picks (`APP-LOGIC-VIEW`).
+- CQL source. On the Specification tab, the CQL toggle in the top bar shows the CQL of the measure and of every
+  library it includes, one full-height card each on one scroll. The nav stays in the CQL source and marks the define
+  it picks (`APP-LOGIC-VIEW`).
+- Analytics. The Analytics tab shows the population through the measure, from the runs' results and the
+  environment's data, as you (`APP-ANALYTICS`). Its sections are a tree in the left pane. Overview states the rate,
+  the open gaps, the rate at risk from thin months in the data, and where patients stop, with the criterion that
+  stopped them. Trends runs the measure over rolling windows, or the same season each year for a period shorter than
+  a year, and splits why the rate moved between two of them. Breakdowns scores the measure by stratum and shows which
+  criteria fail together, overall and by group. Compare splits the patients two defines name. Patient Journey lists
+  the Initial Population beside the open patients, each in a tab, with their landing in each window, their timeline
+  and care plan, when their evidence ages out, where their values sit against the CQL's thresholds, and their result
+  at every define. Terminology shows each value set's code system mix and hits by code. Data Fitness checks the
+  records by month, how full each element is and how far back the data reaches. Every question is read from the ELM
+  by rule.
 - Export PDF. A button in the top bar prints the Specification through the browser, which saves it as a PDF. The
   PDF holds the whole document opened, with its figures and inline charts, and names the environment and refresh its
   figures come from (`SPEC-EXPORT-PDF`).

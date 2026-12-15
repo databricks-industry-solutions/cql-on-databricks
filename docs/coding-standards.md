@@ -23,6 +23,9 @@ Read before writing code. These follow the existing code.
 - IDs are defined in [`requirements.md`](requirements.md) and in each feature's
   `<feature>/docs/requirements.md`.
 - For CQL semantics, cite the HL7 CQL spec clause in a comment.
+- Never show a requirement ID to a user (`PROC-NO-ID-IN-UI`). Cite it in comments, docstrings, tests and docs, never
+  in rendered text, labels, tooltips or messages. `explorer/web/src/noRequirementIds.test.tsx` fails on any
+  registered ID in UI source outside a comment.
 
 ## Python
 

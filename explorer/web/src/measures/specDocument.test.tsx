@@ -604,7 +604,7 @@ describe("Appendix (SPEC-DERIVED-APPENDIX)", () => {
   it("lists each declaration with the identifier a reader can look up", () => {
     const { appendix } = appendixDoc(withDeclarations("Doc", "urn:oid:2.25.1"));
     expect(appendix.valuesets).toEqual([
-      { name: "Example Condition Diagnoses", oid: "urn:oid:2.25.1", library: "Doc" },
+      { name: "Example Condition Diagnoses", oid: "urn:oid:2.25.1", version: null, library: "Doc" },
     ]);
     expect(appendix.parameters[0]!.name).toBe("Measurement Period");
   });
@@ -630,7 +630,8 @@ describe("Appendix (SPEC-DERIVED-APPENDIX)", () => {
     // Code counts and expansion dates belong to the terminology tables (DATA-ENVIRONMENT-LAYOUT),
     // which the document has no read path to. There is no field here to fill in from a copy.
     const { appendix } = appendixDoc(withDeclarations("Doc", "urn:oid:1"));
-    expect(Object.keys(appendix.valuesets[0]!).sort()).toEqual(["library", "name", "oid"]);
+    // APP-VALUESET-HITS — the pinned version is the declaration's own, so it is carried.
+    expect(Object.keys(appendix.valuesets[0]!).sort()).toEqual(["library", "name", "oid", "version"]);
   });
 });
 

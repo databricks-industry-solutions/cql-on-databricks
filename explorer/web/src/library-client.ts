@@ -10,6 +10,10 @@ import type { Category, Definition, MeasureFacts, Status } from "./catalog.ts";
 import type { MeasureMetricsDto } from "./measures/specMetrics.ts";
 import type { CohortFlowDto, FlowGateRequest } from "./measures/specFlow.ts";
 import type { DefineProfile, ResultSetAddress } from "./wire.ts";
+import type { ComparisonDto, DefineRef, MemberWindowsDto, RateAtRiskDto, StratumCombinationsResponse, FitnessDto, MemberDetailDto, MemberPageDto, MovementDto, StandingDefine,
+              StandingsDto, StrataDto, TimelineDto, ValueSetHitsResponse, ValueSetReadDto,
+              WindowAddress } from "./measures/analytics.ts";
+import type { RecordReadDto, TypeReadDto } from "./measures/analyticsReads.ts";
 
 /** RUN-CLIENT-REQUEST-REOPEN — compilation request context belongs in the POST body. */
 export interface ResultReadScope {
@@ -619,4 +623,92 @@ export async function fetchReadMetrics(
     `/api/explorer/libraries/${encodeURIComponent(name)}/${encodeURIComponent(version)}/reads`,
     { reads, ...scope },
     figures<ReadMetricsDto>);
+}
+
+// ── APP-ANALYTICS — the Analytics view's reads ─────────────────────────────────────────────────
+
+const libraryPath = (name: string, version: string, rest: string) =>
+  `/api/explorer/libraries/${encodeURIComponent(name)}/${encodeURIComponent(version)}/${rest}`;
+
+/** APP-RATE-BY-STRATUM — the measure scored in each bin of each subject cut. Null on a 409 (`figures`). */
+export async function fetchStrata(name: string, version: string, scope: ResultReadScope,
+                                  scoring: string): Promise<StrataDto | null> {
+  return cachedPost(libraryPath(name, version, "strata"), { ...scope, scoring }, figures<StrataDto>);
+}
+
+/** APP-COMPARE-DEFINES — who meets `a` only, both, and `b` only, within `within` when it is given. */
+export async function fetchComparison(name: string, version: string, scope: ResultReadScope,
+                                      a: DefineRef, b: DefineRef, within: DefineRef | null): Promise<ComparisonDto | null> {
+  return cachedPost(libraryPath(name, version, "compare"), { ...scope, a, b, within }, figures<ComparisonDto>);
+}
+
+/** APP-MEMBER-LIST — one page of the Initial Population, with the criteria of one gate. */
+export async function fetchMembers(name: string, version: string, scope: ResultReadScope, query: {
+  scoring: string; criteria: DefineRef[]; landing: string | null; search: string | null; limit: number; offset: number;
+}): Promise<MemberPageDto | null> {
+  return cachedPost(libraryPath(name, version, "members"), { ...scope, ...query }, figures<MemberPageDto>);
+}
+
+/** APP-MEMBER-DETAIL — one patient's result at each define. The id goes in the body, never in the URL. */
+export async function fetchMemberDetail(name: string, version: string, scope: ResultReadScope, subject: string,
+                                        defines: DefineRef[]): Promise<MemberDetailDto | null> {
+  return cachedPost(libraryPath(name, version, "members/detail"), { ...scope, subject, defines },
+                    figures<MemberDetailDto>);
+}
+
+/** APP-VALUESET-HITS — the codes the environment's data carries for each value set the measure reads. */
+export async function fetchValueSetHits(environment: string, warehouseId: string | null | undefined,
+                                        reads: ValueSetReadDto[]): Promise<ValueSetHitsResponse | null> {
+  return cachedPost("/api/explorer/valueset-hits", { environment, warehouseId, reads }, figures<ValueSetHitsResponse>);
+}
+
+/** APP-RATE-MOVEMENT — how many patients moved between each pair of landings from one window to a later one. */
+export async function fetchMovement(name: string, version: string, environment: string,
+                                    warehouseId: string | null | undefined, scoring: string,
+                                    earlier: WindowAddress, later: WindowAddress): Promise<MovementDto | null> {
+  return cachedPost(libraryPath(name, version, "movement"), { environment, warehouseId, scoring, earlier, later },
+                    figures<MovementDto>);
+}
+
+/** APP-PATIENT-TIMELINE — one patient's records of each type the measure reads. The id travels in the body. */
+export async function fetchTimeline(name: string, version: string, scope: ResultReadScope, subject: string,
+                                    reads: RecordReadDto[], defines: DefineRef[]): Promise<TimelineDto | null> {
+  return cachedPost(libraryPath(name, version, "members/timeline"), { ...scope, subject, reads, defines },
+                    figures<TimelineDto>);
+}
+
+/** APP-PATIENT-STANDING — where one patient's values sit among the Initial Population's. */
+export async function fetchStanding(name: string, version: string, scope: ResultReadScope, subject: string,
+                                    defines: StandingDefine[]): Promise<StandingsDto | null> {
+  return cachedPost(libraryPath(name, version, "members/standing"), { ...scope, subject, defines },
+                    figures<StandingsDto>);
+}
+
+/** APP-DATA-FITNESS — the environment's data for each type the measure reads. */
+export async function fetchFitness(environment: string, warehouseId: string | null | undefined, reads: TypeReadDto[],
+                                   periodEnd: string, months: number, reaches: string | null): Promise<FitnessDto | null> {
+  return cachedPost("/api/explorer/fitness", { environment, warehouseId, reads, periodEnd, months, reaches },
+                    figures<FitnessDto>);
+}
+
+/** APP-RATE-AT-RISK — of the not-met patients, those whose every failed Numerator criterion is one of `risky`. */
+export async function fetchRateAtRisk(name: string, version: string, scope: ResultReadScope, query: {
+  scoring: string; criteria: DefineRef[]; polarity: string; risky: number[];
+}): Promise<RateAtRiskDto | null> {
+  return cachedPost(libraryPath(name, version, "at-risk"), { ...scope, ...query }, figures<RateAtRiskDto>);
+}
+
+/** APP-FAILURE-COMBINATIONS-BY-STRATUM — one gate's failure sets within each bin of each subject cut. */
+export async function fetchStratumCombinations(name: string, version: string, scope: ResultReadScope,
+                                               gate: FlowGateRequest): Promise<StratumCombinationsResponse | null> {
+  return cachedPost(libraryPath(name, version, "strata/combinations"), { ...scope, gate },
+                    figures<StratumCombinationsResponse>);
+}
+
+/** APP-PATIENT-WINDOWS — one patient's landing in each swept window. The id travels in the body. */
+export async function fetchMemberWindows(name: string, version: string, environment: string,
+                                         warehouseId: string | null | undefined, scoring: string, subject: string,
+                                         windows: WindowAddress[]): Promise<MemberWindowsDto | null> {
+  return cachedPost(libraryPath(name, version, "members/windows"),
+                    { environment, warehouseId, scoring, subject, windows }, figures<MemberWindowsDto>);
 }

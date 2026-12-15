@@ -26,7 +26,7 @@ whole population, so the rate becomes a line you watch all year.
 
 | Today | Planned |
 |---|---|
-| Run a measure over everyone in a notebook or a Job you schedule; per-patient results as Delta tables; follow-up defines in the same library ([07_quality_measurement](../examples/07_quality_measurement.ipynb)); read the measure and trace a count to one patient in the [Specification Explorer](../explorer/README.md) | Care-gap agents that explain each patient's failure in bulk |
+| Run a measure over everyone in a notebook or a Job you schedule; per-patient results as Delta tables; follow-up defines in the same library ([07_quality_measurement](../examples/07_quality_measurement.ipynb)); read the measure in the [Specification Explorer](../explorer/README.md), and in its Analytics view see where patients stop and why, the rate by stratum, each open gap and one patient's results | Care-gap agents that explain each patient's failure in bulk |
 
 ## Shared clinical definitions for models
 

@@ -186,3 +186,180 @@ class RunRequest(BaseModel):
     #: RUN-CLIENT-REFRESH-RESUME — explicit cutoff and stable logical session for retries.
     computed_since: datetime | None = None
     session_id: str | None = None
+
+
+class SelectionScopeRequest(BaseModel):
+    """APP-ANALYTICS — the evaluation an Analytics read is about: one complete selection of one environment and period.
+    Module scope for the reason `MeasureMetricsRequest` records."""
+
+    model_config = {"populate_by_name": True}
+    #: DOC-ENVIRONMENT-PICKER — the environment the figures are read in; None is the default.
+    environment: str | None = None
+    period_start: str | None = Field(default=None, alias="periodStart")
+    period_end: str | None = Field(default=None, alias="periodEnd")
+    #: RUN-CLIENT-RESULT-SETS — the label of the complete selection to read, as its run returned it.
+    draft: str = ""
+    result_set: dict | None = Field(default=None, alias="resultSet")
+    #: APP-COMPUTE-TARGET — the SQL warehouse to read on; None means the deployment's.
+    warehouse_id: str | None = Field(default=None, alias="warehouseId")
+
+
+class StrataRequest(SelectionScopeRequest):
+    """APP-RATE-BY-STRATUM — the measure scored in each bin of each subject cut, under its declared scoring."""
+
+    scoring: str
+
+
+class CompareRequest(SelectionScopeRequest):
+    """APP-COMPARE-DEFINES — two defines, and optionally the population both are counted within."""
+
+    a: DefineRefDto
+    b: DefineRefDto
+    within: DefineRefDto | None = None
+
+
+class MembersRequest(SelectionScopeRequest):
+    """APP-MEMBER-LIST — one page of the Initial Population, with the criteria of one gate."""
+
+    scoring: str
+    criteria: list[DefineRefDto] = []
+    landing: str | None = None
+    search: str | None = None
+    limit: int = 100
+    offset: int = 0
+
+
+class MemberDetailRequest(SelectionScopeRequest):
+    """APP-MEMBER-DETAIL — one patient's result at each define. The id travels in the body, never in the URL."""
+
+    subject: str
+    defines: list[DefineRefDto] = []
+
+
+class ValueSetReadDto(BaseModel):
+    """APP-VALUESET-HITS — one read filtered by a value set: the type, the coded element and the value set."""
+
+    type: str
+    path: str
+    name: str
+    id: str
+    version: str | None = None
+
+
+class ValueSetHitsRequest(BaseModel):
+    """APP-VALUESET-HITS — the value-set reads of a measure, counted over the environment's data."""
+
+    model_config = {"populate_by_name": True}
+    reads: list[ValueSetReadDto] = []
+    environment: str | None = None
+    warehouse_id: str | None = Field(default=None, alias="warehouseId")
+
+
+class SelectionAddressDto(BaseModel):
+    """APP-RATE-MOVEMENT — one window's complete selection, as its run returned it."""
+
+    model_config = {"populate_by_name": True}
+    period_start: str = Field(alias="periodStart")
+    period_end: str = Field(alias="periodEnd")
+    draft: str = ""
+    result_set: dict = Field(alias="resultSet")
+
+
+class MovementRequest(BaseModel):
+    """APP-RATE-MOVEMENT — two windows of one measure in one environment, and the measure's scoring."""
+
+    model_config = {"populate_by_name": True}
+    environment: str | None = None
+    warehouse_id: str | None = Field(default=None, alias="warehouseId")
+    scoring: str
+    earlier: SelectionAddressDto
+    later: SelectionAddressDto
+
+
+class DateReadDto(BaseModel):
+    """APP-DATA-FITNESS — one element the measure reads as a date, with the FHIR types the ELM gives it."""
+
+    path: str
+    types: list[str] = []
+
+
+class TypeReadDto(BaseModel):
+    """APP-DATA-FITNESS — one type the measure retrieves: the elements it reads, and those it reads as dates."""
+
+    type: str
+    elements: list[str] = []
+    dates: list[DateReadDto] = []
+
+
+class FitnessRequest(BaseModel):
+    """APP-DATA-FITNESS — the types a measure reads, over the environment's data, and how far back its logic looks."""
+
+    model_config = {"populate_by_name": True}
+    environment: str | None = None
+    warehouse_id: str | None = Field(default=None, alias="warehouseId")
+    reads: list[TypeReadDto] = []
+    period_end: str = Field(alias="periodEnd")
+    months: int = 24
+    #: The earliest date the logic reads, as the page derived it from the ELM; None when none looks back.
+    reaches: str | None = None
+
+
+class RecordReadDto(BaseModel):
+    """APP-PATIENT-TIMELINE — one type the measure retrieves: its date reads, coded element and value sets."""
+
+    model_config = {"populate_by_name": True}
+    type: str
+    dates: list[DateReadDto] = []
+    code_path: str | None = Field(default=None, alias="codePath")
+    value_sets: list[ValueSetReadDto] = Field(default=[], alias="valueSets")
+
+
+class MemberTimelineRequest(SelectionScopeRequest):
+    """APP-PATIENT-TIMELINE — one patient's records. The id travels in the body, never in the URL."""
+
+    subject: str
+    reads: list[RecordReadDto] = []
+    #: The defines whose result is a resource or a list of them, as the ELM types them.
+    defines: list[DefineRefDto] = []
+
+
+class StandingDefineDto(BaseModel):
+    """APP-PATIENT-STANDING — one define to rank, and how: a number, a Quantity's value or a list's length."""
+
+    library: str
+    name: str
+    kind: str
+
+
+class MemberStandingRequest(SelectionScopeRequest):
+    """APP-PATIENT-STANDING — where one patient's values sit. The id travels in the body, never in the URL."""
+
+    subject: str
+    defines: list[StandingDefineDto] = []
+
+
+class RateAtRiskRequest(SelectionScopeRequest):
+    """APP-RATE-AT-RISK — the Numerator gate's criteria and polarity, and the criteria the page found reading a thin
+    month, by index."""
+
+    scoring: str
+    criteria: list[DefineRefDto] = []
+    polarity: str = "all-of"
+    risky: list[int] = []
+
+
+class StratumCombinationsRequest(SelectionScopeRequest):
+    """APP-FAILURE-COMBINATIONS-BY-STRATUM — one gate, as `specDocument.ts` derived it, to cut by each stratum."""
+
+    gate: FlowGateDto
+
+
+class MemberWindowsRequest(BaseModel):
+    """APP-PATIENT-WINDOWS — one patient's landing in each swept window. The id travels in the body, never in the URL."""
+
+    model_config = {"populate_by_name": True}
+    environment: str | None = None
+    warehouse_id: str | None = Field(default=None, alias="warehouseId")
+    scoring: str
+    subject: str
+    windows: list[SelectionAddressDto] = []
