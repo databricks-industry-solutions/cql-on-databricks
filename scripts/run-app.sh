@@ -36,7 +36,9 @@ pids=()
 cleanup() {
   echo ""
   echo "==> shutting down…"
-  for p in "${pids[@]}"; do
+  # `${pids[@]+...}`: macOS bash 3.2 under `set -u` treats an empty array as unbound, so a failure before the
+  # first process starts would end in a second error here.
+  for p in ${pids[@]+"${pids[@]}"}; do
     kill "$p" 2>/dev/null && wait "$p" 2>/dev/null || true
   done
 }
@@ -45,7 +47,8 @@ trap cleanup EXIT INT TERM
 # ── 1. Build (unless --skip-build) ─────────────────────────────────────────
 if ! $skip_build; then
   echo "==> building Compiler Service (Gradle installDist)…"
-  ( cd "$compiler" && ./gradlew -q installDist )
+  # The one Gradle wrapper is at the repository root. `compiler/server` is a subproject of that build.
+  ( cd "$here" && ./gradlew -q :compiler:server:installDist )
 
   if ! $dev; then
     echo "==> building CQL on Databricks SPA (npm run ui:build)…"

@@ -13,6 +13,9 @@ figures in the document come from the results.
   nothing. CQL is written elsewhere, such as in Genie Code or a notebook (`APP-READ-ONLY`).
 - Code. The Code tab shows the CQL of the measure and of every library it includes, one full-height card each on
   one scroll. The nav stays in Code and marks the define it picks (`APP-LOGIC-VIEW`).
+- Export PDF. A button in the top bar prints the Specification through the browser, which saves it as a PDF. The
+  PDF holds the whole document opened, with its figures and inline charts, and names the environment and refresh its
+  figures come from (`SPEC-EXPORT-PDF`).
 - Open. The Open button in the top bar goes to the Open page, which shows each measure as a card, from the
   environment's knowledge, a store or a workspace folder (`APP-HOME`). ⌘K on macOS and Ctrl+K elsewhere open the
   quick switcher from any screen (`APP-OPEN-PALETTE`).

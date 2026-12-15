@@ -36,6 +36,7 @@ import { CqlCode, type CqlLinker } from "../authoring/cqlHighlight.tsx";
 import { Play, Copy, Focus, Genie, ChevronDown, OpenRef, Pin } from "@cql-databricks/ui-kit/icons.tsx";
 import { FunnelView } from "./Funnel.tsx";
 import { cqlBlockOpen, useCqlFold } from "./cqlFold.tsx";
+import { usePrinting } from "./specPrint.tsx";
 import { ALL_PATIENTS, isDefineSelected, isRetrieveSelected, periodLabel, selectionToken, type Funnel, type Selection } from "./model.ts";
 import type { ProfileStratum } from "../wire.ts";
 import { formatShare, metricKey, metricTitle, resolveMetric, type MetricSet } from "./specMetrics.ts";
@@ -714,7 +715,10 @@ function LibraryDefines({ lib, overview, defaultVerbose, lead, count, leadHolds,
   link: CqlLinker;
 }) {
   const [verbose, setVerbose] = useState(DENSITY_CONTROL ? defaultVerbose : true);
-  const [collapsed, setCollapsed] = useState(false);
+  const [shut, setCollapsed] = useState(false);
+  // SPEC-EXPORT-PDF — a printed page opens every group.
+  const printing = usePrinting();
+  const collapsed = shut && !printing;
   // Open a collapsed group when a selection lands inside it. Without this a nav
   // click targets a section this collapse has unmounted, and the scroll finds nothing. Keyed on the
   // selection OBJECT and committed as a LAYOUT effect, for the reasons the card-level reveal states:
@@ -816,7 +820,10 @@ function DefineSection({ entry, view, live, metrics, reads, selected, onSelect, 
   // way down, so the reader needs a per-section shut as well as a per-group one. The HEADING STAYS
   // VISIBLE when collapsed — the name, the kind chip and the figure — so a shut section degrades to the
   // catalogue line rather than to nothing.
-  const [collapsed, setCollapsed] = useState(false);
+  const [shut, setCollapsed] = useState(false);
+  // SPEC-EXPORT-PDF — a printed page opens every define.
+  const printing = usePrinting();
+  const collapsed = shut && !printing;
   // A section shut by the reader opens again when the selection lands on it: a
   // nav click promises the criterion's content, and a heading-only row does not keep it. A boolean
   // edge suffices HERE, unlike at the card and group levels: this section is ONE name, so "is it me"
@@ -925,7 +932,10 @@ function DefinitionRow({ entry, summary, selected, onSelect, link }: {
    *  silently changing what the document could DO, not just how much of it showed at once. */
   link: CqlLinker;
 }) {
-  const [open, setOpen] = useState(false);
+  const [opened, setOpen] = useState(false);
+  // SPEC-EXPORT-PDF — a printed page opens every row.
+  const printing = usePrinting();
+  const open = opened || printing;
   const kind = entry.kind === "function" ? "fn" : "def";
   const signature = entry.variants[0]?.params || null;
   return (
@@ -2324,7 +2334,10 @@ function RetrieveRow({ retrieve, reads, selected, onSelect }: {
    *  selection carries everywhere — the margin bar is the one that reads at a glance. */
   selected: boolean; onSelect: (sel: Selection) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [opened, setOpen] = useState(false);
+  // SPEC-EXPORT-PDF — a printed page opens every read.
+  const printing = usePrinting();
+  const open = opened || printing;
   const filter = retrieve.valueSet ?? retrieve.code;
   return (
     <div className={"mw-dreq-row" + (selected ? " selected" : "")} role="listitem"
@@ -2454,6 +2467,7 @@ function CqlPane({ entry, link, cites, hasProse }: {
   // SPEC-CQL-FOLD-ALL — a press of the header's Expand or Collapse all sets this block anew, so its own toggle resets.
   const { fold, epoch } = useCqlFold();
   useEffect(() => { if (epoch) setToggled(null); }, [epoch]);
+  const printing = usePrinting();
   // SPEC-INLINE-ANCHOR — following a citation brings the marked lines into view, so the trace lands in front
   // of the reader instead of below the fold.
   const blockRef = useRef<HTMLDivElement>(null);
@@ -2462,7 +2476,8 @@ function CqlPane({ entry, link, cites, hasProse }: {
   }, [cites.lines]);
   const body = entry.variants[0]?.body ?? "";
   if (!body.trim()) return null;
-  const open = cqlBlockOpen({ cited: cites.lines != null, toggled, fold, hasProse });
+  // SPEC-EXPORT-PDF — a printed page opens every CQL block.
+  const open = cqlBlockOpen({ cited: cites.lines != null, toggled, fold, hasProse }) || printing;
   return (
     <div ref={blockRef} className={"mw-cqlblock" + (cites.lines ? " cited" : "") + (open ? " open" : "")}>
       <button className="mw-cqlblock-toggle" aria-expanded={open}
@@ -2535,7 +2550,10 @@ function Metric({ metric, metrics, library }: {
  *  case is what they have in common. NOT COLLAPSIBLE, unlike a library card. These hold a table
  *  or list; the section above already collapses. A caret per card is chrome for a fold nobody needs. */
 function SpecCard({ title, id, children }: { title: string; id?: string; children: ReactNode }) {
-  const [collapsed, setCollapsed] = useState(false);
+  const [shut, setCollapsed] = useState(false);
+  // SPEC-EXPORT-PDF — a printed page opens every card.
+  const printing = usePrinting();
+  const collapsed = shut && !printing;
   return (
     <div className={"mw-spec-card" + (collapsed ? " collapsed" : "")}>
       {/* APP-SPEC-COLLAPSE — the header IS the control, the same idiom as a library card's and a
@@ -2560,7 +2578,7 @@ function SpecCard({ title, id, children }: { title: string; id?: string; childre
 
 // APP-SPEC-COLLAPSE — a top-level spec section: a GROUND EYEBROW naming it, a caret marking state, and
 // a card holding its content. Collapse/Expand-all lives in the article header and drives every section.
-function SpecSection({ id, title, className, collapsed, onToggle, cards, children }: {
+function SpecSection({ id, title, className, collapsed: shut, onToggle, cards, children }: {
   id: SectionKey; title: string; className?: string; collapsed: boolean;
   onToggle: (k: SectionKey) => void;
   /** APP-STYLE-GUIDE — the section's children ARE cards, so it gets no card body of its own. A card
@@ -2569,6 +2587,9 @@ function SpecSection({ id, title, className, collapsed, onToggle, cards, childre
   cards?: boolean;
   children: ReactNode;
 }) {
+  // SPEC-EXPORT-PDF — a printed page opens every section.
+  const printing = usePrinting();
+  const collapsed = shut && !printing;
   return (
     <section id={`mw-sec-${id}`}
       className={"mw-spec-sec" + (className ? " " + className : "") + (collapsed ? " collapsed" : "")}>
