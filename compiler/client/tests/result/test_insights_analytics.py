@@ -223,6 +223,16 @@ def test_value_set_hits_count_the_codes_the_data_carries_and_the_ones_it_never_d
         (ICD, 42, True), (LOCAL, 7, False), (SCT, 5, True)]
 
 
+def test_each_value_set_states_its_code_systems_by_codes_held_and_records_hit():
+    """APP-VALUESET-HITS — a value set fed by one of its systems only can mean a missing feed."""
+    (element,) = value_set_hits(reads=[HTN], data={"condition": "c"}, valueset_table="v",
+                                execute=_terminology(EXPANSION), top=1)
+    (htn,) = element.value_sets
+    assert [(s.system, s.codes, s.records) for s in htn.systems] == [(ICD, 2, 40), (SCT, 1, 5)]
+    # The codes past the first one shown still add up to every hit.
+    assert ([h.code for h in htn.hits], htn.other_records) == (["I10"], 5)
+
+
 def test_an_unpinned_value_set_with_two_versions_fails_as_a_run_would():
     rows = [(HTN.id, "2025", ICD, "I10"), (HTN.id, "2026", ICD, "I10")]
     with pytest.raises(MetricsUnavailable, match="2 versions"):

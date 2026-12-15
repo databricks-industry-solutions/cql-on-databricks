@@ -36,14 +36,92 @@ export interface MemberDetailDto { subject: string; values: MemberValueDto[]; }
 /** APP-VALUESET-HITS */
 export interface ValueSetReadDto { type: string; path: string; name: string; id: string; version?: string; }
 export interface CodeHitDto { system?: string; code?: string; display?: string; records: number; }
+export interface ValueSetSystemDto { system?: string; codes: number; records: number; }
 export interface ValueSetHitsDto {
   name: string; id: string; version?: string; expansion: number; hits: CodeHitDto[]; zeroHit: number;
+  /** The records on carried codes past those in `hits`, so the two add up to every hit. */
+  otherRecords?: number;
+  systems?: ValueSetSystemDto[];
 }
 export interface SystemShareDto { system?: string; records: number; bound: boolean; }
 export interface ElementHitsDto {
   type: string; path: string; records: number; valueSets: ValueSetHitsDto[]; systems: SystemShareDto[]; error?: string;
 }
 export interface ValueSetHitsResponse { elements: ElementHitsDto[]; }
+
+/** APP-ROLLING-WINDOWS — one window of a sweep: its period, its run's address, its score or why it has none. */
+export interface WindowAddress { periodStart: string; periodEnd: string; draft: string; resultSet: unknown; }
+export interface SweptWindow {
+  periodStart: string; periodEnd: string;
+  address?: WindowAddress;
+  score?: MeasureScoreDto | null;
+  error?: string;
+}
+
+/** APP-RATE-MOVEMENT — where a patient was in one window and in a later one. `absent`: not in that window's Initial
+ *  Population. */
+export type Place = Landing | "absent";
+export interface TransitionDto { from: Place; to: Place; subjects: number; }
+export interface MovementDto { transitions: TransitionDto[]; }
+
+/** APP-RATE-MOVEMENT — the change in the Numerator and the Denominator between two windows, each split by why it
+ *  changed. Built from the transitions, so each part is an exact count of patients. */
+export interface RateChange {
+  numerator: { before: number; after: number; left: number; nowFail: number; nowPass: number; joined: number };
+  denominator: { before: number; after: number; left: number; joined: number; nowIn: number; nowOut: number };
+}
+export function rateChange(transitions: TransitionDto[]): RateChange {
+  const n = { before: 0, after: 0, left: 0, nowFail: 0, nowPass: 0, joined: 0 };
+  const d = { before: 0, after: 0, left: 0, joined: 0, nowIn: 0, nowOut: 0 };
+  // The reported rate's base is the Denominator after exclusions, less exceptions outside the Numerator, as the
+  // score's cascade has it (SPEC-POPULATION-CASCADE): a patient at `not-met` or `numerator`.
+  const base = (p: Place) => p === "not-met" || p === "numerator";
+  for (const t of transitions) {
+    const [a, b, k] = [t.from, t.to, t.subjects];
+    if (a === "numerator") n.before += k;
+    if (b === "numerator") n.after += k;
+    if (a === "numerator" && b !== "numerator") { if (base(b)) n.nowFail += k; else n.left += k; }
+    if (b === "numerator" && a !== "numerator") { if (base(a)) n.nowPass += k; else n.joined += k; }
+    if (base(a)) d.before += k;
+    if (base(b)) d.after += k;
+    if (base(a) && !base(b)) { if (b === "absent") d.left += k; else d.nowOut += k; }
+    if (base(b) && !base(a)) { if (a === "absent") d.joined += k; else d.nowIn += k; }
+  }
+  return { numerator: n, denominator: d };
+}
+
+/** APP-DATA-FITNESS */
+export interface ElementFillDto { path: string; filled: number; absent?: boolean; }
+export interface TypeFitnessDto {
+  type: string; records: number; datedBy: string[]; months: { month: string; records: number }[]; undated: number;
+  earliest?: string; latest?: string; elements: ElementFillDto[]; error?: string;
+}
+export interface HistoryCheckDto { reaches: string; patients: number; covered: number; }
+export interface FitnessDto { types: TypeFitnessDto[]; history?: HistoryCheckDto; }
+
+/** APP-PATIENT-TIMELINE */
+export interface TimelineRecordDto {
+  type: string; id?: string; date?: string; end?: string;
+  codes: { system?: string; code?: string; display?: string }[];
+  valueSets: string[]; defines: DefineRef[];
+}
+export interface TypeRecordsDto { type: string; records: TimelineRecordDto[]; total: number; dated: boolean; error?: string; }
+export interface TimelineDto { subject: string; types: TypeRecordsDto[]; }
+
+/** APP-PATIENT-STANDING */
+export interface StandingDefine { library: string; name: string; kind: "number" | "quantity" | "count"; }
+export interface StandingDto {
+  library: string; define: string; kind: StandingDefine["kind"]; value?: number; unit?: string;
+  patients: number; below: number; equal: number; low?: number; high?: number; bins: number[];
+}
+export interface StandingsDto { subject: string; standings: StandingDto[]; }
+
+/** APP-PATIENT-STANDING — the patient's percentile: the share below them plus half the share equal to them, the
+ *  usual mid-rank definition, so ties sit in the middle of their run. */
+export function percentile(s: StandingDto): number | null {
+  if (s.value === undefined || s.patients === 0) return null;
+  return (s.below + s.equal / 2) / s.patients;
+}
 
 /** APP-MEMBER-LIST — the gate whose criteria the patient list shows: the Numerator's, where the gaps are. */
 export function numeratorGate(gates: FlowGateRequest[]): FlowGateRequest | null {
@@ -97,3 +175,13 @@ export function daysLeft(periodEnd: string | undefined, today: Date = new Date()
   const days = Math.round((end - now) / 86_400_000);
   return days < 0 ? null : days;
 }
+
+/** APP-VALUESET-HITS — a code system by the name a clinician uses, else the last segment of its URL. */
+const SYSTEM_NAMES: Record<string, string> = {
+  "http://loinc.org": "LOINC", "http://snomed.info/sct": "SNOMED CT", "http://www.ama-assn.org/go/cpt": "CPT",
+  "http://www.nlm.nih.gov/research/umls/rxnorm": "RxNorm", "http://hl7.org/fhir/sid/icd-10": "ICD-10",
+  "http://hl7.org/fhir/sid/icd-10-cm": "ICD-10-CM", "http://hl7.org/fhir/sid/icd-9-cm": "ICD-9-CM",
+  "http://hl7.org/fhir/sid/cvx": "CVX", "http://hl7.org/fhir/sid/ndc": "NDC",
+};
+export const systemName = (s?: string) => (s ? SYSTEM_NAMES[s] ?? s.split(/[/#]/).filter(Boolean).pop() ?? s : "No system");
+

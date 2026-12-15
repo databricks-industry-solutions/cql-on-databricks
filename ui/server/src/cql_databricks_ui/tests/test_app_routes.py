@@ -74,6 +74,11 @@ EXPECTED: dict[tuple[str, str], str] = {
     ("/api/explorer/libraries/{name}/{version}/members", "POST"): "measure_members",
     ("/api/explorer/libraries/{name}/{version}/members/detail", "POST"): "measure_member_detail",
     ("/api/explorer/valueset-hits", "POST"): "valueset_hits",
+    ("/api/explorer/sweep-stream", "POST"): "sweep_stream",
+    ("/api/explorer/libraries/{name}/{version}/movement", "POST"): "measure_movement",
+    ("/api/explorer/libraries/{name}/{version}/members/timeline", "POST"): "measure_member_timeline",
+    ("/api/explorer/libraries/{name}/{version}/members/standing", "POST"): "measure_member_standing",
+    ("/api/explorer/fitness", "POST"): "fitness",
     ("/api/explorer/sample-run", "POST"): "sample_run",
     # --- compiler proxy ---------------------------------------------------------------------
     ("/api/explorer/translate", "POST"): "translate",

@@ -113,23 +113,25 @@ describe("the Specification, Code and Analytics tabs (APP-PANE-TABS, APP-ANALYTI
 
   it("wraps from the last tab to the first with the arrow keys", async () => {
     const seen = renderWorkspace("/explorer/analytics?open=Example%401.0.0");
-    await screen.findByRole("tablist", { name: "Analytics sections" });
+    await screen.findByRole("navigation", { name: "Analytics sections" });
     fireEvent.keyDown(tab("Analytics"), { key: "ArrowRight" });
     expect(seen.path).toContain("/explorer/define");
     fireEvent.keyDown(tab("Specification"), { key: "ArrowLeft" });
     expect(seen.path).toContain("/explorer/analytics");
   });
 
-  it("opens Analytics at /explorer/analytics, on the section the URL names", async () => {
-    const seen = renderWorkspace("/explorer/analytics?open=Example%401.0.0&section=patients");
-    const sections = await screen.findByRole("tablist", { name: "Analytics sections" });
+  it("opens Analytics at /explorer/analytics, on the section the URL names, with its tree in the left pane (APP-ANALYTICS-NAV)", async () => {
+    const seen = renderWorkspace("/explorer/analytics?open=Example%401.0.0&section=journey");
+    const nav = await screen.findByRole("navigation", { name: "Analytics sections" });
     expect(tab("Analytics")).toHaveAttribute("aria-selected", "true");
-    expect(within(sections).getByRole("tab", { name: "Patients" })).toHaveAttribute("aria-selected", "true");
+    expect(within(nav).getByRole("button", { name: "Patient Journey" })).toHaveAttribute("aria-current", "page");
+    // The Define nav serves Specification and Code only.
+    expect(screen.queryByRole("navigation", { name: "Navigator" })).toBeNull();
     // The compile is not under test here, so the body says why there is nothing to analyse.
     expect(await screen.findByText("The CQL does not compile.")).toBeInTheDocument();
-    fireEvent.click(within(sections).getByRole("tab", { name: "Terminology" }));
+    fireEvent.click(within(nav).getByRole("button", { name: "Terminology" }));
     expect(seen.path).toBe("/explorer/analytics?open=Example%401.0.0&section=terminology");
-    fireEvent.click(within(sections).getByRole("tab", { name: "Overview" }));
+    fireEvent.click(within(nav).getByRole("button", { name: "Overview" }));
     expect(seen.path).toBe("/explorer/analytics?open=Example%401.0.0");
   });
 });

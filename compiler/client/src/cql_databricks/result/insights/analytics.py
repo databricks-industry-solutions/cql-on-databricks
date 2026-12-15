@@ -12,7 +12,6 @@ column masks apply to every row (`SEC-OBO`). A page holds at most :data:`MAX_PAG
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -23,6 +22,7 @@ from .evaluation import ClosureSource, MetricsUnavailable, locate
 from .metrics import cohort_count_sql
 from .extractors import UNKNOWN_BIN
 from .profile import AGE_BANDS, PATIENT_RESOURCE, _band_label, subject_cuts
+from .shapes import PATH, struct_fields
 from .score import (CASCADES, DENOMINATOR, EXCEPTIONS, EXCLUSIONS, INITIAL, NUMERATOR, POPULATIONS, StratumScore,
                     stratified_scores, subjects_sql)
 
@@ -177,24 +177,9 @@ def member_list(*, library: str, data_source_id: str, eval_id: str, draft: str, 
         raise ValueError(f"a page starts at 0 or later, not {offset}")
     if landing is not None and (scoring != "proportion" or landing not in LANDINGS):
         raise ValueError(f"a landing filter is one of {list(LANDINGS)} on a proportion measure; got {landing!r}")
-    if scoring not in CASCADES:
-        raise ValueError(f"a patient list needs a declared scoring type, one of {sorted(CASCADES)}; got {scoring!r}")
-    declared = list(declared)
-    populations = [name for name in CASCADES[scoring] if name in set(declared)]
-    if INITIAL not in populations:
-        raise MetricsUnavailable(f"a {scoring} measure must declare an {INITIAL!r} to list its patients")
     libraries = closure.closure(data_source_id, eval_id, root=library, draft=draft)
-    refs = [(library, name) for name in populations] + list(criteria)
-    located = _located(libraries, refs)
-    columns = relation_columns(results_catalog, set(located.values()))
-    ctes = [f"s_{i} AS ({subjects_sql(result_relation(located[r], eval_id), columns[located[r]])})"
-            for i, r in enumerate(refs)]
-    flags = [f"CASE WHEN x_{i}.{SUBJECT_ID} IS NULL THEN 0 ELSE 1 END AS f_{i}" for i in range(len(refs))]
-    joins = [f"LEFT JOIN s_{i} x_{i} ON x_{i}.{SUBJECT_ID} = b.{SUBJECT_ID}" for i in range(len(refs))]
-    ctes.append(f"m AS (SELECT b.{SUBJECT_ID}, " + ", ".join(flags) + " FROM s_0 b " + " ".join(joins) + ")")
-    flag_of = {name: f"f_{i}" for i, name in enumerate(populations)}
-    land = landing_sql(flag_of) if scoring == "proportion" else "CAST(NULL AS STRING)"
-    ctes.append(f"l AS (SELECT m.*, {land} AS landing FROM m)")
+    ctes, populations = landing_ctes(libraries, library=library, eval_id=eval_id, results_catalog=results_catalog,
+                                     scoring=scoring, declared=declared, criteria=criteria)
     where = []
     if landing is not None:
         where.append(f"landing = {literal(landing)}")
@@ -213,6 +198,34 @@ def member_list(*, library: str, data_source_id: str, eval_id: str, draft: str, 
                       criteria=[bool(int(r[1 + n_pop + i])) for i in range(len(criteria))],
                       landing=str(r[-1]) if r[-1] is not None else None) for r in rows]
     return MemberPage(total=int(total_rows[0][0] or 0) if total_rows else 0, members=members)
+
+
+def landing_ctes(libraries, *, library: str, eval_id: str, results_catalog: str, scoring: str | None,
+                 declared: Iterable[str], criteria: list[DefineRef], prefix: str = "") -> tuple[list[str], list[str]]:
+    """APP-MEMBER-LIST, APP-RATE-MOVEMENT — the CTEs that put each Initial Population patient in one row of
+    ``{prefix}l``: their id, a 0/1 flag per declared population and per criterion, and their landing.
+
+    The flags are ``f_<i>``, the populations first in cascade order, then ``criteria``. ``prefix`` keeps two
+    selections' CTEs apart in one statement. Returns the CTEs and the populations the flags name."""
+    if scoring not in CASCADES:
+        raise ValueError(f"a patient list needs a declared scoring type, one of {sorted(CASCADES)}; got {scoring!r}")
+    declared = list(declared)
+    populations = [name for name in CASCADES[scoring] if name in set(declared)]
+    if INITIAL not in populations:
+        raise MetricsUnavailable(f"a {scoring} measure must declare an {INITIAL!r} to list its patients")
+    refs = [(library, name) for name in populations] + list(criteria)
+    located = _located(libraries, refs)
+    columns = relation_columns(results_catalog, set(located.values()))
+    p = prefix
+    ctes = [f"{p}s_{i} AS ({subjects_sql(result_relation(located[r], eval_id), columns[located[r]])})"
+            for i, r in enumerate(refs)]
+    flags = [f"CASE WHEN x_{i}.{SUBJECT_ID} IS NULL THEN 0 ELSE 1 END AS f_{i}" for i in range(len(refs))]
+    joins = [f"LEFT JOIN {p}s_{i} x_{i} ON x_{i}.{SUBJECT_ID} = b.{SUBJECT_ID}" for i in range(len(refs))]
+    ctes.append(f"{p}m AS (SELECT b.{SUBJECT_ID}, " + ", ".join(flags) + f" FROM {p}s_0 b " + " ".join(joins) + ")")
+    flag_of = {name: f"f_{i}" for i, name in enumerate(populations)}
+    land = landing_sql(flag_of) if scoring == "proportion" else "CAST(NULL AS STRING)"
+    ctes.append(f"{p}l AS (SELECT {p}m.*, {land} AS landing FROM {p}m)")
+    return ctes, populations
 
 
 def landing_sql(flag_of: Mapping[str, str]) -> str:
@@ -301,9 +314,6 @@ def member_detail(*, library: str, data_source_id: str, eval_id: str, draft: str
 
 # ── APP-VALUESET-HITS ─────────────────────────────────────────────────────────────────────────────────────────────
 
-#: A FHIR element path as a read's code filter names it: dotted names, nothing else reaches SQL.
-_PATH = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)*$")
-
 
 @dataclass(frozen=True)
 class ValueSetRead:
@@ -329,6 +339,21 @@ class CodeHit:
 
 
 @dataclass(frozen=True)
+class ValueSetSystem:
+    """APP-VALUESET-HITS — one code system within one value set: the codes it contributes, and the records hit."""
+
+    system: str | None
+    codes: int
+    records: int
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"codes": self.codes, "records": self.records}
+        if self.system is not None:
+            out["system"] = self.system
+        return out
+
+
+@dataclass(frozen=True)
 class ValueSetHits:
     """APP-VALUESET-HITS — one value set at one read: the codes it holds that the data carries, and how many it holds
     that the data never carries."""
@@ -339,10 +364,16 @@ class ValueSetHits:
     expansion: int
     hits: list[CodeHit]
     zero_hit: int
+    #: The records on carried codes past the ``hits`` shown, so the codes shown and these add up to every hit.
+    other_records: int = 0
+    #: Each code system of the expansion or of its hits: how many codes of it the value set holds, and how many
+    #: records carry one.
+    systems: list[ValueSetSystem] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"name": self.name, "id": self.id, "expansion": self.expansion,
-                               "hits": [h.to_dict() for h in self.hits], "zeroHit": self.zero_hit}
+                               "hits": [h.to_dict() for h in self.hits], "zeroHit": self.zero_hit,
+                               "otherRecords": self.other_records, "systems": [s.to_dict() for s in self.systems]}
         if self.version is not None:
             out["version"] = self.version
         return out
@@ -384,7 +415,7 @@ class ElementHits:
 
 
 def value_set_hits(*, reads: list[ValueSetRead], data: Mapping[str, str], valueset_table: str,
-                   execute: Execute, top: int = 25) -> list[ElementHits]:
+                   execute: Execute, top: int = 50) -> list[ElementHits]:
     """APP-VALUESET-HITS — for each coded element the measure reads, the codes the environment's data carries there.
 
     ``data`` maps each lower-case FHIR type to its data table and ``valueset_table`` is the environment's
@@ -397,7 +428,7 @@ def value_set_hits(*, reads: list[ValueSetRead], data: Mapping[str, str], values
     cannot be read (no data table, or not a CodeableConcept) says why and the others stand."""
     by_element: dict[tuple[str, str], list[ValueSetRead]] = {}
     for read in reads:
-        if not _PATH.match(read.path):
+        if not PATH.match(read.path):
             raise ValueError(f"not a FHIR element path: {read.path!r}")
         group = by_element.setdefault((read.type, read.path), [])
         if all((v.id, v.version) != (read.id, read.version) for v in group):
@@ -416,9 +447,9 @@ def value_set_hits(*, reads: list[ValueSetRead], data: Mapping[str, str], values
                 _hits(r, expansions[(r.id, r.version)], {}, top) for r in group]))
             continue
         shape = str(probe[0][0]).lower().replace(" ", "")
-        if shape.startswith("struct<") and "coding" in _top_fields(shape[len("struct<"):]):
+        if shape.startswith("struct<") and "coding" in struct_fields(shape):
             codings = f"{element}.coding"
-        elif shape.startswith("array<struct<") and "coding" in _top_fields(shape[len("array<struct<"):]):
+        elif shape.startswith("array<struct<") and "coding" in struct_fields(shape[len("array<"):]):
             codings = f"flatten(transform({element}, c -> c.coding))"
         else:
             out.append(ElementHits(type=fhir_type, path=path,
@@ -439,30 +470,21 @@ def value_set_hits(*, reads: list[ValueSetRead], data: Mapping[str, str], values
     return out
 
 
-def _top_fields(inner: str) -> set[str]:
-    """The field names of a struct type string's own level, from just inside its ``struct<``. A CodeableConcept is
-    a struct with ``coding`` among them; a choice type holding one has it a level further down."""
-    names, depth, start = set(), 0, 0
-    for i, ch in enumerate(inner):
-        if depth == 0 and ch == ":":
-            names.add(inner[start:i])
-        if ch == "<":
-            depth += 1
-        elif ch == ">":
-            if depth == 0:
-                break
-            depth -= 1
-        elif ch == "," and depth == 0:
-            start = i + 1
-    return names
-
-
 def _hits(read: ValueSetRead, expansion: set[tuple[str, str]], carried: Mapping[tuple, tuple[str | None, int]],
           top: int) -> ValueSetHits:
     hit = sorted((CodeHit(system=s, code=c, display=carried[(s, c)][0], records=carried[(s, c)][1])
                   for s, c in expansion if (s, c) in carried), key=lambda h: (-h.records, h.code or ""))
+    codes: dict[str | None, int] = {}
+    for system, _ in expansion:
+        codes[system] = codes.get(system, 0) + 1
+    records: dict[str | None, int] = {}
+    for h in hit:
+        records[h.system] = records.get(h.system, 0) + h.records
+    systems = sorted((ValueSetSystem(system=s, codes=codes.get(s, 0), records=records.get(s, 0))
+                      for s in {*codes, *records}), key=lambda v: (-v.records, -v.codes, v.system or ""))
     return ValueSetHits(name=read.name, id=read.id, version=read.version, expansion=len(expansion),
-                        hits=hit[:top], zero_hit=len(expansion) - len(hit))
+                        hits=hit[:top], zero_hit=len(expansion) - len(hit),
+                        other_records=sum(h.records for h in hit[top:]), systems=systems)
 
 
 def _expansions(reads: list[ValueSetRead], table: str, execute: Execute) -> dict[tuple[str, str | None],

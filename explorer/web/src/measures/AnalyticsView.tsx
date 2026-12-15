@@ -1,42 +1,38 @@
 // APP-ANALYTICS — the Analytics view: what the data says through the measure.
 //
 // The Specification says what the measure means. This view shows the population through it: where patients stop
-// and why, how the rate differs by stratum, how two defines differ, one patient's results, and which codes carry
-// each value set. It computes nothing itself. Every figure is the server's (`insights/analytics.py`), read from the
-// run's own results and the environment's data, as the signed-in user. The view only builds the QUESTION from what
-// the page already derived from the ELM.
+// and why, the rate over rolling windows and why it moved, how it differs by stratum, how two defines differ, one
+// patient's journey, which codes carry each value set, and whether the data can carry the measure. It computes
+// nothing itself. Every figure is the server's (`insights/`), read from the runs' own results and the environment's
+// data, as the signed-in user. The view builds only the QUESTION, from what the page derived from the ELM
+// (`analyticsReads.ts`, `specDocument.ts`, `specRetrieves.ts`), by rule.
 //
-// Five sections, one strip (`APP-PANE-TABS`): Overview, Breakdowns, Compare, Patients, Terminology. The section is
-// in the URL (`?section=`), so a link opens the same section (`APP-URL-ROUTING`).
+// The sections are the left pane's tree (`AnalyticsNav.tsx`), and the section is in the URL. A section's filters are
+// at its top. A define's name opens its lens (`SPEC-REF-LENS`).
 
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { fetchComparison, fetchMemberDetail, fetchMembers, fetchStrata, fetchValueSetHits,
-         type ResultReadScope } from "../library-client.ts";
-import { Search } from "@cql-databricks/ui-kit/icons.tsx";
+import { Fragment, useMemo, useState, type ReactNode } from "react";
+import { fetchComparison, fetchStrata, fetchValueSetHits, type ResultReadScope } from "../library-client.ts";
+import type { SweepFrame } from "../run-client.ts";
 import {
-  LANDING_LABEL, LANDINGS, analyticDefines, daysLeft, numeratorGate, valueSetReads,
-  type AnalyticDefine, type ComparisonDto, type DefineRef, type ElementHitsDto, type Landing, type MemberDetailDto,
-  type MemberPageDto, type StrataDto, type StratifiedCutDto,
+  analyticDefines, daysLeft, systemName, valueSetReads,
+  type AnalyticDefine, type ComparisonDto, type DefineRef, type ElementHitsDto, type StrataDto, type StratifiedCutDto,
+  type ValueSetHitsDto,
 } from "./analytics.ts";
-import { summarizeValue } from "./defineValue.ts";
+import { AnalyticsLensContext, Card, DefineName, Failed, fmt, pct, useRead, type AnalyticsLens } from "./analyticsKit.tsx";
+import { ANALYTICS_SECTIONS, cardAnchor, type AnalyticsSection } from "./AnalyticsNav.tsx";
+import { DataFitness } from "./AnalyticsFitness.tsx";
+import { Trends, useSweep } from "./AnalyticsTrends.tsx";
+import { earliestReach, elmReads, typeReads } from "./analyticsReads.ts";
 import type { Funnel } from "./model.ts";
+import { PatientJourney } from "./PatientJourney.tsx";
+import type { JourneyTabs } from "./journeyTabs.ts";
 import { partitions, rankedCriteria, type CohortFlowDto, type FlowGateDto, type FlowGateRequest } from "./specFlow.ts";
 import type { SpecModel } from "./specModel.ts";
 import type { SpecRetrieve } from "./specRetrieves.ts";
 import type { Readout } from "./specScoring.ts";
 import { PageWait, Spinner } from "./Wait.tsx";
 
-export type AnalyticsSection = "overview" | "breakdowns" | "compare" | "patients" | "terminology";
-export const ANALYTICS_SECTIONS: { id: AnalyticsSection; label: string }[] = [
-  { id: "overview", label: "Overview" },
-  { id: "breakdowns", label: "Breakdowns" },
-  { id: "compare", label: "Compare" },
-  { id: "patients", label: "Patients" },
-  { id: "terminology", label: "Terminology" },
-];
-export function analyticsSection(token: string | null): AnalyticsSection {
-  return ANALYTICS_SECTIONS.some((s) => s.id === token) ? token as AnalyticsSection : "overview";
-}
+export { ANALYTICS_SECTIONS, analyticsSection, type AnalyticsSection } from "./AnalyticsNav.tsx";
 
 interface Props {
   library: string;
@@ -45,8 +41,14 @@ interface Props {
   unavailable: string | null;
   /** The run's complete selection; null when nothing has been computed in this environment and period. */
   scope: (ResultReadScope & { environment: string }) | null;
+  /** DOC-ENVIRONMENT-PICKER, APP-COMPUTE-TARGET — what the sections that read the data alone read in. */
+  environment: string | null;
+  warehouseId?: string;
+  periodStart?: string;
+  periodEnd?: string;
   scoring: string | null;
   model: SpecModel | null;
+  elmByLibrary: Map<string, unknown>;
   funnel: Funnel | null;
   readout: Readout;
   flow: CohortFlowDto | null;
@@ -57,74 +59,70 @@ interface Props {
   loading: boolean;
   running: boolean;
   section: AnalyticsSection;
-  onSection: (s: AnalyticsSection) => void;
-  /** Open a define in the Specification. */
-  onOpenDefine: (name: string) => void;
+  /** SPEC-REF-LENS — what a define's name opens. */
+  lens: AnalyticsLens | null;
+  /** APP-ROLLING-WINDOWS — run the open library over `windows` windows, as the page's own run would. */
+  sweep: (windows: number, onFrame: (f: SweepFrame) => void) => Promise<void>;
 }
 
-const fmt = (n: number) => n.toLocaleString("en-US");
-const pct = (v: number, digits = 1) => `${(v * 100).toFixed(digits)}%`;
+/** The sections that read a run's results. Trends runs its own windows, and Terminology and Data Fitness read the
+ *  environment's data, so they need no run. */
+const NEEDS_RUN: ReadonlySet<AnalyticsSection> = new Set(["overview", "breakdowns", "compare", "journey"]);
 
 export function AnalyticsView(props: Props) {
-  const { scope, section, onSection, running, loading, unavailable } = props;
+  const { scope, section, running, unavailable, environment, lens, model, elmByLibrary, retrieves } = props;
+  const label = ANALYTICS_SECTIONS.find((s) => s.id === section)?.label ?? "";
+  // Kept here, above the sections, so moving between sections keeps the windows and the open patients.
+  const sweepKey = JSON.stringify([props.library, props.version, environment, props.periodStart, props.periodEnd,
+                                   props.warehouseId]);
+  const { state: sweep, run: startSweep } = useSweep(sweepKey, props.sweep);
+  const [tabs, setTabs] = useState<{ key: string; tabs: JourneyTabs }>({ key: "", tabs: { open: [], active: null } });
+  const tabKey = JSON.stringify([props.library, props.version, scope?.environment, scope?.periodStart]);
+  const journeyTabs = tabs.key === tabKey ? tabs.tabs : { open: [], active: null };
+  const read = useMemo(() => elmReads(elmByLibrary, model), [elmByLibrary, model]);
+  const dates = read.dates;
+  const reaches = useMemo(() => earliestReach(elmByLibrary, props.periodStart, props.periodEnd),
+                          [elmByLibrary, props.periodStart, props.periodEnd]);
+  const types = useMemo(() => typeReads(retrieves, read), [retrieves, read]);
+  let body: ReactNode;
+  if (unavailable) {
+    body = unavailable === "Compiling…" ? <PageWait>Compiling…</PageWait> : <div className="mw-empty">{unavailable}</div>;
+  } else if (NEEDS_RUN.has(section) && !scope) {
+    body = running ? <PageWait>Running the measure…</PageWait>
+      : <div className="mw-empty">This section reads the measure's results. Refresh to run it in this environment and
+          period.</div>;
+  } else if (!environment) {
+    body = <div className="mw-empty">Pick an environment to read its data.</div>;
+  } else if (section === "overview") body = <Overview {...props} scope={scope!} />;
+  else if (section === "trends") {
+    body = <Trends library={props.library} version={props.version} environment={environment}
+      warehouseId={props.warehouseId} scoring={props.scoring} sweep={sweep} onSweep={startSweep} />;
+  } else if (section === "breakdowns") body = <Breakdowns {...props} scope={scope!} />;
+  else if (section === "compare") body = <Compare {...props} scope={scope!} />;
+  else if (section === "journey") {
+    body = <PatientJourney library={props.library} version={props.version} scope={scope!} scoring={props.scoring}
+      gates={props.gates} model={model} retrieves={retrieves} valueSets={props.valueSets} dates={dates}
+      reaches={reaches} tabs={journeyTabs} onTabs={(t) => setTabs({ key: tabKey, tabs: t })} />;
+  } else if (section === "terminology") {
+    body = <Terminology environment={environment} warehouseId={props.warehouseId} retrieves={retrieves}
+      valueSets={props.valueSets} />;
+  } else {
+    body = <DataFitness environment={environment} warehouseId={props.warehouseId} reads={types}
+      periodEnd={props.periodEnd} reaches={reaches} />;
+  }
   return (
-    <div className="mw-an">
-      <div className="mw-an-tabs" role="tablist" aria-label="Analytics sections">
-        {ANALYTICS_SECTIONS.map((s) => (
-          <button key={s.id} role="tab" aria-selected={section === s.id} onClick={() => onSection(s.id)}>
-            {s.label}
-          </button>
-        ))}
+    <AnalyticsLensContext.Provider value={lens}>
+      <div className="mw-an">
+        <h2 className="mw-an-title">{label}</h2>
+        {body}
       </div>
-      {unavailable ? (
-        unavailable === "Compiling…" ? <PageWait>Compiling…</PageWait> : <div className="mw-empty">{unavailable}</div>
-      ) : !scope ? (
-        running ? <PageWait>Running the measure…</PageWait>
-          : <div className="mw-empty">Analytics reads the measure's results. Refresh to run it in this environment
-              and period.</div>
-      ) : section === "overview" ? <Overview {...props} scope={scope} loading={loading} />
-        : section === "breakdowns" ? <Breakdowns {...props} scope={scope} />
-        : section === "compare" ? <Compare {...props} scope={scope} />
-        : section === "patients" ? <Patients {...props} scope={scope} />
-        : <Terminology {...props} scope={scope} />}
-    </div>
+    </AnalyticsLensContext.Provider>
   );
 }
 
 type Scoped = Props & { scope: ResultReadScope & { environment: string } };
 
-/** One async read, keyed by its question, with its state. A 409 (`null`) is an answer: there is nothing to show. */
-function useRead<T>(key: string | null, read: () => Promise<T | null>): { data: T | null; error: string | null;
-                                                                         loading: boolean } {
-  const [state, setState] = useState<{ key: string; data: T | null; error: string | null } | null>(null);
-  useEffect(() => {
-    if (key === null) return;
-    let live = true;
-    read().then((data) => { if (live) setState({ key, data, error: null }); })
-      .catch((e: unknown) => { if (live) setState({ key, data: null, error: e instanceof Error ? e.message : String(e) }); });
-    return () => { live = false; };
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (key === null) return { data: null, error: null, loading: false };
-  return state?.key === key ? { ...state, loading: false } : { data: null, error: null, loading: true };
-}
-
-function Card({ title, sub, children, wide, cardRef }: {
-  title: string; sub?: ReactNode; children: ReactNode; wide?: boolean; cardRef?: React.Ref<HTMLElement>;
-}) {
-  return (
-    <section ref={cardRef} className={"mw-an-card" + (wide ? " wide" : "")}>
-      <h3>{title}</h3>
-      {sub && <p className="sub">{sub}</p>}
-      {children}
-    </section>
-  );
-}
-
-function Failed({ error }: { error: string }) {
-  return <p className="mw-an-err" role="alert">{error}</p>;
-}
-
-// ── Overview: APP-ANALYTICS headline, SPEC-REPORTED-RESULT, APP-DECISIVE-COUNT ───────────────────────────────────
+// ── Overview: SPEC-REPORTED-RESULT, APP-DECISIVE-COUNT ──────────────────────────────────────────────────────────
 
 function Overview({ funnel, readout, flow, scope, loading }: Scoped) {
   if (loading && !funnel) return <PageWait>Reading the figures…</PageWait>;
@@ -133,7 +131,7 @@ function Overview({ funnel, readout, flow, scope, loading }: Scoped) {
   const gaps = readout?.kind === "rate" ? readout.base - readout.numerator : null;
   return (
     <div className="mw-an-grid">
-      <div className="mw-an-tiles wide">
+      <div className="mw-an-tiles wide" id={cardAnchor("overview", "headline")}>
         <Tile label="Performance rate" value={readout?.kind === "rate" ? pct(readout.value) : "—"}
           detail={readout?.kind === "rate" ? <><b>{fmt(readout.numerator)}</b> of <b>{fmt(readout.base)}</b> after
             removals</> : "The measure's scoring states no rate"} hero />
@@ -145,11 +143,11 @@ function Overview({ funnel, readout, flow, scope, loading }: Scoped) {
         <Tile label="Days left" value={left === null ? "Closed" : fmt(left)}
           detail={left === null ? "The measurement period has ended" : "In the measurement period"} />
       </div>
-      <Card wide title="Where patients stop"
+      <Card wide id={cardAnchor("overview", "cascade")} title="Where patients stop"
         sub={<>Each bar is a population, counted as written. Under each gate, the criterion that alone stopped a patient
           leads, and patients stopped by two or more are counted together. Those parts add up to everyone who
-          entered (<span className="mono">APP-DECISIVE-COUNT</span>). A decisive count is about its own gate: those
-          patients would pass there, which does not mean they would reach the Numerator.</>}>
+          entered. A decisive count is about its own gate: those patients would pass there, which does not mean they
+          would reach the Numerator.</>}>
         {funnel ? <Cascade funnel={funnel} flow={flow} /> : <p className="mw-an-none">No population figures for this run.</p>}
       </Card>
     </div>
@@ -176,7 +174,7 @@ function Cascade({ funnel, flow }: { funnel: Funnel; flow: CohortFlowDto | null 
         return (
           <div key={s.name} className="stage">
             <div className="row">
-              <span className="nm">{s.name}</span>
+              <span className="nm">{gate ? <DefineName library={gate.library} name={s.name} /> : s.name}</span>
               <span className="track">
                 <span className={"fill" + (s.name === "Numerator" ? " good" : s.name.includes("Exclu") ? " fail" : "")}
                   style={{ width: `${(s.count / max) * 100}%` }}
@@ -205,7 +203,7 @@ function Departures({ gate }: { gate: FlowGateDto }) {
       {rankedCriteria(gate).filter((c) => c.decisive > 0).map((c) => (
         <span key={`${c.library}::${c.define}`} className="chip"
           data-tip={`${c.define}: decisive for ${fmt(c.decisive)}, failed by ${fmt(c.anyCause)} in all`}>
-          {c.define} <b className="tnum">{fmt(c.decisive)}</b>
+          <DefineName library={c.library} name={c.define} /> <b className="tnum">{fmt(c.decisive)}</b>
         </span>
       ))}
       {gate.multiple > 0 && (
@@ -234,7 +232,7 @@ function Breakdowns({ library, version, scope, scoring, flow, readout }: Scoped)
   const overall = readout?.kind === "rate" ? readout.value : null;
   return (
     <div className="mw-an-grid">
-      <Card wide title="Rate by stratum"
+      <Card wide id={cardAnchor("breakdowns", "strata")} title="Rate by stratum"
         sub={<>The measure scored among each group's patients only, with the same cascade as the reported rate. Each
           group shows its own denominator, so a small group reads as small.</>}>
         {!stratifiable ? <p className="mw-an-none">This measure's scoring is not stratified.</p>
@@ -243,9 +241,9 @@ function Breakdowns({ library, version, scope, scoring, flow, readout }: Scoped)
           : strata.data ? <Cuts cuts={strata.data.cuts} overall={overall} />
           : <p className="mw-an-none">No strata for this run.</p>}
       </Card>
-      <Card wide title="Which criteria fail together"
+      <Card wide id={cardAnchor("breakdowns", "combinations")} title="Which criteria fail together"
         sub={<>For each gate, the exact set of criteria each patient failed. The sets do not overlap, so they add up to
-          everyone the gate stopped (<span className="mono">APP-FAILURE-COMBINATIONS</span>).</>}>
+          everyone the gate stopped.</>}>
         {gates.length === 0 ? <p className="mw-an-none">No gate has more than one way to fail in this run.</p>
           : gates.map((g) => <Combinations key={g.stage} gate={g} />)}
       </Card>
@@ -315,7 +313,7 @@ function Combinations({ gate }: { gate: FlowGateDto }) {
         ))}
         {gate.criteria.map((crit, ci) => (
           <Fragment key={`${crit.library}::${crit.define}`}>
-            <span className="crit">{crit.define}</span>
+            <span className="crit"><DefineName library={crit.library} name={crit.define} /></span>
             {combos.map((c, i) => (
               <span key={i} className={"cell" + (c.failed.includes(ci) ? " on" : "")}
                 aria-label={c.failed.includes(ci) ? `fails ${crit.define}` : undefined} />
@@ -341,28 +339,30 @@ function Compare({ library, version, scope, model }: Scoped) {
   const got = useRead<ComparisonDto>(key, () => fetchComparison(library, version, scope, pick(ra!), pick(rb!),
                                                                 rw ? pick(rw) : null));
   return (
-    <div className="mw-an-grid">
-      <Card wide title="Compare two definitions"
-        sub={<>Who meets one define only, both, or the other only. Use it for an original and a rebuilt feature, two
-          candidate criteria, or a criterion against a population.</>}>
-        <div className="mw-an-pick">
-          <DefinePicker label="A" value={a} onChange={setA} defines={defines} />
-          <DefinePicker label="B" value={b} onChange={setB} defines={defines} />
-          <label>
-            <span className="k">Within</span>
-            <select value={within} onChange={(e) => setWithin(e.target.value)}>
-              <option value="">Every evaluated patient</option>
-              {populations.map((d) => <option key={keyOf(d)} value={keyOf(d)}>{d.name}</option>)}
-            </select>
-          </label>
-        </div>
-        {!key ? <p className="mw-an-none">Pick two defines.</p>
-          : got.loading ? <p className="mw-an-wait"><Spinner /> Comparing…</p>
-          : got.error ? <Failed error={got.error} />
-          : got.data ? <ComparisonBar data={got.data} a={ra!.name} b={rb!.name} within={rw?.name ?? null} />
-          : <p className="mw-an-none">No result to compare in this run.</p>}
-      </Card>
-    </div>
+    <>
+      <div className="mw-an-filters mw-an-pick" role="group" aria-label="Defines to compare">
+        <DefinePicker label="A" value={a} onChange={setA} defines={defines} />
+        <DefinePicker label="B" value={b} onChange={setB} defines={defines} />
+        <label>
+          <span className="k">Within</span>
+          <select value={within} onChange={(e) => setWithin(e.target.value)}>
+            <option value="">Every evaluated patient</option>
+            {populations.map((d) => <option key={keyOf(d)} value={keyOf(d)}>{d.name}</option>)}
+          </select>
+        </label>
+      </div>
+      <div className="mw-an-grid">
+        <Card wide title="Compare two definitions"
+          sub={<>Who meets one define only, both, or the other only. Use it for an original and a rebuilt feature, two
+            candidate criteria, or a criterion against a population.</>}>
+          {!key ? <p className="mw-an-none">Pick two defines.</p>
+            : got.loading ? <p className="mw-an-wait"><Spinner /> Comparing…</p>
+            : got.error ? <Failed error={got.error} />
+            : got.data ? <ComparisonBar data={got.data} a={ra!} b={rb!} within={rw} />
+            : <p className="mw-an-none">No result to compare in this run.</p>}
+        </Card>
+      </div>
+    </>
   );
 }
 
@@ -390,20 +390,21 @@ function DefinePicker({ label, value, onChange, defines }: {
   );
 }
 
-function ComparisonBar({ data, a, b, within }: { data: ComparisonDto; a: string; b: string; within: string | null }) {
+function ComparisonBar({ data, a, b, within }: { data: ComparisonDto; a: AnalyticDefine; b: AnalyticDefine;
+                                                within: AnalyticDefine | null }) {
   const total = data.aOnly + data.both + data.bOnly;
   const parts = [
-    { k: "a", label: `${a} only`, n: data.aOnly },
-    { k: "both", label: "Both", n: data.both },
-    { k: "b", label: `${b} only`, n: data.bOnly },
+    { k: "a", label: <><DefineName library={a.library} name={a.name} /> only</>, text: `${a.name} only`, n: data.aOnly },
+    { k: "both", label: <>Both</>, text: "Both", n: data.both },
+    { k: "b", label: <><DefineName library={b.library} name={b.name} /> only</>, text: `${b.name} only`, n: data.bOnly },
   ];
   return (
     <div className="mw-an-compare">
-      {total === 0 ? <p className="mw-an-none">Neither define names any patient{within ? ` in ${within}` : ""}.</p> : (
+      {total === 0 ? <p className="mw-an-none">Neither define names any patient{within ? ` in ${within.name}` : ""}.</p> : (
         <div className="stack">
           {parts.filter((p) => p.n > 0).map((p) => (
             <span key={p.k} className={`seg ${p.k}`} style={{ flexGrow: p.n }}
-              data-tip={`${p.label}: ${fmt(p.n)} patients, ${pct(p.n / total)}`}>{fmt(p.n)}</span>
+              data-tip={`${p.text}: ${fmt(p.n)} patients, ${pct(p.n / total)}`}>{fmt(p.n)}</span>
           ))}
         </div>
       )}
@@ -411,203 +412,158 @@ function ComparisonBar({ data, a, b, within }: { data: ComparisonDto; a: string;
         {parts.map((p) => <span key={p.k}><i className={p.k} />{p.label} · <b className="tnum">{fmt(p.n)}</b></span>)}
       </div>
       <p className="note">
-        {fmt(data.aOnly + data.both)} meet {a}. {fmt(data.bOnly + data.both)} meet {b}.
-        {within !== null && data.within !== undefined ? ` Counted within ${within}, ${fmt(data.within)} patients.` : ""}
+        {fmt(data.aOnly + data.both)} meet {a.name}. {fmt(data.bOnly + data.both)} meet {b.name}.
+        {within !== null && data.within !== undefined ? ` Counted within ${within.name}, ${fmt(data.within)} patients.` : ""}
       </p>
     </div>
   );
 }
 
-// ── Patients: APP-MEMBER-LIST, APP-MEMBER-DETAIL ─────────────────────────────────────────────────────────────
-
-const PAGE = 50;
-
-function Patients({ library, version, scope, scoring, gates, model, onOpenDefine }: Scoped) {
-  const gate = numeratorGate(gates);
-  const criteria = useMemo(() => (gate?.criteria ?? []).map((c) => ({ library: c.library, name: c.name })), [gate]);
-  const [landing, setLanding] = useState<Landing | null>(scoring === "proportion" ? "not-met" : null);
-  const [search, setSearch] = useState("");
-  const [query, setQuery] = useState("");
-  const [offset, setOffset] = useState(0);
-  const [open, setOpen] = useState<string | null>(null);
-  useEffect(() => { const t = setTimeout(() => { setQuery(search.trim()); setOffset(0); }, 300); return () => clearTimeout(t); }, [search]);
-  const key = scoring ? JSON.stringify(["members", library, version, scope, scoring, criteria, landing, query, offset]) : null;
-  const page = useRead<MemberPageDto>(key, () => fetchMembers(library, version, scope, {
-    scoring: scoring!, criteria, landing, search: query || null, limit: PAGE, offset }));
-  if (!scoring) return <div className="mw-empty">The measure declares no scoring, so its patients have no landing.</div>;
-  return (
-    <div className="mw-an-grid">
-      <Card wide title="Patients in the Initial Population"
-        sub={<>Where the score's cascade puts each patient, and which Numerator criteria they meet. Open a patient to see
-          their result at every define. Patient rows are read as you, under your grants.</>}>
-        <div className="mw-an-filter">
-          {scoring === "proportion" && (
-            <div className="chips" role="group" aria-label="Landing">
-              <button aria-pressed={landing === null} onClick={() => { setLanding(null); setOffset(0); }}>All</button>
-              {LANDINGS.map((l) => (
-                <button key={l} aria-pressed={landing === l} onClick={() => { setLanding(l); setOffset(0); }}>
-                  {LANDING_LABEL[l]}
-                </button>
-              ))}
-            </div>
-          )}
-          <label className="search">
-            <Search size={14} aria-hidden="true" />
-            <input type="search" placeholder="Patient id contains…" value={search} aria-label="Search patient ids"
-              onChange={(e) => setSearch(e.target.value)} />
-          </label>
-        </div>
-        {page.loading ? <p className="mw-an-wait"><Spinner /> Reading patients…</p>
-          : page.error ? <Failed error={page.error} />
-          : page.data ? (
-            <>
-              <table className="mw-an-table">
-                <thead><tr>
-                  <th>Patient</th>{scoring === "proportion" && <th>Landing</th>}
-                  {criteria.map((c) => <th key={keyOf(c)} className="c" title={c.name}>{c.name}</th>)}
-                </tr></thead>
-                <tbody>
-                  {page.data.members.map((m) => (
-                    <tr key={m.id} className={open === m.id ? "open" : ""} onClick={() => setOpen(open === m.id ? null : m.id)}>
-                      <td className="mono"><button className="link" aria-expanded={open === m.id}>{m.id}</button></td>
-                      {scoring === "proportion" && <td>{m.landing && <span className={`land ${m.landing}`}>{LANDING_LABEL[m.landing]}</span>}</td>}
-                      {m.criteria.map((met, i) => (
-                        <td key={i} className="c" aria-label={met ? "meets" : "does not meet"}>
-                          <span className={"tick" + (met ? " met" : "")} />
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <div className="mw-an-pager">
-                <span className="tnum">{page.data.total === 0 ? "No patients" : `${fmt(offset + 1)}–${fmt(Math.min(offset + PAGE, page.data.total))} of ${fmt(page.data.total)}`}</span>
-                <button disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>Previous</button>
-                <button disabled={offset + PAGE >= page.data.total} onClick={() => setOffset(offset + PAGE)}>Next</button>
-              </div>
-            </>
-          ) : <p className="mw-an-none">No patient results for this run.</p>}
-      </Card>
-      {open && <PatientDetail key={open} library={library} version={version} scope={scope} subject={open} model={model}
-        onClose={() => setOpen(null)} onOpenDefine={onOpenDefine} />}
-    </div>
-  );
-}
-
-function PatientDetail({ library, version, scope, subject, model, onClose, onOpenDefine }: {
-  library: string; version: string; scope: ResultReadScope; subject: string; model: SpecModel | null;
-  onClose: () => void; onOpenDefine: (name: string) => void;
-}) {
-  const defines = useMemo(() => analyticDefines(model), [model]);
-  // The list is long, so an opened patient would sit below it out of sight. It scrolls into view as it opens.
-  const card = useRef<HTMLElement>(null);
-  useEffect(() => { card.current?.scrollIntoView?.({ behavior: "smooth", block: "start" }); }, []);
-  const key = JSON.stringify(["member", library, version, scope, subject, defines.map(keyOf)]);
-  const got = useRead<MemberDetailDto>(key, () => fetchMemberDetail(library, version, scope, subject, defines.map(pick)));
-  const byKey = new Map<string, MemberDetailDto["values"][number]>(
-    (got.data?.values ?? []).map((v) => [`${v.library}::${v.define}`, v]));
-  const groups: { title: string; rows: AnalyticDefine[] }[] = [
-    { title: "Populations", rows: defines.filter((d) => d.population) },
-    ...[...new Set(defines.filter((d) => !d.population).map((d) => d.library))].map((lib) => ({
-      title: lib, rows: defines.filter((d) => !d.population && d.library === lib) })),
-  ];
-  return (
-    <Card wide cardRef={card} title={`Patient ${subject}`} sub="Their result at every define this run computed. A define the run holds no result for is left out.">
-      <button className="mw-an-close" onClick={onClose} aria-label="Close the patient">Close</button>
-      {got.loading ? <p className="mw-an-wait"><Spinner /> Reading this patient's results…</p>
-        : got.error ? <Failed error={got.error} />
-        : got.data ? groups.map((g) => {
-          const rows = g.rows.filter((d) => byKey.has(keyOf(d)));
-          if (rows.length === 0) return null;
-          return (
-            <div key={g.title} className="mw-an-detail">
-              <h4>{g.title}</h4>
-              {rows.map((d) => {
-                const v = byKey.get(keyOf(d))!;
-                return (
-                  <div key={keyOf(d)} className="drow">
-                    <span className={"tick" + (v.met ? " met" : "")} aria-label={v.met ? "met" : "not met"} />
-                    {d.root ? <button className="link nm" onClick={() => onOpenDefine(d.name)}>{d.name}</button>
-                      : <span className="nm">{d.name}</span>}
-                    <span className="val">{v.elements !== undefined ? `${fmt(v.elements)} record${v.elements === 1 ? "" : "s"}`
-                      : summarizeValue(v.value) || "—"}</span>
-                  </div>
-                );
-              })}
-            </div>
-          );
-        }) : <p className="mw-an-none">No results for this patient in this run.</p>}
-    </Card>
-  );
-}
-
 // ── Terminology: APP-VALUESET-HITS ───────────────────────────────────────────────────────────────────────────────
 
-function Terminology({ scope, retrieves, valueSets }: Scoped) {
+/** Each code system its slot in the categorical order, by first appearance across the page, so one system keeps one
+ *  colour on every bar. A sixth and later system shares the last, grey, slot, and its label still names it. */
+function systemSlots(elements: ElementHitsDto[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const e of elements) for (const v of e.valueSets) for (const s of v.systems ?? []) {
+    const k = s.system ?? "";
+    if (!out.has(k)) out.set(k, Math.min(out.size, 5));
+  }
+  return out;
+}
+
+function Terminology({ environment, warehouseId, retrieves, valueSets }: {
+  environment: string; warehouseId?: string; retrieves: SpecRetrieve[];
+  valueSets: { name: string; oid: string | null; version: string | null; library: string }[];
+}) {
   const reads = useMemo(() => valueSetReads(retrieves, valueSets), [retrieves, valueSets]);
-  const key = reads.length ? JSON.stringify(["valueset-hits", scope.environment, scope.warehouseId, reads]) : null;
-  const got = useRead<{ elements: ElementHitsDto[] }>(key, () => fetchValueSetHits(scope.environment, scope.warehouseId, reads));
+  const key = reads.length ? JSON.stringify(["valueset-hits", environment, warehouseId, reads]) : null;
+  const got = useRead<{ elements: ElementHitsDto[] }>(key, () => fetchValueSetHits(environment, warehouseId, reads));
+  const pairs = useMemo(() => (got.data?.elements ?? []).flatMap((e) => e.valueSets.map((v) => ({ e, v }))), [got.data]);
+  const [chosen, setChosen] = useState<string>("");
+  const pairKey = (e: ElementHitsDto, v: ValueSetHitsDto) => `${e.type}.${e.path}|${v.id}|${v.version ?? ""}`;
+  const current = pairs.find((p) => pairKey(p.e, p.v) === chosen) ?? pairs[0];
+  const slots = useMemo(() => systemSlots(got.data?.elements ?? []), [got.data]);
+  if (reads.length === 0) return <div className="mw-empty">This measure reads no data through a value set.</div>;
   return (
-    <div className="mw-an-grid">
-      {reads.length === 0 ? <div className="mw-empty">This measure reads no data through a value set.</div>
-        : got.loading ? <PageWait>Counting codes in the environment's data…</PageWait>
+    <>
+      <div className="mw-an-filters" role="group" aria-label="Terminology options">
+        <label>
+          <span className="k">Value set</span>
+          <select value={current ? pairKey(current.e, current.v) : ""} onChange={(e) => setChosen(e.target.value)}
+            disabled={!pairs.length}>
+            {pairs.map(({ e, v }) => (
+              <option key={pairKey(e, v)} value={pairKey(e, v)}>{v.name} on {e.type}.{e.path}</option>
+            ))}
+          </select>
+        </label>
+        <span className="note">Counts are records in this environment, not patients of the measure.</span>
+      </div>
+      {got.loading ? <PageWait>Counting codes in the environment's data…</PageWait>
         : got.error ? <Failed error={got.error} />
-        : got.data ? got.data.elements.map((e) => <ElementCard key={`${e.type}.${e.path}`} element={e} />)
-        : <p className="mw-an-none">No terminology figures for this environment.</p>}
+        : got.data ? (
+          <div className="mw-an-grid">
+            <Card wide id={cardAnchor("terminology", "mix")} title="Code system mix"
+              sub={<>For each value set at each element it filters, the share of its hits from each code system, over the
+                share of its codes each system holds. A value set the data feeds from one of its systems only can mean
+                a missing feed. A system no value set read there uses can mean a local code that needs mapping.</>}>
+              <SystemMix elements={got.data.elements} slots={slots} />
+            </Card>
+            <Card wide id={cardAnchor("terminology", "codes")}
+              title={current ? `Hits by code: ${current.v.name} on ${current.e.type}.${current.e.path}` : "Hits by code"}
+              sub="Records per code of the value set, most first, with the running share of all its hits.">
+              {current ? <CodePareto vs={current.v} /> : <p className="mw-an-none">No value set is read here.</p>}
+            </Card>
+          </div>
+        ) : <p className="mw-an-none">No terminology figures for this environment.</p>}
+    </>
+  );
+}
+
+function SystemMix({ elements, slots }: { elements: ElementHitsDto[]; slots: Map<string, number> }) {
+  const used = [...slots.entries()];
+  return (
+    <div className="mw-an-mix">
+      <ul className="mw-an-legend">
+        {used.map(([s, i]) => <li key={s}><i className={`sys s${i}`} />{systemName(s || undefined)}</li>)}
+      </ul>
+      {elements.map((e) => (
+        <div key={`${e.type}.${e.path}`} className="melem">
+          <h4>{e.type}.{e.path} <span className="sub tnum">{fmt(e.records)} coded values</span></h4>
+          {e.error ? <Failed error={e.error} /> : (
+            <>
+              {e.valueSets.map((v) => <MixRow key={`${v.id}|${v.version ?? ""}`} v={v} slots={slots} />)}
+              {e.systems.filter((s) => !s.bound).length > 0 && (
+                <p className="note">In no value set read here: {e.systems.filter((s) => !s.bound).map((s) =>
+                  `${systemName(s.system)} (${pct(s.records / Math.max(e.records, 1))} of values)`).join(", ")}.</p>
+              )}
+            </>
+          )}
+        </div>
+      ))}
     </div>
   );
 }
 
-function ElementCard({ element }: { element: ElementHitsDto }) {
-  const total = Math.max(element.records, 1);
+function MixRow({ v, slots }: { v: ValueSetHitsDto; slots: Map<string, number> }) {
+  const systems = v.systems ?? [];
+  const hits = systems.reduce((n, s) => n + s.records, 0);
+  const codes = systems.reduce((n, s) => n + s.codes, 0);
+  const bar = (field: "records" | "codes", total: number, label: string) => (
+    <span className={"mbar " + field} aria-label={label}>
+      {systems.filter((s) => s[field] > 0).map((s) => (
+        <span key={s.system ?? ""} className={`seg s${slots.get(s.system ?? "") ?? 5}`} style={{ flexGrow: s[field] }}
+          data-tip={`${systemName(s.system)}: ${fmt(s[field])} ${field === "records" ? "records" : "codes"}, ${pct(s[field] / Math.max(total, 1))}`}>
+          {field === "records" && s[field] / Math.max(total, 1) >= 0.12 ? `${systemName(s.system)} ${pct(s[field] / Math.max(total, 1), 0)}` : ""}
+        </span>
+      ))}
+    </span>
+  );
   return (
-    <Card wide title={`${element.type}.${element.path}`}
-      sub={element.error ? undefined : <>{fmt(element.records)} coded values on {element.type} records in this environment.
-        A code system no value set read here uses can mean a local code that needs mapping.</>}>
-      {element.error ? <Failed error={element.error} /> : (
-        <>
-          {element.systems.length > 0 && (
-            <div className="mw-an-systems">
-              {element.systems.map((s) => (
-                <div key={s.system ?? "none"} className="srow">
-                  <span className="nm mono">{s.system ?? "No system"}</span>
-                  <span className="track"><span className={"fill" + (s.bound ? "" : " unbound")}
-                    style={{ width: `${(s.records / total) * 100}%` }}
-                    data-tip={`${s.system ?? "No system"}: ${fmt(s.records)} values, ${pct(s.records / total)}`} /></span>
-                  <span className="v tnum">{pct(s.records / total)}</span>
-                  <span className={"flag" + (s.bound ? "" : " unbound")}>{s.bound ? "In a value set" : "In no value set here"}</span>
-                </div>
-              ))}
-            </div>
-          )}
-          {element.valueSets.map((v) => <ValueSetCodes key={`${v.id}|${v.version ?? ""}`} vs={v} />)}
-        </>
-      )}
-    </Card>
+    <div className="mrow">
+      <span className="nm">{v.name}<span className="sub tnum">{fmt(v.expansion - v.zeroHit)} of {fmt(v.expansion)} codes carried</span></span>
+      <span className="bars">
+        {hits > 0 ? bar("records", hits, `${v.name}: hits by code system`) : <span className="mw-an-none">No hits</span>}
+        {bar("codes", codes, `${v.name}: codes held by code system`)}
+      </span>
+      <span className="v tnum">{fmt(hits)}<span className="base"> hits</span></span>
+    </div>
   );
 }
 
-function ValueSetCodes({ vs }: { vs: ElementHitsDto["valueSets"][number] }) {
+function CodePareto({ vs }: { vs: ValueSetHitsDto }) {
+  const total = vs.hits.reduce((n, h) => n + h.records, 0) + (vs.otherRecords ?? 0);
   const max = Math.max(...vs.hits.map((h) => h.records), 1);
-  const carried = vs.expansion - vs.zeroHit;
+  let run = 0;
+  if (vs.hits.length === 0) return <p className="mw-an-none">No record in this environment carries a code of this value set.</p>;
   return (
-    <div className="mw-an-vs">
-      <h4>{vs.name} <span className="sub tnum">{fmt(carried)} of {fmt(vs.expansion)} codes carried
-        {vs.version ? ` · version ${vs.version}` : ""}</span></h4>
-      {vs.hits.length === 0 ? <p className="mw-an-none">No record in this environment carries a code of this value set.</p> : (
-        <div className="codes">
-          {vs.hits.map((h) => (
-            <div key={`${h.system}|${h.code}`} className="crow">
-              <span className="code mono">{h.code}</span>
-              <span className="disp" title={h.display}>{h.display ?? ""}</span>
-              <span className="track"><span className="fill" style={{ width: `${(h.records / max) * 100}%` }}
-                data-tip={`${h.code} (${h.system}): ${fmt(h.records)} records`} /></span>
-              <span className="v tnum">{fmt(h.records)}</span>
-            </div>
-          ))}
-        </div>
-      )}
-      {vs.zeroHit > 0 && <p className="note">{fmt(vs.zeroHit)} code{vs.zeroHit === 1 ? "" : "s"} in the expansion appear on no record.</p>}
+    <div className="mw-an-pareto">
+      <div className="cols" style={{ gridTemplateColumns: `repeat(${vs.hits.length}, minmax(10px, 48px))` }}>
+        {vs.hits.map((h) => {
+          run += h.records;
+          return (
+            <span key={`${h.system}|${h.code}`} className="col"
+              data-tip={`${h.code} ${h.display ?? ""} (${systemName(h.system)}): ${fmt(h.records)} records, ${pct(h.records / total)}; ${pct(run / total)} so far`}>
+              <span className="bar" style={{ height: `${(h.records / max) * 100}%` }} />
+              <span className="cum" style={{ bottom: `${(run / total) * 100}%` }} />
+            </span>
+          );
+        })}
+      </div>
+      <table className="mw-an-codes">
+        <thead><tr><th>Code</th><th>Display</th><th>System</th><th className="r">Records</th><th className="r">Share</th><th className="r">Running</th></tr></thead>
+        <tbody>
+          {(() => { let acc = 0; return vs.hits.map((h) => { acc += h.records; return (
+            <tr key={`${h.system}|${h.code}`}><td className="mono">{h.code}</td><td>{h.display ?? ""}</td>
+              <td>{systemName(h.system)}</td><td className="r tnum">{fmt(h.records)}</td>
+              <td className="r tnum">{pct(h.records / total)}</td><td className="r tnum">{pct(acc / total)}</td></tr>); }); })()}
+        </tbody>
+      </table>
+      <p className="note">
+        {vs.otherRecords ? `${fmt(vs.otherRecords)} more records carry codes past the ${fmt(vs.hits.length)} shown. ` : ""}
+        {vs.zeroHit > 0 ? `${fmt(vs.zeroHit)} code${vs.zeroHit === 1 ? "" : "s"} in the expansion appear on no record.` : ""}
+        {vs.version ? ` Version ${vs.version}.` : ""}
+      </p>
     </div>
   );
 }

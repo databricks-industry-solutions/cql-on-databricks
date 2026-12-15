@@ -17,7 +17,8 @@ import type { Definition } from "../catalog.ts";
 import { fetchDefinitions, fetchLibrarySource, fetchSpecification, fetchDataRequirements, fetchCurrentVersion,
   type DataRequirement, type SpecificationOverlay } from "../library-client.ts";
 import { useRevision } from "@cql-databricks/ui-kit/use-revision.ts";
-import { runMeasureStreaming, fetchEnvironments, fetchWarehouses, reopenResults, type RunTrigger } from "../run-client.ts";
+import { runMeasureStreaming, fetchEnvironments, fetchWarehouses, reopenResults, sweepWindows, type RunTrigger,
+         type SweepFrame } from "../run-client.ts";
 import { setCurrentEnvironment } from "../environment.ts";
 import { translate } from "../authoring/diagnostics.ts";
 import { CqlCode } from "../authoring/cqlHighlight.tsx";
@@ -34,7 +35,7 @@ import { CqlFoldButton, CqlFoldContext, useCqlFoldState } from "./cqlFold.tsx";
 import { ExportPdfButton, PrintContext, printHeaderText, printTitle, usePrintMode } from "./specPrint.tsx";
 import { CodeView, codeLibraries, type CodeJump } from "./CodeView.tsx";
 import { stageLabel, stageProgress } from "./Inspector.tsx";
-import { Workbench, type ProfileScope } from "./Workbench.tsx";
+import { Workbench, type InspectorContext, type ProfileScope } from "./Workbench.tsx";
 import { ComputeMenu, figureStatus, type ExecStatus } from "./ComputeMenu.tsx";
 import { ExecParamBar } from "./ExecParamBar.tsx";
 import { NavPane } from "./NavPane.tsx";
@@ -58,6 +59,8 @@ import { buildRetrieves, referencedTerminology, type SpecRetrieve } from "./spec
 import { scoringMethodology } from "./specScoring.ts";
 import { PageWait, Spinner } from "./Wait.tsx";
 import { AnalyticsView, analyticsSection } from "./AnalyticsView.tsx";
+import { AnalyticsNav } from "./AnalyticsNav.tsx";
+import type { AnalyticsLens } from "./analyticsKit.tsx";
 
 const VALID_VIEWS = new Set<MeasureView>(["define", "cql", "analytics"]);
 /** APP-PANE-TABS — the views in the switch's order, which the arrow keys follow. */
@@ -881,6 +884,29 @@ export function MeasureWorkspace({ chrome }: {
   // of absence (the compute pill's own gray dot) instead of one per element, forty to a page.
   const dispMetrics = computed ? metrics : null;
   const dispFunnel = useMemo(() => metricFunnel(dispMetrics), [dispMetrics]);
+  // SPEC-REF-LENS, APP-ANALYTICS — a define named in Analytics opens the same lens the Specification opens. Its Open
+  // verb reads the define in the Specification; its Pin scopes the inspector, which stays beside Analytics.
+  const openInSpec = useCallback((sel: Selection) => setParams({ crit: selectionToken(sel), section: null },
+                                                               { view: "define" }), [setParams]);
+  const analyticsCtx = useMemo<InspectorContext | null>(() => (definition ? {
+    definitionId: definition.id, spec: specModel, doc: specDoc, metrics: dispMetrics, live: computed,
+    funnel: dispFunnel, scope: profileScope, onNavigate: openInSpec,
+  } : null), [definition, specModel, specDoc, dispMetrics, computed, dispFunnel, profileScope, openInSpec]);
+  const analyticsLens = useMemo<AnalyticsLens | null>(() => (analyticsCtx ? {
+    ctx: analyticsCtx, selected, onSelect: (sel) => setSelected(sel),
+    entry: (library, name) => {
+      if (!visibleSpec) return null;
+      return [...visibleSpec.populations, ...visibleSpec.libraries.flatMap((l) => l.entries)]
+        .find((e) => e.library === library && e.name === name && e.kind !== "function") ?? null;
+    },
+  } : null), [analyticsCtx, selected, setSelected, visibleSpec]);
+  // APP-ROLLING-WINDOWS — the windows run the source on screen, in the environment, period, warehouse and location
+  // the page's own run uses.
+  const sweepRun = useCallback((windows: number, onFrame: (f: SweepFrame) => void) => sweepWindows(source, {
+    environment: runEnvironment ?? environment ?? undefined, periodStart, periodEnd, warehouseId: chosenWarehouse,
+    location: libLocation, windows, scoring: overlay?.scoring ?? null,
+  }, onFrame), [source, runEnvironment, environment, periodStart, periodEnd, chosenWarehouse, libLocation, overlay?.scoring]);
+
 
   // SPEC-DERIVED-APPENDIX — the terminology the VISIBLE logic names. Built from `visibleSpec`, so
   // elimination reaches terminology by the same rule it reaches defines and reads.
@@ -1137,7 +1163,13 @@ export function MeasureWorkspace({ chrome }: {
 
           {/* body */}
           <div className="mw-body" data-nav={panes.nav} data-wb={panes.workbench}>
-            <NavPane
+            {/* APP-ANALYTICS-NAV — the Define nav serves Specification and Code. Analytics has its own tree of
+                sections in the same pane, with the same size control. */}
+            {view === "analytics" ? (
+              <AnalyticsNav section={analyticsSection(new URLSearchParams(location.search).get("section"))}
+                onSection={(sec) => setParams({ section: sec === "overview" ? null : sec }, { replace: true })}
+                size={panes.nav} onSize={(s) => setPaneSize("nav", s)} />
+            ) : <NavPane
               definition={definition} source={source}
               selected={selected} onSelectDefine={selectFromNav} onAnchor={landOnAnchor}
               specModel={specModel} visibleSpec={visibleSpec} specDoc={specDoc} retrieves={retrieves}
@@ -1148,7 +1180,7 @@ export function MeasureWorkspace({ chrome }: {
               navTab={navTab} onNavTab={(t) => setParams({ nav: t === "outline" ? null : t }, { replace: true })}
               size={panes.nav} onSize={(s) => setPaneSize("nav", s)}
               scope={navScope}
-            />
+            />}
 
             <main className="mw-doc">
               <div id="mw-view-panel" role="tabpanel" aria-labelledby={`mw-view-tab-${view}`}
@@ -1201,14 +1233,14 @@ export function MeasureWorkspace({ chrome }: {
                       unavailable={elmInfo && visibleSpec && specDoc ? null
                         : compiling ? "Compiling…" : broken ? "The CQL does not compile." : "Waiting for source…"}
                       scope={computed ? profileScope : null} scoring={overlay?.scoring ?? null}
+                      environment={runEnvironment ?? environment} warehouseId={chosenWarehouse}
+                      periodStart={periodStart} periodEnd={periodEnd} elmByLibrary={elmByLibrary}
                       model={visibleSpec} funnel={dispFunnel} readout={dispMetrics?.readout ?? null}
                       flow={computed ? derivations.flow : null} gates={flowGates}
                       retrieves={retrieves} valueSets={specDoc?.appendix.valuesets ?? []}
                       loading={derivations.loading} running={running}
                       section={analyticsSection(new URLSearchParams(location.search).get("section"))}
-                      onSection={(sec) => setParams({ section: sec === "overview" ? null : sec }, { replace: true })}
-                      onOpenDefine={(name) => setParams({ crit: selectionToken({ kind: "define", name }), section: null },
-                                                        { view: "define" })} />
+                      lens={analyticsLens} sweep={sweepRun} />
                   )
                 ) : null}
               </div>

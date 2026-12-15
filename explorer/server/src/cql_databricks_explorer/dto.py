@@ -253,3 +253,86 @@ class ValueSetHitsRequest(BaseModel):
     reads: list[ValueSetReadDto] = []
     environment: str | None = None
     warehouse_id: str | None = Field(default=None, alias="warehouseId")
+
+
+class SelectionAddressDto(BaseModel):
+    """APP-RATE-MOVEMENT — one window's complete selection, as its run returned it."""
+
+    model_config = {"populate_by_name": True}
+    period_start: str = Field(alias="periodStart")
+    period_end: str = Field(alias="periodEnd")
+    draft: str = ""
+    result_set: dict = Field(alias="resultSet")
+
+
+class MovementRequest(BaseModel):
+    """APP-RATE-MOVEMENT — two windows of one measure in one environment, and the measure's scoring."""
+
+    model_config = {"populate_by_name": True}
+    environment: str | None = None
+    warehouse_id: str | None = Field(default=None, alias="warehouseId")
+    scoring: str
+    earlier: SelectionAddressDto
+    later: SelectionAddressDto
+
+
+class DateReadDto(BaseModel):
+    """APP-DATA-FITNESS — one element the measure reads as a date, with the FHIR types the ELM gives it."""
+
+    path: str
+    types: list[str] = []
+
+
+class TypeReadDto(BaseModel):
+    """APP-DATA-FITNESS — one type the measure retrieves: the elements it reads, and those it reads as dates."""
+
+    type: str
+    elements: list[str] = []
+    dates: list[DateReadDto] = []
+
+
+class FitnessRequest(BaseModel):
+    """APP-DATA-FITNESS — the types a measure reads, over the environment's data, and how far back its logic looks."""
+
+    model_config = {"populate_by_name": True}
+    environment: str | None = None
+    warehouse_id: str | None = Field(default=None, alias="warehouseId")
+    reads: list[TypeReadDto] = []
+    period_end: str = Field(alias="periodEnd")
+    months: int = 24
+    #: The earliest date the logic reads, as the page derived it from the ELM; None when none looks back.
+    reaches: str | None = None
+
+
+class RecordReadDto(BaseModel):
+    """APP-PATIENT-TIMELINE — one type the measure retrieves: its date reads, coded element and value sets."""
+
+    model_config = {"populate_by_name": True}
+    type: str
+    dates: list[DateReadDto] = []
+    code_path: str | None = Field(default=None, alias="codePath")
+    value_sets: list[ValueSetReadDto] = Field(default=[], alias="valueSets")
+
+
+class MemberTimelineRequest(SelectionScopeRequest):
+    """APP-PATIENT-TIMELINE — one patient's records. The id travels in the body, never in the URL."""
+
+    subject: str
+    reads: list[RecordReadDto] = []
+    #: The defines whose result is a resource or a list of them, as the ELM types them.
+    defines: list[DefineRefDto] = []
+
+
+class StandingDefineDto(BaseModel):
+    """APP-PATIENT-STANDING — one define to rank, and how: a number, a Quantity's value or a list's length."""
+
+    library: str
+    name: str
+    kind: str
+
+
+class MemberStandingRequest(SelectionScopeRequest):
+    """APP-PATIENT-STANDING — where one patient's values sit. The id travels in the body, never in the URL."""
+
+    subject: str
+    defines: list[StandingDefineDto] = []

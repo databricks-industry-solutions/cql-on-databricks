@@ -10,8 +10,10 @@ import type { Category, Definition, MeasureFacts, Status } from "./catalog.ts";
 import type { MeasureMetricsDto } from "./measures/specMetrics.ts";
 import type { CohortFlowDto, FlowGateRequest } from "./measures/specFlow.ts";
 import type { DefineProfile, ResultSetAddress } from "./wire.ts";
-import type { ComparisonDto, DefineRef, MemberDetailDto, MemberPageDto, StrataDto, ValueSetHitsResponse,
-              ValueSetReadDto } from "./measures/analytics.ts";
+import type { ComparisonDto, DefineRef, FitnessDto, MemberDetailDto, MemberPageDto, MovementDto, StandingDefine,
+              StandingsDto, StrataDto, TimelineDto, ValueSetHitsResponse, ValueSetReadDto,
+              WindowAddress } from "./measures/analytics.ts";
+import type { RecordReadDto, TypeReadDto } from "./measures/analyticsReads.ts";
 
 /** RUN-CLIENT-REQUEST-REOPEN — compilation request context belongs in the POST body. */
 export interface ResultReadScope {
@@ -658,4 +660,33 @@ export async function fetchMemberDetail(name: string, version: string, scope: Re
 export async function fetchValueSetHits(environment: string, warehouseId: string | null | undefined,
                                         reads: ValueSetReadDto[]): Promise<ValueSetHitsResponse | null> {
   return cachedPost("/api/explorer/valueset-hits", { environment, warehouseId, reads }, figures<ValueSetHitsResponse>);
+}
+
+/** APP-RATE-MOVEMENT — how many patients moved between each pair of landings from one window to a later one. */
+export async function fetchMovement(name: string, version: string, environment: string,
+                                    warehouseId: string | null | undefined, scoring: string,
+                                    earlier: WindowAddress, later: WindowAddress): Promise<MovementDto | null> {
+  return cachedPost(libraryPath(name, version, "movement"), { environment, warehouseId, scoring, earlier, later },
+                    figures<MovementDto>);
+}
+
+/** APP-PATIENT-TIMELINE — one patient's records of each type the measure reads. The id travels in the body. */
+export async function fetchTimeline(name: string, version: string, scope: ResultReadScope, subject: string,
+                                    reads: RecordReadDto[], defines: DefineRef[]): Promise<TimelineDto | null> {
+  return cachedPost(libraryPath(name, version, "members/timeline"), { ...scope, subject, reads, defines },
+                    figures<TimelineDto>);
+}
+
+/** APP-PATIENT-STANDING — where one patient's values sit among the Initial Population's. */
+export async function fetchStanding(name: string, version: string, scope: ResultReadScope, subject: string,
+                                    defines: StandingDefine[]): Promise<StandingsDto | null> {
+  return cachedPost(libraryPath(name, version, "members/standing"), { ...scope, subject, defines },
+                    figures<StandingsDto>);
+}
+
+/** APP-DATA-FITNESS — the environment's data for each type the measure reads. */
+export async function fetchFitness(environment: string, warehouseId: string | null | undefined, reads: TypeReadDto[],
+                                   periodEnd: string, months: number, reaches: string | null): Promise<FitnessDto | null> {
+  return cachedPost("/api/explorer/fitness", { environment, warehouseId, reads, periodEnd, months, reaches },
+                    figures<FitnessDto>);
 }

@@ -2285,7 +2285,7 @@ function RefLensBox({ pop, label, ctx, entry, read, sel, selected, onSelect }: {
  *
  *  Everything the header states is DERIVED, so it is identical in either Explain state; the tab body is
  *  data about an evaluation and states its own provenance (`APP-NO-UI-MOCK`). */
-function DefineLink({ entry, ctx, selected, onSelect, className, children }: {
+export function DefineLink({ entry, ctx, selected, onSelect, className, children }: {
   entry: SpecEntry; ctx: InspectorContext; selected: boolean;
   onSelect: (sel: Selection) => void;
   className?: string; children?: ReactNode;

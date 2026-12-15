@@ -362,3 +362,53 @@ function latestCompletion(outcomes: RunOutcome[] | undefined): string | undefine
   const times = (outcomes ?? []).map((o) => o.completedAt).filter(Boolean).sort();
   return times.length ? times[times.length - 1] : undefined;
 }
+
+/** APP-ROLLING-WINDOWS — one frame of a sweep: the windows planned, one window's run stage, one window done (with its
+ *  address and score, or its error), or the sweep's end. */
+export interface SweepFrame {
+  stage: string;
+  window?: number;
+  windows?: { periodStart: string; periodEnd: string }[];
+  periodStart?: string;
+  periodEnd?: string;
+  draft?: string;
+  resultSet?: ResultSetAddress;
+  score?: Record<string, unknown> | null;
+  error?: string;
+  message?: string;
+}
+
+/** APP-ROLLING-WINDOWS — run the library over `windows` windows stepped back a month from the period, one run per
+ *  window. `onFrame` sees every frame. Resolves when the stream ends; a sweep that cannot start rejects. */
+export async function sweepWindows(cql: string, opts: RunOptions & { windows: number; scoring: string | null },
+                                   onFrame: (frame: SweepFrame) => void): Promise<void> {
+  const res = await fetch("/api/explorer/sweep-stream", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-explorer-instance": EXPLORER_INSTANCE_ID },
+    body: JSON.stringify({
+      cql, session_id: EXPLORER_INSTANCE_ID, environment: opts.environment, location: opts.location ?? null,
+      overrides: { periodStart: opts.periodStart, periodEnd: opts.periodEnd }, warehouse_id: opts.warehouseId,
+      windows: opts.windows, scoring: opts.scoring,
+    }),
+  });
+  if (!(res.headers.get("content-type") ?? "").includes("text/event-stream") || !res.body) {
+    const text = await res.text();
+    let error = text.slice(0, 300);
+    try { error = (JSON.parse(text) as { error?: string }).error ?? error; } catch { /* not JSON */ }
+    throw new Error(`the sweep did not start (${res.status}): ${error}`);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const frames = buffer.split("\n\n");
+    buffer = frames.pop() ?? "";
+    for (const frame of frames) {
+      const line = frame.trim();
+      if (line.startsWith("data: ")) onFrame(JSON.parse(line.slice(6)) as SweepFrame);
+    }
+  }
+}
