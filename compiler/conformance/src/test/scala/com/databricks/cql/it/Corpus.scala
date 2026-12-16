@@ -314,6 +314,7 @@ object Corpus {
     scalar("Flatten", "Flatten: a list of lists becomes one list in order diff clean (LANG-LIST)"),
     scalar("IntervalContainsPoint", "IntervalContainsPoint: an interval contains or includes a point, open ends and null honored, diff clean (LANG-INTERVAL)"),
     scalar("FunctionOverloads", "FunctionOverloads: a call resolves to the overload whose operand types match diff clean (LANG-FUNCTION)"),
+    scalar("DateArithmeticPrecision", "DateArithmeticPrecision: month-end and leap-day clamping, and units finer than the value's precision, diff clean (LANG-INTERVAL)"),
 
     // --- FHIR Patient (DATA-RETRIEVER, LANG-TERMINOLOGY, LANG-QUERY, DATA-LIST-ENCODING) ---
     fhir("FhirRetrieve", withTerminology = false, "FhirRetrieve: exists [Condition] per patient diffs clean"),
