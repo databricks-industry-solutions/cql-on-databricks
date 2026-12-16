@@ -95,10 +95,13 @@ final case class DateExpr(parts: Seq[Expr]) extends NaryExpr {
   def operands: Seq[Expr] = parts
   protected def rebuild(os: Seq[Expr]) = DateExpr(os)
 }
-final case class DateTimeExpr(parts: Seq[Expr]) extends NaryExpr {
+/** ELM `DateTime`: a date-time built from its components, year first. `offsetHours` is the ELM `timezoneOffset`, in
+  * hours, when the literal gives one (`@2024-03-01T23:30:00.000-05:00` has -5), LANG-DATETIME-OFFSET. A non-`Expr`
+  * attribute, preserved across `rebuild`. */
+final case class DateTimeExpr(parts: Seq[Expr], offsetHours: Option[BigDecimal] = None) extends NaryExpr {
   val elmType = "DateTime"
   def operands: Seq[Expr] = parts
-  protected def rebuild(os: Seq[Expr]) = DateTimeExpr(os)
+  protected def rebuild(os: Seq[Expr]) = DateTimeExpr(os, offsetHours)
 }
 /** ELM `Time` — a time-of-day (LANG-INTERVAL). `parts` holds `[hour, minute?, second?, millisecond?]`
   * in significance order; precision is implied by the component count. Compared precision-aware like

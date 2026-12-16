@@ -149,8 +149,23 @@ when the text reaches that precision, and null when it does not.
 ### 3.3 Date-time offsets — `LANG-DATETIME-OFFSET`
 
 A date-time with no offset takes the offset of the evaluation request (CQL Reference, Types, DateTime). The
-compiler stores a date-time with no offset. A define that reads another reads that plain value, and so does a
-stored result, which is an input to later runs.
+compiler stores a date-time with no offset, as a plain value in the evaluation offset. A define that reads another
+reads that plain value, and so does a stored result, which is an input to later runs.
+
+A FHIR date-time read from data with an offset of its own is moved to the evaluation offset when it is read at
+hour precision or finer: `2024-07-01T23:30:00-05:00` reads as `2024-07-02T04:30:00` in UTC. So two values in
+different offsets compare, order and subtract by instant, as the reference does. Text converted to a date-time
+(`ToDateTime` of a String) and a date-time literal with an offset (`@2024-03-01T23:30:00.000-05:00`) read the same
+way. A literal whose offset is computed, not written, fails the compile. The native read casts the value with its offset to a timestamp and
+formats it in the session time zone. The `cql_to_interval` function, which reads a Period's bounds, uses its JVM's
+default zone, since a function does not see the session. Both are UTC on Databricks by default and on the
+conformance server.
+
+The value keeps no record of its own offset after that. So `date from`, the component extractors and a
+named-precision comparison below hour (`same day as`) read the normalized date, while the reference reads each
+value's own calendar date. They differ only for a value whose offset moves it across midnight.
+`FhirDateTimeOffsetData` checks both over data, and `DateTimeOffsetPrecision` over literals, each with the second as
+declared deviations.
 
 A reader of a define's result reads its value through a read projection (`SqlValueRead`). Each define shape
 publishes it as `valueRead`: a SQL expression over `__val`. It appends the evaluation offset to each

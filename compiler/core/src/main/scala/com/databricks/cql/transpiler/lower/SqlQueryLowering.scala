@@ -624,7 +624,10 @@ object SqlQueryLowering {
     case As(inner, _, _, _)                             => literalString(inner)
     case FunctionRef(fn, _, Seq(inner), _) if fn.startsWith("To") => literalString(inner)
     case DateExpr(parts)                                => isoTemporal(parts, time = false)
-    case DateTimeExpr(parts)                            => isoTemporal(parts, time = true)
+    case DateTimeExpr(parts, None)                      => isoTemporal(parts, time = true)
+    // LANG-DATETIME-OFFSET: a literal with an offset is given in UTC at hour precision or finer, the request having
+    // no offset of its own, and as its own date when coarser.
+    case DateTimeExpr(parts, Some(hours))               => isoTemporal(parts, time = true).map(utc(_, hours))
     case _                                              => None
   }
 
@@ -633,6 +636,16 @@ object SqlQueryLowering {
     * `[2023, 6, 1, 12, 30]` → `"2023-06-01T12:30"`). A PARTIAL value stays partial — padding it to a
     * full timestamp would widen the window the binding prunes on (CORE-NO-SILENT-MISLOWER). `None`
     * unless every present component is an integer literal. */
+  /** `iso`, a date-time at its own precision in offset `hours`, as the same instant in UTC at the same precision. A
+    * date or a coarser value is kept. */
+  private def utc(iso: String, hours: BigDecimal): String =
+    if (iso.length <= 10) iso
+    else {
+      val full = iso + "0000-01-01T00:00:00.000".substring(iso.length)
+      val t = java.time.LocalDateTime.parse(full).minusMinutes((hours * 60).toLongExact)
+      t.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS")).take(iso.length)
+    }
+
   private def isoTemporal(parts: Seq[Expr], time: Boolean): Option[String] = {
     val nums = parts.map(literalString).takeWhile(_.isDefined).flatten
     if (nums.isEmpty || nums.size != parts.size) None

@@ -355,9 +355,24 @@ object ElmCodec {
       // Date/DateTime components are named fields in significance order; precision is their count.
       case "Date" =>
         DateExpr(Seq("year", "month", "day").flatMap(k => field(v, k).map(loadExpr)))
+      // LANG-DATETIME-OFFSET: a literal offset (`-05:00` is the decimal literal -5.0, or its negation) is kept. A zero
+      // offset (`Z`) loads as none: it is the evaluation offset in a UTC session, the default, so the literal stays a
+      // compile-time constant. A computed offset is not modeled: the node loads as unknown, so it fails the compile
+      // instead of losing it.
       case "DateTime" =>
-        DateTimeExpr(Seq("year", "month", "day", "hour", "minute", "second", "millisecond")
-          .flatMap(k => field(v, k).map(loadExpr)))
+        val parts = Seq("year", "month", "day", "hour", "minute", "second", "millisecond")
+          .flatMap(k => field(v, k).map(loadExpr))
+        def hoursOf(e: Expr): Option[BigDecimal] = e match {
+          case Literal(_, Some(raw)) => scala.util.Try(BigDecimal(raw)).toOption
+          case Negate(o)             => hoursOf(o).map(-_)
+          case Convert(o, _)         => hoursOf(o) // `DateTime(2014, 1, 5, 5, 0, 0, 0, 0)`: ToDecimal of an Integer
+          case _                     => None
+        }
+        field(v, "timezoneOffset").map(loadExpr) match {
+          case None    => DateTimeExpr(parts)
+          case Some(o) => hoursOf(o).map(h => DateTimeExpr(parts, Some(h).filter(_ != 0)))
+            .getOrElse(UnknownExpr("DateTime", ujson.write(v)))
+        }
       case "Time" =>
         TimeExpr(Seq("hour", "minute", "second", "millisecond").flatMap(k => field(v, k).map(loadExpr)))
       // ELM `Ratio` carries `numerator`/`denominator` as bare quantity objects ({value, unit}) with
@@ -892,10 +907,12 @@ object ElmCodec {
       val o = scala.collection.mutable.LinkedHashMap[String, ujson.Value]("type" -> ujson.Str("Date"))
       parts.zip(keys).foreach { case (p, k) => o(k) = emitExpr(p) }
       ujson.Obj.from(o)
-    case DateTimeExpr(parts) =>
+    case DateTimeExpr(parts, offsetHours) =>
       val keys = Seq("year", "month", "day", "hour", "minute", "second", "millisecond")
       val o = scala.collection.mutable.LinkedHashMap[String, ujson.Value]("type" -> ujson.Str("DateTime"))
       parts.zip(keys).foreach { case (p, k) => o(k) = emitExpr(p) }
+      offsetHours.foreach(h => o("timezoneOffset") =
+        emitExpr(Literal("{urn:hl7-org:elm-types:r1}Decimal", Some(h.toString))))
       ujson.Obj.from(o)
     case TimeExpr(parts) =>
       val keys = Seq("hour", "minute", "second", "millisecond")

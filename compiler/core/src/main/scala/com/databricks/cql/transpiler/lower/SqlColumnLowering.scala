@@ -329,7 +329,7 @@ object SqlColumnLowering {
     def ivIsDate(e: Expr): Boolean = isDateType(ivPointType(e))
     def constTemporal(e: Expr): TConst = e match {
       case DateExpr(parts)     => literalIso(parts, isDateTime = false)
-      case DateTimeExpr(parts) => literalIso(parts, isDateTime = true)
+      case DateTimeExpr(parts, None) => literalIso(parts, isDateTime = true)
       case ToDateTimeExpr(o)   => constTemporal(o)
       case Start(IntervalExpr(Some(loB), _, true, _)) => constTemporal(loB)
       case End(IntervalExpr(_, Some(hiB), _, true))   => constTemporal(hiB)
@@ -991,7 +991,8 @@ object SqlColumnLowering {
         }
 
       case DateExpr(parts)     => dateStruct(parts, isDateTime = false, go)
-      case DateTimeExpr(parts) => dateStruct(parts, isDateTime = true, go)
+      case DateTimeExpr(parts, None)    => dateStruct(parts, isDateTime = true, go)
+      case DateTimeExpr(parts, Some(h)) => offsetDateTime(parts, h)
       case TimeExpr(parts)     => timeStruct(parts, go)
       case RatioExpr(n, d)     => Struct(Seq("numerator" -> go(n), "denominator" -> go(d)))
 
@@ -1100,6 +1101,9 @@ object SqlColumnLowering {
       case Coalesce(Seq(list)) if isList(list) =>
         Call("get", Seq(Call("filter", Seq(go(list), Lambda(Seq("x"), Col("x").isNotNull))), int(0)))
       case Coalesce(os)       => Call("coalesce", os.map(go))
+      // LANG-DATETIME-OFFSET: text converted to a date-time (ELM `ToDateTime` of a String) is read as a FHIR value is,
+      // in the evaluation offset.
+      case Convert(o, toType) if toType.endsWith("DateTime") && typeOf(o) == StringType => toEvaluationOffset(go(o))
       case Convert(o, toType) => castScalar(go(o), toType)
 
       // LANG-TERMINOLOGY: a declared code as a value, the System.Code struct the reference returns (its code, its
@@ -1558,6 +1562,8 @@ object SqlColumnLowering {
         val t = hoist(go(o))
         ifc(Call("length", Seq(t)) >= int(lenOfRank(rank)),
           Cast(Call("substr", Seq(t, int(start), int(lenOfRank(rank) - start + 1))), "INT"), Cast(Null, "INT"))
+      // LANG-DATETIME-OFFSET: text converted to a date-time reads in the evaluation offset, as a FHIR value does.
+      case ToDateTimeExpr(o) if typeOf(o) == StringType => toEvaluationOffset(go(o))
       case ToDateTimeExpr(o) => go(o)
       case Message(o)        => go(o)
       // LANG-INTERVAL-UNCERTAINTY: one end of the uncertainty interval of a duration, a difference or an age (CQL
@@ -1948,32 +1954,53 @@ object SqlColumnLowering {
   private def closeTemporal(b: SqlExpr, low: Boolean, hoist: Hoister = noHoist): SqlExpr =
     strStep(b, rankOfLen(Call("length", Seq(b))), minus = !low, hoist)
 
-  /** A FHIR date or dateTime string as the engine's temporal value, at most `nominalRank` precision. One
-    * `regexp_extract` keeps the date or date-time prefix, its fraction of a second included, and drops the offset
-    * (`Z`, `+00:00`). A fraction is then made exactly three digits, as milliseconds: `.5` is `.500` and `.1234` is
-    * `.123` (FHIR R4, dateTime: a fraction of a second of any length). Cutting at a fixed length instead would keep part
-    * of the offset of a value with no milliseconds (`2026-03-10T23:00:00+00:`). The engine compares date-times as
-    * offset-less local values; a reader of a result reads them with the evaluation offset (LANG-DATETIME-OFFSET). The same rule as
-    * `CqlOps.fhirMs` (EXEC-SELFDIFF). */
+  /** A FHIR date or dateTime string as the engine's temporal value, at most `nominalRank` precision. A value read at
+    * day precision or coarser keeps its own calendar date. One read finer is in the evaluation offset
+    * ([[toEvaluationOffset]], LANG-DATETIME-OFFSET), the same rule as `CqlOps.fhirMs` (EXEC-SELFDIFF). */
   private def fhirTemporal(s: SqlExpr, nominalRank: Int, hoist: Hoister): SqlExpr = {
     // ARCH-SQL-CSE, EMIT-SQL-LAMBDA-CSE: the read of one FHIR value is bound once, so each use of it reads a column
     // or a carrier field instead of rebuilding the pattern match.
-    def ms = {
-      val p = Call("regexp_extract", Seq(s, str(FhirDateTimePrefix), int(0)))
-      val len = Call("length", Seq(p))
-      hoist(Call("rpad", Seq(p, ifc(len > int(19), int(23), len), str("0"))))
-    }
+    def ms = hoist(toEvaluationOffset(s))
     if (nominalRank <= DateTimePrecision.Day.rank) Call("substr", Seq(s, int(1), int(lenOfRank(nominalRank))))
     else if (nominalRank >= DateTimePrecision.Millisecond.rank) ms
     else Call("substr", Seq(ms, int(1), int(lenOfRank(nominalRank))))
   }
 
-  /** The date or date-time prefix of a FHIR dateTime, its fraction of a second included. The same pattern as
-    * `CqlOps.FhirDateTimePrefix`. */
-  private val FhirDateTimePrefix = "^[0-9]{4}(-[0-9]{2}(-[0-9]{2}(T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?)?)?)?"
+  /** LANG-DATETIME-OFFSET: FHIR date or dateTime string `s` as the engine's value, at millisecond width when it has a
+    * fraction of a second and second width when it has a time with none, in the evaluation offset (HL7 CQL 1.5.3
+    * Reference, Types, DateTime: date-times with different offsets compare after normalizing to one offset). A date
+    * reads as it is. A date-time is cast to a `TIMESTAMP` with its own offset, an instant, and formatted in the session
+    * time zone, so `2024-07-01T23:30:00-05:00` reads as `2024-07-02T04:30:00` in UTC and a value with no offset reads
+    * as it is. The cast takes a fraction of any length, so `.5` is `.500`. A string that is no date-time is null.
+    *
+    * The expression is small on purpose. The array lowering copies a read into every reader, so its size multiplies:
+    * a first version that cut the prefix out with patterns grew the measures' SQL by 6 to 64 percent. In a session
+    * time zone with daylight saving time, the format uses the offset in force at the value's date. */
+  private def toEvaluationOffset(s: SqlExpr): SqlExpr = {
+    val width = ifc(Infix("=", Call("substr", Seq(s, int(20), int(1))), str(".")), int(23), int(19))
+    ifc(Infix("<=", Call("length", Seq(s)), int(10)), s,
+      Call("substr", Seq(Call("date_format", Seq(TryCast(s, "TIMESTAMP"), str("yyyy-MM-dd'T'HH:mm:ss.SSS"))),
+        int(1), width)))
+  }
+
 
   private def dateStruct(parts: Seq[Expr], isDateTime: Boolean, go: Expr => SqlExpr): SqlExpr =
     literalIso(parts, isDateTime) match { case Some(s) => str(s); case None => dateStructDynamic(parts, isDateTime, go) }
+
+  /** LANG-DATETIME-OFFSET: a date-time literal with an offset (`@2024-03-01T23:30:00.000-05:00`), read as a FHIR value
+    * is ([[toEvaluationOffset]]): at hour precision or finer in the evaluation offset, at day precision or coarser its
+    * own date. A literal's components are constants, so only its offset is new. */
+  private def offsetDateTime(parts: Seq[Expr], hours: BigDecimal): SqlExpr = {
+    val iso = literalIso(parts, isDateTime = true).getOrElse(throw UnsupportedNode("DateTime",
+      "a date-time with a timezone offset whose components are not literals"))
+    if (iso.length <= 10) str(iso)
+    else {
+      val full = literalIso(parts.padTo(7, Literal("{urn:hl7-org:elm-types:r1}Integer", Some("0"))), isDateTime = true).get
+      val minutes = (hours * 60).toIntExact
+      val offset = f"${if (minutes < 0) "-" else "+"}${math.abs(minutes) / 60}%02d:${math.abs(minutes) % 60}%02d"
+      Call("substr", Seq(toEvaluationOffset(str(full + offset)), int(1), int(iso.length)))
+    }
+  }
 
   private def literalIso(parts: Seq[Expr], isDateTime: Boolean): Option[String] = {
     val opts = parts.map { case Literal(_, Some(raw)) => raw.toIntOption; case _ => None }

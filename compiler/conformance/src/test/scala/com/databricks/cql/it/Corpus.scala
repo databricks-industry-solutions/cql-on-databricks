@@ -84,6 +84,13 @@ object Corpus {
       "reference collapses it to null (the FhirAgeIntervalBoundaries deviation)"
 
   /** A scalar/Unfiltered fixture: no data, no terminology, a single synthetic subject. */
+  /** LANG-DATETIME-OFFSET: a date-time at hour precision or finer is normalized to the evaluation offset, so `date
+    * from`, a component and a named precision below hour read the normalized date. The reference reads each value's
+    * own calendar date. They differ only for a value whose offset moves it across midnight. */
+  private val ownCalendar = "a date-time is read in the evaluation offset (LANG-DATETIME-OFFSET), so `date from`, a " +
+    "component and a named precision below hour read the normalized date. The reference reads the value's own " +
+    "calendar date. They differ only for a value whose offset moves it across midnight."
+
   private def scalar(library: String, label: String,
                      deviations: Seq[Differential.Deviation] = Nil): Entry =
     Entry(label, () => Differential.Case(library, Context.Unfiltered, deviations = deviations))
@@ -314,6 +321,20 @@ object Corpus {
     scalar("Flatten", "Flatten: a list of lists becomes one list in order diff clean (LANG-LIST)"),
     scalar("IntervalContainsPoint", "IntervalContainsPoint: an interval contains or includes a point, open ends and null honored, diff clean (LANG-INTERVAL)"),
     scalar("FunctionOverloads", "FunctionOverloads: a call resolves to the overload whose operand types match diff clean (LANG-FUNCTION)"),
+    scalar("DateTimeOffsetPrecision", "DateTimeOffsetPrecision: date-times in different offsets compare by instant, diff clean (LANG-DATETIME-OFFSET)",
+      deviations = Seq(
+        Differential.ValueFor("Before Day Across Offsets", "*", ownCalendar),
+        Differential.ValueFor("Same Day Across Offsets", "*", ownCalendar),
+        Differential.ValueFor("Same Day Same Local Date", "*", ownCalendar),
+        Differential.ValueFor("Same Or After Day Across Offsets", "*", ownCalendar),
+        Differential.ValueFor("Same Month Across Offsets", "*", ownCalendar),
+        Differential.ValueFor("Same Year Across Offsets", "*", ownCalendar),
+        Differential.ValueFor("Year Value Same Year", "*", ownCalendar),
+        Differential.ValueFor("Day Value Same Day", "*", ownCalendar),
+        Differential.ValueFor("Date From West", "*", ownCalendar),
+        Differential.ValueFor("Date From East", "*", ownCalendar),
+        Differential.ValueFor("Day From West", "*", ownCalendar),
+        Differential.ValueFor("Hour From West", "*", ownCalendar))),
     scalar("DateArithmeticPrecision", "DateArithmeticPrecision: month-end and leap-day clamping, and units finer than the value's precision, diff clean (LANG-INTERVAL)"),
 
     // --- FHIR Patient (DATA-RETRIEVER, LANG-TERMINOLOGY, LANG-QUERY, DATA-LIST-ENCODING) ---
@@ -380,6 +401,13 @@ object Corpus {
     fhir("FhirQueryOverCorrelatedQuery", withTerminology = false, "FhirQueryOverCorrelatedQuery: a query whose source is a query correlated with an outer alias diff clean (LANG-QUERY)"),
     fhir("FhirValueSetInCorrelatedValue", withTerminology = true, "FhirValueSetInCorrelatedValue: a value-set membership inside a correlated query used as one value diff clean (LANG-TERMINOLOGY/EMIT-SQL-CORRELATED-ARRAY)"),
     fhir("FhirDateTimeOffsetNoMillis", withTerminology = false, "FhirDateTimeOffsetNoMillis: a FHIR dateTime with an offset and no milliseconds reads at its own precision, diff clean (LANG-INTERVAL)"),
+    fhir("FhirDateTimeOffsetData", withTerminology = false, "FhirDateTimeOffsetData: FHIR dateTime values with non-UTC offsets compare by instant, diff clean (LANG-DATETIME-OFFSET)",
+      deviations = Seq(
+        Differential.ValueFor("Start Dates", "p9", "a date-time read from data is normalized to the evaluation offset "
+          + "(LANG-DATETIME-OFFSET), so `date from` reads the normalized date. The reference reads the value's own "
+          + "calendar date. Each differs only for a value whose offset moves it across midnight."),
+        Differential.ValueFor("Starts Same Day As July 1", "p9", "`same day as` compares the normalized dates "
+          + "(LANG-DATETIME-OFFSET). The reference compares each value's own calendar date below hour precision."))),
     fhir("FhirSortKeyThis", withTerminology = false, "FhirSortKeyThis: a sort key that calls a fluent function on $this, and a sort by $this, diff clean (LANG-QUERY-SORT)"),
     fhir("FhirSortKeyReadsPatient", withTerminology = false, "FhirSortKeyReadsPatient: a sort key that reads the Patient diff clean (LANG-QUERY-SORT)"),
     fhir("FhirDeepNavigation", withTerminology = false, "FhirDeepNavigation: navigation the old depth cap dropped — a value in an extension nested inside a resource extension, a dose bound five levels down, and a read through the Identifier.assigner cut (DATA-MODEL-SCHEMA/DATA-MODEL-CUTS)"),

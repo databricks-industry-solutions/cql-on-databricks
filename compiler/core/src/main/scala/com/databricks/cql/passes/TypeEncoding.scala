@@ -152,7 +152,7 @@ object TypeEncoding {
       case QuantityExpr(_, unit)  => QuantityType(unit)
       // Date/DateTime carry the precision implied by their component count (LANG-INTERVAL).
       case DateExpr(parts)        => DateType(Some(DateTimePrecision.ofComponentCount(parts.size)))
-      case DateTimeExpr(parts)    => DateTimeType(Some(DateTimePrecision.ofComponentCount(parts.size)))
+      case DateTimeExpr(parts, _) => DateTimeType(Some(DateTimePrecision.ofComponentCount(parts.size)))
       // Time components start at Hour (rank 3): hour-only → Hour, +min → Minute, … +ms → Millisecond.
       case TimeExpr(parts)        =>
         TimeType(Some(DateTimePrecision.ordered(math.min(parts.size + 2, DateTimePrecision.Millisecond.rank))))
