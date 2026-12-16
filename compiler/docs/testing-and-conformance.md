@@ -98,6 +98,21 @@ Spark's planning and job overhead is most of a statement's time. A larger measur
 sets takes up to about 6 s, about 4 s of it planning. A statement over the limit is planning or running far more than
 its rows need. The failure names the statement. `StatementLimitSpec` covers it.
 
+## Run time limit — `CONF-RUN-TIME-LIMIT`
+
+No statement and no run of the harness takes longer than five minutes. `CONF-PERF-STATEMENT-LIMIT` is checked when a
+statement returns, so a statement that never returns would stall the run. `RunTimeLimit.bounded` stops it instead:
+when five minutes pass, it interrupts every operation of the Connect session (`interruptAll`) and the thread that
+waits, and fails with what ran, how long it ran, and the cancellation it got back. A block that returns after the
+limit fails the same way. Each run (`SqlDifferential.run`, `failures`, `engineResults`, `pipelineResults`,
+`runGenerated`, `runThroughput`) is bounded, and first checks that the server answers. Each statement and each define
+read inside it is bounded too.
+
+A limit hit is a result, not a retry. Record the shape and the size where it stopped, and find the cause. The limit is
+never raised to get a pass: `-Dcqldatabricks.runTimeLimitMs` may only lower it, which `RunTimeLimitSpec` does to show
+a statement is cancelled and the server still answers. The harness never starts or stops the Connect server, since it
+did not start it. The CI job has its own timeout (`timeout-minutes` in `.github/workflows/ci.yml`).
+
 ## Run cleanup — `CONF-RUN-CLEANUP`
 
 The tests store barriers as tables (`DATA-MATERIALIZE-STORAGE`, `materialize.as = table`), in a schema of the test

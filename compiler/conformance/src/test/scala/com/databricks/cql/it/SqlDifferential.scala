@@ -78,8 +78,8 @@ object SqlDifferential {
   private def timeCount(spark: SparkSession, name: String): (Long, Double) = {
     val q = ident(name)
     val t0 = System.nanoTime()
-    val rows = try spark.sql(s"SELECT count(*) FROM $q").collect().head.getLong(0)
-               catch { case _: Throwable => -1L }
+    val rows = try RunTimeLimit.bounded(spark, s"count of $name")(spark.sql(s"SELECT count(*) FROM $q").collect().head.getLong(0))
+               catch { case e: RunTimeLimit.Exceeded => throw e; case _: Throwable => -1L }
     (rows, (System.nanoTime() - t0) / 1e6)
   }
 
@@ -324,7 +324,8 @@ object SqlDifferential {
     * failed with, or none when it read. A barrier (`CACHE TABLE`) runs when it is registered, so a define that
     * fails there is recorded there. For fixtures whose defines are expected to fail, which have no reference
     * answer to diff. */
-  def failures(spark: SparkSession, c: Differential.Case, defines: Seq[String]): Map[String, Option[String]] = {
+  def failures(spark: SparkSession, c: Differential.Case, defines: Seq[String]): Map[String, Option[String]] =
+    RunTimeLimit.run(spark, s"run of ${c.library}") {
     val config = Differential.evalConfig(c.library)
     val optimized = Optimize.run(Differential.buildLibrary(c), config)
     val lowered = SqlFrameLowering.lower(optimized, providerEnv(spark, c, optimized, SqlEvalEnv(c.context, config)))
@@ -335,12 +336,14 @@ object SqlDifferential {
     val failed = mutable.Map.empty[String, String]
     lowered.script.statements.foreach { s =>
       try spark.sql(s"DROP VIEW IF EXISTS ${q(s.name)}") catch { case _: Throwable => () }
-      try spark.sql(SqlRender.render(s)) catch { case e: Throwable => failed(s.name) = messages(e) }
+      try RunTimeLimit.bounded(spark, s"[${c.library}] statement '${s.name}'")(spark.sql(SqlRender.render(s)))
+      catch { case e: RunTimeLimit.Exceeded => throw e; case e: Throwable => failed(s.name) = messages(e) }
     }
     val out = defines.map { d =>
       val name = lowered.located(SqlNames.obj(d))
       d -> failed.get(name).orElse(
-        scala.util.Try(spark.sql(s"SELECT count(*) FROM ${ident(name)}").collect()).failed.toOption.map(messages))
+        try { RunTimeLimit.bounded(spark, s"reading define '$d'")(spark.sql(s"SELECT count(*) FROM ${ident(name)}").collect()); None }
+        catch { case e: RunTimeLimit.Exceeded => throw e; case e: Throwable => Some(messages(e)) })
     }.toMap
     dropObjects(spark, created(lowered.script.statements))
     out
@@ -348,7 +351,7 @@ object SqlDifferential {
 
   /** Lower `c` to SQL, mount + run it on `spark`, and diff per (subject, define) vs the Java reference.
     * A not-yet-ported lowering CANCELS the test (skip); a diff mismatch or exec error FAILS it. */
-  def run(spark: SparkSession, c: Differential.Case): Unit = {
+  def run(spark: SparkSession, c: Differential.Case): Unit = RunTimeLimit.run(spark, s"run of ${c.library}") {
     Differential.onlyFilter(c.library)
 
     val cqlText = Paths.read(Paths.cql(c.library))
@@ -549,7 +552,8 @@ object SqlDifferential {
     * library build + `evalConfig` so it lowers the identical optimized IR the differential gate does.
     * Single-factor per call (the shared session's `CACHE TABLE` names would collide across concurrent
     * measures; the caller runs one measure at a time). */
-  def engineResults(spark: SparkSession, c: Differential.Case): Map[String, Map[String, ujson.Value]] = {
+  def engineResults(spark: SparkSession, c: Differential.Case): Map[String, Map[String, ujson.Value]] =
+    RunTimeLimit.run(spark, s"run of ${c.library}") {
     Differential.onlyFilter(c.library)
     val lib       = Differential.buildLibrary(c)
     val config    = Differential.evalConfig(c.library)
@@ -592,7 +596,8 @@ object SqlDifferential {
     * cross-dataset DAG cut driven in-JVM (the SDP node-body contract). Returns the per-(subject, define) map
     * off the produced objects — which must EQUAL the fully re-inlined [[engineResults]] (`CORE-NO-SILENT-MISLOWER`:
     * the cut is a structure change, not a semantic one). Single-factor per call (shared-session name reuse). */
-  def pipelineResults(spark: SparkSession, c: Differential.Case): Map[String, Map[String, ujson.Value]] = {
+  def pipelineResults(spark: SparkSession, c: Differential.Case): Map[String, Map[String, ujson.Value]] =
+    RunTimeLimit.run(spark, s"pipeline run of ${c.library}") {
     Differential.onlyFilter(c.library)
     val lib       = Differential.buildLibrary(c)
     val config    = Differential.evalConfig(c.library)
@@ -632,7 +637,8 @@ object SqlDifferential {
     * so the property differential runs on the SAME primary back end as the corpus gate (two-layer eval S1).
     * `Config.defaults` (no per-fixture grain-first/materialize wrappers), matching the property gate's
     * historical proto env. */
-  def runGenerated(spark: SparkSession, lib: Library, context: Context): Map[String, Map[String, ujson.Value]] = {
+  def runGenerated(spark: SparkSession, lib: Library, context: Context): Map[String, Map[String, ujson.Value]] =
+    RunTimeLimit.run(spark, s"run of generated ${lib.id}") {
     // DATA-MATERIALIZE-STORAGE: OSS Spark has no temporary tables, so a barrier is a table in this JVM's schema.
     val config    = Config.defaults.copy(materializeAs = Config.MaterializeAs.Table,
       materializeSchema = Some(SparkConnect.barrierSchema))
@@ -656,7 +662,8 @@ object SqlDifferential {
     * ([[SqlDifferentialSpec]]); this measures wall time at scale ([[MeasureScaleSpec]]). Returns
     * (patients, lowerMs, runtimeMs). Single-factor per call (CACHE TABLE names collide across factors in a
     * shared session; the caller uses a fresh factor per run or resets). */
-  def runThroughput(spark: SparkSession, c: Differential.Case): (Long, Double, Double) = {
+  def runThroughput(spark: SparkSession, c: Differential.Case): (Long, Double, Double) =
+    RunTimeLimit.run(spark, s"throughput run of ${c.library}") {
     val lib       = Differential.buildLibrary(c)
     val config    = Differential.evalConfig(c.library)
     val optimized = Optimize.run(lib, config)
@@ -673,11 +680,12 @@ object SqlDifferential {
         val q = "`" + s.name.replace("`", "``") + "`"
         try spark.sql(s"DROP VIEW IF EXISTS $q") catch { case _: Throwable => () }
         try spark.sql(s"UNCACHE TABLE IF EXISTS $q") catch { case _: Throwable => () }
-        spark.sql(SqlRender.render(s))
+        RunTimeLimit.bounded(spark, s"[${c.library}] statement '${s.name}'")(spark.sql(SqlRender.render(s)))
       }
       // Force full execution of every materialized view — count, not collect (no 62k×N driver map).
       lowered.script.statements.foreach { s =>
-        if (!s.isInstanceOf[SqlStmt.DropTable]) spark.sql(s"SELECT count(*) FROM ${ident(s.name)}").collect()
+        if (!s.isInstanceOf[SqlStmt.DropTable])
+          RunTimeLimit.bounded(spark, s"[${c.library}] count of '${s.name}'")(spark.sql(s"SELECT count(*) FROM ${ident(s.name)}").collect())
       }
       val runtimeMs = (System.nanoTime() - runT0) / 1e6
       val patients  = spark.sql(s"SELECT count(*) FROM __frame_base").collect().head.getLong(0)
@@ -700,7 +708,7 @@ object SqlDifferential {
     * [[maxStatementMs]]. Spark cannot be stopped mid-statement from here, so the check runs when it returns. */
   private[it] def execWithinLimit(spark: SparkSession, library: String, name: String, sql: String): Unit = {
     val t0 = System.nanoTime()
-    spark.sql(sql)
+    RunTimeLimit.bounded(spark, s"[$library] statement '$name'")(spark.sql(sql))
     val ms = (System.nanoTime() - t0) / 1000000L
     statementMs(name) = ms
     if (ms > maxStatementMs)
@@ -713,7 +721,7 @@ object SqlDifferential {
     * Reading a define view plans it, so an exploded plan shows here as well as at a statement. */
   private def readWithinLimit(spark: SparkSession, define: String, sql: String): Array[org.apache.spark.sql.Row] = {
     val t0 = System.nanoTime()
-    val rows = spark.sql(sql).collect()
+    val rows = RunTimeLimit.bounded(spark, s"reading define '$define'")(spark.sql(sql).collect())
     val ms = (System.nanoTime() - t0) / 1000000L
     if (ms > maxStatementMs)
       fail(s"reading define '$define' took $ms ms, over the $maxStatementMs ms limit (CONF-PERF-STATEMENT-LIMIT). " +
