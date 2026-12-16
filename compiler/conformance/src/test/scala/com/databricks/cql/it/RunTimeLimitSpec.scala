@@ -46,6 +46,16 @@ final class RunTimeLimitSpec extends AnyFunSuite {
     assert(e.confirmed.contains("returned after the limit"))
   }
 
+  test("a step with no Spark returns its value within the limit and fails as a limit hit past it (CONF-RUN-TIME-LIMIT)") {
+    assert(RunTimeLimit.withinJvm("a quick step", limit = 5000L)(21 * 2) == 42)
+    val e = intercept[RunTimeLimit.Exceeded] {
+      RunTimeLimit.withinJvm("a slow step", limit = 200L) { Thread.sleep(10000L); 0 }
+    }
+    assert(e.what == "a slow step" && e.elapsedMs < 5000L, s"returned after ${e.elapsedMs} ms")
+    assert(intercept[IllegalStateException](RunTimeLimit.withinJvm("a failing step")(throw new IllegalStateException("x")))
+      .getMessage == "x")
+  }
+
   test("the limit can be lowered but never raised (CONF-RUN-TIME-LIMIT)") {
     def withProp[T](v: String)(f: => T): T = {
       val old = sys.props.get("cqldatabricks.runTimeLimitMs")

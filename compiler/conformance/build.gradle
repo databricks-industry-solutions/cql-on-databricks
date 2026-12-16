@@ -231,7 +231,9 @@ tasks.named('test') {
      // EMIT-SQL-RETRIEVE-DEMAND-BOUND (opt-in): mount each retrieve view narrowed to the compiler's demand.
      'cqldatabricks.demandMount',
      // Opt-in per-define reference failure isolation (RefDebugSpec, CONF-REF-ANSWER-KEY debugging).
-     'cqldatabricks.refDebug', 'cqldatabricks.refDebugSubject'].each { k ->
+     'cqldatabricks.refDebug', 'cqldatabricks.refDebugSubject',
+     // CONF-RUN-TIME-LIMIT lowered for the limit's own test; CONF-GATE-GROWTH and CONF-GATE-STRUCTURE assertions.
+     'cqldatabricks.runTimeLimitMs', 'cqldatabricks.growthGate', 'cqldatabricks.structureGate'].each { k ->
         def v = System.getProperty(k)
         if (v != null) systemProperty k, v
     }

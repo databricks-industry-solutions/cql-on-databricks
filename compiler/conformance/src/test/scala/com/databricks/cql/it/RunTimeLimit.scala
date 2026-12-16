@@ -39,6 +39,27 @@ object RunTimeLimit {
     Iterator.iterate(e)(_.getCause).takeWhile(_ != null).map(x => String.valueOf(x.getMessage)).mkString(" | ")
       .take(400)
 
+  /** A step that runs no Spark (translating, lowering) under the limit. It runs on a thread of its own, so the caller
+    * can stop waiting at the limit: the thread is then interrupted and left, and the step fails as a limit hit. */
+  def withinJvm[T](what: => String, limit: Long = limitMs)(body: => T): T = {
+    val result = new java.util.concurrent.atomic.AtomicReference[Either[Throwable, T]]()
+    val worker = new Thread(new Runnable {
+      def run(): Unit = result.set(try Right(body) catch { case e: Throwable => Left(e) })
+    }, "run-time-limit-step")
+    worker.setDaemon(true)
+    val t0 = System.nanoTime()
+    worker.start()
+    worker.join(limit)
+    Option(result.get) match {
+      case Some(Right(v)) => v
+      case Some(Left(e))  => throw e
+      case None =>
+        worker.interrupt()
+        throw new Exceeded(what, (System.nanoTime() - t0) / 1000000L, limit,
+          "no Spark operation; the step's thread was interrupted and left")
+    }
+  }
+
   /** One run under the limit, after checking that the Connect server answers. A server that does not answer fails
     * the run before it starts. This harness never starts or stops the server, because it did not start it. */
   def run[T](spark: SparkSession, what: => String)(body: => T): T = {

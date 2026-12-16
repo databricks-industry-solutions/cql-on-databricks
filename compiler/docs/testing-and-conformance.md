@@ -113,6 +113,26 @@ never raised to get a pass: `-Dcqldatabricks.runTimeLimitMs` may only lower it, 
 a statement is cancelled and the server still answers. The harness never starts or stops the Connect server, since it
 did not start it. The CI job has its own timeout (`timeout-minutes` in `.github/workflows/ci.yml`).
 
+## Structure census — `CONF-GATE-STRUCTURE`
+
+`StructureCensusSpec` lowers every corpus fixture and measure, and runs none. For each it writes one line to
+`build/structure-census.txt`: stored statements, views, bytes, the largest statement, lambdas (`->`), higher-order
+function calls and `cql_` UDF calls. An `array_sort` with no comparator sorts natively and does not count. The census
+reports and does not assert, because today's lowering is built on lambdas and UDFs. `-Dcqldatabricks.structureGate=true`
+makes an entry with a lambda, a higher-order function call or a UDF call fail. A statement may take at most 25 analyzer
+iterations, the bound the growth families run under.
+
+## Growth families — `CONF-GATE-GROWTH`
+
+`GrowthSpec` writes CQL whose size grows with N and runs it with no data, in the Unfiltered context, for N = 1, 2, 4,
+8, 16 and 32: a `let` chain, lets read several times under a `where` and under a `with`, nested correlated `First`, a
+list function called N times, a choice read N times, and tuples holding lists N deep. Each run sets the session's
+`spark.sql.analyzer.maxIterations` to the bound. A family stops at the first N that reaches the bound, the statement
+limit or the run limit, and that N is its result. Each N's statements, bytes, largest statement and times, and the
+stopping N, go to `build/growth-report.txt`. The families report and do not assert, because today's lowering stops
+early on several by design. `-Dcqldatabricks.growthGate=true` makes a family that stops, or whose statements or bytes
+grow more than 2.5 times when N doubles, fail.
+
 ## Run cleanup — `CONF-RUN-CLEANUP`
 
 The tests store barriers as tables (`DATA-MATERIALIZE-STORAGE`, `materialize.as = table`), in a schema of the test
