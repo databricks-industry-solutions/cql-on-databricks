@@ -16,6 +16,9 @@ import org.scalatestplus.junit.JUnitRunner
 @RunWith(classOf[JUnitRunner])
 final class SqlDifferentialSpec extends AnyFunSuite {
   Corpus.all.foreach { e =>
-    test("SQL: " + e.label)(SqlDifferential.run(SparkConnect.session(), e.mk()))
+    test("SQL: " + e.label) {
+      val c = e.mk()
+      Ratchet.check(s"differential:${c.library}")(SqlDifferential.run(SparkConnect.session(), c))
+    }
   }
 }

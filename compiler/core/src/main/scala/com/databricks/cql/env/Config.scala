@@ -111,7 +111,9 @@ final case class Config(
       * plans stay byte-unchanged. The naming layer is always-on under the flag; the cost policy
       * ([[materializeMode]]) only decides which CTE-defs are additionally `localCheckpoint`-materialized
       * (kept temp/session-scoped, never persisted). Set `-Dcqldatabricks.cteDefs=false` to force inlining. */
-    cteDefs: Boolean = true
+    cteDefs: Boolean = true,
+    /** EMIT-SQL-LOWERING-KEY: which SQL lowering compiles the library, `arrays` (the default) or `relational`. */
+    lowering: Config.Lowering = Config.Lowering.Arrays
 ) {
 
   /** A stable, ordered key/value view of the resolved config, recorded with output for
@@ -136,7 +138,8 @@ final case class Config(
     "lower.grain_first"                     -> grainFirst.toString,
     "optimize.conditional_union"            -> optimizeConditionalUnion.toString,
     "optimize.conditional_union_max_depth"  -> conditionalUnionMaxDepth.toString,
-    "lower.cte_defs"                        -> cteDefs.toString
+    "lower.cte_defs"                        -> cteDefs.toString,
+    "lowering"                              -> lowering.key
   )
 }
 
@@ -208,6 +211,20 @@ object Config {
     }
   }
 
+  /** EMIT-SQL-LOWERING-KEY: the SQL lowering. `relational` fails the compile on a construct it does not lower, naming
+    * it. Neither falls back to the other. */
+  sealed abstract class Lowering(val key: String)
+  object Lowering {
+    case object Arrays     extends Lowering("arrays")
+    case object Relational extends Lowering("relational")
+
+    def fromKey(k: String): Option[Lowering] = k.toLowerCase match {
+      case "arrays"     => Some(Arrays)
+      case "relational" => Some(Relational)
+      case _            => scala.None
+    }
+  }
+
   /** The built-in defaults (the documented defaults in TECH-CONFIG). */
   val defaults: Config = Config()
 
@@ -262,7 +279,8 @@ object Config {
       optimizeConditionalUnion = bool("optimize.conditional_union", base.optimizeConditionalUnion),
       conditionalUnionMaxDepth = parsed("optimize.conditional_union_max_depth", "an integer")(v =>
           scala.util.Try(v.toInt).toOption).getOrElse(base.conditionalUnionMaxDepth),
-      cteDefs = bool("lower.cte_defs", base.cteDefs)
+      cteDefs = bool("lower.cte_defs", base.cteDefs),
+      lowering = parsed("lowering", "arrays or relational")(Lowering.fromKey).getOrElse(base.lowering)
     )
   }
 }

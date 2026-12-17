@@ -3,7 +3,7 @@ package com.databricks.cql.it
 import com.databricks.cql.error.UnsupportedNode
 import com.databricks.cql.passes.Optimize
 import com.databricks.cql.transpiler.emit.{SqlRender, SqlStmt}
-import com.databricks.cql.transpiler.lower.{SqlEvalEnv, SqlFrameLowering}
+import com.databricks.cql.transpiler.lower.{SqlEvalEnv, Lowering}
 import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatestplus.junit.JUnitRunner
@@ -28,7 +28,7 @@ final class StructureCensusSpec extends AnyFunSuite {
         val config = Differential.evalConfig(c.library)
         val optimized = Optimize.run(Differential.buildLibrary(c), config)
         val env = SqlDifferential.providerEnv(SparkConnect.session(), c, optimized, SqlEvalEnv(c.context, config))
-        val lowered = RunTimeLimit.withinJvm(s"lowering ${c.library}")(SqlFrameLowering.lower(optimized, env))
+        val lowered = RunTimeLimit.withinJvm(s"lowering ${c.library}")(Lowering.lower(optimized, env))
         val census = StructureCensus.of(lowered.script.statements)
         if (gate) assert(census.lambdas == 0 && census.higherOrder == 0 && census.udfCalls == 0,
           s"[${c.library}] emitted $census")

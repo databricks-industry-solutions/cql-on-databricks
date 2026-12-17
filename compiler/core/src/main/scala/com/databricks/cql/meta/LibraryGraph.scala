@@ -4,7 +4,7 @@ import com.databricks.cql.env.{Config, Context}
 import com.databricks.cql.ir.{CqlType, Expr, ExpressionDef, ExpressionRef, Library}
 import com.databricks.cql.passes.{BuildInfo, Optimize, Pipeline, RetrieveCatalog, RetrieveDemand, TypeEncoding}
 import com.databricks.cql.spark.SystemColumns
-import com.databricks.cql.transpiler.lower.{CallSite, SqlEvalEnv, SqlFrameLowering}
+import com.databricks.cql.transpiler.lower.{CallSite, SqlEvalEnv, Lowering}
 
 /** A NEUTRAL, pipeline-agnostic description of a CQL library's compiled graph. This repo does
   * not generate a pipeline — it DESCRIBES one: an external pipeline (e.g. the parameterized SDP in the
@@ -102,7 +102,7 @@ object LibraryDescribe {
     // parameters are inlined (BIND-RETRIEVE-REQUEST).
     val env = SqlEvalEnv(context, config,
       defineParameters = com.databricks.cql.passes.ParameterScope.of(lib0)).describing
-    val lowered = SqlFrameLowering.lower(optimized, env)
+    val lowered = Lowering.lower(optimized, env)
 
     val nodes = lowered.names
     val nodeSet = nodes.toSet

@@ -4,7 +4,7 @@ import com.databricks.cql.env.{Config, Context}
 import com.databricks.cql.error.UnsupportedNode
 import com.databricks.cql.passes.{Optimize, Pipeline}
 import com.databricks.cql.transpiler.emit.{SqlRender, SqlStmt}
-import com.databricks.cql.transpiler.lower.{SqlEvalEnv, SqlFrameLowering}
+import com.databricks.cql.transpiler.lower.{SqlEvalEnv, Lowering}
 import com.databricks.cql.translate.CqlToElmCli
 import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
@@ -63,12 +63,12 @@ final class GrowthSpec extends AnyFunSuite {
     val elm = translated.elmJson.getOrElse(
       fail(s"[${f.name} N=$n] generated CQL failed to translate: ${translated.errors.mkString("; ")}\n$cql"))
     val lib = Pipeline().normalize(elm)
-    val config = Config.defaults.copy(materializeAs = Config.MaterializeAs.Table,
+    val config = Differential.harnessDefaults.copy(materializeAs = Config.MaterializeAs.Table,
       materializeSchema = Some(SparkConnect.barrierSchema))
     try {
       val t0 = System.nanoTime()
       val lowered = RunTimeLimit.withinJvm(s"lowering ${f.name} N=$n") {
-        SqlFrameLowering.lower(Optimize.run(lib, config), SqlEvalEnv(Context.Unfiltered, config))
+        Lowering.lower(Optimize.run(lib, config), SqlEvalEnv(Context.Unfiltered, config))
       }
       val lowerMs = (System.nanoTime() - t0) / 1000000L
       val rendered = lowered.script.statements.filterNot(_.isInstanceOf[SqlStmt.DropTable]).map(SqlRender.render)

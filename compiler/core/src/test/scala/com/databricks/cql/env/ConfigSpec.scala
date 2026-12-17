@@ -104,7 +104,15 @@ class ConfigSpec extends AnyFunSuite {
       "materialize.boundaries", "terminology.adapter", "emit.object_prefix", "verifiers.enabled",
       "debug.dump_dir", "lower.grain_first",
       "optimize.conditional_union", "optimize.conditional_union_max_depth",
-      "lower.cte_defs"))
+      "lower.cte_defs", "lowering"))
+  }
+
+  test("lowering picks arrays by default or relational, and a bad value fails (EMIT-SQL-LOWERING-KEY)") {
+    assert(Config.defaults.lowering == Config.Lowering.Arrays)
+    assert(Config.resolve(Map("lowering" -> "relational")).lowering == Config.Lowering.Relational)
+    assert(Config.resolve(Map("lowering" -> "relational")).recordedView.toMap.get("lowering").contains("relational"))
+    val e = intercept[com.databricks.cql.error.ConfigError](Config.resolve(Map("lowering" -> "lambdas")))
+    assert(e.getMessage.contains("lowering"))
   }
 
   test("Env freezes the config and threads context functionally") {

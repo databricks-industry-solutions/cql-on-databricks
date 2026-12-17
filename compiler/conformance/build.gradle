@@ -235,7 +235,9 @@ tasks.named('test') {
      // CONF-RUN-TIME-LIMIT lowered for the limit's own test; CONF-GATE-GROWTH and CONF-GATE-STRUCTURE assertions.
      'cqldatabricks.runTimeLimitMs', 'cqldatabricks.growthGate', 'cqldatabricks.structureGate',
      // Opt-in measurement of SQL shapes' analyzer and plan cost (SparkShapesSpec).
-     'cqldatabricks.sparkShapes', 'cqldatabricks.sparkShapesOnly'].each { k ->
+     'cqldatabricks.sparkShapes', 'cqldatabricks.sparkShapesOnly',
+     // EMIT-SQL-LOWERING-KEY: the lowering every gate compiles with.
+     'cqldatabricks.lowering'].each { k ->
         def v = System.getProperty(k)
         if (v != null) systemProperty k, v
     }

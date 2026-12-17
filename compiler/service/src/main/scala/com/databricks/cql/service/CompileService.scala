@@ -8,7 +8,7 @@ import com.databricks.cql.retrieve.TerminologyProvider
 import com.databricks.cql.spark.SystemColumns
 import com.databricks.cql.translate.CqlToElmCli
 import com.databricks.cql.transpiler.emit.{SqlNames, SqlRel, SqlRender, SqlStmt}
-import com.databricks.cql.transpiler.lower.{CallSite, SqlEvalEnv, SqlFrameLowering}
+import com.databricks.cql.transpiler.lower.{CallSite, SqlEvalEnv, Lowering, SqlFrameLowering}
 
 import scala.collection.mutable
 
@@ -353,7 +353,7 @@ object CompileService {
     val optimized = Optimize.run(Pipeline().normalize(loaded), config)
     val env = SqlEvalEnv(resolveContext(req, loaded), config, data = req.data, terminologyBinding = req.terminology,
       defineParameters = ParameterScope.of(loaded))
-    val lowered = SqlFrameLowering.lower(optimized, env, req.target)
+    val lowered = Lowering.lower(optimized, env, req.target)
     // EMIT-UDF-QUALIFY: scope the UDF schema qualifier so every cql_* call renders qualified.
     SqlRender.withUdfSchema(req.udfSchema) {
       val statements = lowered.script.statements.map(statementOut)
@@ -424,7 +424,7 @@ object CompileService {
       defineParameters = ParameterScope.of(loaded))
     // EMIT-UDF-QUALIFY: scope the UDF schema qualifier so every cql_* call renders qualified.
     SqlRender.withUdfSchema(req.udfSchema) {
-      val plan = cutPlan(SqlFrameLowering.lower(optimized, env), loaded.id, loaded.version.getOrElse(""), dsCtx)
+      val plan = cutPlan(Lowering.lower(optimized, env), loaded.id, loaded.version.getOrElse(""), dsCtx)
       if (!req.durable) plan
       else {
         val volatileKinds = Set("Now", "Today", "TimeOfDay", "Random")

@@ -191,7 +191,12 @@ object Differential {
     * temporal-CSE, retrieve projection) are ON unconditionally in the compiler now. Shared so an
     * out-of-band driver (e.g. the measure scale harnesses) exercises byte-identical wiring to the gate. */
   def evalConfig(library: String): Config =
-    withCteDefs(library, withMaterialize(withConditionalUnion(library, withGrainFirst(library, Config.defaults))))
+    withCteDefs(library, withMaterialize(withConditionalUnion(library, withGrainFirst(library, harnessDefaults))))
+
+  /** The defaults every gate starts from: `Config.defaults` with the lowering `-Dcqldatabricks.lowering` names
+    * (EMIT-SQL-LOWERING-KEY), resolved as a request's `lowering` key is, so a bad value fails the run. */
+  lazy val harnessDefaults: Config =
+    sys.props.get("cqldatabricks.lowering").fold(Config.defaults)(v => Config.resolve(Map("lowering" -> v)))
 
   /** Build the normalized engine library for a case (PROC-DRY): a multi-library measure is flattened
     * (link) and pruned to its population slice before the single-library pipeline runs; a self-contained

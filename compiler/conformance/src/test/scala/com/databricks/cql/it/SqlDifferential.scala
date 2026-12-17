@@ -12,7 +12,7 @@ import com.databricks.cql.runtime.ExplainCapture
 import com.databricks.cql.service.{CompileService, PipelinePlan}
 import com.databricks.cql.spark.SystemColumns
 import com.databricks.cql.transpiler.emit.{SqlNames, SqlRender, SqlStmt}
-import com.databricks.cql.transpiler.lower.{CallSite, SqlEvalEnv, SqlFrameLowering}
+import com.databricks.cql.transpiler.lower.{CallSite, SqlEvalEnv, Lowering, SqlFrameLowering}
 import org.apache.spark.sql.{DataFrame, SparkSession, functions => F}
 import org.scalatest.Assertions._
 
@@ -63,7 +63,7 @@ object SqlDifferential {
       val key = "cqldatabricks.sqlMaxStmtBytes"; val prev = sys.props.get(key)
       try {
         sys.props(key) = Long.MaxValue.toString
-        val lowered = SqlFrameLowering.lower(optimized, env)
+        val lowered = Lowering.lower(optimized, env)
         writeArtifact(dir, c.library, "cql", Paths.read(Paths.cql(c.library)))
         writeArtifact(dir, c.library, "sql", renderScriptSafe(lowered))
         writeArtifact(dir, c.library, "diagnostics.txt",
@@ -150,7 +150,7 @@ object SqlDifferential {
     val loaded = Differential.loadedLibrary(c)
     val scoped = base.copy(defineParameters = ParameterScope.of(loaded))
     val probe = scoped.describing.copy(callSites = mutable.LinkedHashMap.empty)
-    SqlFrameLowering.lower(optimized, probe)
+    Lowering.lower(optimized, probe)
     val sites = probe.callSites.values.filter(_.kind == CallSite.Retrieve).toSeq
     sites.foreach(site => checkParameters(loaded, site))
     // EMIT-SQL-RETRIEVE-DEMAND-BOUND (opt-in `-Dcqldatabricks.demandMount=true`): mount each retrieve
@@ -328,7 +328,7 @@ object SqlDifferential {
     RunTimeLimit.run(spark, s"run of ${c.library}") {
     val config = Differential.evalConfig(c.library)
     val optimized = Optimize.run(Differential.buildLibrary(c), config)
-    val lowered = SqlFrameLowering.lower(optimized, providerEnv(spark, c, optimized, SqlEvalEnv(c.context, config)))
+    val lowered = Lowering.lower(optimized, providerEnv(spark, c, optimized, SqlEvalEnv(c.context, config)))
     def q(name: String) = "`" + name.replace("`", "``") + "`"
     // The Connect client wraps the server's error: its message is in the cause chain.
     def messages(e: Throwable): String =
@@ -380,7 +380,7 @@ object SqlDifferential {
     // cover it yet) rather than failing, so the matrix separates "not ported" from "ported but wrong".
     val cpuT0 = ThreadCpu.nanos()
     val lowered =
-      try SqlFrameLowering.lower(optimized, bound())
+      try Lowering.lower(optimized, bound())
       catch {
         // The SQL size gate (a within-define inlining blowup) is exactly when a dump is most useful — but
         // it throws INSIDE `lower`, so `run` would cancel before ever writing artifacts. Re-lower with the
@@ -389,6 +389,8 @@ object SqlDifferential {
         // `.sql` (oversized statements elided), THEN re-throw the original gate so the fixture still cancels.
         case e: UnsupportedNode if e.elmType == "SqlScript" =>
           dumpSizeBlocked(c, optimized, boundEnv, e); cancel(s"[${c.library}] SQL lowering not yet supported: ${e.getMessage}")
+        // CONF-RELATIONAL-RATCHET: under the relational lowering a refused construct is a failure the ratchet counts.
+        case e: UnsupportedNode if Ratchet.active => throw e
         case e: UnsupportedNode => cancel(s"[${c.library}] SQL lowering not yet supported: ${e.getMessage}")
       }
     val cpuT1 = ThreadCpu.nanos()
@@ -559,7 +561,7 @@ object SqlDifferential {
     val config    = Differential.evalConfig(c.library)
     val optimized = Optimize.run(lib, config)
     val env       = providerEnv(spark, c, optimized, SqlEvalEnv(c.context, config))
-    val lowered   = SqlFrameLowering.lower(optimized, env)
+    val lowered   = Lowering.lower(optimized, env)
     // Drop each object first (idempotent across fixtures in the memoized session; a barrier CACHE TABLE
     // is not "OR REPLACE"), then register/execute — mirroring [[run]].
     withCleanup(spark, created(lowered.script.statements)) {
@@ -585,7 +587,7 @@ object SqlDifferential {
     val dsCtx     = SqlNames.DatasetNameContext(lib.id, lib.version.getOrElse(""))
     val env       = SqlEvalEnv(c.context, config,
       cutSiblings = Some(mutable.Set.empty[String]), datasetNameCtx = Some(dsCtx)).describing
-    CompileService.cutPlan(SqlFrameLowering.lower(optimized, env),
+    CompileService.cutPlan(Lowering.lower(optimized, env),
       lib.id, lib.version.getOrElse(""), dsCtx = dsCtx)
   }
 
@@ -606,7 +608,7 @@ object SqlDifferential {
     val env       = providerEnv(spark, c, optimized, SqlEvalEnv(c.context, config,
       cutSiblings = Some(mutable.Set.empty[String]),
       datasetNameCtx = Some(dsCtx)))
-    val lowered   = SqlFrameLowering.lower(optimized, env)
+    val lowered   = Lowering.lower(optimized, env)
     val plan      = CompileService.cutPlan(lowered, dsCtx = dsCtx)
     def drop(name: String): Unit = {
       val q = "`" + name.replace("`", "``") + "`"
@@ -635,16 +637,16 @@ object SqlDifferential {
     * statement on `spark`, and collect per-(subject, define). The entry the property gate
     * ([[PropertyDifferentialSpec]]) uses for ad-hoc GENERATED libraries (no `Differential.Case`/file fixture),
     * so the property differential runs on the SAME primary back end as the corpus gate (two-layer eval S1).
-    * `Config.defaults` (no per-fixture grain-first/materialize wrappers), matching the property gate's
+    * `Differential.harnessDefaults` (no per-fixture grain-first/materialize wrappers), matching the property gate's
     * historical proto env. */
   def runGenerated(spark: SparkSession, lib: Library, context: Context): Map[String, Map[String, ujson.Value]] =
     RunTimeLimit.run(spark, s"run of generated ${lib.id}") {
     // DATA-MATERIALIZE-STORAGE: OSS Spark has no temporary tables, so a barrier is a table in this JVM's schema.
-    val config    = Config.defaults.copy(materializeAs = Config.MaterializeAs.Table,
+    val config    = Differential.harnessDefaults.copy(materializeAs = Config.MaterializeAs.Table,
       materializeSchema = Some(SparkConnect.barrierSchema))
     val optimized = Optimize.run(lib, config)
     val env       = SqlEvalEnv(context, config)
-    val lowered   = SqlFrameLowering.lower(optimized, env)
+    val lowered   = Lowering.lower(optimized, env)
     withCleanup(spark, created(lowered.script.statements)) {
       lowered.script.statements.foreach { s =>
         val q = "`" + s.name.replace("`", "``") + "`"
@@ -671,7 +673,7 @@ object SqlDifferential {
       SqlEvalEnv(c.context, config))
 
     val lowerT0 = System.nanoTime()
-    val lowered = SqlFrameLowering.lower(optimized, env)
+    val lowered = Lowering.lower(optimized, env)
     val lowerMs = (System.nanoTime() - lowerT0) / 1e6
 
     val runT0 = System.nanoTime()

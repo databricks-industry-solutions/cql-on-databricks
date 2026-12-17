@@ -147,3 +147,60 @@ jobs:
           path: '*/build/reports/tests/test'
           retention-days: 7
           if-no-files-found: ignore
+
+  # CONF-RELATIONAL-RATCHET, EMIT-SQL-LOWERING-KEY: the differential, operator and measure-score gates under the
+  # relational lowering. A case listed in compiler/conformance/src/test/resources/relational-ratchet.txt must fail
+  # there and every other case must pass, so the list only shrinks. Hermetic like `build`: a local OSS Spark Connect
+  # server and no secrets.
+  relational:
+    name: Conformance under the relational lowering
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up JDK 17 (TECH-TOOLCHAIN)
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@42ebad84b0585498c0413b0967cf4e80ec0e1d19 # v4.4.1
+
+      - name: Start local OSS Spark Connect server
+        run: |
+          nohup ./gradlew :compiler:conformance:connectServer --no-daemon > /tmp/connect-server.log 2>&1 &
+          for i in $(seq 1 60); do
+            if (echo > /dev/tcp/127.0.0.1/15002) >/dev/null 2>&1; then
+              echo "Connect server listening on :15002 after ${i}s"; exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::OSS Spark Connect server failed to bind :15002 within 120s"
+          tail -50 /tmp/connect-server.log
+          exit 1
+
+      # `--rerun` for the reason given in the `build` job.
+      - name: Gates under the relational lowering
+        run: >-
+          ./gradlew :compiler:conformance:test --rerun
+          --tests com.databricks.cql.it.SqlDifferentialSpec
+          --tests com.databricks.cql.it.OperatorConformanceSpec
+          --tests com.databricks.cql.it.MeasureScoreSpec
+          -Dcqldatabricks.lowering=relational -Dcqldatabricks.requireConnect=true --no-daemon
+
+      - name: Connect server log
+        if: failure()
+        run: tail -200 /tmp/connect-server.log || true
+
+      - name: Upload the observed ratchet list and test reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: relational-reports
+          path: |
+            compiler/conformance/build/relational-ratchet-observed.txt
+            compiler/conformance/build/reports/tests/test
+          retention-days: 7
+          if-no-files-found: ignore
