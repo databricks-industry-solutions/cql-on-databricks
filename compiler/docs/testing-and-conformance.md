@@ -119,7 +119,8 @@ did not start it. The CI job has its own timeout (`timeout-minutes` in `.github/
 `build/structure-census.txt`: stored statements, views, bytes, the largest statement, lambdas (`->`), higher-order
 function calls and `cql_` UDF calls. An `array_sort` with no comparator sorts natively and does not count. The census
 reports and does not assert, because today's lowering is built on lambdas and UDFs. `-Dcqldatabricks.structureGate=true`
-makes an entry with a lambda, a higher-order function call or a UDF call fail. A statement may take at most 25 analyzer
+makes an entry with a lambda, a higher-order function call or a UDF call fail. CI's relational job runs the census with
+it, so every entry the relational lowering lowers is checked. An entry it does not lower yet is reported as not lowered. A statement may take at most 25 analyzer
 iterations, the bound the growth families run under.
 
 ## Growth families — `CONF-GATE-GROWTH`

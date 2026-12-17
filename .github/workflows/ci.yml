@@ -190,7 +190,9 @@ jobs:
           --tests com.databricks.cql.it.MeasureScoreSpec
           --tests com.databricks.cql.it.IncludedReuseSpec
           --tests com.databricks.cql.it.SqlDagReuseSpec
-          -Dcqldatabricks.lowering=relational -Dcqldatabricks.requireConnect=true --no-daemon
+          --tests com.databricks.cql.it.StructureCensusSpec
+          -Dcqldatabricks.lowering=relational -Dcqldatabricks.structureGate=true
+          -Dcqldatabricks.requireConnect=true --no-daemon
 
       - name: Connect server log
         if: failure()
