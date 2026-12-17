@@ -49,6 +49,7 @@ object PlanEmit {
       else storedObjects.getOrElse(obj, obj)
     val emitter = new Emitter(prefix, base, lib, env, shared(plan), ref)
     plan.defines.foreach { d =>
+      emitter.define = d.name
       val (obj, rel) = d match {
         case ValueDefine(name, v) =>
           val f = emitter.overBase
@@ -60,6 +61,8 @@ object PlanEmit {
       val (materialize, reason) =
         bodies.get(d.name).fold((false, "scalar"))(SqlMaterialization.decide(d.name, _, relDefs, env))
       val (out, kind) = SqlMaterialization.stored(obj, rel, materialize, env)
+      // ARCH-STMT-CUT: the statements cut below this define come first, in the order their readers need them.
+      stmts ++= emitter.takeCuts()
       stmts ++= out
       decisions += SqlMaterialization.Decision(obj, kind, reason)
       if (materialize) storedDefines += d.name
@@ -252,6 +255,36 @@ object PlanEmit {
     private var ctes = 0
     /** LANG-EVALUATION-OFFSET: the run's evaluation offset in minutes, a literal in the SQL. */
     private val offset = env.config.evaluationOffset.minutes
+    /** The define being emitted, which names the statements cut below it. */
+    var define: String = ""
+    private val cuts = mutable.ArrayBuffer[SqlStmt]()
+    private val cutNames = mutable.HashMap[SqlRel, SqlRel]()
+    /** Each frame input written as a common table expression, by name, in the order they were named. */
+    private val cteInputs = mutable.LinkedHashMap[String, SqlRel]()
+
+    /** ARCH-STMT-CUT: `rel` as a stored statement of its own, named by its define and its content, and the relation its
+      * reader reads it by. Equal relations are one statement. */
+    private def cut(kind: String, rel0: SqlRel): SqlRel = cutNames.getOrElseUpdate(rel0, {
+      // A cut statement holds the common table expressions it reads, so it stands alone.
+      def closure(names: Set[String]): Set[String] = {
+        val next = names ++ names.flatMap(n => cteInputs.get(n).toSeq.flatMap(com.databricks.cql.transpiler.emit.SqlRender.tableRefs))
+          .filter(cteInputs.contains)
+        if (next == names) names else closure(next)
+      }
+      val needed = closure(com.databricks.cql.transpiler.emit.SqlRender.tableRefs(rel0).filter(cteInputs.contains))
+      val rel = if (needed.isEmpty) rel0
+        else SqlRel.With(cteInputs.toSeq.filter(c => needed(c._1)), SqlRel.Select(Seq(SqlRel.Proj(Col("*"))), rel0))
+      val hash = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(com.databricks.cql.transpiler.emit.SqlRender.renderRel(rel, 0).getBytes("UTF-8"))
+        .take(4).map(b => f"${b & 0xff}%02x").mkString
+      val name = (if (prefix.isEmpty) "" else prefix + "__") + s"${SqlNames.sanitize(define)}_${kind}_$hash"
+      val (out, _) = SqlMaterialization.stored(name, rel, materialize = true, env)
+      cuts ++= out
+      SqlRel.TableRef(if (env.qualifiesTables) env.storedName(name) else name)
+    })
+
+    /** The statements cut since the last call, in dependency order. */
+    def takeCuts(): Seq[SqlStmt] = { val out = cuts.toList; cuts.clear(); out }
 
     def overBase: Frame = new Frame(SqlRel.TableRef(base), onBase = true, None, NoScope)
     def over(rel: SqlRel, own: Option[String] = None, scope: Scope = NoScope): Frame =
@@ -264,7 +297,9 @@ object PlanEmit {
       private val joins = mutable.LinkedHashMap[String, (SqlRel, Seq[String])]()
       /** The input as a common table expression, once a correlated reduction reads it too, so its SQL is written once. */
       private var named: Option[String] = None
-      private def inputRef: SqlRel = named.fold(input)(SqlRel.TableRef(_))
+      /** ARCH-STMT-CUT: the input as a stored statement, once a reduction cut below this frame reads it. */
+      private var storedInput: Option[SqlRel] = None
+      private def inputRef: SqlRel = storedInput.orElse(named.map(SqlRel.TableRef(_))).getOrElse(input)
       private val reductions = mutable.LinkedHashMap[Reduce, String]()
       private val cols = new Columns
 
@@ -484,13 +519,21 @@ object PlanEmit {
         if (free.isEmpty) (reduction(r, name, NoScope, None), Seq(Subject))
         else own.filter(free.contains) match {
           case Some(b) =>
-            if (named.isEmpty) { named = Some(s"__q$ctes"); ctes += 1 }
+            // ARCH-STMT-CUT: in a frame already keyed by an enclosing row this is a second key change, so the reduction
+            // and the input it reads are each a statement of their own. Otherwise the input is a common table expression.
+            if (secondKeyChange) { if (storedInput.isEmpty) storedInput = Some(cut("in", input)) }
+            else if (named.isEmpty) { named = Some(s"__q$ctes"); cteInputs(s"__q$ctes") = input; ctes += 1 }
             val lift = SqlRel.Select(scope.columns ++ Seq(proj(Col(Ordinal), keyOf(b)), proj(Col(Value), valueOf(b))),
               SqlRel.AliasRel(inputRef, "__o"))
-            (reduction(r, name, Scope(scope.binders :+ b, Some(lift)), Some(keyOf(b))), scope.keys :+ Ordinal)
-          case None => (reduction(r, name, scope, None), scope.keys)
+            (cutIf(reduction(r, name, Scope(scope.binders :+ b, Some(lift)), Some(keyOf(b)))), scope.keys :+ Ordinal)
+          case None => (cutIf(reduction(r, name, scope, None)), scope.keys)
         }
       }
+
+      /** ARCH-STMT-CUT: whether a reduction here changes the key a second time: this frame's rows are already keyed by
+        * an enclosing row. */
+      private def secondKeyChange: Boolean = scope.binders.nonEmpty
+      private def cutIf(rel: SqlRel): SqlRel = if (secondKeyChange) cut("red", rel) else rel
 
       /** The order of value `s`: a Date or DateTime by its instant (`TemporalForms.orderKey`). */
       def orderKey(s: Scalar): SqlExpr =

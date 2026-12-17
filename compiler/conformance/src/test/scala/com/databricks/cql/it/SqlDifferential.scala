@@ -712,7 +712,13 @@ object SqlDifferential {
     * [[maxStatementMs]]. Spark cannot be stopped mid-statement from here, so the check runs when it returns. */
   private[it] def execWithinLimit(spark: SparkSession, library: String, name: String, sql: String): Unit = {
     val t0 = System.nanoTime()
-    RunTimeLimit.bounded(spark, s"[$library] statement '$name'")(spark.sql(sql))
+    // CONF-GATE-STRUCTURE: a statement Spark refuses is named, so a depth failure points at its statement.
+    try RunTimeLimit.bounded(spark, s"[$library] statement '$name'")(spark.sql(sql))
+    catch {
+      case e: RunTimeLimit.Exceeded => throw e
+      case e: Exception if Option(e.getMessage).exists(_.contains("Max iterations")) =>
+        throw new RuntimeException(s"[$library] statement '$name': ${e.getMessage}", e)
+    }
     val ms = (System.nanoTime() - t0) / 1000000L
     statementMs(name) = ms
     if (ms > maxStatementMs)

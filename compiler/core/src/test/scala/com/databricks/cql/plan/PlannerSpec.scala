@@ -261,6 +261,26 @@ class PlannerSpec extends AnyFunSuite {
       Planner.plan(lib(edef("W", Exists(q)))).defines.head.value
   }
 
+  test("a correlated reduction in a relation keyed by an enclosing row is a statement of its own (ARCH-STMT-CUT)") {
+    def id(a: String) = Property(None, Some(a), "id")
+    val inner = Query(Seq(QuerySource("P", retrieve("Procedure"))), None,
+      Some(And(Equal(id("P"), id("E")), Equal(id("P"), id("C")))), false, Nil, None, Nil, Vector.empty)
+    val q = Query(Seq(QuerySource("E", retrieve("Encounter"))), None, None, false, Nil, None,
+      Seq(RelationshipClause("C", retrieve("Condition"), Exists(inner), negated = false)), Vector.empty)
+    val library = lib(edef("W", Exists(q)))
+    val env = SqlEvalEnv(Context.Unfiltered, data = Some(com.databricks.cql.env.DataBinding(
+      Some(com.databricks.cql.env.DataBinding.Rule("s.data")), Map.empty, com.databricks.cql.TestFixtures.stockShapes)))
+    val stmts = PlanEmit.emit(Planner.plan(library), library, env, None).script.statements
+    val names = stmts.map(_.name)
+    // The `with` per encounter is one key change and stays in the define's statement. The `exists` per condition
+    // inside it is a second, so it and the condition rows it reads are cut, before the define that reads them.
+    assert(names.count(_.startsWith("W_red_")) == 1 && names.count(_.startsWith("W_in_")) == 1, names)
+    assert(names.indexWhere(_.startsWith("W_in_")) < names.indexWhere(_.startsWith("W_red_")), names)
+    assert(names.indexWhere(_.startsWith("W_red_")) < names.indexOf("W"), names)
+    val define = SqlRender.render(stmts.find(_.name == "W").get)
+    assert(define.contains(names.find(_.startsWith("W_red_")).get), define)
+  }
+
   test("a quantity compares in a literal's unit, a unit known per row scaled to it (LANG-QUANTITY)") {
     val sql = sqlOf(lib(edef("Q", Less(QuantityExpr(BigDecimal(1), Some("g")), QuantityExpr(BigDecimal(2000), Some("mg"))))))
     assert(sql.contains("1000"), sql)

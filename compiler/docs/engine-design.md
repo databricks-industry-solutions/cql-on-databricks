@@ -175,6 +175,11 @@ being built construct by construct. A construct it does not plan yet fails the c
   define stored as a `table` is `<schema>.<object>`: its readers read that name, and the result reports it in
   `storedObjects`, which consumers read through. On the pipeline cut (`compilePipeline`, durable or not) a reader
   reads a stored define by its published dataset name, so each stored define is its own recipe (`PIPE-SQL-DAG-REUSE`).
+- A statement is cut where the plan changes key a second time (`ARCH-STMT-CUT`). A correlated reduction in a frame
+  whose rows are already keyed by an enclosing row is a stored statement, `<define>_red_<hash>`, and the frame input
+  it reads is one too, `<define>_in_<hash>`. Without the cut, each nested reduction re-reads its enclosing input, so a
+  statement's analyzer depth grows with every level: `EmergencyReturnWithin72Hours`'s `Return Pairs` reached the
+  analyzer's 100 iterations.
 - A System Quantity is a struct of its value and unit. A comparison converts two known units by the UCUM table, scales
   a unit known per row to a literal's (a native map lookup), and compares two units known per row only when they are
   equal.
