@@ -480,9 +480,8 @@ object PlanEmit {
         case _                 => c
       }
 
-      /** Comparison `o` of `args`, whose SQL is `a` and `b`, at precision `p` for temporal points. A bound of an
-        * interval that is not null reads as an infinity when it is null: below every point for a low bound, above
-        * for a high one (LANG-INTERVAL). A null interval gives null. */
+      /** Comparison `o` of `args`, whose SQL is `a` and `b`, at precision `p` for temporal points. A null operand, a
+        * null bound (unknown, LANG-INTERVAL) among them, gives null. */
       private def compared(o: ScalarOp, p: Option[Int], args: Seq[Scalar], a: => SqlExpr, b: => SqlExpr): SqlExpr = {
         def plain(x: SqlExpr, y: SqlExpr): SqlExpr = o match {
           case ScalarOp.Equal          => x === y
@@ -507,19 +506,7 @@ object PlanEmit {
             case ScalarOp.GreaterOrEqual => a >= b
             case other                   => throw new IllegalArgumentException(s"$other is no comparison")
           }
-        val bounds = args.take(2).map {
-          case Op(ScalarOp.Bound(high), Seq(iv), _) => Some((cols.bind(sql(iv)), if (high) 1 else -1))
-          case _                                    => None
-        }
-        if (bounds.forall(_.isEmpty)) core
-        else {
-          val out = outcome(o)
-          def decide(x: Int, y: Int) = bool(if (x < y) out.less else if (x > y) out.greater else out.equal)
-          val (sa, sb) = (bounds(0).fold(0)(_._2), bounds(1).fold(0)(_._2))
-          val both = if (bounds.forall(_.isDefined)) Seq((a.isNull && b.isNull) -> decide(sa, sb)) else Nil
-          SqlExpr.Case(Seq(bounds.flatten.map(_._1.isNull).reduce(_ || _) -> Null) ++ both ++
-            bounds(0).map(_ => a.isNull -> decide(sa, 0)) ++ bounds(1).map(_ => b.isNull -> decide(0, sb)), Some(core))
-        }
+        core
       }
 
       /** Value `s`, whose SQL is `v`, in the result encoding (EXEC-CANON-TYPE): a Date or DateTime as its text, an
@@ -648,28 +635,34 @@ object PlanEmit {
           SqlRel.LateralView(SqlRel.AliasRel(relation(in, scope), "__i"), Call("posexplode", Seq(Col(Value))), "__f",
             Seq("__fo", "__fv")))
       // EVAL-COLLAPSE-ISLANDS, HL7 CQL 1.5.3 Reference, Interval Operators, Collapse: gaps and islands. The intervals,
-      // nulls dropped, in order of their starts (a null start first). An interval starts an island when no interval
-      // before it reaches its start: it starts after the successor of the latest end before it, and none before it is
-      // unbounded above. Each island is one interval, from its least start to its greatest end, a null bound unbounded.
+      // nulls dropped, in order of their starts. An interval starts an island when it starts after the successor of
+      // the latest end before it. Each island is one interval, from its least start to its greatest end. An interval
+      // with an unknown bound (a null, an open null bound) stays as it is: whether it overlaps another is unknown
+      // (Interval Operators, Overlaps). The result is in order of the starts, an unknown start first.
       case Rel.Collapse(in, per) =>
         val point = in.elem match { case IntervalType(p) => p; case other => throw new IllegalStateException(other.show) }
         val temporal = Planner.isTemporal(point)
         val (lo, hi) = (Col("__lo"), Col("__hi"))
         def key(v: SqlExpr): SqlExpr = if (temporal) TemporalForms.orderKey(v, TemporalForms.Unknown, offset) else v
-        val bounds = SqlRel.Select(keys ++ Seq(ordinalCol, proj(Field(Col(Value), "low"), "__lo"),
+        val rows = SqlRel.Select(keys ++ Seq(ordinalCol, proj(Field(Col(Value), "low"), "__lo"),
           proj(Field(Col(Value), "high"), "__hi")), SqlRel.AliasRel(relation(in, scope), "__i"),
           where = Some(Col(Value).isNotNull))
+        val bounded = SqlRel.Select(Seq(SqlRel.Proj(Col("*"))), SqlRel.AliasRel(rows, "__k"),
+          where = Some(lo.isNotNull && hi.isNotNull))
+        val unknown = SqlRel.Select(keys ++ Seq(SqlRel.Proj(lo), SqlRel.Proj(hi)), SqlRel.AliasRel(rows, "__u"),
+          where = Some(lo.isNull || hi.isNull))
         // The order is unique, so each window below runs over the rows up to and including the current one.
-        val order = Seq(SqlRel.SortKey(lo.isNotNull), SqlRel.SortKey(key(lo)), SqlRel.SortKey(Col(Ordinal)))
-        // The latest end so far: an unbounded end above every other, then by instant.
-        val latest = Struct(Seq("inf" -> hi.isNull, "at" -> key(hi), "v" -> hi))
+        val order = Seq(SqlRel.SortKey(key(lo)), SqlRel.SortKey(Col(Ordinal)))
+        // The latest end so far, by instant.
+        val latest = Struct(Seq("at" -> key(hi), "v" -> hi))
         val running = SqlRel.Select(Seq(SqlRel.Proj(Col("*")), proj(Over(Call("max", Seq(latest)), partition, order), "__run"),
-          proj(Over(Call("row_number", Nil), partition, order), "__rn")), SqlRel.AliasRel(bounds, "__b"))
+          proj(Over(Call("row_number", Nil), partition, order), "__rn")), SqlRel.AliasRel(bounded, "__b"))
         val before = SqlRel.Select(Seq(SqlRel.Proj(Col("*")), proj(Over(Call("lag", Seq(Col("__run"), int(1))), partition, order), "__prev")),
           SqlRel.AliasRel(running, "__r"))
         val pe = Field(Col("__prev"), "v")
         val reaches: SqlExpr = (point, per) match {
-          case (IntegerType, _) => lo <= pe + int(1)
+          // The maximum Integer, a closed null high, has no successor in INT: the step is taken in BIGINT.
+          case (IntegerType, _) => Cast(lo, "BIGINT") <= Cast(pe, "BIGINT") + int(1)
           case (_, None)        =>
             TemporalForms.compare(TemporalForms.LessOrEqual, lo, TemporalForms.Unknown,
               TemporalForms.step(pe, minus = false, identity), TemporalForms.Unknown, None, offset, identity)
@@ -677,14 +670,17 @@ object PlanEmit {
             TemporalForms.withinOneUnit(lo, pe, Seq("year", "month", "day", "hour", "minute", "second")(rank), offset,
               identity)
         }
-        val starts = (Col("__rn") === int(1)) ||
-          (!Field(Col("__prev"), "inf") && !(lo.isNull || Call("coalesce", Seq(reaches, bool(false)))))
+        val starts = (Col("__rn") === int(1)) || !Call("coalesce", Seq(reaches, bool(false)))
         val numbered = SqlRel.Select(Seq(SqlRel.Proj(Col("*")),
           proj(Over(Call("sum", Seq(Cast(starts, "INT"))), partition, order), "__isl")), SqlRel.AliasRel(before, "__p"))
-        val low = Field(Call("min", Seq(Struct(Seq("bounded" -> lo.isNotNull, "at" -> key(lo), "v" -> lo)))), "v")
+        val low = Field(Call("min", Seq(Struct(Seq("at" -> key(lo), "v" -> lo)))), "v")
         val high = Field(Call("max", Seq(latest)), "v")
-        SqlRel.Select(keys ++ Seq(proj(Col("__isl"), Ordinal), proj(Struct(Seq("low" -> low, "high" -> high)), Value)),
-          SqlRel.AliasRel(numbered, "__n"), groupBy = partition ++ scope.carried.map(Col(_)) :+ Col("__isl"))
+        val islands = SqlRel.Select(keys ++ Seq(proj(low, "__lo"), proj(high, "__hi")), SqlRel.AliasRel(numbered, "__n"),
+          groupBy = partition ++ scope.carried.map(Col(_)) :+ Col("__isl"))
+        val ordinal = Over(Call("row_number", Nil), partition,
+          Seq(SqlRel.SortKey(lo.isNotNull), SqlRel.SortKey(key(lo)), SqlRel.SortKey(key(hi))))
+        SqlRel.Select(keys ++ Seq(proj(ordinal, Ordinal), proj(Struct(Seq("low" -> lo, "high" -> hi)), Value)),
+          SqlRel.AliasRel(SqlRel.UnionAll(Seq(islands, unknown)), "__m"))
       case Rel.InValueSet(in, vsId) =>
         SqlRel.Select(keys ++ Seq(ordinalCol, valueCol), SqlRel.Join(SqlRel.AliasRel(relation(in, scope), "__i"),
           SqlRel.AliasRel(SqlSites.valueSetMount(vsId, lib, env), "__vs"), SqlRel.JoinKind.LeftSemi,

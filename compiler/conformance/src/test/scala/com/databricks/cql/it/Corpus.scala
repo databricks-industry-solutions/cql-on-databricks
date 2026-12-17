@@ -80,8 +80,9 @@ object Corpus {
   /** CONF-REF-DEVIATION: an age interval for a patient with no birth date. The compiler keeps the interval with two null
     * bounds; the reference collapses it to null. `FhirAgeIntervalBoundaries` gives the reason. */
   private val noBirthDateSpan =
-    "a5 has no birthDate, so both age bounds are null: the compiler keeps the struct `{low: null, high: null}`, the " +
-      "reference collapses it to null (the FhirAgeIntervalBoundaries deviation)"
+    "a5 has no birthDate, so both age bounds are null: the compiler keeps the interval (its bounds null under the " +
+      "array lowering, its closed null low the minimum under the relational one), the reference collapses it to null " +
+      "(the FhirAgeIntervalBoundaries deviation)"
 
   /** A scalar/Unfiltered fixture: no data, no terminology, a single synthetic subject. */
   /** LANG-DATETIME-OFFSET: a date-time at hour precision or finer is normalized to the evaluation offset, so `date
@@ -90,6 +91,9 @@ object Corpus {
   /** The ownCalendar deviations belong to the array lowering: the relational one reads each value in its own offset
     * (EXEC-CANON-TYPE). */
   private val arraysOnly = Some(Config.Lowering.Arrays)
+  /** Deviations of the relational lowering alone: it reads a closed null bound as the point type's minimum or maximum
+    * (HL7 CQL 1.5.3 Reference, Interval Operators, Start and End), where the array lowering reads it as null. */
+  private val relationalOnly = Some(Config.Lowering.Relational)
 
   private val atUtcOnly = "the array lowering moves a date-time with an offset to the session time zone's offset and " +
     "reads a `Z` literal as a value with no offset (LANG-EVALUATION-OFFSET), so it is correct only at +00:00 in a UTC " +
@@ -303,10 +307,10 @@ object Corpus {
     // Operators the larger example measures use.
     scalar("IntervalNullBound", "IntervalNullBound: start and end of an interval with a null bound, and comparisons with them, diff clean (LANG-INTERVAL)",
       // CONF-REF-DEVIATION: the CQL Reference makes a closed null bound the point type's minimum or maximum value,
-      // and the reference returns it; the compiler returns null.
+      // and the reference returns it. The array lowering returns null; the relational lowering returns the value.
       Seq("StartOfOpenEndedDates", "EndOfOpenEndedIntegers", "DaysFromUnboundedStart").map(d =>
         Differential.ValueFor(d, SystemColumns.UnfilteredSubject,
-          "a closed null bound is returned as null, not the point type's minimum or maximum (LANG-INTERVAL)"))),
+          "a closed null bound is returned as null, not the point type's minimum or maximum (LANG-INTERVAL)", arraysOnly))),
     scalar("DecimalDivision", "DecimalDivision: decimal division to eight places diff clean (LANG-3VL)",
       // CONF-REF-DEVIATION: the compiler rounds a quotient to 8 places; the reference floors. The CQL spec names no
       // rounding mode (Arithmetic Operators, Divide), so the 8th place can differ by 1.
@@ -323,10 +327,10 @@ object Corpus {
     scalar("DateTimeComponent", "DateTimeComponent: each component of a date, a date-time and a time, null when less precise or null, diff clean (LANG-DATETIME-COMPONENT)"),
     scalar("Collapse", "Collapse: overlapping and meeting intervals merge, nulls dropped, diff clean (LANG-INTERVAL)",
       // CONF-REF-DEVIATION: the reference returns a closed null bound as the point type's minimum or maximum value;
-      // the compiler keeps the null bound.
+      // the array lowering keeps the null bound, the relational one returns the value.
       Seq("CollapseUnboundedHigh", "CollapseUnboundedLow").map(d =>
         Differential.ValueFor(d, SystemColumns.UnfilteredSubject,
-          "a merged interval keeps its null bound, not the point type's minimum or maximum (LANG-INTERVAL)"))),
+          "a merged interval keeps its null bound, not the point type's minimum or maximum (LANG-INTERVAL)", arraysOnly))),
     scalar("Flatten", "Flatten: a list of lists becomes one list in order diff clean (LANG-LIST)"),
     scalar("IntervalContainsPoint", "IntervalContainsPoint: an interval contains or includes a point, open ends and null honored, diff clean (LANG-INTERVAL)"),
     scalar("FunctionOverloads", "FunctionOverloads: a call resolves to the overload whose operand types match diff clean (LANG-FUNCTION)"),
@@ -449,9 +453,9 @@ object Corpus {
     qicore("FhirChoiceArgument", "FhirChoiceArgument: a FHIR choice element passed to a function whose parameter is a choice diff clean (LANG-CHOICE)"),
     qicore("FhirPeriodOpenBound", "FhirPeriodOpenBound: start of, end of and point comparisons on a Period with only an end, only a start, or none diff clean (LANG-INTERVAL)",
       // CONF-REF-DEVIATION: the end of a Period with no end is a closed null high, the maximum DateTime by the CQL
-      // Reference, which the reference returns; the compiler returns null.
+      // Reference, which the reference returns. The array lowering returns null; the relational lowering the value.
       deviations = Seq(Differential.ValueFor("Only Start End", "pb1",
-        "a closed null bound is returned as null, not the maximum DateTime (LANG-INTERVAL)"))),
+        "a closed null bound is returned as null, not the maximum DateTime (LANG-INTERVAL)", arraysOnly))),
     qicore("FhirNestedChoiceDose", "FhirNestedChoiceDose: a dose[x] choice read through lets and cast to each of its types diff clean (LANG-CHOICE-MODEL)"),
     qicore("FhirDayPrecisionDuring", "FhirDayPrecisionDuring: `during day of` admits a visit (and a visit's start, a point) on a boundary day outside the window's time of day; plain `during` does not (LANG-INTERVAL-PRECISION)"),
     qicore("FhirChoiceValueOffDefine", "FhirChoiceValueOffDefine: `is T`, `is null` and `as T` on the value[x] of a define holding one resource dispatch to the typed slots; an absent value is a null quantity (LANG-CHOICE-MODEL)",
@@ -464,7 +468,8 @@ object Corpus {
     qicore("FhirAgeIntervalBoundaries", "FhirAgeIntervalBoundaries: an age-coded onset is birthDate + the age, with the unit read from the data, and lands on the period boundaries (LANG-CHOICE-MODEL/LANG-QUANTITY)",
       deviations = Seq(
         Differential.ValueFor("Onset Spans", "a5", "a5 has no birthDate, so both age bounds are null. We return the "
-        + "struct `{low: null, high: null}`; the reference collapses it to null. We keep the struct: collapsing is "
+        + "interval (its bounds null under the array lowering, its closed null low the minimum under the relational "
+        + "one); the reference collapses it to null. We keep the struct: collapsing is "
         + "non-injective — it destroys the difference between NO interval and an interval whose bounds are both "
         + "UNKNOWN — and this repo made the same call one type over, where `LANG-LIST-NULL-STATE`/"
         + "`ARCH-LIST-NULL-SIDECAR` keep null and empty distinct. ELM does not settle it: type specifiers carry no "
@@ -472,7 +477,7 @@ object Corpus {
         + "(a guard on EVERY interval build)."),
         Differential.ValueFor("Onset Overlaps Period", "a5",
           "Follows from the `Onset Spans` a5 deviation: we read the null bounds of the kept struct as unbounded, "
-            + "so it overlaps the period; the reference has no interval at all, so it does not."))),
+            + "so it overlaps the period; the reference has no interval at all, so it does not.", arraysOnly))),
     qicore("FhirChoiceIntervalBounds", "FhirChoiceIntervalBounds: `low` and `high` read off an uncast choice element in an `if` type-test chain come from the member present diff clean (LANG-CHOICE)",
       // CONF-REF-DEVIATION: CQF 4.8.0 answers `is Interval<T>` true for an interval of any point type. The CQL spec
       // says `is` is true only when the value is of the type (Types Operators, Is), so a Range's interval is not an
@@ -492,7 +497,10 @@ object Corpus {
         Seq("ab2", "ab3", "ab4", "cm1", "cm2", "cm3").map(s => Differential.ValueFor("Onset Returned Whole Is Quantity", s,
           "CQF 4.8.0 answers null for `is` on a null value; the CQL spec says false (Types Operators, Is)"))),
     qicore("FhirChoiceCaseDispatch", "FhirChoiceCaseDispatch: a case dispatch on a choice parameter reads low and high off the uncast choice, and a singleton query binds its interval, diff clean (LANG-CHOICE)",
-      deviations = Seq(Differential.ValueFor("Onset Spans", "a5", noBirthDateSpan))),
+      deviations = Seq(Differential.ValueFor("Onset Spans", "a5", noBirthDateSpan),
+        Differential.ValueFor("Onset Latest", "a5", "Follows from the `Onset Spans` a5 deviation: the kept interval's "
+          + "closed null low is the minimum DateTime (CQL Reference, Interval Operators, Start); the reference has no "
+          + "interval, so no start.", relationalOnly))),
     qicore("FhirPartialBirthDate", "FhirPartialBirthDate: an age and a duration from a birth date known to the year or month diff clean (LANG-INTERVAL-UNCERTAINTY)"),
     qicore("FhirRaceEthnicity","FhirRaceEthnicity: QI-Core race and ethnicity read their sub-extensions' typed values diff clean (DATA-MODEL-SCHEMA, BUILD-MODEL-EXTENSIONS)"),
     qicore("FhirValueSetInRelationship","FhirValueSetInRelationship: value-set membership on a with or without source, for a coded value and an extension-backed element, diff clean (LANG-TERMINOLOGY)"),
@@ -548,7 +556,10 @@ object Corpus {
     construct("FhirAgeOnsetPrevalence", "FhirAgeOnsetPrevalence: a prevalence interval from age-coded onset and abatement added to the birth date diff clean (LANG-CHOICE/LANG-INTERVAL/LANG-QUANTITY)",
       // CONF-REF-DEVIATION: co2's prevalence has two null closed bounds, unbounded in the CQL Reference.
       deviations = Seq(Differential.ValueFor("Active In 2021", "co2",
-        "an interval with two null closed bounds is unbounded (CQL Reference, Interval Operators); CQF 4.8.0 overlaps nothing"))),
+        "an interval with two null closed bounds is unbounded (CQL Reference, Interval Operators); CQF 4.8.0 overlaps nothing")) ++
+        Seq("Prevalence Starts", "Ages At Onset").map(d => Differential.ValueFor(d, "co2",
+          "co2's prevalence has two null closed bounds, the maximum interval, whose start is the minimum Date (CQL " +
+            "Reference, Interval Operators, Start); CQF 4.8.0 has no interval", relationalOnly))),
     construct("FhirLastResourceValue", "FhirLastResourceValue: value of the resource Last or First picks compared with an Integer, and a choice interval in during day of and a sort key, diff clean (LANG-CHOICE-MODEL/LANG-QUERY-SORT)"),
     construct("FhirSingletonUnionCode", "FhirSingletonUnionCode: the code of a Condition picked by singleton from over a union of two profiles, beside a list of reason codes, in a value set diff clean (LANG-TERMINOLOGY/LANG-QUERY)"),
     construct("FhirHetUnionRelatedSource", "FhirHetUnionRelatedSource: a union of three resource types as a related source with Coalesce of their dates diff clean (LANG-QUERY-WITH/LANG-CHOICE-MODEL)"),

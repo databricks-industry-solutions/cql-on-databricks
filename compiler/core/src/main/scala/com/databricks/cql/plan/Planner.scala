@@ -789,8 +789,9 @@ final class Planner(lib: Library) {
       Op(ScalarOp.Between(difference, unit, rank, high), Seq(retype(sa, t), retype(sb, t)), IntegerType)
     case DateFrom(a) => Op(ScalarOp.DateFrom, Seq(temporalArg(e, a)), DateType())
 
-    // LANG-INTERVAL: an interval is its two bounds, an open bound closed at its successor or predecessor and a null
-    // bound unbounded (HL7 CQL 1.5.3 Reference, Interval Operators).
+    // LANG-INTERVAL: an interval is its two bounds, an open bound closed at its successor or predecessor. HL7 CQL 1.5.3
+    // Reference, Interval Operators, Start and End: a closed null bound is the point type's minimum or maximum value,
+    // and an open null bound is unknown (null).
     case IntervalExpr(low, high, lowClosed, highClosed) =>
       val t = typeOf(e)
       val p = t match {
@@ -798,10 +799,10 @@ final class Planner(lib: Library) {
         case other                            => refuse(e, s"an interval of type ${other.show}")
       }
       def bound(b: Option[Expr], closed: Boolean, minus: Boolean): Scalar = b match {
-        case None    => Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(p, e)), p)
+        case None    => (if (closed) extreme(p, high = minus) else None).getOrElse(Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(p, e)), p))
         case Some(x) =>
           val v = coerce(scalar(x), p, x)
-          if (closed) v
+          if (closed) closedBound(v, p, high = minus)
           else if (isTemporal(p) || p == IntegerType || p == DecimalType)
             Op(if (minus) ScalarOp.Predecessor else ScalarOp.Successor, Seq(v), p)
           else refuse(e, s"an open bound of a ${p.show} interval")
@@ -825,7 +826,7 @@ final class Planner(lib: Library) {
     case Ends(a, b, p) => relation(e, a, b, p) { (al, ah, bl, bh, at) =>
       and(at(ScalarOp.Equal, ah, bh), at(ScalarOp.GreaterOrEqual, al, bl)) }
     // HL7 CQL 1.5.3 Reference, Interval Operators, Intersect: the later low bound and the earlier high bound when the
-    // intervals overlap, else null. A null bound is unbounded, so the other interval's bound is taken.
+    // intervals overlap, else null. A null bound is unknown, so the bound it decides is unknown too.
     case Intersect(a, b) if isInterval(typeOf(e)) =>
       val t = typeOf(e)
       val p = pointOf(t, e)
@@ -834,8 +835,7 @@ final class Planner(lib: Library) {
       def pick(high: Boolean): Scalar = {
         val (x, y) = (bound(sa, high), bound(sb, high))
         val o = if (high) ScalarOp.LessOrEqual else ScalarOp.GreaterOrEqual
-        Op(ScalarOp.CaseWhen, Seq(Op(ScalarOp.IsNull, Seq(x), BooleanType), y, Op(ScalarOp.IsNull, Seq(y), BooleanType), x,
-          pointCompare(o, None)(x, y), x, y), p)
+        Op(ScalarOp.CaseWhen, Seq(pointCompare(o, None)(x, y), x, y), p)
       }
       val overlaps = and(pointCompare(ScalarOp.LessOrEqual, None)(bound(sa, high = false), bound(sb, high = true)),
         pointCompare(ScalarOp.LessOrEqual, None)(bound(sb, high = false), bound(sa, high = true)))
@@ -1016,13 +1016,37 @@ final class Planner(lib: Library) {
       }
   }
 
-  /** FHIRHelpers 4.0.1, ToInterval of a Period: null for a null period, else its start and end, a missing one
-    * unbounded. */
+  /** FHIRHelpers 4.0.1, ToInterval of a Period: null for a null period. A missing start is an open null low, unknown
+    * (`Interval(start, end]`), and a missing end a closed null high, the maximum DateTime (Interval Operators, End). */
   private def periodInterval(e: Expr, period: Scalar): Scalar = {
     val t = IntervalType(DateTimeType())
     def read(f: String) = Op(ScalarOp.FromText, Seq(Op(ScalarOp.Field(f), Seq(period), StringType)), DateTimeType())
     Op(ScalarOp.CaseWhen, Seq(Op(ScalarOp.IsNull, Seq(period), BooleanType), Const(SqlExpr.Cast(SqlExpr.Null,
-      sqlTypeOf(t, e)), t), Op(ScalarOp.MakeInterval, Seq(read("start"), read("end")), t)), t)
+      sqlTypeOf(t, e)), t), Op(ScalarOp.MakeInterval, Seq(read("start"), closedBound(read("end"), DateTimeType(),
+      high = true)), t)), t)
+  }
+
+  /** HL7 CQL 1.5.3 Reference, Interval Operators, Start and End: the minimum (`high` false) or maximum value of point
+    * type `p`, for a closed null bound. A type with no such value here (a Quantity) has none. */
+  private def extreme(p: CqlType, high: Boolean): Option[Scalar] = {
+    import SqlExpr.{Cast, Lit}
+    p match {
+      case IntegerType     => Some(Const(Cast(Lit(if (high) "2147483647" else "-2147483648"), "INT"), p))
+      case DecimalType     => Some(Const(Cast(Lit(if (high) "99999999999999999999.99999999"
+                                                  else "-99999999999999999999.99999999"), "DECIMAL(28,8)"), p))
+      case _: DateType     => Some(Const(TemporalForms.literal(if (high) Seq(9999, 12, 31) else Seq(1, 1, 1), None), p))
+      case _: DateTimeType => Some(Const(TemporalForms.literal(if (high) Seq(9999, 12, 31, 23, 59, 59, 999)
+                                                               else Seq(1, 1, 1, 0, 0, 0, 0), None), p))
+      case _: TimeType     => Some(Const(TemporalForms.timeLiteral(if (high) Seq(23, 59, 59, 999) else Seq(0, 0, 0, 0)), p))
+      case _               => None
+    }
+  }
+
+  /** A closed bound `v` of point type `p`: its value, else the type's minimum or maximum when it is null. A literal
+    * that is not null needs no default. */
+  private def closedBound(v: Scalar, p: CqlType, high: Boolean): Scalar = v match {
+    case Const(SqlExpr.Lit(_), _) => v
+    case _ => extreme(p, high).fold(v)(x => Op(ScalarOp.Coalesce, Seq(v, x), p))
   }
 
   /** The point type of interval `t`. */

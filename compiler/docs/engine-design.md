@@ -151,8 +151,10 @@ being built construct by construct. A construct it does not plan yet fails the c
   hour compares each value's own time, and every other comparison moves a value of hour precision or finer to the
   evaluation offset first. The evaluation offset is the run's `evaluation.offset`, a literal in minutes, so no form
   reads the session time zone (`LANG-EVALUATION-OFFSET`). A define publishes a value in the array lowering's
-  text encoding, and a reader types it again. An interval is a struct of its two closed bounds. A null bound read by
-  a comparison is an infinity (`LANG-INTERVAL`). A retrieve's folded date range is the `in` it came from, over the
+  text encoding, and a reader types it again. An interval is a struct of its two closed bounds. A closed null bound is
+  the point type's minimum or maximum value (HL7 CQL 1.5.3 Reference, Interval Operators, Start and End), and an open
+  null bound is unknown: a null, and a comparison with it is null (`LANG-INTERVAL`). FHIRHelpers `ToInterval` makes a
+  Period with no start an open null low and one with no end a closed null high. A retrieve's folded date range is the `in` it came from, over the
   scan's rows.
 - A FHIR choice element (`performed[x]`) has no value of its own in the plan (`LANG-CHOICE-MODEL`). `is T` tests the
   slot that holds a `T` (`performedDateTime`), `as T` reads it, typed from FHIR, and a type with no slot is false or
@@ -191,10 +193,11 @@ being built construct by construct. A construct it does not plan yet fails the c
   columns its predicate reads at each level below. Without it, a predicate over a deep chain of bound columns grew
   the optimized plan past the time limit.
 - `collapse` is gaps and islands (`EVAL-COLLAPSE-ISLANDS`). Over the intervals in order of their starts, a running
-  `max` keeps the latest end so far, an unbounded end above every other, and `lag` reads it for the next interval. An
-  interval starts an island when it starts after the successor of that end, or with `per 1 <unit>` after that end plus
-  one unit, both cut to the unit (a second cut drops the milliseconds). A running count of the starts numbers the
-  islands, and each island is one interval from its least start to its greatest end. A null list gives null.
+  `max` keeps the latest end so far, and `lag` reads it for the next interval. An interval starts an island when it
+  starts after the successor of that end, or with `per 1 <unit>` after that end plus one unit, both cut to the unit (a
+  second cut drops the milliseconds). A running count of the starts numbers the islands, and each island is one
+  interval from its least start to its greatest end. An interval with an unknown bound stays as it is, since whether
+  it overlaps another is unknown. A null list gives null.
 - Both lowerings share the SQL forms of scalar operators (`SqlScalarForms`) and the data and value-set sites
   (`SqlSites`), so each operator has one form.
 

@@ -174,14 +174,18 @@ class PlannerSpec extends AnyFunSuite {
     Seq(utc, kolkata).foreach(sql => assert(!sql.contains("current_timestamp") && !sql.contains("date_format"), sql))
   }
 
-  test("an open bound is closed at its successor, and a null bound read by a comparison is unbounded (LANG-INTERVAL)") {
+  test("an open bound is closed at its successor, a closed null bound is the type's maximum, an open one unknown (LANG-INTERVAL)") {
     val plan = Planner.plan(lib(edef("I", interval(int("1"), int("10"), lowClosed = false))))
     val Scalar.Op(ScalarOp.MakeInterval, Seq(Scalar.Op(ScalarOp.Successor, _, IntegerType), _), _) = plan.defines.head.value
-    val unbounded = IntervalExpr(Some(int("1")), Some(As(NullExpr(), "{urn:hl7-org:elm-types:r1}Integer", false, Nil)),
-      lowClosed = true, highClosed = true)
-    val sql = sqlOf(lib(edef("G", Greater(End(unbounded), int("5")))))
-    // A null high bound of an interval that is not null decides the comparison: above every point.
-    assert(sql.contains("WHEN __c0.high IS NULL THEN true"), sql)
+    val nullHigh = Some(As(NullExpr(), "{urn:hl7-org:elm-types:r1}Integer", false, Nil))
+    // HL7 CQL 1.5.3 Reference, Interval Operators, End: a closed null high is the maximum Integer.
+    val closed = sqlOf(lib(edef("G", Greater(End(IntervalExpr(Some(int("1")), nullHigh, lowClosed = true,
+      highClosed = true)), int("5")))))
+    assert(closed.contains("coalesce(CAST(NULL AS INT), CAST(2147483647 AS INT))"), closed)
+    // An open null high is unknown: it stays null, and a comparison with it is null.
+    val open = sqlOf(lib(edef("H", Greater(End(IntervalExpr(Some(int("1")), nullHigh, lowClosed = true,
+      highClosed = false)), int("5")))))
+    assert(!open.contains("2147483647") && !open.contains("IS NULL THEN true"), open)
   }
 
   test("a date moves by a calendar quantity, and another unit fails, naming it (LANG-INTERVAL, EMIT-SQL-LOWERING-KEY)") {
