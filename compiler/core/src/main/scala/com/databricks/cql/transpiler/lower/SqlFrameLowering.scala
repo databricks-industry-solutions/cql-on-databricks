@@ -75,7 +75,10 @@ object SqlFrameLowering {
                                      valueTypes: Map[String, CqlType] = Map.empty,
                                      /** LANG-EVALUATION-OFFSET: the run's evaluation offset, `+hh:mm`, the read
                                        * appends to a date-time ([[readValue]]). */
-                                     evaluationOffset: Config.EvaluationOffset) {
+                                     evaluationOffset: Config.EvaluationOffset,
+                                     /** ARCH-STMT-CUT: the statements the relational lowering cut below a define,
+                                       * in dependency order. The array lowering cuts none. */
+                                     cuts: Seq[Cut] = Nil) {
     /** DATA-MATERIALIZE-STORAGE: the relation a reader reads object `obj` from: its stored table, or `obj`. */
     def located(obj: String): String = storedObjects.getOrElse(obj, obj)
 
@@ -84,6 +87,10 @@ object SqlFrameLowering {
     def readValue(name: String): SqlExpr =
       SqlValueRead.of(valueTypes.getOrElse(name, CqlType.AnyType), Col(ValueCol), evaluationOffset.text)
   }
+
+  /** ARCH-STMT-CUT, EMIT-SQL-CUT-RECIPE: a statement cut below define `define`, stored as `obj`. On the pipeline cut
+    * its readers read it by `published`, the name of its own recipe. */
+  final case class Cut(obj: String, published: Option[String], define: String)
 
   /** Lower `lib` to a SQL script. `target` names the define the script produces (defaults to the last
     * scheduled define); the runtime `SELECT`s it after running the statements. */

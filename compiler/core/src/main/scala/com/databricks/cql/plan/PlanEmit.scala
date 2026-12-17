@@ -9,6 +9,7 @@ import com.databricks.cql.spark.SystemColumns
 import com.databricks.cql.transpiler.emit.{SqlExpr, SqlNames, SqlRel, SqlScript, SqlStmt}
 import com.databricks.cql.transpiler.emit.SqlExpr._
 import com.databricks.cql.transpiler.lower.{SqlEvalEnv, SqlMaterialization, SqlScalarForms, SqlSites}
+import com.databricks.cql.transpiler.lower.SqlFrameLowering
 import com.databricks.cql.transpiler.lower.SqlFrameLowering.SqlLoweredLibrary
 import com.databricks.cql.transpiler.lower.SqlScalarForms._
 
@@ -74,7 +75,7 @@ object PlanEmit {
     SqlLoweredLibrary(SqlScript(stmts.toSeq, storedObjects.getOrElse(tgtObj, tgtObj)), plan.defines.map(_.name),
       relationDefines = rowsDefines, listDefines = rowsDefines.map(_ -> false).toMap, objectPrefix = prefix,
       decisions = decisions.toSeq, materializedDefines = storedDefines.toSet, storedObjects = storedObjects.toMap,
-      evaluationOffset = env.config.evaluationOffset,
+      evaluationOffset = env.config.evaluationOffset, cuts = emitter.cutList,
       // A rows define's value type is its element's (`SqlLoweredLibrary.valueTypes`).
       valueTypes = plan.defines.map {
         case RowsDefine(n, rows) => n -> rows.elem
@@ -258,6 +259,9 @@ object PlanEmit {
     /** The define being emitted, which names the statements cut below it. */
     var define: String = ""
     private val cuts = mutable.ArrayBuffer[SqlStmt]()
+    private val cutsMade = mutable.ArrayBuffer[SqlFrameLowering.Cut]()
+    /** Every statement cut, in dependency order. */
+    def cutList: Seq[SqlFrameLowering.Cut] = cutsMade.toList
     private val cutNames = mutable.HashMap[SqlRel, SqlRel]()
     /** Each frame input written as a common table expression, by name, in the order they were named. */
     private val cteInputs = mutable.LinkedHashMap[String, SqlRel]()
@@ -280,7 +284,12 @@ object PlanEmit {
       val name = (if (prefix.isEmpty) "" else prefix + "__") + s"${SqlNames.sanitize(define)}_${kind}_$hash"
       val (out, _) = SqlMaterialization.stored(name, rel, materialize = true, env)
       cuts ++= out
-      SqlRel.TableRef(if (env.qualifiesTables) env.storedName(name) else name)
+      // EMIT-SQL-CUT-RECIPE: on the pipeline cut a reader reads the cut by the name of its own recipe, the owning
+      // define's dataset name and the cut's, so the cut is stored before its readers run and never folded into them.
+      val published = env.datasetNameCtx.filter(_ => env.cutSiblings.isDefined)
+        .map(ctx => SqlNames.datasetName(define, ctx) + s"__${kind}_$hash")
+      cutsMade += SqlFrameLowering.Cut(name, published, define)
+      SqlRel.TableRef(published.getOrElse(if (env.qualifiesTables) env.storedName(name) else name))
     })
 
     /** The statements cut since the last call, in dependency order. */

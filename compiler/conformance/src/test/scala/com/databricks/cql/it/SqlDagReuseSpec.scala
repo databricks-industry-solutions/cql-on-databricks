@@ -141,6 +141,23 @@ final class SqlDagReuseSpec extends AnyFunSuite {
     }
   }
 
+  /** EMIT-SQL-CUT-RECIPE: a measure whose relational plan cuts statements below its defines runs as its pipeline
+    * recipes, each cut a recipe of its own, and gives the script's results. */
+  test("equivalence: EmergencyReturnWithin72Hours run as its pipeline recipes matches its script") {
+    val spark: SparkSession = SparkConnect.session()
+    val md = Corpus.measureDefs.find(_.library == "EmergencyReturnWithin72Hours").getOrElse(fail("no such measure"))
+    val c = md.entry.mk()
+    val truth = SqlDifferential.engineResults(spark, c)
+    val cut   = SqlDifferential.pipelineResults(spark, c)
+    assert(cut.keySet == truth.keySet, s"subject sets differ: cut=${cut.keySet} truth=${truth.keySet}")
+    val mismatches = for {
+      s <- truth.keys.toSeq.sorted
+      n <- truth(s).keys.toSeq
+      if cut(s).get(n) != truth(s).get(n)
+    } yield s"subject '$s' define '$n': cut=${cut(s).get(n)} script=${truth(s)(n)}"
+    assert(mismatches.isEmpty, s"${mismatches.size} mismatch(es):\n" + mismatches.mkString("\n"))
+  }
+
   // --- PIPE-EMIT-SQL: full-measure SDP dump, every corpus measure ------------------------------------------------
 
   Corpus.measureDefs.foreach { md =>

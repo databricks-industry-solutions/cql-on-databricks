@@ -198,6 +198,25 @@ final class DurablePlanSpec extends AnyFunSuite {
       assert(CompileRequest.fromJson("{\"durable\":true}").durable)
     }
 
+    test(s"[$lowering] EMIT-SQL-CUT-RECIPE: a statement cut below a define is a recipe its define reads") {
+      val nested = """library Nested version '1.0.0'
+                     |define Pairs: exists (({1, 2, 3}) E with ({2, 3, 4}) C such that exists (({3, 4, 5}) P where P > E and P > C))
+                     |define Output: Pairs
+                     |""".stripMargin
+      val plan = compile(nested)
+      val cuts = plan.datasets.filter(_.kind == DefineShape.Cut)
+      val pairs = recipe(plan, "Pairs")
+      if (lowering == "arrays") assert(cuts.isEmpty)
+      else {
+        assert(cuts.size == 2, cuts.map(_.name))
+        assert(cuts.forall(c => c.name.startsWith("nested_1_0_0__pairs__") && c.define.isEmpty && c.library == "Nested"))
+        assert(cuts.forall(_.durable.exists(_.reusable)))
+        assert(cuts.exists(c => pairs.reads.contains(c.name)), pairs.reads)
+        assert(!pairs.statements.exists(s => cuts.exists(_.target == s.name)), pairs.statements.map(_.name))
+        assert(plan.datasets.indexWhere(_.kind == DefineShape.Cut) < plan.datasets.indexOf(pairs))
+      }
+    }
+
     test(s"[$lowering] PIPE-SQL-DAG-REUSE: each stored define is its own recipe, and a reader reads it by its published name") {
       val plan = compile()
       val (base, output) = (recipe(plan, "Base"), recipe(plan, "Output"))

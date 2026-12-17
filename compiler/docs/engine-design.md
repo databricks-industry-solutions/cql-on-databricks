@@ -180,6 +180,9 @@ being built construct by construct. A construct it does not plan yet fails the c
   it reads is one too, `<define>_in_<hash>`. Without the cut, each nested reduction re-reads its enclosing input, so a
   statement's analyzer depth grows with every level: `EmergencyReturnWithin72Hours`'s `Return Pairs` reached the
   analyzer's 100 iterations.
+- On the pipeline cut each cut is a recipe of its own, of kind `cut`, so it is stored before its readers run
+  (`EMIT-SQL-CUT-RECIPE`). Folded into its reader's `WITH` query it would cut nothing, since Spark inlines a common
+  table expression.
 - A System Quantity is a struct of its value and unit. A comparison converts two known units by the UCUM table, scales
   a unit known per row to a literal's (a native map lookup), and compares two units known per row only when they are
   equal.
