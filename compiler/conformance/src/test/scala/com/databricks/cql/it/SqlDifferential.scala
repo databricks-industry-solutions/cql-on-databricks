@@ -663,10 +663,11 @@ object SqlDifferential {
   /** THROUGHPUT-ONLY scale entry (no Java reference, no per-subject diff): lower via the SQL back end,
     * mount the (already-scaled) data, execute every statement, and FORCE full materialization of each view
     * with `count(*)` (minimal driver transfer, unlike `collect`). Correctness is vetted on the base deck
-    * ([[SqlDifferentialSpec]]); this measures wall time at scale ([[MeasureScaleSpec]]). Returns
-    * (patients, lowerMs, runtimeMs). Single-factor per call (CACHE TABLE names collide across factors in a
+    * ([[SqlDifferentialSpec]]); this measures wall time at scale ([[MeasureScaleSpec]]). Returns the patients,
+    * the lowering and run times, and the script's structure census (CONF-GATE-STRUCTURE: stored statements and bytes
+    * beside the wall time). Single-factor per call (CACHE TABLE names collide across factors in a
     * shared session; the caller uses a fresh factor per run or resets). */
-  def runThroughput(spark: SparkSession, c: Differential.Case): (Long, Double, Double) =
+  def runThroughput(spark: SparkSession, c: Differential.Case): Throughput =
     RunTimeLimit.run(spark, s"throughput run of ${c.library}") {
     val lib       = Differential.buildLibrary(c)
     val config    = Differential.evalConfig(c.library)
@@ -693,9 +694,12 @@ object SqlDifferential {
       }
       val runtimeMs = (System.nanoTime() - runT0) / 1e6
       val patients  = spark.sql(s"SELECT count(*) FROM __frame_base").collect().head.getLong(0)
-      (patients, lowerMs, runtimeMs)
+      Throughput(patients, lowerMs, runtimeMs, StructureCensus.of(lowered.script.statements))
     }
   }
+
+  /** One throughput run: the patients counted, the lowering and run times in ms, and the script's census. */
+  final case class Throughput(patients: Long, lowerMs: Double, runtimeMs: Double, census: StructureCensus)
 
   /** CONF-PERF-STATEMENT-LIMIT: each statement's own run time, by name, for the diagnostics report. The suite runs
     * its cases one after another, and a name's newest time replaces the older one. */
