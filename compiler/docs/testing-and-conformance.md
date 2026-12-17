@@ -134,6 +134,17 @@ stopping N, go to `build/growth-report.txt`. The families report and do not asse
 early on several by design. `-Dcqldatabricks.growthGate=true` makes a family that stops, or whose statements or bytes
 grow more than 2.5 times when N doubles, fail.
 
+## Reference SQL — `CONF-REFERENCE-SQL`
+
+`src/test/resources/reference-sql/` holds hand-written Spark SQL for four defines of the stress measure
+`StressPatterns`: a correlated `Last`, a fourteen-step `let` chain, a list function and a tuple of nested lists. Each
+file is written from the measure's CQL and the CQL, FHIR and QI-Core specifications. None copies or adapts SQL either
+lowering emits. `ReferenceSqlSpec` runs each file over the measure's data, compares its value for each patient with
+the CQF reference, and writes its statements and bytes to `build/reference-sql.txt`. The compiler's statements and
+bytes for the same define may be at most twice the file's. The spec records the numbers and does not assert the bound.
+Its Spark tests skip without a Connect server. Its offline check, that no file holds a lambda, a higher-order call or a
+UDF call, runs on every build.
+
 ## Run cleanup — `CONF-RUN-CLEANUP`
 
 The tests store barriers as tables (`DATA-MATERIALIZE-STORAGE`, `materialize.as = table`), in a schema of the test
