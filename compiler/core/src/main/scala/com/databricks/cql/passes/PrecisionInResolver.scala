@@ -43,14 +43,14 @@ object PrecisionInResolver {
       val (newLets, bodyCtx) = q.lets.foldLeft((Vector.empty[LetClause], relCtx)) { case ((acc, c), l) =>
         (acc :+ l.copy(expr = rewrite(l.expr, c)), c.withAlias(l.identifier, typeOf(l.expr, c)))
       }
-      q.copy(
+      Expr.carry(q, q.copy(
         sources       = q.sources.map(s => s.copy(expr = rewrite(s.expr, ctx))),
         where         = q.where.map(rewrite(_, bodyCtx)),
         returnExpr    = q.returnExpr.map(rewrite(_, bodyCtx)),
         sort          = q.sort.map(si => si.copy(expr = si.expr.map(rewrite(_, bodyCtx)))),
         aggregate     = q.aggregate.map(a => a.copy(starting = rewrite(a.starting, ctx), body = rewrite(a.body, bodyCtx))),
         relationships = q.relationships.map(r => r.copy(expr = rewrite(r.expr, innerCtx), suchThat = rewrite(r.suchThat, bodyCtx))),
-        lets          = newLets)
+        lets          = newLets))
     case other =>
       other.withNewChildren(other.children.map {
         case e: Expr => rewrite(e, ctx)

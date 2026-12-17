@@ -37,7 +37,7 @@ object PeriodRangePushdown extends NodeRule {
     val conjuncts = q.where.toSeq.flatMap(RetrieveFilter.conjuncts)
     conjuncts.iterator.flatMap { c =>
       q.sources.zipWithIndex.iterator.collect(Function.unlift { case (s, idx) =>
-        foldInto(c, s).map(r => q.copy(sources = q.sources.updated(idx, s.copy(expr = r))))
+        foldInto(c, s).map(r => Expr.carry(q, q.copy(sources = q.sources.updated(idx, s.copy(expr = r)))))
       })
     }.nextOption()
   }

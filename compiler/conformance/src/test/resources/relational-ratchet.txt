@@ -41,7 +41,6 @@ differential:FhirEarliestDispenseEpisode
 differential:FhirExpandPerDay
 differential:FhirFluentLetTimingPoint
 differential:FhirFluentOverloads
-differential:FhirFluentSingletonQuery
 differential:FhirFunctionResultTiming
 differential:FhirHetUnionRelatedSource
 differential:FhirHetUnionValueX
@@ -50,16 +49,13 @@ differential:FhirLetChainSize
 differential:FhirLetListReturnQuery
 differential:FhirMessageNullBranch
 differential:FhirNegationRationale
-differential:FhirNestedChoiceDose
 differential:FhirNestedChoiceValue
-differential:FhirNestedQuantityValue
 differential:FhirNonRelationRelatedSource
 differential:FhirNullableList
 differential:FhirPeriodOpenBound
 differential:FhirPlainToChoiceParam
 differential:FhirProfileElementInFluent
 differential:FhirQuantityQuotient
-differential:FhirQueryOverFluentValue
 differential:FhirRaceEthnicity
 differential:FhirReferenceFollow
 differential:FhirRelatedElementFluentCall
@@ -69,7 +65,6 @@ differential:FhirSingleValueSource
 differential:FhirSingletonUnionCode
 differential:FhirSubjectReferenceFields
 differential:FhirSubsetShape
-differential:FhirSumDecimal
 differential:FhirTimingBounds
 differential:FhirTupleChoiceUnion
 differential:FhirUnionListProperty
@@ -85,7 +80,6 @@ differential:MultiSource
 differential:Nullological
 differential:Quantities
 differential:QueryClauses
-differential:SingleValueQuery
 differential:StatinAfterCardiacEvent
 included:ChildAsthmaEmergencyFollowUp/no-root-name
 included:ChildAsthmaEmergencyFollowUp/owner-names

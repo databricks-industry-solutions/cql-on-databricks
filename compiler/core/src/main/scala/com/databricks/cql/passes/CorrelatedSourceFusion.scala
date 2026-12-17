@@ -29,14 +29,14 @@ object CorrelatedSourceFusion {
       // Sources and relationship sources see the enclosing scope; every other clause also sees this query's
       // aliases and lets.
       val inner = enclosing ++ q.sources.map(_.alias) ++ q.relationships.map(_.alias) ++ q.lets.map(_.identifier)
-      val q2 = q.copy(
+      val q2 = Expr.carry(q, q.copy(
         sources       = q.sources.map(s => s.copy(expr = rewrite(s.expr, enclosing))),
         lets          = q.lets.map(l => l.copy(expr = rewrite(l.expr, inner))),
         where         = q.where.map(rewrite(_, inner)),
         returnExpr    = q.returnExpr.map(rewrite(_, inner)),
         sort          = q.sort.map(si => si.copy(expr = si.expr.map(rewrite(_, inner)))),
         aggregate     = q.aggregate.map(a => a.copy(starting = rewrite(a.starting, enclosing), body = rewrite(a.body, inner))),
-        relationships = q.relationships.map(r => r.copy(expr = rewrite(r.expr, enclosing), suchThat = rewrite(r.suchThat, inner))))
+        relationships = q.relationships.map(r => r.copy(expr = rewrite(r.expr, enclosing), suchThat = rewrite(r.suchThat, inner)))))
       fuse(q2, enclosing).getOrElse(q2)
     case other =>
       other.withNewChildren(other.children.map {
@@ -57,7 +57,7 @@ object CorrelatedSourceFusion {
         case (Some(a), Some(b)) => Some(And(a, b))
         case (a, b)             => a.orElse(b)
       }
-      Some(q.copy(sources = Seq(QuerySource(outerAlias, src.expr)), where = where))
+      Some(Expr.carry(q, q.copy(sources = Seq(QuerySource(outerAlias, src.expr)), where = where)))
     case _ => None
   }
 
@@ -74,11 +74,11 @@ object CorrelatedSourceFusion {
   /** Rename alias `from` to `to` in `e`, as an `AliasRef` and as a `Property` scope, stopping at a nested query
     * that re-binds `from`. */
   private def renameAlias(e: Expr, from: String, to: String): Expr = e match {
-    case AliasRef(`from`)                 => AliasRef(to)
-    case Property(src, Some(`from`), path) => Property(src.map(renameAlias(_, from, to)), Some(to), path)
+    case a @ AliasRef(`from`)                 => Expr.carry(a, AliasRef(to))
+    case p @ Property(src, Some(`from`), path) => Expr.carry(p, Property(src.map(renameAlias(_, from, to)), Some(to), path))
     case q: Query if (q.sources.map(_.alias) ++ q.relationships.map(_.alias) ++ q.lets.map(_.identifier)).contains(from) =>
       // The nested query re-binds `from`: only its sources still see the outer binding.
-      q.copy(sources = q.sources.map(s => s.copy(expr = renameAlias(s.expr, from, to))))
+      Expr.carry(q, q.copy(sources = q.sources.map(s => s.copy(expr = renameAlias(s.expr, from, to)))))
     case other =>
       other.withNewChildren(other.children.map {
         case c: Expr => renameAlias(c, from, to)

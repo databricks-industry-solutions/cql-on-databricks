@@ -34,14 +34,16 @@ object ExtensionValueResolver {
       val lets = q.lets.foldLeft(Map.empty[String, String]) { (m, l) =>
         absoluteUrl(l.expr, scope ++ bound ++ m).fold(m)(u => m + (l.identifier -> u)) }
       val inner = scope ++ bound ++ lets
-      val rest = q.copy(
+      // ARCH-TYPE-DIRECTED-LOWER: the query rebuilt over rewritten clauses keeps its type. One whose slots are read
+      // below may change type, so it keeps none.
+      val rest = Expr.carry(q, q.copy(
         sources       = q.sources.map(s => s.copy(expr = rewrite(s.expr, scope))),
         lets          = q.lets.map(l => l.copy(expr = rewrite(l.expr, inner))),
         where         = q.where.map(rewrite(_, inner)),
         returnExpr    = q.returnExpr.map(rewrite(_, inner)),
         sort          = q.sort.map(si => si.copy(expr = si.expr.map(rewrite(_, inner)))),
         aggregate     = q.aggregate.map(a => a.copy(starting = rewrite(a.starting, scope), body = rewrite(a.body, inner))),
-        relationships = q.relationships.map(r => r.copy(expr = rewrite(r.expr, scope), suchThat = rewrite(r.suchThat, inner))))
+        relationships = q.relationships.map(r => r.copy(expr = rewrite(r.expr, scope), suchThat = rewrite(r.suchThat, inner)))))
       extensionOf(q, scope).flatMap(x => ExtensionModel.valueSlots(x.parent, x.url).map(x -> _)) match {
         case Some((_, slots)) =>
           def rd(x: Expr): Expr = readSlots(x, q.sources.head.alias, slots)

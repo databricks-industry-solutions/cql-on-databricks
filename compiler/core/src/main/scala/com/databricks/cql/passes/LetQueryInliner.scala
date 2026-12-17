@@ -50,7 +50,7 @@ object LetQueryInliner {
       val (newLets, bodyCtx) = q.lets.foldLeft((Vector.empty[LetClause], relCtx)) { case ((acc, c), l) =>
         (acc :+ l.copy(expr = rewrite(l.expr, c)), c.withAlias(l.identifier, typeOf(l.expr, c)))
       }
-      val q2 = Query(
+      val q2 = Expr.carry(q, Query(
         sources        = q.sources.map(s => s.copy(expr = rewrite(s.expr, ctx))),
         where          = q.where.map(rewrite(_, bodyCtx)),
         returnExpr     = q.returnExpr.map(rewrite(_, bodyCtx)),
@@ -58,7 +58,7 @@ object LetQueryInliner {
         sort           = q.sort.map(si => si.copy(expr = si.expr.map(rewrite(_, bodyCtx)))),
         aggregate      = q.aggregate.map(a => a.copy(starting = rewrite(a.starting, ctx), body = rewrite(a.body, bodyCtx))),
         relationships  = q.relationships.map(r => r.copy(expr = rewrite(r.expr, innerCtx), suchThat = rewrite(r.suchThat, bodyCtx))),
-        lets           = newLets)
+        lets           = newLets))
       inlineLet(q2, ctx).getOrElse(q2)
     case other =>
       other.withNewChildren(other.children.map {
@@ -91,7 +91,7 @@ object LetQueryInliner {
     * with the alias as its scope); the latter becomes the same property read off `replacement`. */
   private def substituteAlias(expr: Expr, alias: String, replacement: Expr): Expr = expr match {
     case AliasRef(`alias`) => replacement
-    case Property(None, Some(`alias`), path) => Property(Some(replacement), None, path)
+    case p @ Property(None, Some(`alias`), path) => Expr.carry(p, Property(Some(replacement), None, path))
     case q: Query if (q.sources.map(_.alias) ++ q.relationships.map(_.alias) ++ q.lets.map(_.identifier)).contains(alias) => q
     case other =>
       other.withNewChildren(other.children.map {

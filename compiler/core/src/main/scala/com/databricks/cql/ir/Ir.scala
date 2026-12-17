@@ -28,6 +28,10 @@ sealed trait IrNode extends TreeNode[IrNode] {
 }
 
 object Expr {
+  /** ARCH-TYPE-DIRECTED-LOWER: `to`, a rebuild of `from` that keeps its value and so its type, with `from`'s translator
+    * result type. A pass that rebuilds a node with `copy` keeps the type through this. */
+  def carry[T <: Expr](from: Expr, to: T): T = { if (to.elmResultType.isEmpty) to.elmResultType = from.elmResultType; to }
+
   /** Children of an expression are always expressions; transforms preserve type.
     * Coerce defensively and fail loud if that invariant is ever violated. */
   def coerce(n: IrNode): Expr = n match {

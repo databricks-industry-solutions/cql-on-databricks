@@ -58,7 +58,7 @@ object BinderNames {
     * `e` (an operand, or an alias of an enclosing query) keeps its name. */
   def rename(e: Expr, namer: Namer): Expr = new Renamer(namer).go(e, Map.empty)
 
-  private def carry[T <: Expr](from: Expr, to: T): T = { to.elmResultType = from.elmResultType; to }
+  private def carry[T <: Expr](from: Expr, to: T): T = Expr.carry(from, to)
 
   /** One renaming. Two equal queries in the same scope are one value, so the second is renamed as the first was: they
     * stay equal, and a pass that shares equal expressions still shares them. */

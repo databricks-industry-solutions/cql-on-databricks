@@ -29,7 +29,7 @@ object IdentifierRefResolver {
     case q: Query =>
       // Rewrite children first (nested queries resolve THEIR own sort identifiers against their own
       // aliases); then bind any IdentifierRef remaining directly in THIS query's sort keys.
-      val q2 = Query(
+      val q2 = Expr.carry(q, Query(
         sources        = q.sources.map(s => s.copy(expr = rewrite(s.expr))),
         where          = q.where.map(rewrite),
         returnExpr     = q.returnExpr.map(rewrite),
@@ -37,7 +37,7 @@ object IdentifierRefResolver {
         sort           = q.sort.map(si => si.copy(expr = si.expr.map(rewrite))),
         aggregate      = q.aggregate.map(a => a.copy(starting = rewrite(a.starting), body = rewrite(a.body))),
         relationships  = q.relationships.map(r => r.copy(expr = rewrite(r.expr), suchThat = rewrite(r.suchThat))),
-        lets           = q.lets.map(l => l.copy(expr = rewrite(l.expr))))
+        lets           = q.lets.map(l => l.copy(expr = rewrite(l.expr)))))
       bindSortIdentifiers(q2)
     case other =>
       other.withNewChildren(other.children.map {
@@ -56,10 +56,10 @@ object IdentifierRefResolver {
         // `$this` is the sort element itself (CQL Author's Guide, Queries, Sorting: `sort by $this.f()` sorts by a
         // function of the element), so it binds to the alias, which the sort-key lowering reads as the element.
         def bind(e: Expr): Expr = Expr.coerce(e.transformDown {
-          case IdentifierRef("$this") => AliasRef(single.alias)
-          case IdentifierRef(name)    => Property(None, Some(single.alias), name)
+          case i @ IdentifierRef("$this") => Expr.carry(i, AliasRef(single.alias))
+          case i @ IdentifierRef(name)    => Expr.carry(i, Property(None, Some(single.alias), name))
         })
-        q.copy(sort = q.sort.map(si => si.copy(expr = si.expr.map(bind))))
+        Expr.carry(q, q.copy(sort = q.sort.map(si => si.copy(expr = si.expr.map(bind)))))
       case _ =>
         throw UnsupportedNode("IdentifierRef",
           "sort-key identifier is only resolvable over a single-source query (the sort element is that " +
