@@ -7,18 +7,25 @@ import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatestplus.junit.JUnitRunner
 
-/** LANG-DATETIME-OFFSET: the read projection of a define's value appends the evaluation offset to each
-  * millisecond-precision date-time the value's type reaches, and leaves every other value as it is. */
+/** LANG-DATETIME-OFFSET, LANG-EVALUATION-OFFSET: the read projection of a define's value appends the run's evaluation
+  * offset, a literal, to each millisecond-precision date-time the value's type reaches, and leaves every other value as
+  * it is. */
 @RunWith(classOf[JUnitRunner])
 class SqlValueReadSpec extends AnyFunSuite {
 
-  private def read(t: com.databricks.cql.ir.CqlType): String = SqlRender.expr(SqlValueRead.of(t, Col("__val")))
+  private def read(t: com.databricks.cql.ir.CqlType): String = SqlRender.expr(SqlValueRead.of(t, Col("__val"), "+00:00"))
 
-  private val offset = "date_format(current_timestamp(), 'xxx')"
+  private val offset = "'+00:00'"
   private def dt(v: String) = s"CASE WHEN (length($v) = 23) THEN concat($v, $offset) ELSE $v END"
 
   test("a date-time takes the evaluation offset at millisecond precision only") {
     assert(read(DateTimeType()) == dt("__val"))
+  }
+
+  test("the offset is the run's, never the session time zone's or the clock's") {
+    val sql = SqlRender.expr(SqlValueRead.of(DateTimeType(), Col("__val"), "-05:00"))
+    assert(sql == "CASE WHEN (length(__val) = 23) THEN concat(__val, '-05:00') ELSE __val END")
+    assert(!sql.contains("current_timestamp"))
   }
 
   test("a value whose type holds no date-time reads as the plain column") {

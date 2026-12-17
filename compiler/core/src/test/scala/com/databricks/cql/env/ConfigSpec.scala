@@ -104,7 +104,7 @@ class ConfigSpec extends AnyFunSuite {
       "materialize.boundaries", "terminology.adapter", "emit.object_prefix", "verifiers.enabled",
       "debug.dump_dir", "lower.grain_first",
       "optimize.conditional_union", "optimize.conditional_union_max_depth",
-      "lower.cte_defs", "lowering"))
+      "lower.cte_defs", "lowering", "evaluation.offset"))
   }
 
   test("lowering picks arrays by default or relational, and a bad value fails (EMIT-SQL-LOWERING-KEY)") {
@@ -113,6 +113,19 @@ class ConfigSpec extends AnyFunSuite {
     assert(Config.resolve(Map("lowering" -> "relational")).recordedView.toMap.get("lowering").contains("relational"))
     val e = intercept[com.databricks.cql.error.ConfigError](Config.resolve(Map("lowering" -> "lambdas")))
     assert(e.getMessage.contains("lowering"))
+  }
+
+  test("evaluation.offset is +00:00 by default, takes +hh:mm or -hh:mm up to 14:00, and refuses any other value (LANG-EVALUATION-OFFSET)") {
+    assert(Config.defaults.evaluationOffset == Config.EvaluationOffset.Utc)
+    assert(Config.defaults.recordedView.toMap.get("evaluation.offset").contains("+00:00"))
+    assert(Config.resolve(Map("evaluation.offset" -> "+05:30")).evaluationOffset.minutes == 330)
+    assert(Config.resolve(Map("evaluation.offset" -> "-04:00")).evaluationOffset.minutes == -240)
+    assert(Config.resolve(Map("evaluation.offset" -> "+14:00")).evaluationOffset.text == "+14:00")
+    assert(Config.resolve(Map("evaluation.offset" -> "-09:30")).recordedView.toMap.get("evaluation.offset").contains("-09:30"))
+    Seq("Z", "05:30", "+5:30", "+05:60", "+14:30", "UTC", "America/New_York", "").foreach { bad =>
+      val e = intercept[ConfigError](Config.resolve(Map("evaluation.offset" -> bad)))
+      assert(e.getMessage.contains("evaluation.offset"), bad)
+    }
   }
 
   test("Env freezes the config and threads context functionally") {

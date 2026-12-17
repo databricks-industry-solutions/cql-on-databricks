@@ -1,5 +1,6 @@
 package com.databricks.cql.transpiler.lower
 
+import com.databricks.cql.env.Config
 import com.databricks.cql.error.UnsupportedNode
 import com.databricks.cql.ir.{Case => CqlCase, _}
 import com.databricks.cql.passes.{ChoiceDemand, Materialize, RetrieveReads, Schedule, SchemaPaths, TypeEncoding}
@@ -71,14 +72,17 @@ object SqlFrameLowering {
                                      storedObjects: Map[String, String] = Map.empty,
                                      /** LANG-DATETIME-OFFSET: each define's CQL value type, per row: a relation
                                        * define's element type, any other define's whole type. */
-                                     valueTypes: Map[String, CqlType] = Map.empty) {
+                                     valueTypes: Map[String, CqlType] = Map.empty,
+                                     /** LANG-EVALUATION-OFFSET: the run's evaluation offset, `+hh:mm`, the read
+                                       * appends to a date-time ([[readValue]]). */
+                                     evaluationOffset: Config.EvaluationOffset) {
     /** DATA-MATERIALIZE-STORAGE: the relation a reader reads object `obj` from: its stored table, or `obj`. */
     def located(obj: String): String = storedObjects.getOrElse(obj, obj)
 
     /** LANG-DATETIME-OFFSET: how a reader of define `name`'s result reads its value column, with the evaluation
       * offset on each date-time ([[SqlValueRead]]). A define that reads another reads the plain column. */
     def readValue(name: String): SqlExpr =
-      SqlValueRead.of(valueTypes.getOrElse(name, CqlType.AnyType), Col(ValueCol))
+      SqlValueRead.of(valueTypes.getOrElse(name, CqlType.AnyType), Col(ValueCol), evaluationOffset.text)
   }
 
   /** Lower `lib` to a SQL script. `target` names the define the script produces (defaults to the last
@@ -326,6 +330,7 @@ object SqlFrameLowering {
     SqlLoweredLibrary(script, defines.map(_.name), relDefs.toSet, listMeta.toMap,
       nullDefines = nullDefs.toSet, decisions = decisions.toSeq, materializedDefines = matDefs.toSet,
       materializedReads = reads, objectPrefix = env.config.objectPrefix, storedObjects = stored,
+      evaluationOffset = env.config.evaluationOffset,
       valueTypes = defines.map { d =>
         d.name -> (typeOf(d.expression) match {
           case CqlType.ListType(e) if relDefs.contains(d.name) => e

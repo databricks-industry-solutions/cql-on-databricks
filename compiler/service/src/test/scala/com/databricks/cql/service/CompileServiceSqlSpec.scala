@@ -56,8 +56,8 @@ class CompileServiceSqlSpec extends AnyFunSuite {
     assert(res.defines.contains("AllEncounters") && res.defines.contains("HasEncounter"))
   }
 
-  /** LANG-DATETIME-OFFSET: each shape carries the read of its value column. A date-time value reads with the evaluation
-    * offset appended at millisecond precision; a value with no date-time reads as the plain column. */
+  /** LANG-DATETIME-OFFSET, LANG-EVALUATION-OFFSET: each shape carries the read of its value column. A date-time value
+    * reads with the run's evaluation offset appended at millisecond precision; a value with no date-time reads as the plain column. */
   test("compileSql publishes each define's value read, with the evaluation offset on a date-time") {
     val elm = CqlToElmCli.translateText(
       """library Offsets version '1.0.0'
@@ -72,9 +72,14 @@ class CompileServiceSqlSpec extends AnyFunSuite {
     def read(d: String) = res.shapes.find(_.define == d).getOrElse(fail(s"no $d shape")).valueRead
     assert(read("Count") == "__val")
     assert(read("Start") ==
-      "CASE WHEN (length(__val) = 23) THEN concat(__val, date_format(current_timestamp(), 'xxx')) ELSE __val END")
+      "CASE WHEN (length(__val) = 23) THEN concat(__val, '+00:00') ELSE __val END")
     assert(read("Window").startsWith("CASE WHEN __val IS NULL THEN NULL ELSE named_struct('low', CASE WHEN (length(__val.low) = 23)"))
     assert(read("Window").contains("'high', CASE WHEN (length(__val.high) = 23)"))
+    // LANG-EVALUATION-OFFSET: a run that sets its evaluation offset reads with that offset.
+    val set = CompileService.compileSql(CompileRequest(data = TestBindings.Data, terminology = TestBindings.Terminology,
+      elmJson = elm, context = Some("Patient"), overrides = Map("evaluation.offset" -> "+05:30")))
+    assert(set.shapes.find(_.define == "Start").map(_.valueRead).contains(
+      "CASE WHEN (length(__val) = 23) THEN concat(__val, '+05:30') ELSE __val END"))
   }
 
   /** EMIT-SQL-VALUE-COLUMN: the per-define READ CONTRACT. A consumer must be able to read any result without

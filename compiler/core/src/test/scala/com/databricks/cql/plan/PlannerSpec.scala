@@ -163,6 +163,17 @@ class PlannerSpec extends AnyFunSuite {
     assert(before.contains("timestampadd(MINUTE"), before)
   }
 
+  test("the evaluation offset is the run's, a literal in minutes, never the session time zone's (LANG-EVALUATION-OFFSET)") {
+    val west = DateTimeExpr(Seq(2024, 3, 1, 23, 30).map(p => int(p.toString)), Some(BigDecimal(-5)))
+    val library = lib(edef("D", west), edef("B", Less(west, DateTimeExpr(Seq(2024, 3, 2).map(p => int(p.toString)), None))))
+    def sqlAt(offset: String) = SqlRender.render(PlanEmit.emit(Planner.plan(library), library,
+      SqlEvalEnv(Context.Unfiltered, com.databricks.cql.env.Config.resolve(Map("evaluation.offset" -> offset))), None).script)
+    val (utc, kolkata) = (sqlAt("+00:00"), sqlAt("+05:30"))
+    assert(utc.contains("timestampadd(MINUTE, (0 - "), utc)
+    assert(kolkata.contains("timestampadd(MINUTE, (330 - "), kolkata)
+    Seq(utc, kolkata).foreach(sql => assert(!sql.contains("current_timestamp") && !sql.contains("date_format"), sql))
+  }
+
   test("an open bound is closed at its successor, and a null bound read by a comparison is unbounded (LANG-INTERVAL)") {
     val plan = Planner.plan(lib(edef("I", interval(int("1"), int("10"), lowClosed = false))))
     val Scalar.Op(ScalarOp.MakeInterval, Seq(Scalar.Op(ScalarOp.Successor, _, IntegerType), _), _) = plan.defines.head.value

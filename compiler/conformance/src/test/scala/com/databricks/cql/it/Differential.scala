@@ -199,6 +199,19 @@ object Differential {
     * out-of-band driver (e.g. the measure scale harnesses) exercises byte-identical wiring to the gate. */
   def evalConfig(library: String): Config =
     withCteDefs(library, withMaterialize(withConditionalUnion(library, withGrainFirst(library, harnessDefaults))))
+      .copy(evaluationOffset = evaluationOffset(library))
+
+  /** LANG-EVALUATION-OFFSET: the fixtures that run at an evaluation offset other than `+00:00`, on both sides: the
+    * engine takes it as `evaluation.offset`, the reference evaluates at it ([[referenceOffset]]). */
+  val evaluationOffsets: Map[String, Config.EvaluationOffset] =
+    Map("DateTimeEvaluationOffset" -> Config.EvaluationOffset(330))
+
+  def evaluationOffset(library: String): Config.EvaluationOffset =
+    evaluationOffsets.getOrElse(library, Config.EvaluationOffset.Utc)
+
+  /** The reference's evaluation offset for `library`, `None` for the default. */
+  def referenceOffset(library: String): Option[java.time.ZoneOffset] =
+    evaluationOffsets.get(library).map(o => java.time.ZoneOffset.ofTotalSeconds(o.minutes * 60))
 
   /** The defaults every gate starts from: `Config.defaults` with the lowering `-Dcqldatabricks.lowering` names
     * (EMIT-SQL-LOWERING-KEY), resolved as a request's `lowering` key is, so a bad value fails the run. */

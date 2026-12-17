@@ -29,6 +29,9 @@ object SparkConnect {
     * test failure; the default (false) keeps the local pure-compiler loop green with no Spark. */
   val requireConnect: Boolean = sys.props.get("cqldatabricks.requireConnect").contains("true")
 
+  /** LANG-EVALUATION-OFFSET: the Spark session time zone `-Dcqldatabricks.sessionTimeZone` names, else the server's. */
+  val sessionTimeZone: Option[String] = sys.props.get("cqldatabricks.sessionTimeZone").filter(_.nonEmpty)
+
   /** A connected session, or a skip if the endpoint is unreachable. Memoized: the gRPC
     * channel is cheap to share and the server holds session state per client.
     *
@@ -66,6 +69,9 @@ object SparkConnect {
         // tolerate a Spark build that doesn't expose the conf.
         try spark.conf.set("spark.connect.session.planCache.enabled", "false")
         catch { case _: Throwable => () }
+        // LANG-EVALUATION-OFFSET: `-Dcqldatabricks.sessionTimeZone` runs the session in another time zone. The
+        // reference evaluates at `+00:00` and so does the compiler by default, so the answers must not change.
+        sessionTimeZone.foreach(z => spark.conf.set("spark.sql.session.timeZone", z))
         spark.range(0, 1).count() // force a round-trip so a half-open endpoint fails here
         installUdfCatalog(spark)
         spark.sql(s"CREATE SCHEMA IF NOT EXISTS `$barrierSchema`")

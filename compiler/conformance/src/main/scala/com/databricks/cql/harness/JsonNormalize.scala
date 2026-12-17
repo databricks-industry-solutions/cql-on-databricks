@@ -28,8 +28,10 @@ object JsonNormalize {
 
   /** The engine's Spark `Row` shapes are handled here; every other value, including the CQF reference's runtime
     * types, renders through `CqfJson` with this function for nested values, so both sides share one rule set.
-    * `t` is the value's CQL type when the caller knows it (the engine side), so a resource renders by its type. */
-  def value(v: Any, t: CqlType = AnyType): ujson.Value = (v, t) match {
+    * `t` is the value's CQL type when the caller knows it (the engine side), so a resource renders by its type.
+    * `zone` is the evaluation request's zone a reference date-time renders in (LANG-EVALUATION-OFFSET). */
+  def value(v: Any, t: CqlType = AnyType, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): ujson.Value =
+    (v, t) match {
     // A raw FHIR resource result (DATA-EXPORT): the resource struct carries no lineage; its type is the value's
     // CQL type and its identity its own `id`. Render it to the canonical `Type/id` reference `CqfJson` renders
     // the Java reference's resource to, so a `return E` or bare-`[Encounter]` define diffs clean by identity.
@@ -41,17 +43,17 @@ object JsonNormalize {
     // A Choice is a discriminated `struct(__choice, as<Type>…)`; the reference returns the concrete
     // value, so unwrap to the populated slot (LANG-CHOICE), typed by its tag.
     case (r: org.apache.spark.sql.Row, _) if isChoiceStruct(r) =>
-      value(choiceValue(r), NamedType(String.valueOf(r.get(0))))
+      value(choiceValue(r), NamedType(String.valueOf(r.get(0))), zone)
     // A tuple: an object by field name, each field typed when the tuple's type is known.
     case (r: org.apache.spark.sql.Row, TupleType(elements)) if r.schema != null =>
       val types = elements.toMap
-      ujson.Obj.from(r.schema.fieldNames.toSeq.zip(r.toSeq).map { case (n, fv) => n -> value(fv, types.getOrElse(n, AnyType)) })
+      ujson.Obj.from(r.schema.fieldNames.toSeq.zip(r.toSeq).map { case (n, fv) => n -> value(fv, types.getOrElse(n, AnyType), zone) })
     // A struct (a quantity `{value,unit}`, an interval `{low,high}`): an object by field name, the
     // shape `CqfJson` renders the reference's runtime Quantity/Interval/Tuple to.
     case (r: org.apache.spark.sql.Row, _) if r.schema != null =>
-      ujson.Obj.from(r.schema.fieldNames.toSeq.zip(r.toSeq).map { case (n, fv) => n -> value(fv) })
-    case (xs: scala.collection.Seq[_], ListType(element)) => ujson.Arr.from(xs.map(value(_, element)))
-    case (other, _) => com.databricks.cql.cqf.CqfJson.render(other, x => value(x))
+      ujson.Obj.from(r.schema.fieldNames.toSeq.zip(r.toSeq).map { case (n, fv) => n -> value(fv, AnyType, zone) })
+    case (xs: scala.collection.Seq[_], ListType(element)) => ujson.Arr.from(xs.map(value(_, element, zone)))
+    case (other, _) => com.databricks.cql.cqf.CqfJson.render(other, x => value(x, AnyType, zone), zone)
   }
 
   /** The engine's own handle for a resource in a mixed list carries its identity (`__resource_type`/`__resource_id`,

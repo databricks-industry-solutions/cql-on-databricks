@@ -65,7 +65,12 @@ object GroundTruthRunner {
       /** Run-time parameter values, as CQL expression text by parameter name (`LANG-PARAMETER`,
         * `CONF-GATE-MEASURE`): the same text the engine side applies as an override, so both engines run
         * the same Measurement Period. Bound for every library in the run, not only the root. */
-      parameters: Map[String, String] = Map.empty)
+      parameters: Map[String, String] = Map.empty,
+      /** LANG-EVALUATION-OFFSET: the evaluation request's offset, when the run sets one: the reference evaluates now
+        * at that offset and renders each date-time in it. `None` is the JVM's default zone. */
+      evaluationOffset: Option[java.time.ZoneOffset] = None) {
+    def zone: java.time.ZoneId = evaluationOffset.getOrElse(java.time.ZoneId.systemDefault())
+  }
 
   /** Evaluate `defineNames` in `libraryName` (compiled from `cqlText`) through the reference
     * under the injected `env`, returning `subjectKey -> (defineName -> value)`. */
@@ -114,6 +119,7 @@ object GroundTruthRunner {
       contextId.foreach(id =>
         builder.setContextParameter(new kotlin.Pair[String, Object](env.contextName, id)))
       if (parameterValues.nonEmpty) builder.setParameters(parameterValues.asJava)
+      env.evaluationOffset.foreach(o => builder.setEvaluationDateTime(java.time.ZonedDateTime.now(o)))
       val results = engine.evaluate(builder.build())
       if (results.hasExceptions)
         throw new RuntimeException(
@@ -124,7 +130,7 @@ object GroundTruthRunner {
         val libId = vid.getId
         res.getExpressionResults.asScala.iterator.map { case (name, er) =>
           val key = if (libId == rootLibrary) name else s"$libId.$name"
-          key -> JsonNormalize.value(er.getValue)
+          key -> JsonNormalize.value(er.getValue, zone = env.zone)
         }
       }.toMap
     }

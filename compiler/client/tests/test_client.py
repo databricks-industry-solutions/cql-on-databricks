@@ -376,6 +376,29 @@ class BarrierStorageSettingTests(unittest.TestCase):
         self.assertEqual(prov.seen.overrides[config.OVERRIDE_MATERIALIZE_SCHEMA], "own_barriers")
 
 
+class EvaluationOffsetSettingTests(unittest.TestCase):
+    """LANG-EVALUATION-OFFSET: the session's evaluation offset reaches the compiler in the request's overrides, by the
+    BUILD-RESOLVE precedence, and is not sent when unset."""
+
+    def test_builder_offset_is_carried_in_the_overrides(self):
+        prov = _FakeProvider()
+        client = CqlClient.builder().provider(prov).spark(_FakeSpark()).evaluation_offset("+05:30").build()
+        client.cql(cql='define "x": 1').exec("Numerator")
+        self.assertEqual(prov.seen.to_json()["overrides"]["evaluation.offset"], "+05:30")
+
+    def test_unset_offset_is_not_sent(self):
+        prov = _FakeProvider()
+        with mock.patch.dict(os.environ, {}, clear=True):
+            _client(prov).cql(cql='define "x": 1').exec("Numerator")
+        self.assertNotIn(config.OVERRIDE_EVALUATION_OFFSET, prov.seen.overrides)
+
+    def test_the_environment_sets_it_below_the_builder(self):
+        prov = _FakeProvider()
+        with mock.patch.dict(os.environ, {config.ENV_EVALUATION_OFFSET: "-04:00"}, clear=True):
+            _client(prov).cql(cql='define "x": 1').exec("Numerator")
+        self.assertEqual(prov.seen.overrides[config.OVERRIDE_EVALUATION_OFFSET], "-04:00")
+
+
 class ArtifactTests(unittest.TestCase):
     def test_dag_exposes_defines_and_materialized_barriers(self):
         q = _client(_FakeProvider()).cql(cql='define "x": 1')

@@ -113,7 +113,9 @@ final case class Config(
       * (kept temp/session-scoped, never persisted). Set `-Dcqldatabricks.cteDefs=false` to force inlining. */
     cteDefs: Boolean = true,
     /** EMIT-SQL-LOWERING-KEY: which SQL lowering compiles the library, `arrays` (the default) or `relational`. */
-    lowering: Config.Lowering = Config.Lowering.Arrays
+    lowering: Config.Lowering = Config.Lowering.Arrays,
+    /** LANG-EVALUATION-OFFSET: the evaluation request's offset, `+00:00` unless the run sets one. */
+    evaluationOffset: Config.EvaluationOffset = Config.EvaluationOffset.Utc
 ) {
 
   /** A stable, ordered key/value view of the resolved config, recorded with output for
@@ -139,7 +141,8 @@ final case class Config(
     "optimize.conditional_union"            -> optimizeConditionalUnion.toString,
     "optimize.conditional_union_max_depth"  -> conditionalUnionMaxDepth.toString,
     "lower.cte_defs"                        -> cteDefs.toString,
-    "lowering"                              -> lowering.key
+    "lowering"                              -> lowering.key,
+    "evaluation.offset"                     -> evaluationOffset.text
   )
 }
 
@@ -225,6 +228,25 @@ object Config {
     }
   }
 
+  /** LANG-EVALUATION-OFFSET: an offset from UTC, `minutes` east, written `+hh:mm` or `-hh:mm`. HL7 CQL 1.5.3
+    * Reference, Types, DateTime: a date-time with no offset takes the offset of the evaluation request. */
+  final case class EvaluationOffset(minutes: Int) {
+    require(math.abs(minutes) <= EvaluationOffset.MaxMinutes, s"an offset is at most 14 hours from UTC, not $minutes minutes")
+    def text: String = f"${if (minutes < 0) "-" else "+"}${math.abs(minutes) / 60}%02d:${math.abs(minutes) % 60}%02d"
+  }
+  object EvaluationOffset {
+    val MaxMinutes: Int = 14 * 60
+    val Utc: EvaluationOffset = EvaluationOffset(0)
+    private val Form = "([+-])([0-9]{2}):([0-9]{2})".r
+
+    /** The offset `+hh:mm` or `-hh:mm` names, at most `14:00`, or `None`. */
+    def fromKey(k: String): Option[EvaluationOffset] = k.trim match {
+      case Form(sign, h, m) if m.toInt < 60 && h.toInt * 60 + m.toInt <= MaxMinutes =>
+        Some(EvaluationOffset((if (sign == "-") -1 else 1) * (h.toInt * 60 + m.toInt)))
+      case _ => scala.None
+    }
+  }
+
   /** The built-in defaults (the documented defaults in TECH-CONFIG). */
   val defaults: Config = Config()
 
@@ -280,7 +302,9 @@ object Config {
       conditionalUnionMaxDepth = parsed("optimize.conditional_union_max_depth", "an integer")(v =>
           scala.util.Try(v.toInt).toOption).getOrElse(base.conditionalUnionMaxDepth),
       cteDefs = bool("lower.cte_defs", base.cteDefs),
-      lowering = parsed("lowering", "arrays or relational")(Lowering.fromKey).getOrElse(base.lowering)
+      lowering = parsed("lowering", "arrays or relational")(Lowering.fromKey).getOrElse(base.lowering),
+      evaluationOffset = parsed("evaluation.offset", "+hh:mm or -hh:mm, at most 14:00")(EvaluationOffset.fromKey)
+        .getOrElse(base.evaluationOffset)
     )
   }
 }

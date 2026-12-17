@@ -65,6 +65,7 @@ object PlanEmit {
     SqlLoweredLibrary(SqlScript(stmts.toSeq, storedObjects.getOrElse(tgtObj, tgtObj)), plan.defines.map(_.name),
       relationDefines = rowsDefines, listDefines = rowsDefines.map(_ -> false).toMap, objectPrefix = prefix,
       decisions = decisions.toSeq, materializedDefines = storedDefines.toSet, storedObjects = storedObjects.toMap,
+      evaluationOffset = env.config.evaluationOffset,
       // A rows define's value type is its element's (`SqlLoweredLibrary.valueTypes`).
       valueTypes = plan.defines.map {
         case RowsDefine(n, rows) => n -> rows.elem
@@ -143,20 +144,22 @@ object PlanEmit {
     case other                      => sqlType(other)
   }
 
-  /** EXEC-CANON-TYPE: value `v` of type `t` in the result encoding. `bind` makes an expression read several times one
-    * column. A list of temporal values inside a value has no form without a lambda. */
-  private def toStored(t: CqlType, v0: SqlExpr, k: TemporalForms.Known, bind: SqlExpr => SqlExpr): SqlExpr = t match {
+  /** EXEC-CANON-TYPE: value `v` of type `t` in the result encoding, a date-time in the evaluation offset (`offset`
+    * minutes, LANG-EVALUATION-OFFSET). `bind` makes an expression read several times one column. A list of temporal
+    * values inside a value has no form without a lambda. */
+  private def toStored(t: CqlType, v0: SqlExpr, k: TemporalForms.Known, offset: Int,
+                       bind: SqlExpr => SqlExpr): SqlExpr = t match {
     case _ if !Planner.holdsTemporal(t) => v0
-    case _ if Planner.isTemporal(t)     => TemporalForms.toStored(v0, k, bind)
+    case _ if Planner.isTemporal(t)     => TemporalForms.toStored(v0, k, offset, bind)
     case IntervalType(p) =>
       val v = bind(v0)
       SqlExpr.Case(Seq(v.isNull -> Cast(Null, storedType(t))), Some(Struct(Seq(
-        "low" -> TemporalForms.toStored(Field(v, "low"), TemporalForms.Unknown, bind),
-        "high" -> TemporalForms.toStored(Field(v, "high"), TemporalForms.Unknown, bind)))))
+        "low" -> TemporalForms.toStored(Field(v, "low"), TemporalForms.Unknown, offset, bind),
+        "high" -> TemporalForms.toStored(Field(v, "high"), TemporalForms.Unknown, offset, bind)))))
     case TupleType(es) =>
       val v = bind(v0)
       SqlExpr.Case(Seq(v.isNull -> Cast(Null, storedType(t))), Some(Struct(es.map { case (n, et) =>
-        n -> toStored(et, Field(v, n), TemporalForms.Unknown, bind) })))
+        n -> toStored(et, Field(v, n), TemporalForms.Unknown, offset, bind) })))
     case other => throw UnsupportedNode("List", s"a ${other.show} of Date or DateTime values inside a value")
   }
 
@@ -241,6 +244,8 @@ object PlanEmit {
   private final class Emitter(prefix: String, base: String, lib: Library, env: SqlEvalEnv, shared: Set[Scalar],
                               ref: (String, String) => String) {
     private var ctes = 0
+    /** LANG-EVALUATION-OFFSET: the run's evaluation offset in minutes, a literal in the SQL. */
+    private val offset = env.config.evaluationOffset.minutes
 
     def overBase: Frame = new Frame(SqlRel.TableRef(base), onBase = true, None, NoScope)
     def over(rel: SqlRel, own: Option[String] = None, scope: Scope = NoScope): Frame =
@@ -321,7 +326,7 @@ object PlanEmit {
         op match {
           case ScalarOp.Equal | ScalarOp.NotEqual | ScalarOp.Less | ScalarOp.Greater | ScalarOp.LessOrEqual |
                ScalarOp.GreaterOrEqual => compared(op, None, args, a, b)
-          case ScalarOp.Equivalent if temporal => TemporalForms.equivalent(a, known(args(0)), b, known(args(1)), cols.bind)
+          case ScalarOp.Equivalent if temporal => TemporalForms.equivalent(a, known(args(0)), b, known(args(1)), offset, cols.bind)
           case ScalarOp.AtPrecision(o, p) => compared(o, p, args, a, b)
           case ScalarOp.MakeInterval      => Struct(Seq("low" -> a, "high" -> b))
           case ScalarOp.MakeTuple(names)  => Struct(names.zip(args.map(go)))
@@ -352,7 +357,7 @@ object PlanEmit {
           case ScalarOp.AddCalendar(unit, minus) =>
             TemporalForms.add(a, if (minus) Prefix("-", b) else b, unit, cols.bind)
           case ScalarOp.Between(difference, unit, rank, high) =>
-            TemporalForms.between(difference, unit, rank, high, a, known(args(0)), b, known(args(1)), cols.bind)
+            TemporalForms.between(difference, unit, rank, high, a, known(args(0)), b, known(args(1)), offset, cols.bind)
           case ScalarOp.And             => a && b
           case ScalarOp.Or              => a || b
           case ScalarOp.Not             => !a
@@ -430,7 +435,7 @@ object PlanEmit {
         }
         val core =
           if (Planner.isTemporal(args(0).tpe) || Planner.isTemporal(args(1).tpe))
-            TemporalForms.compare(outcome(o), a, known(args(0)), b, known(args(1)), p, cols.bind)
+            TemporalForms.compare(outcome(o), a, known(args(0)), b, known(args(1)), p, offset, cols.bind)
           else if (args(0).tpe.isInstanceOf[QuantityType] || args(1).tpe.isInstanceOf[QuantityType])
             QuantityForms.compare(plain, a, b, cols.bind)
           else o match {
@@ -459,7 +464,7 @@ object PlanEmit {
 
       /** Value `s`, whose SQL is `v`, in the result encoding (EXEC-CANON-TYPE): a Date or DateTime as its text, an
         * interval of them as a struct of their texts. */
-      private def stored(s: Scalar, v: SqlExpr): SqlExpr = toStored(s.tpe, v, known(s), cols.bind)
+      private def stored(s: Scalar, v: SqlExpr): SqlExpr = toStored(s.tpe, v, known(s), offset, cols.bind)
 
       /** Reduction `r` as a relation to join to this frame's rows, and the columns it joins on. A reduction that reads
         * none of the query binders here is one value per subject. One that reads this frame's own binder is one value
@@ -483,7 +488,7 @@ object PlanEmit {
 
       /** The order of value `s`: a Date or DateTime by its instant (`TemporalForms.orderKey`). */
       def orderKey(s: Scalar): SqlExpr =
-        if (Planner.isTemporal(s.tpe)) TemporalForms.orderKey(cols.bind(sql(s)), known(s)) else sql(s)
+        if (Planner.isTemporal(s.tpe)) TemporalForms.orderKey(cols.bind(sql(s)), known(s), offset) else sql(s)
     }
 
     /** The rows of `r` in `scope`: its keys and carried values, then `__ordinal` and `__val`. Without a scope the keys
@@ -538,7 +543,7 @@ object PlanEmit {
       case Rel.Distinct(in) =>
         val v = Col(Value)
         val by =
-          if (Planner.isTemporal(in.elem)) Seq(TemporalForms.orderKey(v, TemporalForms.Unknown), Call("least", Seq(Field(v, "p"), int(5))))
+          if (Planner.isTemporal(in.elem)) Seq(TemporalForms.orderKey(v, TemporalForms.Unknown, offset), Call("least", Seq(Field(v, "p"), int(5))))
           else if (Planner.isResource(in.elem)) Seq(SqlSites.resourceIdOf(v))
           else Seq(v)
         val value = if (by == Seq(v)) valueCol else proj(Call("min_by", Seq(v, Col(Ordinal))), Value)
@@ -659,8 +664,8 @@ object PlanEmit {
         case Reduction.Nest         => Field(Call("sort_array", Seq(Call("collect_list", Seq(Struct(Seq("o" -> o, "v" -> v)))))), "v")
         case Reduction.Sum          => Cast(Call("sum", Seq(v)), sqlType(r.tpe))
         // A Date or DateTime orders by its instant (`TemporalForms.orderKey`).
-        case Reduction.Min if Planner.isTemporal(r.tpe) => Call("min_by", Seq(v, TemporalForms.orderKey(v, TemporalForms.Unknown)))
-        case Reduction.Max if Planner.isTemporal(r.tpe) => Call("max_by", Seq(v, TemporalForms.orderKey(v, TemporalForms.Unknown)))
+        case Reduction.Min if Planner.isTemporal(r.tpe) => Call("min_by", Seq(v, TemporalForms.orderKey(v, TemporalForms.Unknown, offset)))
+        case Reduction.Max if Planner.isTemporal(r.tpe) => Call("max_by", Seq(v, TemporalForms.orderKey(v, TemporalForms.Unknown, offset)))
         case Reduction.Min          => Call("min", Seq(v))
         case Reduction.Max          => Call("max", Seq(v))
         case Reduction.Avg          => Cast(Call("avg", Seq(v)), sqlType(r.tpe))

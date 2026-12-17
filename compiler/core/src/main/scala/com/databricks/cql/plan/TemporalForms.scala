@@ -3,7 +3,6 @@ package com.databricks.cql.plan
 import com.databricks.cql.transpiler.emit.SqlExpr
 import com.databricks.cql.transpiler.emit.SqlExpr._
 import com.databricks.cql.transpiler.lower.SqlScalarForms._
-import com.databricks.cql.transpiler.lower.SqlValueRead
 
 /** EXEC-CANON-TYPE: the relational lowering's SQL forms over a Date or DateTime value. A value is
   * `STRUCT<ts TIMESTAMP_NTZ, p INT, off INT>`:
@@ -15,8 +14,8 @@ import com.databricks.cql.transpiler.lower.SqlValueRead
   *
   * A null value is a null struct, never a struct with a null `ts`. Every form reads only `TIMESTAMP_NTZ` functions
   * that do not read the session time zone (`MEASURE-SPARK-SHAPES`: casts to and from text and dates, the component
-  * functions, `timestampadd`). The evaluation offset is read as today's lowering reads it
-  * (`SqlValueRead.evaluationOffset`).
+  * functions, `timestampadd`). The evaluation offset is the run's (`evaluation.offset`, LANG-EVALUATION-OFFSET), a
+  * literal in minutes, so no form reads the session time zone or the clock.
   *
   * HL7 CQL 1.5.3 Reference, Types, DateTime, and Date and Time Operators, as checked against the CQF reference by the
   * fixture `DateTimeOffsetPrecision`: a named precision below hour compares each value in its own offset, and any
@@ -58,9 +57,6 @@ object TemporalForms {
     SqlExpr.Case(Seq((Call("substr", Seq(x, int(1), int(1))) === str("-")) -> int(-1)), Some(int(1))) *
       (Cast(Call("substr", Seq(x, int(2), int(2))), "INT") * int(60) + Cast(Call("substr", Seq(x, int(5), int(2))), "INT"))
 
-  /** The evaluation request's offset in minutes. */
-  def evaluationOffset: SqlExpr = offsetMinutes(SqlValueRead.evaluationOffset)
-
   /** The `TIMESTAMP_NTZ` of `text`, a prefix of `yyyy-MM-ddTHH:mm:ss.SSS`: its missing suffix is the first instant's.
     * Null when it is no such prefix. */
   private def timestampOf(text: SqlExpr): SqlExpr =
@@ -98,23 +94,24 @@ object TemporalForms {
   final case class Known(precision: Option[Int], noOffset: Boolean)
   val Unknown = Known(None, noOffset = false)
 
-  /** The `ts` of `v`, moved to the evaluation offset when `v` is of hour precision or finer and has an offset. */
-  private def normalized(v: SqlExpr, k: Known): SqlExpr =
+  /** The `ts` of `v`, moved to the evaluation offset (`offset` minutes) when `v` is of hour precision or finer and has
+    * an offset. */
+  private def normalized(v: SqlExpr, k: Known, offset: Int): SqlExpr =
     if (k.noOffset || k.precision.exists(_ < Hour)) Field(v, "ts")
     else SqlExpr.Case(Seq(((Field(v, "p") >= int(Hour)) && Field(v, "off").isNotNull) ->
-      Call("timestampadd", Seq(Lit("MINUTE"), evaluationOffset - Field(v, "off"), Field(v, "ts")))),
+      Call("timestampadd", Seq(Lit("MINUTE"), int(offset) - Field(v, "off"), Field(v, "ts")))),
       Some(Field(v, "ts")))
 
   /** The order of temporal values: their instants, a value with no time at its first instant (Reference, Comparison
-    * Operators). */
-  def orderKey(v: SqlExpr, k: Known): SqlExpr = normalized(v, k)
+    * Operators), `offset` the evaluation offset in minutes. */
+  def orderKey(v: SqlExpr, k: Known, offset: Int): SqlExpr = normalized(v, k, offset)
 
-  /** `v` in the result encoding: its text at its precision, in the evaluation offset when it is of hour precision or
-    * finer. The fraction always has three digits: a microsecond added before the cast keeps the cast from dropping
+  /** `v` in the result encoding: its text at its precision, in the evaluation offset (`offset` minutes) when it is of
+    * hour precision or finer. The fraction always has three digits: a microsecond added before the cast keeps the cast from dropping
     * zeros, and `ts` holds no microseconds. `bind` is as for [[fromStored]]. */
-  def toStored(v0: SqlExpr, k: Known, bind: SqlExpr => SqlExpr): SqlExpr = {
+  def toStored(v0: SqlExpr, k: Known, offset: Int, bind: SqlExpr => SqlExpr): SqlExpr = {
     val v = bind(v0)
-    val text = Call("replace", Seq(Cast(Call("timestampadd", Seq(Lit("MICROSECOND"), int(1), normalized(v, k))), "STRING"),
+    val text = Call("replace", Seq(Cast(Call("timestampadd", Seq(Lit("MICROSECOND"), int(1), normalized(v, k, offset))), "STRING"),
       str(" "), str("T")))
     val width = k.precision match {
       case Some(p) => int(Widths(p))
@@ -144,12 +141,13 @@ object TemporalForms {
   /** Comparison Operators, and Date and Time Operators (`same as`, `before`, `after`, `same or before`, `same or
     * after`) at `precision` when one is named (LANG-INTERVAL-PRECISION). The values compare component by component to
     * the coarser of the named precision and both values' precisions. Equal there is uncertain, so null, when that is
-    * coarser than the named precision, or than the finer value's when none is named. `bind` is as for [[fromStored]]. */
-  def compare(o: Outcome, a0: SqlExpr, ka: Known, b0: SqlExpr, kb: Known, precision: Option[Int],
+    * coarser than the named precision, or than the finer value's when none is named. `offset` is the evaluation offset
+    * in minutes, and `bind` is as for [[fromStored]]. */
+  def compare(o: Outcome, a0: SqlExpr, ka: Known, b0: SqlExpr, kb: Known, precision: Option[Int], offset: Int,
               bind: SqlExpr => SqlExpr): SqlExpr = {
     val (a, b) = (bind(a0), bind(b0))
     val local = precision.exists(_ < Hour)
-    def ts(v: SqlExpr, k: Known) = bind(if (local) Field(v, "ts") else normalized(v, k))
+    def ts(v: SqlExpr, k: Known) = bind(if (local) Field(v, "ts") else normalized(v, k, offset))
     // Each value's precision, with seconds and milliseconds one.
     def prec(v: SqlExpr, k: Known): Either[Int, SqlExpr] =
       k.precision.map(p => Left(math.min(p, Second))).getOrElse(Right(Call("least", Seq(Field(v, "p"), int(Second)))))
@@ -176,15 +174,15 @@ object TemporalForms {
   }
 
   /** Comparison Operators, Equivalent: true when both are null, false when one is, and else true only when both have
-    * one precision (seconds and milliseconds one) and are equal at it. Never null. */
-  def equivalent(a0: SqlExpr, ka: Known, b0: SqlExpr, kb: Known, bind: SqlExpr => SqlExpr): SqlExpr = {
+    * one precision (seconds and milliseconds one) and are equal at it. Never null. `offset` is as for [[compare]]. */
+  def equivalent(a0: SqlExpr, ka: Known, b0: SqlExpr, kb: Known, offset: Int, bind: SqlExpr => SqlExpr): SqlExpr = {
     val (a, b) = (bind(a0), bind(b0))
     def prec(v: SqlExpr, k: Known): SqlExpr =
       k.precision.map(p => int(math.min(p, Second))).getOrElse(Call("least", Seq(Field(v, "p"), int(Second))))
     SqlExpr.Case(Seq(
       (a.isNull && b.isNull) -> bool(true),
       (a.isNull || b.isNull) -> bool(false)),
-      Some((prec(a, ka) === prec(b, kb)) <=> bool(true) && (normalized(a, ka) === normalized(b, kb))))
+      Some((prec(a, ka) === prec(b, kb)) <=> bool(true) && (normalized(a, ka, offset) === normalized(b, kb, offset))))
   }
 
   /** `ts` cut to precision `p`: the first instant of its span there. */
@@ -256,11 +254,12 @@ object TemporalForms {
     * one value, a missing component read as its first. Otherwise `high` picks an end of the uncertainty interval: each
     * value is taken at the unit's precision, a coarser one at its first or last instant there, and the low end is at
     * (last of `a`, first of `b`), the high end at (first of `a`, last of `b`). `high` `None` is the one value, null
-    * when there is more than one. A count in years is always the one value. `bind` is as for [[fromStored]]. */
+    * when there is more than one. A count in years is always the one value. `offset` is as for [[compare]], and `bind`
+    * as for [[fromStored]]. */
   def between(difference: Boolean, unit: String, rank: Int, high: Option[Boolean], a0: SqlExpr, ka: Known,
-              b0: SqlExpr, kb: Known, bind: SqlExpr => SqlExpr): SqlExpr = {
+              b0: SqlExpr, kb: Known, offset: Int, bind: SqlExpr => SqlExpr): SqlExpr = {
     val (a, b) = (bind(a0), bind(b0))
-    val (ta, tb) = (bind(normalized(a, ka)), bind(normalized(b, kb)))
+    val (ta, tb) = (bind(normalized(a, ka, offset)), bind(normalized(b, kb, offset)))
     def count(x: SqlExpr, y: SqlExpr): SqlExpr = {
       val (cx, cy) = if (difference) (truncated(x, Left(rank)), truncated(y, Left(rank))) else (x, y)
       Cast(Call("timestampdiff", Seq(Lit(unit), cx, cy)), "INT")

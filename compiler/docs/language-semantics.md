@@ -146,9 +146,12 @@ Time Operators, "Component From").
 A date, date-time or time lowers as its ISO text cut at its precision, so a component is the digits at its place
 when the text reaches that precision, and null when it does not.
 
-### 3.3 Date-time offsets — `LANG-DATETIME-OFFSET`
+### 3.3 Date-time offsets — `LANG-DATETIME-OFFSET`, `LANG-EVALUATION-OFFSET`
 
-A date-time with no offset takes the offset of the evaluation request (CQL Reference, Types, DateTime). The
+A date-time with no offset takes the offset of the evaluation request (CQL Reference, Types, DateTime). A run sets
+that offset with the `evaluation.offset` setting, `+hh:mm` or `-hh:mm`, and it is `+00:00` when the run sets none.
+The client carries it from `evaluation_offset("+05:30")`, the Spark conf `spark.cqldatabricks.evaluationOffset` or the
+environment variable `CQL_DATABRICKS_EVALUATION_OFFSET`. The compiler writes it into the SQL as a literal. The
 compiler stores a date-time with no offset, as a plain value in the evaluation offset. A define that reads another
 reads that plain value, and so does a stored result, which is an input to later runs.
 
@@ -156,10 +159,14 @@ A FHIR date-time read from data with an offset of its own is moved to the evalua
 hour precision or finer: `2024-07-01T23:30:00-05:00` reads as `2024-07-02T04:30:00` in UTC. So two values in
 different offsets compare, order and subtract by instant, as the reference does. Text converted to a date-time
 (`ToDateTime` of a String) and a date-time literal with an offset (`@2024-03-01T23:30:00.000-05:00`) read the same
-way. A literal whose offset is computed, not written, fails the compile. The native read casts the value with its offset to a timestamp and
-formats it in the session time zone. The `cql_to_interval` function, which reads a Period's bounds, uses its JVM's
-default zone, since a function does not see the session. Both are UTC on Databricks by default and on the
-conformance server.
+way. A literal whose offset is computed, not written, fails the compile. The relational lowering reads each value's own time and
+offset, and moves it by the evaluation offset with `timestampadd`, so no form reads the session time zone. The
+array lowering's native read casts the value with its offset to a timestamp and formats it in the session time
+zone. Its `cql_to_interval` function, which reads a Period's bounds, uses its JVM's default zone, since a function
+does not see the session. It also reads a `Z` literal as a value with no offset. So the array lowering's answers
+hold only at the evaluation offset `+00:00` in a UTC session, which is the default on Databricks and on the
+conformance server. `DateTimeEvaluationOffset` runs at `+05:30`, and declares the array lowering's answers there as
+deviations.
 
 The value keeps no record of its own offset after that. So `date from`, the component extractors and a
 named-precision comparison below hour (`same day as`) read the normalized date, while the reference reads each
@@ -170,7 +177,7 @@ declared deviations.
 A reader of a define's result reads its value through a read projection (`SqlValueRead`). Each define shape
 publishes it as `valueRead`: a SQL expression over `__val`. It appends the evaluation offset to each
 millisecond-precision date-time the value's type reaches: the value itself, an interval's bounds, a list's
-elements and a tuple's elements. The offset is the session time zone's offset at run time, as `+hh:mm`. A coarser
+elements and a tuple's elements. The offset is the run's evaluation offset, a literal. A coarser
 date-time keeps no offset, as the reference renders it. The client's `exec()` frames and the conformance harness
 read through it. `DateTimeOffsetReturned` checks it.
 

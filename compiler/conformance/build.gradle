@@ -237,7 +237,9 @@ tasks.named('test') {
      // Opt-in measurement of SQL shapes' analyzer and plan cost (SparkShapesSpec).
      'cqldatabricks.sparkShapes', 'cqldatabricks.sparkShapesOnly',
      // EMIT-SQL-LOWERING-KEY: the lowering every gate compiles with.
-     'cqldatabricks.lowering'].each { k ->
+     'cqldatabricks.lowering',
+     // LANG-EVALUATION-OFFSET: the Spark session time zone of a run that shows no lowering reads it.
+     'cqldatabricks.sessionTimeZone'].each { k ->
         def v = System.getProperty(k)
         if (v != null) systemProperty k, v
     }

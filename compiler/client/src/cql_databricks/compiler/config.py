@@ -57,6 +57,7 @@ CONF_UDF_SCHEMA = "spark.cqldatabricks.udfSchema"
 # applies its own default. The compiler checks both values.
 CONF_MATERIALIZE_AS = "spark.cqldatabricks.materializeAs"
 CONF_MATERIALIZE_SCHEMA = "spark.cqldatabricks.materializeSchema"
+CONF_EVALUATION_OFFSET = "spark.cqldatabricks.evaluationOffset"
 
 # Auth (all standard; the provider is auth-mechanism-agnostic — it just gets headers).
 CONF_AUTH_KIND = "spark.cqldatabricks.auth.kind"            # none | bearer | oauth2-token-exchange | <plugin>
@@ -91,6 +92,7 @@ ENV_UDF_JAR = "CQL_DATABRICKS_UDF_JAR"
 ENV_UDF_SCHEMA = "CQL_DATABRICKS_UDF_SCHEMA"
 ENV_MATERIALIZE_AS = "CQL_DATABRICKS_MATERIALIZE_AS"
 ENV_MATERIALIZE_SCHEMA = "CQL_DATABRICKS_MATERIALIZE_SCHEMA"
+ENV_EVALUATION_OFFSET = "CQL_DATABRICKS_EVALUATION_OFFSET"
 ENV_AUTH_KIND = "CQL_DATABRICKS_AUTH_KIND"
 ENV_AUTH_TOKEN = "CQL_DATABRICKS_AUTH_TOKEN"
 
@@ -132,6 +134,7 @@ OVERRIDE_COMPILER_VERSION = "compiler.version"
 OVERRIDE_TERMINOLOGY_VERSION = "terminology.version"
 OVERRIDE_MATERIALIZE_AS = "materialize.as"
 OVERRIDE_MATERIALIZE_SCHEMA = "materialize.schema"
+OVERRIDE_EVALUATION_OFFSET = "evaluation.offset"
 
 
 class ConfigResolutionError(ValueError):

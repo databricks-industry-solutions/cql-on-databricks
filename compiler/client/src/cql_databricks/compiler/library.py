@@ -356,6 +356,13 @@ def _resolve_overrides(conf: Mapping[str, str], *, data_model, compiler_version,
         if value:
             out[key] = value
 
+    # LANG-EVALUATION-OFFSET: the evaluation request's offset, carried as set. The compiler checks it and takes
+    # `+00:00` when it is unset.
+    offset = config.resolve_setting("evaluation offset", conf=conf, conf_key=config.CONF_EVALUATION_OFFSET,
+                                    env=config.ENV_EVALUATION_OFFSET)
+    if offset:
+        out[config.OVERRIDE_EVALUATION_OFFSET] = offset
+
     return out
 
 

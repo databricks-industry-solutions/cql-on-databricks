@@ -141,10 +141,10 @@ object SqlSites {
     case As(inner, _, _, _)                             => literalString(inner)
     case FunctionRef(fn, _, Seq(inner), _) if fn.startsWith("To") => literalString(inner)
     case DateExpr(parts)                                => isoTemporal(parts, time = false)
-    case DateTimeExpr(parts, None)                      => isoTemporal(parts, time = true)
     // LANG-DATETIME-OFFSET: a literal with an offset is given in UTC at hour precision or finer, the request having
-    // no offset of its own, and as its own date when coarser.
-    case DateTimeExpr(parts, Some(hours))               => isoTemporal(parts, time = true).map(utc(_, hours))
+    // no offset of its own, and as its own date when coarser. A zero offset reads as none (`offsetAtUtc`).
+    case d @ DateTimeExpr(parts, _)                     =>
+      isoTemporal(parts, time = true).map(iso => d.offsetAtUtc.fold(iso)(utc(iso, _)))
     case _                                              => None
   }
 

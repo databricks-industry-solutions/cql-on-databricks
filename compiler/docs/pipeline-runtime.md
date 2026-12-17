@@ -109,6 +109,12 @@ tables.
 | `materialize_as("table")` | `spark.cqldatabricks.materializeAs` | `CQL_DATABRICKS_MATERIALIZE_AS` | `materialize.as` |
 | `materialize_schema("barriers")` | `spark.cqldatabricks.materializeSchema` | `CQL_DATABRICKS_MATERIALIZE_SCHEMA` | `materialize.schema` |
 
+The session sets the evaluation offset the same way (`LANG-EVALUATION-OFFSET`). Unset, the compiler uses `+00:00`.
+
+| Builder | Conf | Env | Override |
+|---|---|---|---|
+| `evaluation_offset("+05:30")` | `spark.cqldatabricks.evaluationOffset` | `CQL_DATABRICKS_EVALUATION_OFFSET` | `evaluation.offset` |
+
 A `table` barrier's object is `<schema>.<object>`, and `exec` quotes each part of it. OSS Spark has no temporary
 tables, so a local run uses `table`.
 

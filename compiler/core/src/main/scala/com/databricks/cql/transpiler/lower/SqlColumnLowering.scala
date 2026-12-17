@@ -255,7 +255,7 @@ object SqlColumnLowering {
     def ivIsDate(e: Expr): Boolean = isDateType(ivPointType(e))
     def constTemporal(e: Expr): TConst = e match {
       case DateExpr(parts)     => literalIso(parts, isDateTime = false)
-      case DateTimeExpr(parts, None) => literalIso(parts, isDateTime = true)
+      case d @ DateTimeExpr(parts, _) if d.offsetAtUtc.isEmpty => literalIso(parts, isDateTime = true)
       case ToDateTimeExpr(o)   => constTemporal(o)
       case Start(IntervalExpr(Some(loB), _, true, _)) => constTemporal(loB)
       case End(IntervalExpr(_, Some(hiB), _, true))   => constTemporal(hiB)
@@ -917,8 +917,8 @@ object SqlColumnLowering {
         }
 
       case DateExpr(parts)     => dateStruct(parts, isDateTime = false, go)
-      case DateTimeExpr(parts, None)    => dateStruct(parts, isDateTime = true, go)
-      case DateTimeExpr(parts, Some(h)) => offsetDateTime(parts, h)
+      // LANG-EVALUATION-OFFSET: a zero offset reads as none (`offsetAtUtc`).
+      case d @ DateTimeExpr(parts, _) => d.offsetAtUtc.fold(dateStruct(parts, isDateTime = true, go))(offsetDateTime(parts, _))
       case TimeExpr(parts)     => timeStruct(parts, go)
       case RatioExpr(n, d)     => Struct(Seq("numerator" -> go(n), "denominator" -> go(d)))
 

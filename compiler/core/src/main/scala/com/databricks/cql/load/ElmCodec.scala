@@ -366,10 +366,10 @@ object ElmCodec {
       // Date/DateTime components are named fields in significance order; precision is their count.
       case "Date" =>
         DateExpr(Seq("year", "month", "day").flatMap(k => field(v, k).map(loadExpr)))
-      // LANG-DATETIME-OFFSET: a literal offset (`-05:00` is the decimal literal -5.0, or its negation) is kept. A zero
-      // offset (`Z`) loads as none: it is the evaluation offset in a UTC session, the default, so the literal stays a
-      // compile-time constant. A computed offset is not modeled: the node loads as unknown, so it fails the compile
-      // instead of losing it.
+      // LANG-DATETIME-OFFSET, LANG-EVALUATION-OFFSET: a literal offset (`-05:00` is the decimal literal -5.0, or its
+      // negation) is kept, a zero one (`Z`) too: it differs from no offset when the run's evaluation offset is not
+      // `+00:00`. A computed offset is not modeled: the node loads as unknown, so it fails the compile instead of
+      // losing it.
       case "DateTime" =>
         val parts = Seq("year", "month", "day", "hour", "minute", "second", "millisecond")
           .flatMap(k => field(v, k).map(loadExpr))
@@ -381,7 +381,7 @@ object ElmCodec {
         }
         field(v, "timezoneOffset").map(loadExpr) match {
           case None    => DateTimeExpr(parts)
-          case Some(o) => hoursOf(o).map(h => DateTimeExpr(parts, Some(h).filter(_ != 0)))
+          case Some(o) => hoursOf(o).map(h => DateTimeExpr(parts, Some(h)))
             .getOrElse(UnknownExpr("DateTime", ujson.write(v)))
         }
       case "Time" =>

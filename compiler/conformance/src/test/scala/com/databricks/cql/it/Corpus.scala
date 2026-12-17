@@ -91,13 +91,18 @@ object Corpus {
     * (EXEC-CANON-TYPE). */
   private val arraysOnly = Some(Config.Lowering.Arrays)
 
+  private val atUtcOnly = "the array lowering moves a date-time with an offset to the session time zone's offset and " +
+    "reads a `Z` literal as a value with no offset (LANG-EVALUATION-OFFSET), so it is correct only at +00:00 in a UTC " +
+    "session. It takes the run's offset only where a result is read."
+
   private val ownCalendar = "a date-time is read in the evaluation offset (LANG-DATETIME-OFFSET), so `date from`, a " +
     "component and a named precision below hour read the normalized date. The reference reads the value's own " +
     "calendar date. They differ only for a value whose offset moves it across midnight."
 
   private def scalar(library: String, label: String,
                      deviations: Seq[Differential.Deviation] = Nil): Entry =
-    Entry(label, () => Differential.Case(library, Context.Unfiltered, deviations = deviations))
+    Entry(label, () => Differential.Case(library, Context.Unfiltered, deviations = deviations,
+      refEnv = GroundTruthRunner.RefEnv(evaluationOffset = Differential.referenceOffset(library))))
 
   /** A FHIR Patient fixture: inject the sample-data `DataProvider` (+ optional terminology), and
     * the reference reads the SAME NDJSON resources + value-set expansions. */
@@ -339,6 +344,16 @@ object Corpus {
         Differential.ValueFor("Date From East", "*", ownCalendar, arraysOnly),
         Differential.ValueFor("Day From West", "*", ownCalendar, arraysOnly),
         Differential.ValueFor("Hour From West", "*", ownCalendar, arraysOnly))),
+    scalar("DateTimeEvaluationOffset", "DateTimeEvaluationOffset: at an evaluation offset of +05:30, a date-time with no offset takes it and a result reads with it, diff clean (LANG-EVALUATION-OFFSET)",
+      deviations = Seq(
+        Differential.ValueFor("Day Value Before Fine", "*", atUtcOnly, arraysOnly),
+        Differential.ValueFor("Day Value Equal Fine", "*", atUtcOnly, arraysOnly),
+        Differential.ValueFor("Minutes Between No Offset And UTC", "*", atUtcOnly, arraysOnly),
+        Differential.ValueFor("No Offset Before", "*", atUtcOnly, arraysOnly),
+        Differential.ValueFor("No Offset Equals Its Instant", "*", atUtcOnly, arraysOnly),
+        Differential.ValueFor("Parsed No Offset Equal", "*", atUtcOnly, arraysOnly),
+        Differential.ValueFor("Returned Interval", "*", atUtcOnly, arraysOnly),
+        Differential.ValueFor("Returned With Offset", "*", atUtcOnly, arraysOnly))),
     scalar("DateArithmeticPrecision", "DateArithmeticPrecision: month-end and leap-day clamping, and units finer than the value's precision, diff clean (LANG-INTERVAL)"),
 
     // --- FHIR Patient (DATA-RETRIEVER, LANG-TERMINOLOGY, LANG-QUERY, DATA-LIST-ENCODING) ---
