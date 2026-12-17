@@ -101,9 +101,125 @@ object SqlScalarForms {
     ifZero(d, SqlExpr.Case(Seq((q < int(0)) -> Call("ceil", Seq(q))), Some(Call("floor", Seq(q)))))
   }
 
+  /** CQL `Floor`, `Ceiling` and `Truncate` (Reference, Arithmetic Operators) give an Integer, null when the result
+    * does not fit one (LANG-RUNTIME-COND). `try_cast` reads its operand once, so a large operand is not copied into the
+    * SQL again. A decimal cast to an integer truncates toward zero, which is `Truncate`. */
+  private[cql] def toInt32OrNull(c: SqlExpr): SqlExpr = TryCast(c, "INT")
+  private[cql] def floor(a: SqlExpr): SqlExpr = toInt32OrNull(Call("floor", Seq(a)))
+  private[cql] def ceiling(a: SqlExpr): SqlExpr = toInt32OrNull(Call("ceil", Seq(a)))
+  private[cql] def truncate(a: SqlExpr): SqlExpr = toInt32OrNull(a)
+
+  /** CQL `Power` (Reference, Arithmetic Operators, Power). */
+  private[cql] def power(a: SqlExpr, b: SqlExpr): SqlExpr = Call("power", Seq(a, b))
+
+  /** CQL `Round` (Reference, Arithmetic Operators, Round) to `scale` places, known at compile time. */
+  private[cql] def round(a: SqlExpr, scale: Int): SqlExpr = Call("round", Seq(a, int(scale)))
+
+  /** CQL `Exp` (Reference, Arithmetic Operators, Exp). */
+  private[cql] def exp(a: SqlExpr): SqlExpr = Call("exp", Seq(a))
+
+  /** CQL `Ln` (Reference, Arithmetic Operators, Ln): null for a negative operand (LANG-RUNTIME-COND). */
+  private[cql] def ln(a: SqlExpr): SqlExpr = SqlExpr.Case(Seq((a < int(0)) -> Null), Some(Call("ln", Seq(a))))
+
+  /** CQL `Log` (Reference, Arithmetic Operators, Log): null for an operand or a base that is not positive, and for
+    * base 1 (LANG-RUNTIME-COND). */
+  private[cql] def log(x: SqlExpr, base: SqlExpr): SqlExpr = {
+    val lb = Call("ln", Seq(base))
+    SqlExpr.Case(Seq((x <= int(0) || base <= int(0) || lb === int(0)) -> Null), Some(Call("ln", Seq(x)) / lb))
+  }
+
+  /** CQL `Predecessor` and `Successor` of a number (Reference, Arithmetic Operators): one step of the type, `minus`
+    * for the predecessor. EXEC-SQL-DECIMAL-STEP: the CQL decimal step is 1e-8, in the 8th decimal place. Decimal
+    * literals lower to DECIMAL(38,8) (`decimal`), and Spark's sum of two (38,8) operands overflows precision 38 and,
+    * under allowPrecisionLoss, rounds the result to scale 7, which erases the step (1.0 + 1e-8 gives 1.0000000).
+    * Narrowing both operands to DECIMAL(28,8) keeps the sum at (29,8), so the 8th digit survives. */
+  private[cql] def decimalStep(minus: Boolean): SqlExpr =
+    decimal(BigDecimal("0.00000001") * (if (minus) -1 else 1)).cast("decimal(28,8)")
+  private[cql] def integerStep(a: SqlExpr, minus: Boolean): SqlExpr = a + int(if (minus) -1 else 1)
+  private[cql] def decimalStepped(a: SqlExpr, minus: Boolean): SqlExpr = a.cast("decimal(28,8)") + decimalStep(minus)
+
+  /** CQL `MinValue` and `MaxValue` of a number (Reference, Arithmetic Operators), `None` for another type. */
+  private[cql] def numberBound(valueType: String, min: Boolean): Option[SqlExpr] =
+    valueType.substring(valueType.lastIndexOf('}') + 1) match {
+      case "Integer" => Some(int(if (min) Int.MinValue else Int.MaxValue))
+      case "Decimal" =>
+        val mag = BigDecimal("99999999999999999999.99999999")
+        Some(Cast(decimal(if (min) -mag else mag), "DECIMAL(28,8)"))
+      case _ => None
+    }
+
   /** CQL `xor` (Reference, Logical Operators, Xor): null when either operand is null (LANG-3VL). */
   private[cql] def xor(a: SqlExpr, b: SqlExpr): SqlExpr =
     SqlExpr.Case(Seq((a.isNull || b.isNull) -> Null), Some(a =!= b))
+
+  /** LANG-STRING: the big-endian UTF-16 bytes of the string `s`. The CQF reference counts and indexes strings by UTF-16
+    * code units and Spark by code points, so the string operators that count or index work on these bytes. */
+  private def utf16(s: SqlExpr): SqlExpr = Call("encode", Seq(s, str("UTF-16BE")))
+
+  /** LANG-STRING: the number of code units in the UTF-16 bytes `bytes`, as a 32-bit Integer. */
+  private def unitCount(bytes: SqlExpr): SqlExpr = Cast(Infix("div", Call("octet_length", Seq(bytes)), int(2)), "INT")
+
+  /** CQL `Upper` (Reference, String Operators, Upper). */
+  private[cql] def upper(s: SqlExpr): SqlExpr = Call("upper", Seq(s))
+
+  /** CQL `Lower` (Reference, String Operators, Lower). */
+  private[cql] def lower(s: SqlExpr): SqlExpr = Call("lower", Seq(s))
+
+  /** CQL `StartsWith` (Reference, String Operators, StartsWith). */
+  private[cql] def startsWith(s: SqlExpr, prefix: SqlExpr): SqlExpr = Call("startswith", Seq(s, prefix))
+
+  /** CQL `EndsWith` (Reference, String Operators, EndsWith). */
+  private[cql] def endsWith(s: SqlExpr, suffix: SqlExpr): SqlExpr = Call("endswith", Seq(s, suffix))
+
+  /** CQL `Concatenate` (Reference, String Operators, Concatenate): null if any operand is null, as Spark `concat` is. */
+  private[cql] def concatenate(parts: Seq[SqlExpr]): SqlExpr = Call("concat", parts)
+
+  /** CQL `Length` of a String (Reference, String Operators, Length). The Java CQF reference counts UTF-16 code units,
+    * so a character outside the Basic Multilingual Plane counts 2. */
+  private[cql] def length(s: SqlExpr): SqlExpr = unitCount(utf16(s))
+
+  /** CQL `Substring` (Reference, String Operators, Substring): null when the string or the start is null, or the start
+    * is outside the string. The CQF reference indexes UTF-16 code units, as Length counts them, so the slice is cut
+    * from the string's UTF-16 bytes. A null length reads to the end, as in the reference, and a negative one gives ''.
+    * The length is clamped to the string before it is doubled, so a large one cannot overflow. A non-empty slice that
+    * starts or ends between the two code units of a character outside the Basic Multilingual Plane is null, since a
+    * Spark string cannot hold half of one (LANG-RUNTIME-COND).
+    *
+    * `go` lowers an operand. `bind` makes a value read several times one value: the caller's binding, or the identity.
+    * Each bound value is safe to compute on every row. The arithmetic on the start runs only once the start is inside
+    * the string. */
+  private[cql] def substring[A](s: A, start: A, length: Option[A], go: A => SqlExpr, bind: SqlExpr => SqlExpr): SqlExpr = {
+    val bytes = bind(utf16(go(s)))
+    val units = bind(unitCount(bytes))
+    val i     = bind(go(start))
+    val take  = length.map(n =>
+      bind(Call("least", Seq(Call("greatest", Seq(Call("coalesce", Seq(go(n), units)), int(0))), units))))
+    // True when the code unit at index `at` has a high byte from `lo` to `hi`. DC to DF marks the second unit of a
+    // pair, and D8 to DB the first.
+    def unitIn(at: SqlExpr, lo: String, hi: String): SqlExpr = {
+      val high = Call("substring", Seq(bytes, at * int(2) + int(1), int(1)))
+      (high >= Lit(s"X'$lo'")) && (high <= Lit(s"X'$hi'"))
+    }
+    val splits = take match {
+      case None    => unitIn(i, "DC", "DF")
+      case Some(t) =>
+        (t > int(0)) && (unitIn(i, "DC", "DF") || unitIn(Call("least", Seq(i + t, units)) - int(1), "D8", "DB"))
+    }
+    SqlExpr.Case(Seq(
+      (i.isNull || units.isNull || (i < int(0)) || (i >= units)) -> Null,
+      splits -> Null),
+      Some(Call("decode", Seq(Call("substring", Seq(bytes, i * int(2) + int(1)) ++ take.map(_ * int(2))), str("UTF-16BE")))))
+  }
+
+  /** CQL `PositionOf` (Reference, String Operators, PositionOf): the zero-based index of the first `pattern`, -1 when
+    * there is none. Spark `instr` gives the one-based code-point position, 0 when there is none. The index counts the
+    * UTF-16 code units before it, as the CQF reference does. `go` and `bind` are as for [[substring]]. */
+  private[cql] def positionOf[A](pattern: A, s: A, go: A => SqlExpr, bind: SqlExpr => SqlExpr): SqlExpr = {
+    val text = bind(go(s))
+    val at   = bind(Call("instr", Seq(text, go(pattern))))
+    SqlExpr.Case(Seq((at === int(0)) -> int(-1)),
+      Some(unitCount(utf16(Call("substring", Seq(text, int(1), at - int(1)))))))
+  }
 
   /** STRING equivalence normalization: case- and locale-insensitive, with whitespace normalized.
     *

@@ -126,21 +126,12 @@ object SqlColumnLowering {
       ifc(col.isNull || coding.isNull, bool(false), Call("coalesce", Seq(pred, bool(false))))
     }
 
-    // CQL Reference, Arithmetic Operators, Floor, Ceiling, Truncate: an Integer, null when the result does not fit one
-    // (LANG-RUNTIME-COND). `try_cast` reads its operand once, so a large operand is not copied into the SQL again.
-    def toInt32OrNull(c: SqlExpr): SqlExpr = TryCast(c, "INT")
+    // EXEC-SQL-DECIMAL-STEP: the step of each number type, in the forms every lowering shares.
     def step(o: Expr, minus: Boolean): SqlExpr = {
-      val d = if (minus) -1 else 1
-      // EXEC-SQL-DECIMAL-STEP: the ±1e-8 CQL decimal step lives in the 8th decimal place. Decimal
-      // literals lower to DECIMAL(38,8) (`decimal`), and Spark's addition of two (38,8) operands
-      // overflows precision 38 and — under allowPrecisionLoss — rounds the result to scale 7,
-      // silently erasing the step (1.0 ± 1e-8 → 1.0000000). Narrowing both operands to DECIMAL(28,8)
-      // keeps the natural sum at (29,8) so the 8th digit survives.
-      val decStep = decimal(BigDecimal("0.00000001") * d).cast("decimal(28,8)")
       typeOf(o) match {
-        case IntegerType     => go(o) + int(d)
-        case DecimalType     => go(o).cast("decimal(28,8)") + decStep
-        case QuantityType(u) => qStruct(qValue(o).cast("decimal(28,8)") + decStep, u.getOrElse("1"))
+        case IntegerType     => SqlScalarForms.integerStep(go(o), minus)
+        case DecimalType     => SqlScalarForms.decimalStepped(go(o), minus)
+        case QuantityType(u) => qStruct(SqlScalarForms.decimalStepped(qValue(o), minus), u.getOrElse("1"))
         case t               => throw UnsupportedNode(if (minus) "Predecessor" else "Successor",
                                   s"stepping a ${t.show} is not yet lowered (only Integer/Decimal/Quantity)")
       }
@@ -148,10 +139,7 @@ object SqlColumnLowering {
     def boundValue(valueType: String, min: Boolean): SqlExpr = {
       val ty = valueType.substring(valueType.lastIndexOf('}') + 1)
       ty match {
-        case "Integer"  => int(if (min) Int.MinValue else Int.MaxValue)
-        case "Decimal"  =>
-          val mag = BigDecimal("99999999999999999999.99999999")
-          Cast(decimal(if (min) -mag else mag), "DECIMAL(28,8)")
+        case "Integer" | "Decimal" => SqlScalarForms.numberBound(valueType, min).get
         case "DateTime" => str(if (min) "0001-01-01T00:00:00.000" else "9999-12-31T23:59:59.999")
         case "Date"     => str(if (min) "0001-01-01" else "9999-12-31")
         case "Time"     => str(if (min) "1970-01-01T00:00:00.000" else "1970-01-01T23:59:59.999")
@@ -991,22 +979,21 @@ object SqlColumnLowering {
       case Divide(a, b)   => divide(go(a), go(b))
       case Modulo(a, b)   => modulo(go(a), go(b))
       case TruncatedDivide(a, b) => truncatedDivide(go(a), go(b))
-      case Power(a, b)    => Call("power", Seq(go(a), go(b)))
+      case Power(a, b)    => SqlScalarForms.power(go(a), go(b))
       case Negate(o) if isQuantity(o) => qStruct(Prefix("-", qValue(o)), qUnit(o))
       case Negate(o)      => Prefix("-", go(o))
       case Abs(o) if isQuantity(o) => qStruct(Call("abs", Seq(qValue(o))), qUnit(o))
       case Abs(o)         => Call("abs", Seq(go(o)))
-      case Floor(o)       => toInt32OrNull(Call("floor", Seq(go(o))))
-      case Ceiling(o)     => toInt32OrNull(Call("ceil", Seq(go(o))))
-      // A decimal cast to an integer truncates toward zero, which is Truncate: one read of the operand.
-      case Truncate(o)    => toInt32OrNull(go(o))
+      case Floor(o)       => SqlScalarForms.floor(go(o))
+      case Ceiling(o)     => SqlScalarForms.ceiling(go(o))
+      case Truncate(o)    => SqlScalarForms.truncate(go(o))
       case Round(o, prec) =>
         val scale = prec match {
           case None                      => 0
           case Some(Literal(_, Some(p))) => p.toInt
           case Some(_)                   => throw UnsupportedNode("Round", "non-literal Round precision is not yet lowered")
         }
-        Call("round", Seq(go(o), int(scale)))
+        SqlScalarForms.round(go(o), scale)
       case Predecessor(o) if isDate(o) => tStep(o, minus = true)
       case Successor(o)   if isDate(o) => tStep(o, minus = false)
       case Predecessor(o) => step(o, minus = true)
@@ -1026,11 +1013,9 @@ object SqlColumnLowering {
         }
       case LowBoundary(v, p)  => boundary(v, p, high = false)
       case HighBoundary(v, p) => boundary(v, p, high = true)
-      case Exp(o)             => Call("exp", Seq(go(o)))
-      case Ln(o)              => val x = go(o); ifc(x < int(0), Null, Call("ln", Seq(x)))
-      case Log(x, base)       =>
-        val (xx, bb) = (go(x), go(base)); val lb = Call("ln", Seq(bb))
-        ifc(xx <= int(0) || bb <= int(0) || lb === int(0), Null, Call("ln", Seq(xx)) / lb)
+      case Exp(o)             => SqlScalarForms.exp(go(o))
+      case Ln(o)              => SqlScalarForms.ln(go(o))
+      case Log(x, base)       => SqlScalarForms.log(go(x), go(base))
       case MinValue(vt)       => boundValue(vt, min = true)
       case MaxValue(vt)       => boundValue(vt, min = false)
 
@@ -1215,50 +1200,15 @@ object SqlColumnLowering {
           case _ => throw UnsupportedNode("Split", "only a constant string separator is supported")
         }
         Call("split", Seq(go(s), str(pattern)))
-      // String operators (LANG-STRING). Upper, Lower, StartsWith and EndsWith are the matching Spark function.
-      case Upper(o)         => Call("upper", Seq(go(o)))             // CQL Reference, String Operators, Upper
-      case Lower(o)         => Call("lower", Seq(go(o)))             // CQL Reference, String Operators, Lower
+      // String operators (LANG-STRING), in the forms every lowering shares.
+      case Upper(o)         => SqlScalarForms.upper(go(o))
+      case Lower(o)         => SqlScalarForms.lower(go(o))
       case Length(o) if isList(o) => throw UnsupportedNode("Length", "only Length of a String is supported")
-      // CQL Reference, String Operators, Length. The Java CQF reference counts UTF-16 code units, so a character
-      // outside the Basic Multilingual Plane counts 2.
-      case Length(o) => unitCount(utf16(go(o)))
-      case StartsWith(s, p) => Call("startswith", Seq(go(s), go(p))) // CQL Reference, String Operators, StartsWith
-      case EndsWith(s, x)   => Call("endswith", Seq(go(s), go(x)))   // CQL Reference, String Operators, EndsWith
-      // CQL Reference, String Operators, Substring: null when the string or the start is null, or the start is outside
-      // the string. The CQF reference indexes UTF-16 code units, as Length counts them, so the slice is cut from the
-      // string's UTF-16 bytes. A null length reads to the end, as in the reference, and a negative one gives ''.
-      // The length is clamped to the string before it is doubled, so a large one cannot overflow. Each hoisted operand
-      // is safe to compute on every row. The arithmetic on the start runs only once the start is inside the string.
-      // A non-empty slice that starts or ends between the two code units of a character outside the Basic
-      // Multilingual Plane is null, since a Spark string cannot hold half of one (LANG-RUNTIME-COND).
-      case Substring(s, start, length) =>
-        val bytes = hoist(utf16(go(s)))
-        val units = hoist(unitCount(bytes))
-        val i     = hoist(go(start))
-        val take  = length.map(n =>
-          hoist(Call("least", Seq(Call("greatest", Seq(Call("coalesce", Seq(go(n), units)), int(0))), units))))
-        // True when the code unit at index `at` has a high byte from `lo` to `hi`. DC to DF marks the second unit of
-        // a pair, and D8 to DB the first.
-        def unitIn(at: SqlExpr, lo: String, hi: String): SqlExpr = {
-          val high = Call("substring", Seq(bytes, at * int(2) + int(1), int(1)))
-          (high >= Lit(s"X'$lo'")) && (high <= Lit(s"X'$hi'"))
-        }
-        val splits = take match {
-          case None    => unitIn(i, "DC", "DF")
-          case Some(t) =>
-            (t > int(0)) && (unitIn(i, "DC", "DF") || unitIn(Call("least", Seq(i + t, units)) - int(1), "D8", "DB"))
-        }
-        whenChain(Seq(
-          (i.isNull || units.isNull || (i < int(0)) || (i >= units)) -> Null,
-          splits -> Null),
-          Call("decode", Seq(Call("substring", Seq(bytes, i * int(2) + int(1)) ++ take.map(_ * int(2))), str("UTF-16BE"))))
-      // CQL Reference, String Operators, PositionOf: the zero-based index of the first `pattern`, -1 when there is
-      // none. Spark `instr` gives the one-based code-point position, 0 when there is none. The index counts the UTF-16
-      // code units before it, as the CQF reference does.
-      case PositionOf(p, s) =>
-        val text = hoist(go(s))
-        val at   = hoist(Call("instr", Seq(text, go(p))))
-        ifc(at === int(0), int(-1), unitCount(utf16(Call("substring", Seq(text, int(1), at - int(1))))))
+      case Length(o)        => SqlScalarForms.length(go(o))
+      case StartsWith(s, p) => SqlScalarForms.startsWith(go(s), go(p))
+      case EndsWith(s, x)   => SqlScalarForms.endsWith(go(s), go(x))
+      case Substring(s, start, length) => SqlScalarForms.substring[Expr](s, start, length, go, hoist)
+      case PositionOf(p, s) => SqlScalarForms.positionOf[Expr](p, s, go, hoist)
       // CQL Reference, Terminology Operators, In (Codes): true when a coding of the code is in the value set, false
       // for a null code. Reached only on the Array path (EMIT-SQL-CORRELATED-ARRAY), where a semi-join cannot run:
       // the caller rewrote the value set to a reference to one constant column, the expansion's `system|code` keys
@@ -1273,8 +1223,7 @@ object SqlColumnLowering {
         val test = if (anyOf || isList(code)) Call("exists", Seq(concepts, Lambda(Seq("__vscc"), conceptIn(Col("__vscc")))))
                    else conceptIn(concepts)
         Call("coalesce", Seq(test, bool(false)))
-      // CQL Reference, String Operators, Concatenate: null if any operand is null, as Spark `concat` is.
-      case Concatenate(os)  => Call("concat", os.map(go))
+      case Concatenate(os)  => SqlScalarForms.concatenate(os.map(go))
       case Indexer(list, ix) => Call("get", Seq(go(list), go(ix)))
       case In(point, iv) if isInterval(iv) =>
         val dm = ivIsDate(iv)
@@ -2008,13 +1957,6 @@ object SqlColumnLowering {
     }.reduce(_ || _)
     ifc(a.isNull || b.isNull || oneSidedNull, Null, fields.map(f => a.getField(f) <=> b.getField(f)).reduce(_ && _))
   }
-
-  /** LANG-STRING: the big-endian UTF-16 bytes of the string `s`. The CQF reference counts and indexes strings by UTF-16
-    * code units and Spark by code points, so the string operators that count or index work on these bytes. */
-  private def utf16(s: SqlExpr): SqlExpr = Call("encode", Seq(s, str("UTF-16BE")))
-
-  /** LANG-STRING: the number of code units in the UTF-16 bytes `bytes`, as a 32-bit Integer. */
-  private def unitCount(bytes: SqlExpr): SqlExpr = Cast(Infix("div", Call("octet_length", Seq(bytes)), int(2)), "INT")
 
   /** True when some element of `list` satisfies `test`, false for a null or empty list (List Operators, In). `test`
     * must not answer null. */

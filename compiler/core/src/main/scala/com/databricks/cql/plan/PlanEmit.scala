@@ -13,79 +13,253 @@ import com.databricks.cql.transpiler.lower.SqlScalarForms._
 import scala.collection.mutable
 
 /** ARCH-PLAN-DAG: writes the SQL of a finished [[LibraryPlan]]. The subjects are the base view, as for every
-  * lowering. Each define is a view of one row per subject: its value as `__val`, over the base view joined flat to
-  * each define it reads. The result has the encoding every reader expects (`SqlLoweredLibrary`). */
+  * lowering. Each define is a view of one row per subject: its value as `__val`. A list define's value is its array.
+  *
+  * Every statement computes values over the rows of one input (a [[Frame]]): the base view, or a relation's rows. The
+  * input is joined flat, on the subject, to each define value and each reduction the values read. A value a form reads
+  * several times is a column one level below its readers, and the columns of one dependency level are bound in one
+  * `SELECT`. A relation is a statement of rows `(__subject_id, __ordinal, __val)` (DATA-LIST-ENCODING), and a
+  * reduction groups such rows by subject. The result has the encoding every reader expects (`SqlLoweredLibrary`). */
 object PlanEmit {
 
-  private val Base = "__b"
+  private val Subject = SystemColumns.SubjectId
+  private val Ordinal = SystemColumns.Ordinal
+  private val Value   = SystemColumns.Val
 
   def emit(plan: LibraryPlan, lib: Library, env: SqlEvalEnv, target: Option[String]): SqlLoweredLibrary = {
     val prefix = env.config.objectPrefix
     val base = SqlSites.baseView(prefix)
     val stmts = mutable.ArrayBuffer[SqlStmt](SqlStmt.CreateView(base, SqlSites.baseRel(env, lib)))
+    val emitter = new Emitter(prefix, base)
     plan.defines.foreach { d =>
-      val reads = definesRead(d.value)
-      val from = reads.foldLeft(SqlRel.AliasRel(SqlRel.TableRef(base), Base): SqlRel) { (acc, r) =>
-        SqlRel.Join(acc, SqlRel.AliasRel(SqlRel.TableRef(SqlNames.obj(r, prefix)), alias(r)), SqlRel.JoinKind.LeftOuter,
-          using = Seq(SystemColumns.SubjectId))
-      }
-      stmts += SqlStmt.CreateView(SqlNames.obj(d.name, prefix), SqlRel.Select(
-        Seq(SqlRel.Proj(Col(SystemColumns.SubjectId)), SqlRel.Proj(sql(d.value), Some(SystemColumns.Val))), from))
+      val f = emitter.overBase
+      val value = f.sql(d.value)
+      stmts += SqlStmt.CreateView(SqlNames.obj(d.name, prefix),
+        SqlRel.Select(Seq(SqlRel.Proj(Col(Subject)), SqlRel.Proj(value, Some(Value))), f.from))
     }
     val tgt = target.orElse(plan.defines.lastOption.map(_.name)).map(SqlNames.obj(_, prefix)).getOrElse(base)
     SqlLoweredLibrary(SqlScript(stmts.toSeq, tgt), plan.defines.map(_.name), objectPrefix = prefix,
       valueTypes = plan.defines.map(d => d.name -> d.value.tpe).toMap)
   }
 
-  /** The alias a define read is joined under. */
-  private def alias(define: String): String = "__d_" + SqlNames.sanitize(define)
+  /** The column a define read is joined as. */
+  private def column(define: String): String = "__d_" + SqlNames.sanitize(define)
 
-  /** The defines `s` reads, each once, in first-read order. */
-  private def definesRead(s: Scalar): Seq[String] = s match {
-    case DefineValue(n, _) => Seq(n)
-    case Op(_, args, _)    => args.flatMap(definesRead).distinct
-    case _: Const          => Nil
+  /** The Spark SQL type of a value of CQL type `t`. */
+  private[plan] def sqlType(t: CqlType): String = t match {
+    case BooleanType => "BOOLEAN"
+    case IntegerType => "INT"
+    case LongType    => "BIGINT"
+    case DecimalType => "DECIMAL(28,8)"
+    case ListType(e) => s"ARRAY<${sqlType(e)}>"
+    case _           => "STRING" // a value of unknown type is null
   }
 
-  /** The SQL of `s`. Each operator's form follows the HL7 CQL 1.5.3 Reference, through the forms every lowering
-    * shares (`SqlScalarForms`). */
-  private def sql(s: Scalar): SqlExpr = s match {
-    case Const(c, _)       => c
-    case DefineValue(n, _) => Field(Col(alias(n)), SystemColumns.Val)
-    case Op(op, args, _)   =>
-      lazy val a = sql(args(0))
-      lazy val b = sql(args(1))
-      op match {
-        case ScalarOp.And             => a && b
-        case ScalarOp.Or              => a || b
-        case ScalarOp.Not             => !a
-        case ScalarOp.Xor             => xor(a, b)
-        case ScalarOp.Implies         => !a || b
-        case ScalarOp.IsTrue          => a <=> bool(true)
-        case ScalarOp.IsFalse         => a <=> bool(false)
-        case ScalarOp.IsNull          => a.isNull
-        case ScalarOp.Equal           => a === b
-        case ScalarOp.NotEqual        => a =!= b
-        // LANG-EQUIV: String case and whitespace insensitive, Decimal to 2 places, never null.
-        case ScalarOp.Equivalent      => equivAt(equivalenceType(args(0).tpe, args(1).tpe))(a, b)
-        case ScalarOp.Less            => a < b
-        case ScalarOp.Greater         => a > b
-        case ScalarOp.LessOrEqual     => a <= b
-        case ScalarOp.GreaterOrEqual  => a >= b
-        case ScalarOp.Add             => a + b
-        case ScalarOp.Subtract        => a - b
-        case ScalarOp.Multiply        => a * b
-        case ScalarOp.Divide          => divide(a, b)
-        case ScalarOp.Modulo          => modulo(a, b)
-        case ScalarOp.TruncatedDivide => truncatedDivide(a, b)
-        case ScalarOp.Negate          => Prefix("-", a)
-        case ScalarOp.Abs             => Call("abs", Seq(a))
-        case ScalarOp.Coalesce        => Call("coalesce", args.map(sql))
-        case ScalarOp.CaseWhen        =>
-          val parts = args.map(sql)
-          SqlExpr.Case(parts.init.grouped(2).map(p => p(0) -> p(1)).toSeq, Some(parts.last))
-        case ScalarOp.Convert(to)     => SqlScalarForms.castScalar(a, to)
+  private def proj(e: SqlExpr, as: String): SqlRel.Proj = SqlRel.Proj(e, Some(as))
+  private val subjectCol = SqlRel.Proj(Col(Subject))
+  private val ordinalCol = SqlRel.Proj(Col(Ordinal))
+  private val valueCol   = SqlRel.Proj(Col(Value))
+
+  /** The bound columns of one frame. A value bound twice is one column. A column's level is one above the highest
+    * level of the bound columns it reads, so each level reads only the levels below it. */
+  private final class Columns {
+    private val bound = mutable.LinkedHashMap[SqlExpr, (String, Int)]()
+    private val levelOf = mutable.HashMap[String, Int]()
+
+    def bind(e: SqlExpr): SqlExpr = e match {
+      case _: Col | _: Lit => e
+      case _ =>
+        val (name, _) = bound.getOrElseUpdate(e, {
+          val n = s"__c${bound.size}"
+          val level = 1 + e.colRefs.iterator.map(levelOf.getOrElse(_, 0)).foldLeft(0)(math.max)
+          levelOf(n) = level
+          (n, level)
+        })
+        Col(name)
+    }
+
+    /** The bound columns by level, lowest first. */
+    def levels: Seq[Seq[(String, SqlExpr)]] =
+      bound.toSeq.groupBy(_._2._2).toSeq.sortBy(_._1).map(_._2.map { case (e, (n, _)) => n -> e })
+  }
+
+  private final class Emitter(prefix: String, base: String) {
+
+    def overBase: Frame = new Frame(SqlRel.AliasRel(SqlRel.TableRef(base), "__b"))
+    def over(rel: SqlRel): Frame = new Frame(SqlRel.AliasRel(rel, "__i"))
+
+    /** Values computed per row of `input`, which has a subject column. Call [[sql]] for each value, then [[from]]. */
+    final class Frame(input: SqlRel) {
+      private val joins = mutable.LinkedHashMap[String, SqlRel]()
+      private val reductions = mutable.LinkedHashMap[Reduce, String]()
+      private val cols = new Columns
+
+      /** The input joined to what the values read, with the bound levels: a relation to select from. */
+      def from: SqlRel = {
+        val joined = joins.foldLeft(input) { case (acc, (alias, r)) =>
+          SqlRel.Join(acc, SqlRel.AliasRel(r, alias), SqlRel.JoinKind.LeftOuter, using = Seq(Subject))
+        }
+        val levels = cols.levels
+        if (levels.isEmpty) joined
+        else SqlRel.AliasRel(levels.zipWithIndex.foldLeft(joined) { case (rel, (level, k)) =>
+          val in = if (k == 0) rel else SqlRel.AliasRel(rel, s"__l$k")
+          SqlRel.Select(SqlRel.Proj(Col("*")) +: level.map { case (n, e) => proj(e, n) }, in)
+        }, s"__l${levels.size}")
       }
+
+      /** The SQL of `s` in this frame. Each operator's form follows the HL7 CQL 1.5.3 Reference, through the forms
+        * every lowering shares (`SqlScalarForms`). */
+      def sql(s: Scalar): SqlExpr = s match {
+        case Const(c, _)       => c
+        case Element(_, _)     => Col(Value)
+        case DefineValue(n, _) =>
+          joins.getOrElseUpdate("__j_" + SqlNames.sanitize(n), SqlRel.Select(Seq(subjectCol, proj(Col(Value), column(n))),
+            SqlRel.TableRef(SqlNames.obj(n, prefix))))
+          Col(column(n))
+        case MakeList(Nil, t)  => Cast(Call("array", Nil), sqlType(t))
+        case MakeList(es, _)   => Call("array", es.map(sql))
+        case r: Reduce         =>
+          val name = reductions.getOrElseUpdate(r, {
+            val n = s"__r${reductions.size}"
+            joins("__rj" + reductions.size) = reduction(r, n)
+            n
+          })
+          reduced(r, Col(name))
+        case Op(op, args, _)   => this.op(s, op, args)
+      }
+
+      private def op(s: Scalar, op: ScalarOp, args: Seq[Scalar]): SqlExpr = {
+        val go = (x: Scalar) => sql(x)
+        lazy val a = go(args(0))
+        lazy val b = go(args(1))
+        op match {
+          case ScalarOp.And             => a && b
+          case ScalarOp.Or              => a || b
+          case ScalarOp.Not             => !a
+          case ScalarOp.Xor             => xor(a, b)
+          case ScalarOp.Implies         => !a || b
+          case ScalarOp.IsTrue          => a <=> bool(true)
+          case ScalarOp.IsFalse         => a <=> bool(false)
+          case ScalarOp.IsNull          => a.isNull
+          case ScalarOp.Equal           => a === b
+          case ScalarOp.NotEqual        => a =!= b
+          // LANG-EQUIV: String case and whitespace insensitive, Decimal to 2 places, never null.
+          case ScalarOp.Equivalent      => equivAt(equivalenceType(args(0).tpe, args(1).tpe))(a, b)
+          case ScalarOp.Less            => a < b
+          case ScalarOp.Greater         => a > b
+          case ScalarOp.LessOrEqual     => a <= b
+          case ScalarOp.GreaterOrEqual  => a >= b
+          case ScalarOp.Add             => a + b
+          case ScalarOp.Subtract        => a - b
+          case ScalarOp.Multiply        => a * b
+          case ScalarOp.Divide          => divide(a, b)
+          case ScalarOp.Modulo          => modulo(a, b)
+          case ScalarOp.TruncatedDivide => truncatedDivide(a, b)
+          case ScalarOp.Negate          => Prefix("-", a)
+          case ScalarOp.Abs             => Call("abs", Seq(a))
+          case ScalarOp.Coalesce        => Call("coalesce", args.map(go))
+          case ScalarOp.CaseWhen        =>
+            val parts = args.map(go)
+            SqlExpr.Case(parts.init.grouped(2).map(p => p(0) -> p(1)).toSeq, Some(parts.last))
+          case ScalarOp.Power           => power(a, b)
+          case ScalarOp.Floor           => floor(a)
+          case ScalarOp.Ceiling         => ceiling(a)
+          case ScalarOp.Truncate        => truncate(a)
+          case ScalarOp.Round(scale)    => round(a, scale)
+          case ScalarOp.Exp             => exp(a)
+          case ScalarOp.Ln              => ln(a)
+          case ScalarOp.Log             => log(a, b)
+          case ScalarOp.Predecessor | ScalarOp.Successor =>
+            val minus = op == ScalarOp.Predecessor
+            if (s.tpe == IntegerType) integerStep(a, minus) else decimalStepped(a, minus)
+          case ScalarOp.Upper           => upper(a)
+          case ScalarOp.Lower           => lower(a)
+          case ScalarOp.Length          => length(a)
+          case ScalarOp.StartsWith      => startsWith(a, b)
+          case ScalarOp.EndsWith        => endsWith(a, b)
+          case ScalarOp.Substring       => substring[Scalar](args(0), args(1), args.lift(2), go, cols.bind)
+          case ScalarOp.PositionOf      => positionOf[Scalar](args(0), args(1), go, cols.bind)
+          case ScalarOp.Concatenate     => concatenate(args.map(go))
+          case ScalarOp.Convert(to)     => SqlScalarForms.castScalar(a, to)
+        }
+      }
+
+      /** The value of reduction `r` for a subject, from its column `c`: the value when the subject has no rows. */
+      private def reduced(r: Reduce, c: SqlExpr): SqlExpr = r.kind match {
+        case Reduction.Exists | Reduction.Contains | Reduction.AnyTrue => Call("coalesce", Seq(c, bool(false)))
+        case Reduction.AllTrue => Call("coalesce", Seq(c, bool(true)))
+        case Reduction.Count   => Call("coalesce", Seq(c, int(0)))
+        case Reduction.Nest    => Call("coalesce", Seq(c, Cast(Call("array", Nil), sqlType(r.tpe))))
+        case _                 => c
+      }
+    }
+
+    /** The rows of `r`: `(__subject_id, __ordinal, __val)`. */
+    def relation(r: Rel): SqlRel = r match {
+      case Rel.Unnest(list, _) =>
+        val f = overBase
+        val array = f.sql(list)
+        SqlRel.Select(Seq(subjectCol, proj(Col("__o"), Ordinal), proj(Col("__v"), Value)),
+          SqlRel.LateralView(f.from, Call("posexplode", Seq(array)), "__u", Seq("__o", "__v")))
+      case Rel.Filter(in, _, pred) =>
+        val f = over(relation(in))
+        val p = f.sql(pred)
+        SqlRel.Select(Seq(subjectCol, ordinalCol, valueCol), f.from, where = Some(p))
+      case Rel.Map(in, _, value, _) =>
+        val f = over(relation(in))
+        val v = f.sql(value)
+        SqlRel.Select(Seq(subjectCol, ordinalCol, proj(v, Value)), f.from)
+      // HL7 CQL 1.5.3 Reference, Query Evaluation, Sort: a null sorts lowest. Ties keep the input order.
+      case Rel.Sort(in, _, keys) =>
+        val f = over(relation(in))
+        val ks = keys.map(k => SqlRel.SortKey(f.sql(k.key), k.ascending, Some(k.ascending))) :+
+          SqlRel.SortKey(Col(Ordinal))
+        SqlRel.Select(Seq(subjectCol, proj(Over(Call("row_number", Nil), Seq(Col(Subject)), ks), Ordinal), valueCol),
+          f.from)
+      case Rel.Distinct(in) =>
+        SqlRel.Select(Seq(subjectCol, proj(Call("min", Seq(Col(Ordinal))), Ordinal), valueCol),
+          SqlRel.AliasRel(relation(in), "__i"), groupBy = Seq(Col(Subject), Col(Value)))
+      case Rel.Concat(l, rr, t) =>
+        def arm(x: Rel, branch: Int) = SqlRel.Select(Seq(subjectCol, proj(int(branch), "__branch"), ordinalCol,
+          proj(Cast(Col(Value), sqlType(t)), Value)), SqlRel.AliasRel(relation(x), "__i"))
+        val order = Seq(SqlRel.SortKey(Col("__branch")), SqlRel.SortKey(Col(Ordinal)))
+        SqlRel.Select(Seq(subjectCol, proj(Over(Call("row_number", Nil), Seq(Col(Subject)), order), Ordinal), valueCol),
+          SqlRel.AliasRel(SqlRel.UnionAll(Seq(arm(l, 0), arm(rr, 1))), "__c"))
+    }
+
+    /** One row per subject with rows in `r.rel`: the reduction as column `name`. HL7 CQL 1.5.3 Reference, List
+      * Operators and Aggregate Functions: each ignores null values except First, Last, Singleton, the indexer and
+      * In. */
+    def reduction(r: Reduce, name: String): SqlRel = {
+      val rows = relation(r.rel)
+      // The indexer counts positions in order, so the rows are numbered from 0 first.
+      val input = if (r.kind != Reduction.At) rows
+        else SqlRel.Select(Seq(SqlRel.Proj(Col("*")), proj(Over(Call("row_number", Nil), Seq(Col(Subject)),
+          Seq(SqlRel.SortKey(Col(Ordinal)))) - int(1), "__pos")), SqlRel.AliasRel(rows, "__n"))
+      val f = over(input)
+      val args = r.args.map(f.sql)
+      val (v, o) = (Col(Value), Col(Ordinal))
+      def first(at: SqlExpr): SqlExpr = Call("min_by", Seq(v, at))
+      val agg = r.kind match {
+        case Reduction.Exists       => Call("count", Seq(v)) > int(0)
+        case Reduction.Count        => Cast(Call("count", Seq(v)), "INT")
+        case Reduction.First        => first(o)
+        case Reduction.Last         => Call("max_by", Seq(v, o))
+        // LANG-RUNTIME-COND: several values give null.
+        case Reduction.Singleton    => SqlExpr.Case(Seq((Call("count", Seq(int(1))) > int(1)) -> Null), Some(first(o)))
+        case Reduction.At           => first(SqlExpr.Case(Seq((Col("__pos") === args(0)) -> int(0)), None))
+        case Reduction.Contains     => Call("bool_or", Seq(v <=> args(0)))
+        case Reduction.FirstNotNull => first(SqlExpr.Case(Seq(v.isNotNull -> o), None))
+        case Reduction.Nest         => Field(Call("sort_array", Seq(Call("collect_list", Seq(Struct(Seq("o" -> o, "v" -> v)))))), "v")
+        case Reduction.Sum          => Cast(Call("sum", Seq(v)), sqlType(r.tpe))
+        case Reduction.Min          => Call("min", Seq(v))
+        case Reduction.Max          => Call("max", Seq(v))
+        case Reduction.Avg          => Cast(Call("avg", Seq(v)), sqlType(r.tpe))
+        case Reduction.AllTrue      => Call("bool_and", Seq(v))
+        case Reduction.AnyTrue      => Call("bool_or", Seq(v))
+      }
+      SqlRel.Select(Seq(subjectCol, proj(agg, name)), f.from, groupBy = Seq(Col(Subject)))
+    }
   }
 
   private def equivalenceType(a: CqlType, b: CqlType): CqlType =

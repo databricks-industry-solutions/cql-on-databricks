@@ -6,20 +6,114 @@ import com.databricks.cql.transpiler.emit.SqlExpr
 /** ARCH-PLAN-DAG: the relational lowering's logical plan. Each node is an immutable value whose identity is its kind,
   * its parameters and its children, so two equal nodes are one node. The plan holds no statement, no encoding choice
   * and no cut: `PlanEmit` writes SQL from the finished plan. */
-sealed trait Scalar {
+sealed trait Scalar extends Product {
   /** The node's CQL type, the translator's where it gave one (ARCH-TYPE-DIRECTED-LOWER). */
   def tpe: CqlType
+
+  /** The structural hash, computed once per node, since a plan is a DAG whose tree can be far larger than it. */
+  override lazy val hashCode: Int = scala.util.hashing.MurmurHash3.orderedHash(productIterator, productPrefix.hashCode)
+
+  /** The query binders this value reads that it does not bind itself, computed once per node. A value with none is
+    * one value per subject. */
+  lazy val free: Set[String] = this match {
+    case Scalar.Element(a, _)          => Set(a)
+    case Scalar.Op(_, args, _)         => args.iterator.flatMap(_.free).toSet
+    case Scalar.MakeList(elems, _)     => elems.iterator.flatMap(_.free).toSet
+    case Scalar.Reduce(_, rel, args, _) => rel.free ++ args.iterator.flatMap(_.free)
+    case _: Scalar.Const | _: Scalar.DefineValue => Set.empty
+  }
 }
 
 object Scalar {
   /** A literal, already in the value encoding (`SqlScalarForms.literal`). A null literal carries its expected type. */
   final case class Const(sql: SqlExpr, tpe: CqlType) extends Scalar
 
-  /** The value of scalar define `name` for the subject being evaluated. */
+  /** The value of define `name` for the subject being evaluated. A list define's value is its array. */
   final case class DefineValue(name: String, tpe: CqlType) extends Scalar
 
   /** Operator `op` over `args`. */
   final case class Op(op: ScalarOp, args: Seq[Scalar], tpe: CqlType) extends Scalar
+
+  /** The element a query binds to `alias`: the value of the row of the relation that binds it. */
+  final case class Element(alias: String, tpe: CqlType) extends Scalar
+
+  /** A list held as an array of `elems`, in order. `tpe` is the list type. */
+  final case class MakeList(elems: Seq[Scalar], tpe: CqlType) extends Scalar
+
+  /** The rows of `rel` reduced to one value per subject by `kind`. `args` are the reduction's operands, one value per
+    * subject. */
+  final case class Reduce(kind: Reduction, rel: Rel, args: Seq[Scalar], tpe: CqlType) extends Scalar
+}
+
+/** A list as a relation: for each subject, rows of an ordinal and a value. The ordinal orders the rows of one
+  * subject. It may have gaps (DATA-LIST-ENCODING). */
+sealed trait Rel extends Product {
+  /** The CQL type of each element. */
+  def elem: CqlType
+
+  override lazy val hashCode: Int = scala.util.hashing.MurmurHash3.orderedHash(productIterator, productPrefix.hashCode)
+
+  /** The query binders the relation reads that it does not bind, as for [[Scalar.free]]. */
+  lazy val free: Set[String] = this match {
+    case Rel.Unnest(list, _)          => list.free
+    case Rel.Filter(in, a, pred)      => in.free ++ (pred.free - a)
+    case Rel.Map(in, a, value, _)     => in.free ++ (value.free - a)
+    case Rel.Sort(in, a, keys)        => in.free ++ (keys.iterator.flatMap(_.key.free).toSet - a)
+    case Rel.Distinct(in)             => in.free
+    case Rel.Concat(l, r, _)          => l.free ++ r.free
+  }
+}
+
+object Rel {
+  /** One row per element of the array `list`, the ordinal its position from 0. A null array has no rows. */
+  final case class Unnest(list: Scalar, elem: CqlType) extends Rel
+
+  /** The rows of `input` where `pred` is true, `alias` bound to each row's value (LANG-QUERY-WHERE). */
+  final case class Filter(input: Rel, alias: String, pred: Scalar) extends Rel { def elem: CqlType = input.elem }
+
+  /** `value` for each row of `input`, `alias` bound to the row's value. */
+  final case class Map(input: Rel, alias: String, value: Scalar, elem: CqlType) extends Rel
+
+  /** The rows of `input` reordered by `keys`, ties in input order, `alias` bound to each row's value
+    * (LANG-QUERY-SORT). */
+  final case class Sort(input: Rel, alias: String, keys: Seq[SortKey]) extends Rel { def elem: CqlType = input.elem }
+
+  /** The first row of each value of `input`, in input order. Nulls are equal (LANG-EQUIV). */
+  final case class Distinct(input: Rel) extends Rel { def elem: CqlType = input.elem }
+
+  /** The rows of `left`, then the rows of `right`. */
+  final case class Concat(left: Rel, right: Rel, elem: CqlType) extends Rel
+}
+
+/** A sort key: `key`, ascending or descending. Nulls sort lowest (HL7 CQL 1.5.3 Reference, Query Evaluation). */
+final case class SortKey(key: Scalar, ascending: Boolean)
+
+/** How a [[Scalar.Reduce]] reduces a relation's rows. Each has one SQL form, in `PlanEmit`. */
+sealed trait Reduction
+
+object Reduction {
+  /** True when a value is not null. */
+  case object Exists extends Reduction
+  /** The number of values that are not null. */
+  case object Count extends Reduction
+  case object First extends Reduction
+  case object Last extends Reduction
+  /** The one value, null when there are several (LANG-RUNTIME-COND). */
+  case object Singleton extends Reduction
+  /** The value at zero-based position `args(0)`. */
+  case object At extends Reduction
+  /** True when a value equals `args(0)`, nulls equal (List Operators, In). */
+  case object Contains extends Reduction
+  /** The first value that is not null. */
+  case object FirstNotNull extends Reduction
+  /** The values as an array, in order: an empty array when there are none. */
+  case object Nest extends Reduction
+  case object Sum extends Reduction
+  case object Min extends Reduction
+  case object Max extends Reduction
+  case object Avg extends Reduction
+  case object AllTrue extends Reduction
+  case object AnyTrue extends Reduction
 }
 
 /** The scalar operators of the plan. Each has one SQL form, in `PlanEmit`. */
@@ -49,15 +143,38 @@ object ScalarOp {
   case object TruncatedDivide extends ScalarOp
   case object Negate extends ScalarOp
   case object Abs extends ScalarOp
+  case object Power extends ScalarOp
+  case object Floor extends ScalarOp
+  case object Ceiling extends ScalarOp
+  case object Truncate extends ScalarOp
+  /** Round to `scale` places, known at compile time. */
+  final case class Round(scale: Int) extends ScalarOp
+  case object Exp extends ScalarOp
+  case object Ln extends ScalarOp
+  /** `args` are the operand and the base. */
+  case object Log extends ScalarOp
+  case object Predecessor extends ScalarOp
+  case object Successor extends ScalarOp
   /** The first operand that is not null. */
   case object Coalesce extends ScalarOp
   /** `args` are condition 1, value 1, condition 2, value 2, and so on, then the value when no condition is true. */
   case object CaseWhen extends ScalarOp
+  case object Upper extends ScalarOp
+  case object Lower extends ScalarOp
+  /** The length of a String. */
+  case object Length extends ScalarOp
+  case object StartsWith extends ScalarOp
+  case object EndsWith extends ScalarOp
+  /** `args` are the string, the start and, when given, the length. */
+  case object Substring extends ScalarOp
+  /** `args` are the pattern and the string. */
+  case object PositionOf extends ScalarOp
+  case object Concatenate extends ScalarOp
   /** A conversion to CQL type `to` (`{urn:hl7-org:elm-types:r1}Decimal`). */
   final case class Convert(to: String) extends ScalarOp
 }
 
-/** A define the plan computes once per subject. */
+/** A define the plan computes once per subject. A list define's value is a list-typed scalar, its array. */
 final case class DefinePlan(name: String, value: Scalar)
 
 /** A library's plan: its defines in dependency order. */

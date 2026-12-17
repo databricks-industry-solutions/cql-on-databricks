@@ -33,7 +33,9 @@ class PlannerSpec extends AnyFunSuite {
     assert(plan.defines(1).value == Scalar.Op(ScalarOp.Add,
       Seq(Scalar.DefineValue("A", IntegerType), Scalar.Const(SqlExpr.Lit("1"), IntegerType)), IntegerType))
     val sql = SqlRender.render(PlanEmit.emit(plan, library, SqlEvalEnv(Context.Unfiltered), None).script)
-    assert(sql.contains("LEFT OUTER JOIN A AS __d_A USING (__subject_id)"), sql)
+    assert(sql.replaceAll("\\s+", " ").contains(
+      "LEFT OUTER JOIN ( SELECT __subject_id, __val AS __d_A FROM A ) AS __j_A USING (__subject_id)"), sql)
+    assert(sql.contains("(__d_A + 1) AS __val"), sql)
   }
 
   test("a null branch takes the conditional's type (ARCH-TYPE-DIRECTED-LOWER)") {
@@ -43,8 +45,56 @@ class PlannerSpec extends AnyFunSuite {
   }
 
   test("a define of a type it does not lower yet fails, naming the define (EMIT-SQL-LOWERING-KEY)") {
-    val e = intercept[UnsupportedNode](Planner.plan(lib(edef("L", ListExpr(Seq(int("1")))))))
+    val e = intercept[UnsupportedNode](Planner.plan(lib(edef("L", ListExpr(Seq(ListExpr(Seq(int("1")))))))))
     assert(e.elmType == "List")
     assert(e.getMessage.contains("define 'L'"))
+  }
+
+  private def text(v: String): Literal = Literal("{urn:hl7-org:elm-types:r1}String", Some(v))
+
+  test("the string operators plan over String operands, and a null operand takes the type (LANG-STRING)") {
+    val plan = Planner.plan(lib(
+      edef("U", Upper(text("a"))),
+      edef("N", Length(As(NullExpr(), "{urn:hl7-org:elm-types:r1}String", false, Nil))),
+      edef("S", StartsWith(text("ab"), NullExpr()))))
+    val byName = plan.defines.map(d => d.name -> d.value).toMap
+    assert(Seq("U", "N", "S").map(byName(_).tpe) == Seq(StringType, IntegerType, BooleanType))
+    val Scalar.Op(ScalarOp.StartsWith, Seq(_, nullPrefix), _) = byName("S")
+    assert(nullPrefix == Scalar.Const(SqlExpr.Cast(SqlExpr.Null, "STRING"), StringType))
+  }
+
+  test("a value Substring reads several times is one column, one level below its reader (ARCH-PLAN-DAG)") {
+    val library = lib(edef("S", Substring(text("id-123"), Add(PositionOf(text("-"), text("id-123")), int("1")), None)))
+    val sql = SqlRender.render(PlanEmit.emit(Planner.plan(library), library, SqlEvalEnv(Context.Unfiltered), None).script)
+    // Level 1 binds PositionOf's instr and Substring's bytes. Level 2 binds the count of the bytes and the start,
+    // which reads the instr. A literal string is not bound.
+    assert("encode\\('id-123'".r.findAllMatchIn(sql).size == 1, sql)
+    assert(sql.contains("AS __l2"), sql)
+    assert(!sql.contains("__l3"), sql)
+  }
+
+  test("Floor gives an Integer, and a Round precision that is not a literal fails, naming it (EMIT-SQL-LOWERING-KEY)") {
+    val dec = Literal("{urn:hl7-org:elm-types:r1}Decimal", Some("1.5"))
+    assert(Planner.plan(lib(edef("F", Floor(dec)))).defines.head.value.tpe == IntegerType)
+    val e = intercept[UnsupportedNode](Planner.plan(lib(edef("R", Round(dec, Some(Add(int("1"), int("1"))))))))
+    assert(e.getMessage.contains("Round precision"))
+  }
+
+  test("a query over a list is a relation, and a list define's value is its rows nested (ARCH-PLAN-DAG, LANG-QUERY)") {
+    val q = Query(Seq(QuerySource("X", ListExpr(Seq(int("1"), int("2"))))), where = Some(Greater(AliasRef("X"), int("1"))),
+      returnExpr = Some(Add(AliasRef("X"), int("1"))), returnDistinct = true)
+    val plan = Planner.plan(lib(edef("Q", q), edef("N", Count(ref("Q")))))
+    val byName = plan.defines.map(d => d.name -> d.value).toMap
+    val Scalar.Reduce(Reduction.Nest, Rel.Distinct(Rel.Map(Rel.Filter(Rel.Unnest(_: Scalar.MakeList, IntegerType), "X", _),
+      "X", _, IntegerType)), Nil, ListType(IntegerType)) = byName("Q")
+    val Scalar.Reduce(Reduction.Count, Rel.Unnest(Scalar.DefineValue("Q", _), _), Nil, IntegerType) = byName("N")
+  }
+
+  test("a list that reads an enclosing query's binder fails, naming it (EMIT-SQL-LOWERING-KEY)") {
+    val inner = Query(Seq(QuerySource("Y", ListExpr(Seq(int("3"))))), where = Some(Equal(AliasRef("Y"), AliasRef("X"))),
+      returnExpr = None)
+    val outer = Query(Seq(QuerySource("X", ListExpr(Seq(int("1"))))), where = Some(Exists(inner)), returnExpr = None)
+    val e = intercept[UnsupportedNode](Planner.plan(lib(edef("C", outer))))
+    assert(e.getMessage.contains("enclosing query's X"), e.getMessage)
   }
 }

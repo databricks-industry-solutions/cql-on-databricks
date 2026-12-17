@@ -13,6 +13,10 @@ import com.databricks.cql.transpiler.lower.SqlScalarForms
   * IR node once (a node read twice, such as an inlined argument, is one plan node) and plans no define it does not
   * lower. A construct it does not plan yet fails the compile, naming it (EMIT-SQL-LOWERING-KEY).
   *
+  * A list a computation iterates is a relation ([[Rel]]), and a list define's value is its array. A query binds its
+  * alias to the element of the relation it iterates. A query that reads a binder of an enclosing query is not planned
+  * yet.
+  *
   * ARCH-TYPE-DIRECTED-LOWER: a node's type is the translator's result type where Load kept one, else the IR typer's
   * (a node a pass built). Each operator takes its form from its operands' types. */
 object Planner {
@@ -22,6 +26,12 @@ object Planner {
   private[plan] def isScalar(t: CqlType): Boolean = t match {
     case BooleanType | IntegerType | LongType | DecimalType | StringType => true
     case _                                                               => false
+  }
+
+  /** A list of scalars, or a scalar. */
+  private[plan] def isValue(t: CqlType): Boolean = t match {
+    case ListType(e) => isScalar(e) || e == AnyType
+    case other       => isScalar(other) || other == AnyType // a value of no known type is a null
   }
 
   private[plan] def isNumeric(t: CqlType): Boolean = t match {
@@ -36,6 +46,9 @@ final class Planner(lib: Library) {
 
   private val typer = TypeEncoding.typer(TypeEncoding.ctxOf(lib))
   private val planned = new java.util.IdentityHashMap[Expr, Scalar]()
+  private val plannedRel = new java.util.IdentityHashMap[Expr, Rel]()
+  /** The query binders in scope while a query's clauses are planned: each alias and `let` to its value. */
+  private var scope: Map[String, Scalar] = Map.empty
   val timesPlanned = new java.util.IdentityHashMap[Expr, Integer]()
 
   private val contextNames = lib.contexts.map(_.name).toSet
@@ -45,9 +58,12 @@ final class Planner(lib: Library) {
 
   lazy val library: LibraryPlan = LibraryPlan(defines.map { d =>
     val t = typeOf(d.expression)
-    if (!isScalar(t))
+    if (!isValue(t))
       refuse(d.expression, s"define '${d.name}' has type ${t.show}, which the relational lowering does not lower yet")
-    DefinePlan(d.name, coerce(scalar(d.expression), t, d.expression))
+    DefinePlan(d.name, t match {
+      case ListType(_) => array(rel(d.expression))
+      case _           => coerce(scalar(d.expression), t, d.expression)
+    })
   })
 
   private def typeOf(e: Expr): CqlType = e.elmResultType.map(TranslatorType.of(_)).getOrElse(typer(e))
@@ -56,21 +72,125 @@ final class Planner(lib: Library) {
     throw UnsupportedNode(e.elmType, s"the relational lowering does not lower ${e.elmType}: $why")
 
   /** The plan of `e`, built once per IR node. */
-  def scalar(e: Expr): Scalar = {
-    val hit = planned.get(e)
+  def scalar(e: Expr): Scalar = once(planned, e)(planOnce(e))
+
+  /** The relation of list `e`, built once per IR node. */
+  def rel(e: Expr): Rel = once(plannedRel, e)(relOnce(e))
+
+  private def once[P](memo: java.util.IdentityHashMap[Expr, P], e: Expr)(build: => P): P = {
+    val hit = memo.get(e)
     if (hit != null) hit
     else {
       timesPlanned.put(e, Integer.valueOf(Option(timesPlanned.get(e)).map(_.intValue).getOrElse(0) + 1))
-      val p = planOnce(e)
-      planned.put(e, p)
+      val p = build
+      memo.put(e, p)
       p
     }
   }
 
+  /** The element type of list `e`. */
+  private def elementOf(e: Expr): CqlType = typeOf(e) match {
+    case ListType(t) if isScalar(t) || t == AnyType => t
+    case t => refuse(e, s"a list of type ${t.show}")
+  }
+
+  /** A list's value as an array: the array a relation unnests, or its rows nested. */
+  private def array(r: Rel): Scalar = r match {
+    case Rel.Unnest(list, _) => list
+    case _                   => Reduce(Reduction.Nest, r, Nil, ListType(r.elem))
+  }
+
+  /** A reduction of list `list` to one value per subject. A list that reads an enclosing query's binder is
+    * correlated, which is not planned yet. */
+  private def reduce(kind: Reduction, e: Expr, list: Expr, tpe: CqlType, args: Scalar*): Scalar = {
+    val r = rel(list)
+    if (r.free.nonEmpty) refuse(e, s"a list that reads the enclosing query's ${r.free.mkString(", ")}")
+    Reduce(kind, r, args, tpe)
+  }
+
+  private def isList(e: Expr): Boolean = typeOf(e).isInstanceOf[ListType]
+
+  /** The relation of list `e`. */
+  private def relOnce(e: Expr): Rel = e match {
+    case ListExpr(elems) =>
+      val t = elementOf(e)
+      Rel.Unnest(MakeList(elems.map(x => coerce(scalar(x), t, x)), ListType(t)), t)
+    case ExpressionRef(name, None) if defineNames.contains(name) => Rel.Unnest(DefineValue(name, typeOf(e)), elementOf(e))
+    case NullExpr() | As(NullExpr(), _, _, _) =>
+      val t = elementOf(e)
+      Rel.Unnest(Const(SqlExpr.Cast(SqlExpr.Null, s"ARRAY<${sqlTypeOf(t, e)}>"), ListType(t)), t)
+    case As(a, _, _, Nil) if isList(a) && elementOf(a) == elementOf(e) => rel(a)
+    case Distinct(a) => Rel.Distinct(rel(a))
+    // HL7 CQL 1.5.3 Reference, List Operators, Union: the distinct elements of both, a null list read as empty.
+    case Union(a, b) =>
+      val t = elementOf(e)
+      Rel.Distinct(Rel.Concat(coerceRel(rel(a), t, a), coerceRel(rel(b), t, b), t))
+    // HL7 CQL 1.5.3 Reference, Type Operators, ToList: a null gives an empty list, a value a list of it.
+    case ToList(a) =>
+      val t = elementOf(e)
+      val one = Rel.Unnest(MakeList(Seq(coerce(scalar(a), t, a)), ListType(t)), t)
+      Rel.Filter(one, "$toList", Op(ScalarOp.Not, Seq(Op(ScalarOp.IsNull, Seq(Element("$toList", t)), BooleanType)),
+        BooleanType))
+    case q: Query if q.sources.size == 1 && isList(q.sources.head.expr) => queryRel(q)
+    case other => refuse(other, "a list not yet planned")
+  }
+
+  /** `r` with elements of type `t`. */
+  private def coerceRel(r: Rel, t: CqlType, at: Expr): Rel =
+    if (r.elem == t || r.elem == AnyType) r
+    else refuse(at, s"a list of ${r.elem.show} where a list of ${t.show} is expected")
+
+  /** `body` planned with `binds` in scope. */
+  private def within[A](binds: (String, Scalar)*)(body: => A): A = {
+    val saved = scope
+    scope = scope ++ binds
+    try body finally scope = saved
+  }
+
+  /** LANG-QUERY: a query over one list. `where` filters (LANG-QUERY-WHERE), `let` binds values in the alias's scope
+    * (LANG-QUERY-LET), `return` maps and, unless `return all`, keeps distinct values, and `sort` orders
+    * (LANG-QUERY-SORT). */
+  private def queryRel(q: Query): Rel = {
+    if (q.relationships.nonEmpty) refuse(q, "a query with a with or without clause")
+    if (q.aggregate.isDefined) refuse(q, "a query with an aggregate clause")
+    val src = q.sources.head
+    val input = rel(src.expr)
+    val x = src.alias
+    within(x -> Element(x, input.elem)) {
+      val lets = q.lets.foldLeft(Seq.empty[(String, Scalar)]) { (acc, l) =>
+        acc :+ (l.identifier -> within(acc: _*)(scalar(l.expr)))
+      }
+      within(lets: _*) {
+        val filtered = q.where.fold(input)(w => Rel.Filter(input, x, coerce(scalar(w), BooleanType, w)))
+        val returned = q.returnExpr.fold(filtered) { r =>
+          val t = elementOf(q) // the query's type is the list of what it returns
+          val mapped = Rel.Map(filtered, x, coerce(scalar(r), t, r), t)
+          if (q.returnDistinct) Rel.Distinct(mapped) else mapped
+        }
+        if (q.sort.isEmpty) returned
+        else {
+          // A sort after a return orders the returned values; one without orders the source's elements.
+          val b = if (q.returnExpr.isDefined) "$sort" else x
+          val self = Element(b, returned.elem)
+          val keys = q.sort.map {
+            case SortItem(dir, None, None) => SortKey(self, dir == "asc")
+            case SortItem(dir, Some(k), None) =>
+              SortKey(within("$this" -> self)(coerceSortKey(scalar(k), k)), dir == "asc")
+            case SortItem(_, _, Some(path)) => refuse(q, s"a sort by the field $path")
+          }
+          Rel.Sort(returned, b, keys)
+        }
+      }
+    }
+  }
+
+  private def coerceSortKey(k: Scalar, at: Expr): Scalar =
+    if (isScalar(k.tpe) || k.tpe == AnyType) k else refuse(at, s"a sort key of type ${k.tpe.show}")
+
   /** `s` as a value of type `to`: a null takes the type, and a value of another type fails. */
   private def coerce(s: Scalar, to: CqlType, at: Expr): Scalar = (s, to) match {
-    case _ if s.tpe == to                       => s
     case (Const(SqlExpr.Null, _), _)            => Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(to, at)), to)
+    case _ if s.tpe == to                       => s
     case (Const(SqlExpr.Cast(SqlExpr.Null, _), _), _) => Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(to, at)), to)
     case _ if s.tpe == AnyType && isScalar(to)  => s
     case _ => refuse(at, s"a ${s.tpe.show} where a ${to.show} is expected")
@@ -100,6 +220,25 @@ final class Planner(lib: Library) {
     val t = typeOf(e)
     if (!isNumeric(t)) refuse(e, s"arithmetic giving ${t.show}")
     Op(o, args.map(a => coerce(scalar(a), t, a)), t)
+  }
+
+  /** Operator `o` giving a `out`, over `args`, each a value of its type: a null takes the type, and a value of another
+    * type fails. */
+  private def typed(o: ScalarOp, out: CqlType, args: (Expr, CqlType)*): Scalar =
+    Op(o, args.map { case (a, t) => coerce(scalar(a), t, a) }, out)
+
+  /** `Floor`, `Ceiling` or `Truncate` of a number, giving an Integer. */
+  private def toInteger(o: ScalarOp, e: Expr, a: Expr): Scalar = {
+    val t = scalar(a).tpe
+    if (!isNumeric(t) && t != AnyType) refuse(e, s"${e.elmType} of a ${t.show}")
+    Op(o, Seq(coerce(scalar(a), if (t == AnyType) DecimalType else t, a)), IntegerType)
+  }
+
+  /** `Predecessor` or `Successor` of an Integer or a Decimal. */
+  private def step(o: ScalarOp, e: Expr, a: Expr): Scalar = {
+    val t = typeOf(e)
+    if (t != IntegerType && t != DecimalType) refuse(e, s"${e.elmType} of a ${t.show}")
+    Op(o, Seq(coerce(scalar(a), t, a)), t)
   }
 
   /** The branches of a conditional, each as a value of the conditional's type. */
@@ -146,6 +285,29 @@ final class Planner(lib: Library) {
     case Negate(a)             => arithmetic(ScalarOp.Negate, e, a)
     case Abs(a)                => arithmetic(ScalarOp.Abs, e, a)
 
+    case Power(a, b)  => arithmetic(ScalarOp.Power, e, a, b)
+    case Exp(a)       => arithmetic(ScalarOp.Exp, e, a)
+    case Ln(a)        => arithmetic(ScalarOp.Ln, e, a)
+    case Log(a, b)    => arithmetic(ScalarOp.Log, e, a, b)
+    case Floor(a)     => toInteger(ScalarOp.Floor, e, a)
+    case Ceiling(a)   => toInteger(ScalarOp.Ceiling, e, a)
+    case Truncate(a)  => toInteger(ScalarOp.Truncate, e, a)
+    case Round(a, precision) =>
+      val scale = precision match {
+        case None                      => 0
+        case Some(Literal(_, Some(p))) => p.toInt
+        case Some(p)                   => refuse(p, "a Round precision that is not a literal")
+      }
+      arithmetic(ScalarOp.Round(scale), e, a)
+    case Predecessor(a) => step(ScalarOp.Predecessor, e, a)
+    case Successor(a)   => step(ScalarOp.Successor, e, a)
+    case MinValue(t) => Const(SqlScalarForms.numberBound(t, min = true).getOrElse(refuse(e, s"MinValue of $t")), typeOf(e))
+    case MaxValue(t) => Const(SqlScalarForms.numberBound(t, min = false).getOrElse(refuse(e, s"MaxValue of $t")), typeOf(e))
+    // HL7 CQL 1.5.3 Reference, Arithmetic Operators, Precision: the number of digits after a Decimal's point. Only a
+    // literal's is known.
+    case Precision(l @ Literal(_, Some(raw))) if typeOf(l) == DecimalType =>
+      Const(SqlExpr.int(raw.dropWhile(_ != '.').drop(1).count(_.isDigit)), IntegerType)
+
     case If(c, t, f) => Op(ScalarOp.CaseWhen, Seq(scalar(c), branch(e, t), branch(e, f)), typeOf(e))
     case CqlCase(None, items, els) =>
       Op(ScalarOp.CaseWhen, items.flatMap(i => Seq(scalar(i.when), branch(e, i.thenExpr))) :+ branch(e, els), typeOf(e))
@@ -155,8 +317,22 @@ final class Planner(lib: Library) {
       Op(ScalarOp.CaseWhen,
         items.flatMap(i => Seq(compare(ScalarOp.Equal, e, comparand, i.when), branch(e, i.thenExpr))) :+ branch(e, els),
         typeOf(e))
-    // A single list operand is the list overload: its plan refuses the list.
+    // HL7 CQL 1.5.3 Reference, Nullological Operators, Coalesce: one list operand gives its first value that is not
+    // null.
+    case Coalesce(Seq(a)) if isList(a) => reduce(Reduction.FirstNotNull, e, a, elementOf(a))
     case Coalesce(args) => Op(ScalarOp.Coalesce, args.map(a => branch(e, a)), typeOf(e))
+
+    // LANG-STRING: the string operators over String operands. Length of a list is a list operator.
+    case Upper(a)         => typed(ScalarOp.Upper, StringType, a -> StringType)
+    case Lower(a)         => typed(ScalarOp.Lower, StringType, a -> StringType)
+    case Length(a) if typeOf(a) == StringType || typeOf(a) == AnyType =>
+      typed(ScalarOp.Length, IntegerType, a -> StringType)
+    case StartsWith(a, b) => typed(ScalarOp.StartsWith, BooleanType, a -> StringType, b -> StringType)
+    case EndsWith(a, b)   => typed(ScalarOp.EndsWith, BooleanType, a -> StringType, b -> StringType)
+    case Substring(s, start, length) =>
+      typed(ScalarOp.Substring, StringType, Seq(s -> StringType, start -> IntegerType) ++ length.map(_ -> IntegerType): _*)
+    case PositionOf(p, s) => typed(ScalarOp.PositionOf, IntegerType, p -> StringType, s -> StringType)
+    case Concatenate(ps)  => typed(ScalarOp.Concatenate, StringType, ps.map(_ -> StringType): _*)
 
     case Convert(a, to) =>
       val (from, t) = (scalar(a).tpe, typeOf(e))
@@ -165,7 +341,49 @@ final class Planner(lib: Library) {
     // An `As` to a scalar type keeps a value of that type and types a null.
     case As(a, _, _, Nil) if isScalar(typeOf(e)) => coerce(scalar(a), typeOf(e), a)
 
-    case ExpressionRef(name, None) if defineNames.contains(name) => DefineValue(name, typeOf(e))
+    case ExpressionRef(name, None) if defineNames.contains(name) && !isList(e) => DefineValue(name, typeOf(e))
+    case AliasRef(name)    => scope.getOrElse(name, refuse(e, s"the alias $name outside the query that binds it"))
+    case QueryLetRef(name) => scope.getOrElse(name, refuse(e, s"the let $name outside the query that binds it"))
+
+    // LANG-LIST: list operators that give one value. HL7 CQL 1.5.3 Reference, List Operators.
+    case Exists(a)       => reduce(Reduction.Exists, e, a, BooleanType)
+    case Count(a)        => reduce(Reduction.Count, e, a, IntegerType)
+    case First(a)        => reduce(Reduction.First, e, a, elementOf(a))
+    case Last(a)         => reduce(Reduction.Last, e, a, elementOf(a))
+    case SingletonFrom(a) => reduce(Reduction.Singleton, e, a, elementOf(a))
+    case Indexer(a, i) if isList(a) => reduce(Reduction.At, e, a, elementOf(a), coerce(scalar(i), IntegerType, i))
+    case In(x, a) if isList(a) => reduce(Reduction.Contains, e, a, BooleanType, coerce(scalar(x), elementOf(a), x))
+    case AggregateFunction(op, a) =>
+      val kind = op match {
+        case AggregateOp.Sum     => Reduction.Sum
+        case AggregateOp.Min     => Reduction.Min
+        case AggregateOp.Max     => Reduction.Max
+        case AggregateOp.Avg     => Reduction.Avg
+        case AggregateOp.AllTrue => Reduction.AllTrue
+        case AggregateOp.AnyTrue => Reduction.AnyTrue
+        case other               => refuse(e, s"the aggregate ${other.elmType}")
+      }
+      val t = typeOf(e)
+      if (!isScalar(t)) refuse(e, s"${op.elmType} giving ${t.show}")
+      reduce(kind, e, a, t)
+
+    // LANG-QUERY: a query over one value is that value, null when `where` drops it.
+    case q: Query if q.sources.size == 1 && !isList(q.sources.head.expr) && q.relationships.isEmpty &&
+        q.aggregate.isEmpty && q.sort.isEmpty =>
+      val src = q.sources.head
+      val t = typeOf(e)
+      if (!isScalar(t)) refuse(e, s"a query over one value giving ${t.show}")
+      within(src.alias -> scalar(src.expr)) {
+        val lets = q.lets.foldLeft(Seq.empty[(String, Scalar)]) { (acc, l) =>
+          acc :+ (l.identifier -> within(acc: _*)(scalar(l.expr)))
+        }
+        within(lets: _*) {
+          val value = coerce(scalar(q.returnExpr.getOrElse(AliasRef(src.alias))), t, e)
+          q.where.fold(value) { w =>
+            Op(ScalarOp.CaseWhen, Seq(coerce(scalar(w), BooleanType, w), value, Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(t, e)), t)), t)
+          }
+        }
+      }
 
     case other => refuse(other, "not yet planned")
   }

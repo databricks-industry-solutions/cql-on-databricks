@@ -133,9 +133,17 @@ being built construct by construct. A construct it does not plan yet fails the c
 - `plan/Planner.scala` builds the plan. It is a pure function of the normalized library. It plans each IR node once,
   so a node read twice is one plan node, and plans nothing it does not lower. A node's type is the translator's
   where Load kept one (`ARCH-TYPE-DIRECTED-LOWER`), else the IR typer's.
-- `plan/Plan.scala` holds the plan nodes. Each is an immutable value, so two equal nodes are one node.
+- `plan/Plan.scala` holds the plan nodes. Each is an immutable value, so two equal nodes are one node. A scalar is a
+  value per subject. A list a computation iterates is a relation (`Rel`): rows of an ordinal and a value per subject.
+  A reduction (`Reduce`: `exists`, `Count`, `First`, `in`, an aggregate) turns a relation into a scalar. A query
+  binds its alias to the element of the relation it iterates. A query that reads an enclosing query's binder is not
+  planned yet.
 - `plan/PlanEmit.scala` writes the SQL from the finished plan: the base view of the subjects, then one view per
-  define with its value as `__val`, over the base view joined flat to each define it reads.
+  define with its value as `__val`. A list define's value is its array. Each statement computes its values over one
+  input, the base view or a relation's rows, joined flat on the subject to each define value and reduction they
+  read. A relation is a statement of `(__subject_id, __ordinal, __val)` rows, and a reduction groups them by
+  subject. A value a shared form reads several times (`Substring`, `PositionOf`) is a column one level below its
+  readers.
 - Both lowerings share the SQL forms of scalar operators (`SqlScalarForms`) and the data and value-set sites
   (`SqlSites`), so each operator has one form.
 
