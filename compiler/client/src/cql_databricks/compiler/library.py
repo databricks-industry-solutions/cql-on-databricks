@@ -363,6 +363,11 @@ def _resolve_overrides(conf: Mapping[str, str], *, data_model, compiler_version,
     if offset:
         out[config.OVERRIDE_EVALUATION_OFFSET] = offset
 
+    # EMIT-SQL-LOWERING-KEY: the SQL lowering, carried as set. Unset, the compiler uses `arrays`.
+    lowering = config.lowering_setting(conf=conf)
+    if lowering:
+        out[config.OVERRIDE_LOWERING] = lowering
+
     return out
 
 

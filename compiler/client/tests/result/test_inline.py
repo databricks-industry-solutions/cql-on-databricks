@@ -13,6 +13,7 @@ import pytest
 from dataclasses import replace
 from datetime import datetime, timezone
 
+from cql_databricks.compiler import config
 from cql_databricks.resolvers.environment import EnvironmentResolver
 
 from cql_databricks.resolvers.environment_rows import standard_environment
@@ -107,11 +108,27 @@ class Warehouse:
         return [r[0] for r in self.db.execute("SELECT name FROM sqlite_temp_master WHERE type = 'table'")]
 
 
-def inline(compiler=None, warehouse=None, results=None):
+def inline(compiler=None, warehouse=None, results=None, **options):
     warehouse = warehouse or Warehouse()
     resolvers = EnvironmentResolver(warehouse).resolvers(ENVIRONMENT, results)
     return run_inline(content=Content(), run=warehouse, compiler=compiler or Compiler(), resolvers=resolvers,
-                      cql=CQL, runtime_catalog="synthetic_runtime", period=("2026-01-01", "2026-12-31"))
+                      cql=CQL, runtime_catalog="synthetic_runtime", period=("2026-01-01", "2026-12-31"), **options)
+
+
+def test_an_inline_run_carries_the_lowering_from_its_argument_or_the_environment(monkeypatch):
+    """CLIENT-INLINE-WAREHOUSE, EMIT-SQL-LOWERING-KEY: the lowering reaches the compile request. The argument beats the
+    environment, and no lowering is sent when neither sets one."""
+    monkeypatch.delenv(config.ENV_LOWERING, raising=False)
+    compiler = Compiler()
+    inline(compiler, lowering="relational")
+    assert compiler.requests[-1].to_json()["overrides"] == {"lowering": "relational"}
+    inline(compiler)
+    assert "lowering" not in compiler.requests[-1].to_json()["overrides"]
+    monkeypatch.setenv(config.ENV_LOWERING, "relational")
+    inline(compiler)
+    assert compiler.requests[-1].overrides == {"lowering": "relational"}
+    inline(compiler, lowering="arrays")
+    assert compiler.requests[-1].overrides == {"lowering": "arrays"}
 
 
 def test_an_inline_run_binds_the_environment_and_period_under_its_own_prefix():

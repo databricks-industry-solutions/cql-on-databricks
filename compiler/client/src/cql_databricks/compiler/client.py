@@ -344,6 +344,11 @@ class CqlClientBuilder:
         with it. Unset, the compiler uses ``+00:00``. The compiler refuses any other form."""
         return self._set(config.CONF_EVALUATION_OFFSET, offset)
 
+    def lowering(self, name: str) -> "CqlClientBuilder":
+        """EMIT-SQL-LOWERING-KEY: the SQL lowering (the ``lowering`` override), ``arrays`` or ``relational``. Unset,
+        the compiler uses ``arrays``. The compiler refuses any other value, and the run fails with its message."""
+        return self._set(config.CONF_LOWERING, name)
+
     # -- determinism pins (single version — KISS) ------------------------------------------------
     def compiler_version(self, version: str) -> "CqlClientBuilder":
         return self._set(config.CONF_COMPILER_VERSION, version)

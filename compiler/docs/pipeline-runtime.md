@@ -115,6 +115,16 @@ The session sets the evaluation offset the same way (`LANG-EVALUATION-OFFSET`). 
 |---|---|---|---|
 | `evaluation_offset("+05:30")` | `spark.cqldatabricks.evaluationOffset` | `CQL_DATABRICKS_EVALUATION_OFFSET` | `evaluation.offset` |
 
+The session picks the SQL lowering the same way (`EMIT-SQL-LOWERING-KEY`). Unset, the compiler uses `arrays`. The
+compiler refuses any value but `arrays` or `relational`, and the run fails with its message.
+
+| Builder | Conf | Env | Override |
+|---|---|---|---|
+| `lowering("relational")` | `spark.cqldatabricks.lowering` | `CQL_DATABRICKS_LOWERING` | `lowering` |
+
+`run_inline` and `prepare_calculation` take the same setting as their `lowering=` argument, or read the environment
+variable.
+
 A `table` barrier's object is `<schema>.<object>`, and `exec` quotes each part of it. OSS Spark has no temporary
 tables, so a local run uses `table`.
 
