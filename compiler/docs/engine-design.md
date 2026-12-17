@@ -110,7 +110,8 @@ optimized path against the Java reference, which catches a wrong pushdown (`CONF
 2. CQL semantics (3VL, intervals, quantities) live in a semantic library tested on its own
    (`TECH-SEMANTIC-LIB`).
 3. Verifier checkpoints run between passes (`CONF-VERIFIER`): `OnlyKernelNodes` (in every build) and
-   `WellFormedLibrary` after Load, `DefineGraph.assertAcyclic` in Resolve, `WellTyped` after Normalize.
+   `WellFormedLibrary` after Load, `DefineGraph.assertAcyclic` in Resolve, `WellTyped` and `ResolvedNames` after
+   Normalize.
 4. Compile-time failures fail the whole measure. CQL-defined runtime conditions become per-row results.
 5. No dependence on hash-map order, the wall clock or shuffle order. `__ordinal` keeps lists
    reproducible (`TECH-DETERMINISM`).
@@ -123,3 +124,20 @@ optimized path against the Java reference, which catches a wrong pushdown (`CONF
 - New operator: an IR node, its lowering and a conformance test.
 
 Spark SQL is the only lowering target (`ARCH-EXECUTE-NOT-TRANSPILE`).
+
+## 10. The relational lowering — `ARCH-PLAN-DAG`
+
+`lowering = relational` (`EMIT-SQL-LOWERING-KEY`) lowers through a logical plan instead of the array lowering. It is
+being built construct by construct. A construct it does not plan yet fails the compile with `UnsupportedNode`.
+
+- `plan/Planner.scala` builds the plan. It is a pure function of the normalized library. It plans each IR node once,
+  so a node read twice is one plan node, and plans nothing it does not lower. A node's type is the translator's
+  where Load kept one (`ARCH-TYPE-DIRECTED-LOWER`), else the IR typer's.
+- `plan/Plan.scala` holds the plan nodes. Each is an immutable value, so two equal nodes are one node.
+- `plan/PlanEmit.scala` writes the SQL from the finished plan: the base view of the subjects, then one view per
+  define with its value as `__val`, over the base view joined flat to each define it reads.
+- Both lowerings share the SQL forms of scalar operators (`SqlScalarForms`) and the data and value-set sites
+  (`SqlSites`), so each operator has one form.
+
+`relational-ratchet.txt` lists the gate cases that still fail under `relational` (`CONF-RELATIONAL-RATCHET`). CI runs
+the gates under both lowerings.

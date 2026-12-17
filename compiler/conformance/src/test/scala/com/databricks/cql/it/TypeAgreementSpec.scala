@@ -3,7 +3,7 @@ package com.databricks.cql.it
 import com.databricks.cql.ir._
 import com.databricks.cql.ir.CqlType._
 import com.databricks.cql.passes.TypeEncoding
-import com.databricks.cql.sema.FhirModel
+import com.databricks.cql.sema.TranslatorType
 import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatestplus.junit.JUnitRunner
@@ -27,20 +27,8 @@ final class TypeAgreementSpec extends AnyFunSuite {
   /** The marker of a FHIR type the compiler's model does not hold (a profile, a code binding). */
   private val Outside = "outside-model:"
 
-  /** The translator's type as the compiler reads FHIR data. */
-  private def translated(s: TypeSpecifier): CqlType = s match {
-    case TypeSpecifier.Named(n) if n.startsWith("{http://hl7.org/fhir") =>
-      FhirModel.primitiveType(n).getOrElse(
-        if (FhirModel.isModeled(n)) CqlType.parse(n) else NamedType(Outside + FhirModel.localName(n)))
-    case TypeSpecifier.Named(n)      => CqlType.parse(n) match { case NamedType("Any") => AnyType; case t => t }
-    case TypeSpecifier.ListOf(e)     => ListType(translated(e))
-    case TypeSpecifier.IntervalOf(p) => IntervalType(translated(p))
-    case TypeSpecifier.ChoiceOf(ms)  => ms.map(translated).distinctBy(norm) match {
-      case Seq(one) => one
-      case members  => ChoiceType(members)
-    }
-    case TypeSpecifier.TupleOf(es)   => TupleType(es.map { case (n, t) => n -> translated(t) })
-  }
+  /** The translator's type as the compiler reads FHIR data, with a type outside the model marked. */
+  private def translated(s: TypeSpecifier): CqlType = TranslatorType.of(s, n => NamedType(Outside + n))
 
   /** A type for display and equality: precision, a quantity's unit and model prefixes dropped. */
   private def norm(t: CqlType): String = t match {

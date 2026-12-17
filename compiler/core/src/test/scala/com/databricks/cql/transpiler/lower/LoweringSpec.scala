@@ -3,6 +3,7 @@ package com.databricks.cql.transpiler.lower
 import com.databricks.cql.TestFixtures._
 import com.databricks.cql.env.{Config, Context}
 import com.databricks.cql.error.UnsupportedNode
+import com.databricks.cql.ir.ListExpr
 import com.databricks.cql.transpiler.emit.SqlRender
 import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
@@ -20,10 +21,16 @@ class LoweringSpec extends AnyFunSuite {
       SqlRender.render(SqlFrameLowering.lower(library, env).script))
   }
 
+  private val relational = SqlEvalEnv(Context.Unfiltered, Config.defaults.copy(lowering = Config.Lowering.Relational))
+
+  test("the relational lowering lowers through the plan (EMIT-SQL-LOWERING-KEY, ARCH-PLAN-DAG)") {
+    val out = SqlRender.render(Lowering.lower(library, relational).script)
+    assert(out.contains("1 AS __val"), out)
+  }
+
   test("the relational lowering names the construct it does not lower, and never falls back (EMIT-SQL-LOWERING-KEY)") {
-    val env = SqlEvalEnv(Context.Unfiltered, Config.defaults.copy(lowering = Config.Lowering.Relational))
-    val e = intercept[UnsupportedNode](Lowering.lower(library, env))
-    assert(e.elmType == "Literal")
-    assert(e.getMessage.contains("define 'One'"))
+    val e = intercept[UnsupportedNode](Lowering.lower(lib(edef("L", ListExpr(Seq(int("1"))))), relational))
+    assert(e.elmType == "List")
+    assert(e.getMessage.contains("define 'L'"))
   }
 }

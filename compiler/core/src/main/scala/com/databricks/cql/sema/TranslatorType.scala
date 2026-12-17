@@ -1,0 +1,40 @@
+package com.databricks.cql.sema
+
+import com.databricks.cql.ir.CqlType
+import com.databricks.cql.ir.CqlType._
+import com.databricks.cql.ir.TypeSpecifier
+
+/** ARCH-TYPE-DIRECTED-LOWER: a CQL translator result type read the way the compiler reads FHIR data. A FHIR primitive
+  * is its value's type (`dateTime` is a DateTime, `id` a String, TYPE-FHIR-MODEL). A choice of equal members is that
+  * member: the translator types a union of two `Condition` profiles as `Choice<Condition, Condition>`. `Any` is
+  * [[AnyType]]. */
+object TranslatorType {
+
+  /** `spec` as a [[CqlType]]. A FHIR type the compiler's model does not hold (a profile, a code binding) becomes
+    * `outside(localName)`, a [[NamedType]] of its local name unless the caller marks it. */
+  def of(spec: TypeSpecifier, outside: String => CqlType = NamedType(_)): CqlType = {
+    def go(s: TypeSpecifier): CqlType = s match {
+      case TypeSpecifier.Named(n) if n.startsWith("{http://hl7.org/fhir") =>
+        FhirModel.primitiveType(n).getOrElse(
+          if (FhirModel.isModeled(n)) CqlType.parse(n) else outside(FhirModel.localName(n)))
+      case TypeSpecifier.Named(n)      => CqlType.parse(n) match { case NamedType("Any") => AnyType; case t => t }
+      case TypeSpecifier.ListOf(e)     => ListType(go(e))
+      case TypeSpecifier.IntervalOf(p) => IntervalType(go(p))
+      case TypeSpecifier.ChoiceOf(ms)  => ms.map(go).distinctBy(sameType) match {
+        case Seq(one) => one
+        case members  => ChoiceType(members)
+      }
+      case TypeSpecifier.TupleOf(es)   => TupleType(es.map { case (n, t) => n -> go(t) })
+    }
+    go(spec)
+  }
+
+  /** A type up to precision and a quantity's unit, which the translator's types do not carry. */
+  private def sameType(t: CqlType): CqlType = t match {
+    case _: DateType     => DateType()
+    case _: DateTimeType => DateTimeType()
+    case _: TimeType     => TimeType()
+    case _: QuantityType => QuantityType()
+    case other           => other
+  }
+}
