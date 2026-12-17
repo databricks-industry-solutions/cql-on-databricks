@@ -5,7 +5,7 @@ import com.databricks.cql.ir.{Case => CqlCase, _}
 import com.databricks.cql.ir.CqlType._
 import com.databricks.cql.passes.{Schedule, TypeEncoding}
 import com.databricks.cql.plan.Scalar._
-import com.databricks.cql.sema.TranslatorType
+import com.databricks.cql.sema.{FhirModel, TranslatorType}
 import com.databricks.cql.transpiler.emit.SqlExpr
 import com.databricks.cql.transpiler.lower.SqlScalarForms
 
@@ -28,11 +28,26 @@ object Planner {
     case _                                                               => false
   }
 
-  /** A list of scalars, or a scalar. */
+  /** A FHIR resource or element type of the compiler's model, held as a struct. */
+  private[plan] def isResource(t: CqlType): Boolean = t match {
+    case NamedType(n) => FhirModel.isModeled(n)
+    case _            => false
+  }
+
+  /** A value held as a struct: a FHIR type, in the compiler's model or not, or a tuple. */
+  private[plan] def isStruct(t: CqlType): Boolean = t match {
+    case _: NamedType | _: TupleType => true
+    case _                           => false
+  }
+
+  /** A list of scalars or resources, or a scalar. */
   private[plan] def isValue(t: CqlType): Boolean = t match {
-    case ListType(e) => isScalar(e) || e == AnyType
+    case ListType(e) => isScalar(e) || e == AnyType || isResource(e)
     case other       => isScalar(other) || other == AnyType // a value of no known type is a null
   }
+
+  /** FHIRHelpers' conversions of a FHIR primitive to its System value. */
+  private val FhirPrimitiveConversions = Set("ToString", "ToBoolean", "ToInteger", "ToDecimal", "ToValue")
 
   private[plan] def isNumeric(t: CqlType): Boolean = t match {
     case IntegerType | LongType | DecimalType => true
@@ -56,6 +71,11 @@ final class Planner(lib: Library) {
   private val defines: Seq[ExpressionDef] =
     Schedule.order(lib.statements.collect { case d: ExpressionDef => d }).filterNot(d => contextNames.contains(d.name))
   private val defineNames = defines.map(_.name).toSet
+  /** The list defines stored as rows. */
+  private val rowsDefines = defines.filter(d => typeOf(d.expression) match {
+    case ListType(e) => isResource(e)
+    case _           => false
+  }).map(_.name).toSet
 
   lazy val library: LibraryPlan = LibraryPlan(defines.map(define))
 
@@ -68,10 +88,11 @@ final class Planner(lib: Library) {
     val t = typeOf(d.expression)
     if (!isValue(t))
       refuse(d.expression, s"define '${d.name}' has type ${t.show}, which the relational lowering does not lower yet")
-    DefinePlan(d.name, t match {
-      case ListType(_) => array(rel(d.expression))
-      case _           => coerce(scalar(d.expression), t, d.expression)
-    })
+    t match {
+      case ListType(e) if isResource(e) => RowsDefine(d.name, rel(d.expression))
+      case ListType(_)                  => ValueDefine(d.name, array(rel(d.expression)))
+      case _                            => ValueDefine(d.name, coerce(scalar(d.expression), t, d.expression))
+    }
   }
 
   private def typeOf(e: Expr): CqlType = e.elmResultType.map(TranslatorType.of(_)).getOrElse(typer(e))
@@ -98,7 +119,7 @@ final class Planner(lib: Library) {
 
   /** The element type of list `e`. */
   private def elementOf(e: Expr): CqlType = typeOf(e) match {
-    case ListType(t) if isScalar(t) || t == AnyType => t
+    case ListType(t) if isScalar(t) || t == AnyType || isResource(t) => t
     case t => refuse(e, s"a list of type ${t.show}")
   }
 
@@ -123,14 +144,24 @@ final class Planner(lib: Library) {
     case ListExpr(elems) =>
       val t = elementOf(e)
       Rel.Unnest(MakeList(elems.map(x => coerce(scalar(x), t, x)), ListType(t)), t)
+    case ExpressionRef(name, None) if rowsDefines.contains(name) => Rel.Rows(name, elementOf(e))
     case ExpressionRef(name, None) if defineNames.contains(name) => Rel.Unnest(DefineValue(name, typeOf(e)), elementOf(e))
+    // DATA-RETRIEVER: a retrieve is a scan of its type, filtered by its codes (LANG-TERMINOLOGY) and profile
+    // (LANG-RETRIEVE-PROFILE). A date filter on it is not planned yet.
+    case r: Retrieve =>
+      if (r.dateRange.isDefined || r.periodScanFilter.isDefined) refuse(r, "a retrieve with a date filter")
+      r.codes.foreach {
+        case ValueSetRef(_, None) | ToList(ValueSetRef(_, None)) | CodeRef(_, None) | ToList(CodeRef(_, None)) => ()
+        case other => refuse(r, s"a retrieve filtered by a ${other.elmType}")
+      }
+      Rel.Scan(r, elementOf(e))
     case NullExpr() | As(NullExpr(), _, _, _) =>
       val t = elementOf(e)
       Rel.Unnest(Const(SqlExpr.Cast(SqlExpr.Null, s"ARRAY<${sqlTypeOf(t, e)}>"), ListType(t)), t)
     case As(a, _, _, Nil) if isList(a) && elementOf(a) == elementOf(e) => rel(a)
-    case Distinct(a) => Rel.Distinct(rel(a))
+    case Distinct(a) if isScalar(elementOf(a)) => Rel.Distinct(rel(a))
     // HL7 CQL 1.5.3 Reference, List Operators, Union: the distinct elements of both, a null list read as empty.
-    case Union(a, b) =>
+    case Union(a, b) if isScalar(elementOf(e)) =>
       val t = elementOf(e)
       Rel.Distinct(Rel.Concat(coerceRel(rel(a), t, a), coerceRel(rel(b), t, b), t))
     // HL7 CQL 1.5.3 Reference, Type Operators, ToList: a null gives an empty list, a value a list of it.
@@ -234,6 +265,35 @@ final class Planner(lib: Library) {
     * type fails. */
   private def typed(o: ScalarOp, out: CqlType, args: (Expr, CqlType)*): Scalar =
     Op(o, args.map { case (a, t) => coerce(scalar(a), t, a) }, out)
+
+  /** TYPE-FHIR-MODEL: element `path` of `src`. A FHIR primitive is its value, so its `value` is itself. The element's
+    * type is the translator's, else the FHIR model's for the source's type. */
+  private def property(e: Expr, src: Scalar, path: String): Scalar = src.tpe match {
+    case t if path == "value" && isScalar(t) => src
+    case NamedType(n) if path == "value" && FhirModel.primitiveType(n).exists(isScalar) =>
+      coerceAny(src, FhirModel.primitiveType(n).get)
+    case t if isStruct(t) =>
+      val modeled = t match {
+        case NamedType(n) => path.split('.').foldLeft(Option(NamedType(n): CqlType)) {
+          case (Some(NamedType(m)), seg) => FhirModel.navType(m, seg)
+          case _                         => None
+        }
+        case _ => None
+      }
+      val tpe = typeOf(e) match {
+        case AnyType => modeled.getOrElse(AnyType)
+        case known   => known
+      }
+      Op(ScalarOp.Field(path), Seq(src), tpe)
+    case t => refuse(e, s"the property $path of a ${t.show}")
+  }
+
+  /** `s`, read as a value of type `t`. */
+  private def coerceAny(s: Scalar, t: CqlType): Scalar = s match {
+    case Op(o, args, _)    => Op(o, args, t)
+    case Element(a, _)     => Element(a, t)
+    case other             => other
+  }
 
   /** `Floor`, `Ceiling` or `Truncate` of a number, giving an Integer. */
   private def toInteger(o: ScalarOp, e: Expr, a: Expr): Scalar = {
@@ -350,6 +410,14 @@ final class Planner(lib: Library) {
     case As(a, _, _, Nil) if isScalar(typeOf(e)) => coerce(scalar(a), typeOf(e), a)
 
     case ExpressionRef(name, None) if defineNames.contains(name) && !isList(e) => DefineValue(name, typeOf(e))
+    case ExpressionRef(name, None) if contextNames.contains(name) => Context(name, typeOf(e))
+    // TYPE-FHIR-MODEL: a FHIR primitive is its value, so its `value` is itself, and FHIRHelpers' conversion of one
+    // to a System type reads it as it is.
+    case FunctionRef(fn, Some("FHIRHelpers"), Seq(a), _) if FhirPrimitiveConversions.contains(fn) && isScalar(scalar(a).tpe) =>
+      scalar(a)
+    case Property(Some(src), _, path) => property(e, scalar(src), path)
+    case Property(None, Some(alias), path) =>
+      property(e, scope.getOrElse(alias, refuse(e, s"the alias $alias outside the query that binds it")), path)
     case AliasRef(name)    => scope.getOrElse(name, refuse(e, s"the alias $name outside the query that binds it"))
     case QueryLetRef(name) => scope.getOrElse(name, refuse(e, s"the let $name outside the query that binds it"))
 

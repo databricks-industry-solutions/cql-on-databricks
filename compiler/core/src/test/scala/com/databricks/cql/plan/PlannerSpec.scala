@@ -16,11 +16,14 @@ import org.scalatestplus.junit.JUnitRunner
 @RunWith(classOf[JUnitRunner])
 class PlannerSpec extends AnyFunSuite {
 
+  /** The value of a define planned as one value per subject. */
+  private implicit class ValueOf(d: DefinePlan) { def value: Scalar = d.asInstanceOf[ValueDefine].value }
+
   test("an IR node read twice is planned once and is one plan node (ARCH-PLAN-DAG)") {
     val shared = Add(int("1"), int("2"))
     val planner = new Planner(lib(edef("Twice", Multiply(shared, shared))))
     val plan = planner.library
-    val Seq(DefinePlan("Twice", Scalar.Op(ScalarOp.Multiply, Seq(a, b), IntegerType))) = plan.defines
+    val Seq(ValueDefine("Twice", Scalar.Op(ScalarOp.Multiply, Seq(a, b), IntegerType))) = plan.defines
     assert(a eq b)
     assert(planner.timesPlanned.values().stream().allMatch(_.intValue == 1))
     assert(planner.timesPlanned.size == 4) // the multiply, the shared add and its two literals
@@ -96,5 +99,20 @@ class PlannerSpec extends AnyFunSuite {
     val outer = Query(Seq(QuerySource("X", ListExpr(Seq(int("1"))))), where = Some(Exists(inner)), returnExpr = None)
     val e = intercept[UnsupportedNode](Planner.plan(lib(edef("C", outer))))
     assert(e.getMessage.contains("enclosing query's X"), e.getMessage)
+  }
+
+  private def retrieve(t: String, dateRange: Option[Expr] = None): Retrieve =
+    Retrieve(s"{http://hl7.org/fhir}$t", None, None, None, None, dateRange)
+
+  test("a retrieve is a scan, and a list of resources is stored as its rows (DATA-RETRIEVER, ARCH-PLAN-DAG)") {
+    val plan = Planner.plan(lib(edef("Encounters", retrieve("Encounter")), edef("Any", Exists(ref("Encounters")))))
+    val byName = plan.defines.map(d => d.name -> d).toMap
+    val RowsDefine("Encounters", Rel.Scan(_, _)) = byName("Encounters")
+    val ValueDefine("Any", Scalar.Reduce(Reduction.Exists, Rel.Rows("Encounters", _), Nil, BooleanType)) = byName("Any")
+  }
+
+  test("a retrieve with a date filter fails, naming it (EMIT-SQL-LOWERING-KEY)") {
+    val e = intercept[UnsupportedNode](Planner.plan(lib(edef("E", Exists(retrieve("Encounter", Some(NullExpr())))))))
+    assert(e.getMessage.contains("a retrieve with a date filter"), e.getMessage)
   }
 }

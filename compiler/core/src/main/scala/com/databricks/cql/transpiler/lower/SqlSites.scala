@@ -5,7 +5,7 @@ import com.databricks.cql.ir._
 import com.databricks.cql.sema.FhirModel
 import com.databricks.cql.spark.SystemColumns
 import com.databricks.cql.transpiler.emit.SqlExpr._
-import com.databricks.cql.transpiler.emit.{SqlNames, SqlRel}
+import com.databricks.cql.transpiler.emit.{SqlExpr, SqlNames, SqlRel}
 
 /** The call sites a lowering reads data through (BIND-CALL-SITE, BIND-RETRIEVE-REQUEST): a retrieve's request and
   * mount, a value set's mount, the context's per-subject relation, and the names they resolve. Every lowering uses
@@ -42,11 +42,11 @@ object SqlSites {
 
   /** Resolve a `ValueSetRef` name to the value set's canonical id declared in the library (mirrors
     * `QueryLowering.valueSetId`). */
-  private[lower] def valueSetId(lib: Library, name: String): String =
+  private[cql] def valueSetId(lib: Library, name: String): String =
     lib.valueSets.find(_.name == name).map(_.id).getOrElse(
       throw UnsupportedNode("ValueSetRef", s"unresolved value set '$name'"))
 
-  private[lower] def codePair(lib: Library, name: String): (String, String) = {
+  private[cql] def codePair(lib: Library, name: String): (String, String) = {
     val cd = lib.codes.find(_.name == name).getOrElse(throw UnsupportedNode("CodeRef", s"unresolved code '$name'"))
     (cd.codeSystem.flatMap(cs => lib.codeSystems.find(_.name == cs).map(_.id)).getOrElse(""), cd.id)
   }
@@ -54,7 +54,7 @@ object SqlSites {
   /** BIND-CALL-SITE: the mount for one retrieve call site. The context's own retrieve (`r` is `None`) belongs to
     * no define, so its site names no library; every other site names the define being lowered and its library
     * ([[SqlEvalEnv.siteOwner]]). */
-  private[lower] def retrieveMount(r: Option[Retrieve], rt: String, lib: Library, env: SqlEvalEnv): SqlRel = {
+  private[cql] def retrieveMount(r: Option[Retrieve], rt: String, lib: Library, env: SqlEvalEnv): SqlRel = {
     val call = retrieveCall(r, rt, lib, env)
     env.retrieveMount(call, CallSite.retrieve(call, if (r.isEmpty) None else env.siteOwner(lib)))
   }
@@ -63,7 +63,7 @@ object SqlSites {
     * version the library's declaration pins (LANG-VALUESET-VERSION). Declarations of one value set that pin
     * different versions, or one pinned and one not, fail: one membership reads one expansion, and picking a
     * declaration would silently read the wrong one (CORE-NO-SILENT-MISLOWER). */
-  private[lower] def valueSetMount(vsId: String, lib: Library, env: SqlEvalEnv): SqlRel = {
+  private[cql] def valueSetMount(vsId: String, lib: Library, env: SqlEvalEnv): SqlRel = {
     val versions = lib.valueSets.filter(_.id == vsId).map(_.version).distinct
     if (versions.size > 1)
       throw UnsupportedNode("InValueSet", s"value set '$vsId' is declared with different versions " +
@@ -182,6 +182,67 @@ object SqlSites {
   /** A value[x]-CHOICE code property (`MedicationRequest.medication`) dispatches to the code-bearing
     * CodeableConcept slot for membership; a monomorphic property is returned unchanged (mirrors
     * `QueryLowering.resolveCodeSlot`). */
-  private[lower] def resolveCodeSlot(rt: String, cp: String): String =
+  private[cql] def resolveCodeSlot(rt: String, cp: String): String =
     if (FhirModel.isChoiceElement(cp)) FhirModel.choiceSlotForSubfield(rt, cp, "coding").getOrElse(cp) else cp
+
+  /** A FHIR resource's identity, as a string. */
+  private[cql] def resourceIdOf(resource: SqlExpr): SqlExpr = Cast(Field(resource, "id"), "STRING")
+
+  /** `base` navigated by the dotted `path`. */
+  private[cql] def navPath(base: SqlExpr, path: String): SqlExpr =
+    path.split("\\.").filter(_.nonEmpty).foldLeft(base)((b, seg) => Field(b, seg))
+
+  /** LANG-TERMINOLOGY: the codings of a resource's code property, as one array. */
+  private[cql] def codingsOf(resourceExpr: SqlExpr, rt: Option[String], codeProperty: String, codeIsList: Boolean): SqlExpr =
+    if (rt.exists(t => FhirModel.elementType(t, codeProperty).contains("Coding"))) {
+      val c = navPath(resourceExpr, codeProperty)
+      if (codeIsList) c else Call("array", Seq(c))
+    } else {
+      val c = navPath(resourceExpr, s"$codeProperty.coding")
+      if (codeIsList) Call("flatten", Seq(c)) else c
+    }
+
+  /** LANG-TERMINOLOGY: the rows of `mount` with a coding in value set `vsId`, with no lambda. Each resource's codings
+    * are exploded to `(id, system, code)` rows and equi-semi-joined to the expansion `USING (system, code)`. The
+    * matching ids, made distinct, are equi-semi-joined back to the mount: two hash joins. */
+  private[cql] def valueSetSemiJoin(mount: SqlRel, resourceExpr: SqlExpr, codings: SqlExpr, vsId: String,
+                                    lib: Library, env: SqlEvalEnv): SqlRel = {
+    val idExpr = resourceIdOf(resourceExpr) // stable resource identity
+    val exploded = SqlRel.Select(
+      projections = Seq(
+        SqlRel.Proj(idExpr, "__mid"),
+        SqlRel.Proj(Field(Col("__coding"), "system"), "system"),
+        SqlRel.Proj(Field(Col("__coding"), "code"), "code")),
+      from = SqlRel.LateralView(mount, Call("explode", Seq(codings)), "__cx", Seq("__coding")))
+    val matched = SqlRel.Select(
+      projections = Seq(SqlRel.Proj(Col("__mid"))), distinct = true,
+      from = SqlRel.Join(SqlRel.AliasRel(exploded, "__ex"), SqlRel.AliasRel(valueSetMount(vsId, lib, env), "__vs"),
+        SqlRel.JoinKind.LeftSemi, using = Seq("system", "code")))
+    SqlRel.Join(mount, SqlRel.AliasRel(matched, "__mids"), SqlRel.JoinKind.LeftSemi,
+      on = Some(Infix("=", idExpr, Col("__mid"))))
+  }
+
+  /** LANG-RETRIEVE-PROFILE: keep rows conforming to the retrieve's SPECIALISED profile
+    * (`Retrieve.profileConstraint`), tested against `meta.profile`.
+    *
+    * Why a retrieve needs this at all: a PROFILE-ONLY retrieve — `[USCoreObservationOccupationProfile]`,
+    * no code filter — is otherwise indistinguishable from `[Observation]`, so it returns every Observation
+    * for the subject. A measure that does exactly that sends the over-matched rows into
+    * `O.value in "<VS>"` where another profile's observation `value[x]` is a `Quantity`.
+    *
+    * A resource that claims NO profile is KEPT: `meta.profile` is a claim, not a guarantee, and real
+    * (especially customer) FHIR data is frequently untagged — excluding untagged rows would silently
+    * empty every QI-Core retrieve against such data. So the predicate is "if you declare profiles, you
+    * must declare THIS one". Identical to the reference's rule
+    * (`InMemoryFhirRetrieveProvider.profileMatches`) so the differential compares like with like.
+    *
+    * `size(...) < 1` covers the empty array in either mode (a NULL array is caught by the `IS NULL` arm
+    * first, so `size(NULL)`'s mode-dependent −1-vs-NULL result is never reached). */
+  private[cql] def profileScanFilter(r: Retrieve): Option[SqlExpr] =
+    r.profileConstraint.map { profile =>
+      val profiles = navPath(Col(SystemColumns.Resource), "meta.profile")
+      Infix("OR",
+        Infix("OR", Postfix(profiles, "IS NULL"), Infix("<", Call("size", Seq(profiles)), Lit("1"))),
+        Call("array_contains", Seq(profiles, str(profile))))
+    }
 }

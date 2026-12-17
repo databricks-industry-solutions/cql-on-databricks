@@ -27,7 +27,6 @@ differential:FhirAgeIntervalBoundaries
 differential:FhirAgeOnsetPrevalence
 differential:FhirAggregateMostRecent
 differential:FhirAnyInValueSet
-differential:FhirBareRetrieveList
 differential:FhirChoiceArgument
 differential:FhirChoiceArgumentWide
 differential:FhirChoiceCaseDispatch
@@ -75,7 +74,6 @@ differential:FhirFluentOverloads
 differential:FhirFluentSingletonQuery
 differential:FhirFunctionArgumentCapture
 differential:FhirFunctionResultTiming
-differential:FhirHelpersFromContent
 differential:FhirHetUnionRelatedSource
 differential:FhirHetUnionValueX
 differential:FhirInAtPrecisionFunction
@@ -84,8 +82,6 @@ differential:FhirLastResourceValue
 differential:FhirLetChainSize
 differential:FhirLetInAggregate
 differential:FhirLetListReturnQuery
-differential:FhirListCount
-differential:FhirListDefineConsumed
 differential:FhirListDefineVsFilter
 differential:FhirListWholeListOp
 differential:FhirMeasureObservation
@@ -117,12 +113,9 @@ differential:FhirRelatedElementFluentCall
 differential:FhirRelatedSourceOuterAlias
 differential:FhirRelationClauses
 differential:FhirResourceExport
-differential:FhirRetrieve
 differential:FhirRetrieveInRelationship
 differential:FhirRetrieveParameters
 differential:FhirRetrieveRelation
-differential:FhirReturnList
-differential:FhirScalarDefInWhere
 differential:FhirSingleValueSource
 differential:FhirSingletonUnionCode
 differential:FhirSortKeyFunctionReadsPatient
@@ -134,7 +127,6 @@ differential:FhirSumDecimal
 differential:FhirTaskRejected
 differential:FhirTemporalDynamic
 differential:FhirTemporalWhere
-differential:FhirTerminologyLayers
 differential:FhirTimingBounds
 differential:FhirTupleChoiceUnion
 differential:FhirUncertaintySingleValue
@@ -144,14 +136,8 @@ differential:FhirUnionProfileElement
 differential:FhirUnionRelatedSource
 differential:FhirUnionTupleListField
 differential:FhirValueQuantityMultiSource
-differential:FhirValueSet
 differential:FhirValueSetInCorrelatedValue
 differential:FhirValueSetInRelationship
-differential:FhirValueSetQuery
-differential:FhirValueSetVersion
-differential:FhirValueSetWhere
-differential:FhirVsFunction
-differential:FhirWhere
 differential:FhirWithArrayList
 differential:FhirWithSingletonDefine
 differential:Flatten

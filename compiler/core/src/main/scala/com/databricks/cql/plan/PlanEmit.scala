@@ -1,6 +1,8 @@
 package com.databricks.cql.plan
 
-import com.databricks.cql.ir.{CqlType, Library}
+import com.databricks.cql.error.UnsupportedNode
+import com.databricks.cql.ir.{CodeRef, CqlType, Library, Retrieve, ToList, ValueSetRef}
+import com.databricks.cql.sema.FhirModel
 import com.databricks.cql.ir.CqlType._
 import com.databricks.cql.plan.Scalar._
 import com.databricks.cql.spark.SystemColumns
@@ -30,16 +32,26 @@ object PlanEmit {
     val prefix = env.config.objectPrefix
     val base = SqlSites.baseView(prefix)
     val stmts = mutable.ArrayBuffer[SqlStmt](SqlStmt.CreateView(base, SqlSites.baseRel(env, lib)))
-    val emitter = new Emitter(prefix, base)
-    plan.defines.foreach { d =>
-      val f = emitter.overBase
-      val value = f.sql(d.value)
-      stmts += SqlStmt.CreateView(SqlNames.obj(d.name, prefix),
-        SqlRel.Select(Seq(SqlRel.Proj(Col(Subject)), SqlRel.Proj(value, Some(Value))), f.from))
+    val emitter = new Emitter(prefix, base, lib, env)
+    plan.defines.foreach {
+      case ValueDefine(name, v) =>
+        val f = emitter.overBase
+        val value = f.sql(v)
+        stmts += SqlStmt.CreateView(SqlNames.obj(name, prefix),
+          SqlRel.Select(Seq(SqlRel.Proj(Col(Subject)), SqlRel.Proj(value, Some(Value))), f.from))
+      // A list of resources is stored as its rows, `(__subject_id, __ordinal, __val)`, as the array lowering stores it.
+      case RowsDefine(name, rows) =>
+        stmts += SqlStmt.CreateView(SqlNames.rel(name, prefix), emitter.relation(rows))
     }
     val tgt = target.orElse(plan.defines.lastOption.map(_.name)).map(SqlNames.obj(_, prefix)).getOrElse(base)
-    SqlLoweredLibrary(SqlScript(stmts.toSeq, tgt), plan.defines.map(_.name), objectPrefix = prefix,
-      valueTypes = plan.defines.map(d => d.name -> d.value.tpe).toMap)
+    val rowsDefines = plan.defines.collect { case RowsDefine(n, _) => n }.toSet
+    SqlLoweredLibrary(SqlScript(stmts.toSeq, tgt), plan.defines.map(_.name), relationDefines = rowsDefines,
+      listDefines = rowsDefines.map(_ -> false).toMap, objectPrefix = prefix,
+      // A rows define's value type is its element's (`SqlLoweredLibrary.valueTypes`).
+      valueTypes = plan.defines.map {
+        case RowsDefine(n, rows) => n -> rows.elem
+        case d                   => d.name -> d.tpe
+      }.toMap)
   }
 
   /** The column a define read is joined as. */
@@ -83,13 +95,14 @@ object PlanEmit {
       bound.toSeq.groupBy(_._2._2).toSeq.sortBy(_._1).map(_._2.map { case (e, (n, _)) => n -> e })
   }
 
-  private final class Emitter(prefix: String, base: String) {
+  private final class Emitter(prefix: String, base: String, lib: Library, env: SqlEvalEnv) {
 
-    def overBase: Frame = new Frame(SqlRel.AliasRel(SqlRel.TableRef(base), "__b"))
-    def over(rel: SqlRel): Frame = new Frame(SqlRel.AliasRel(rel, "__i"))
+    def overBase: Frame = new Frame(SqlRel.AliasRel(SqlRel.TableRef(base), "__b"), onBase = true)
+    def over(rel: SqlRel): Frame = new Frame(SqlRel.AliasRel(rel, "__i"), onBase = false)
 
-    /** Values computed per row of `input`, which has a subject column. Call [[sql]] for each value, then [[from]]. */
-    final class Frame(input: SqlRel) {
+    /** Values computed per row of `input`, which has a subject column. Call [[sql]] for each value, then [[from]].
+      * `onBase` is true when the input is the base view, which holds the context resource. */
+    final class Frame(input: SqlRel, onBase: Boolean) {
       private val joins = mutable.LinkedHashMap[String, SqlRel]()
       private val reductions = mutable.LinkedHashMap[Reduce, String]()
       private val cols = new Columns
@@ -116,6 +129,11 @@ object PlanEmit {
           joins.getOrElseUpdate("__j_" + SqlNames.sanitize(n), SqlRel.Select(Seq(subjectCol, proj(Col(Value), column(n))),
             SqlRel.TableRef(SqlNames.obj(n, prefix))))
           Col(column(n))
+        case Context(n, _) if onBase => Col(n)
+        case Context(n, _)     =>
+          val c = "__ctx_" + SqlNames.sanitize(n)
+          joins.getOrElseUpdate("__j" + c, SqlRel.Select(Seq(subjectCol, proj(Col(n), c)), SqlRel.TableRef(base)))
+          Col(c)
         case MakeList(Nil, t)  => Cast(Call("array", Nil), sqlType(t))
         case MakeList(es, _)   => Call("array", es.map(sql))
         case r: Reduce         =>
@@ -181,6 +199,7 @@ object PlanEmit {
           case ScalarOp.PositionOf      => positionOf[Scalar](args(0), args(1), go, cols.bind)
           case ScalarOp.Concatenate     => concatenate(args.map(go))
           case ScalarOp.Convert(to)     => SqlScalarForms.castScalar(a, to)
+          case ScalarOp.Field(path)     => SqlSites.navPath(a, path)
         }
       }
 
@@ -196,6 +215,9 @@ object PlanEmit {
 
     /** The rows of `r`: `(__subject_id, __ordinal, __val)`. */
     def relation(r: Rel): SqlRel = r match {
+      case Rel.Scan(retrieve, _) => scan(retrieve)
+      case Rel.Rows(define, _) =>
+        SqlRel.Select(Seq(subjectCol, ordinalCol, valueCol), SqlRel.TableRef(SqlNames.rel(define, prefix)))
       case Rel.Unnest(list, _) =>
         val f = overBase
         val array = f.sql(list)
@@ -225,6 +247,43 @@ object PlanEmit {
         val order = Seq(SqlRel.SortKey(Col("__branch")), SqlRel.SortKey(Col(Ordinal)))
         SqlRel.Select(Seq(subjectCol, proj(Over(Call("row_number", Nil), Seq(Col(Subject)), order), Ordinal), valueCol),
           SqlRel.AliasRel(SqlRel.UnionAll(Seq(arm(l, 0), arm(rr, 1))), "__c"))
+    }
+
+    /** DATA-RETRIEVER: the resources of retrieve `r`, from its mount (BIND-CALL-SITE), filtered by its codes and
+      * profile. The ordinal numbers each subject's resources by id, so the order does not depend on the data's. */
+    private def scan(r: Retrieve): SqlRel = {
+      val rt = FhirModel.localName(r.dataType)
+      val mount = SqlRel.AliasRel(SqlSites.retrieveMount(Some(r), rt, lib, env), "__m")
+      val resource = Col(SystemColumns.Resource)
+      def codings: SqlExpr = {
+        val cp = SqlSites.resolveCodeSlot(rt, r.codeProperty.getOrElse(
+          throw UnsupportedNode("Retrieve", s"code-filtered retrieve [$rt] has no codeProperty to test membership on")))
+        SqlSites.codingsOf(resource, Some(rt), cp, FhirModel.isListElement(rt, cp))
+      }
+      // LANG-TERMINOLOGY: one code is a pair the codings contain. A value set is the equi-semi-join both lowerings
+      // share.
+      def hasCode(system: String, code: String): SqlExpr = {
+        val c = codings
+        Call("array_contains", Seq(Call("arrays_zip", Seq(Field(c, "system"), Field(c, "code"))),
+          Struct(Seq("system" -> str(system), "code" -> str(code)))))
+      }
+      val codes = r.codes.map {
+        case ToList(c) => c
+        case c         => c
+      }
+      val (from, codeFilter) = codes match {
+        case None => (mount, None)
+        case Some(ValueSetRef(n, _)) =>
+          (SqlSites.valueSetSemiJoin(mount, resource, codings, SqlSites.valueSetId(lib, n), lib, env), None)
+        case Some(CodeRef(n, _)) =>
+          val (system, code) = SqlSites.codePair(lib, n)
+          (mount, Some(hasCode(system, code)))
+        case Some(other) => throw UnsupportedNode(other.elmType, s"retrieve [$rt] code filter must be a value set or a code")
+      }
+      val filters = (codeFilter.toSeq ++ SqlSites.profileScanFilter(r)).reduceOption(_ && _)
+      val order = Seq(SqlRel.SortKey(SqlSites.resourceIdOf(resource)))
+      SqlRel.Select(Seq(subjectCol, proj(Over(Call("row_number", Nil), Seq(Col(Subject)), order), Ordinal),
+        proj(resource, Value)), from, where = filters)
     }
 
     /** One row per subject with rows in `r.rel`: the reduction as column `name`. HL7 CQL 1.5.3 Reference, List

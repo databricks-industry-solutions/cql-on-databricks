@@ -1,6 +1,6 @@
 package com.databricks.cql.plan
 
-import com.databricks.cql.ir.CqlType
+import com.databricks.cql.ir.{CqlType, Retrieve}
 import com.databricks.cql.transpiler.emit.SqlExpr
 
 /** ARCH-PLAN-DAG: the relational lowering's logical plan. Each node is an immutable value whose identity is its kind,
@@ -20,7 +20,7 @@ sealed trait Scalar extends Product {
     case Scalar.Op(_, args, _)         => args.iterator.flatMap(_.free).toSet
     case Scalar.MakeList(elems, _)     => elems.iterator.flatMap(_.free).toSet
     case Scalar.Reduce(_, rel, args, _) => rel.free ++ args.iterator.flatMap(_.free)
-    case _: Scalar.Const | _: Scalar.DefineValue => Set.empty
+    case _: Scalar.Const | _: Scalar.DefineValue | _: Scalar.Context => Set.empty
   }
 }
 
@@ -30,6 +30,9 @@ object Scalar {
 
   /** The value of define `name` for the subject being evaluated. A list define's value is its array. */
   final case class DefineValue(name: String, tpe: CqlType) extends Scalar
+
+  /** The context resource `name` of the subject being evaluated (`Patient`). */
+  final case class Context(name: String, tpe: CqlType) extends Scalar
 
   /** Operator `op` over `args`. */
   final case class Op(op: ScalarOp, args: Seq[Scalar], tpe: CqlType) extends Scalar
@@ -56,6 +59,7 @@ sealed trait Rel extends Product {
   /** The query binders the relation reads that it does not bind, as for [[Scalar.free]]. */
   lazy val free: Set[String] = this match {
     case Rel.Unnest(list, _)          => list.free
+    case _: Rel.Scan | _: Rel.Rows    => Set.empty
     case Rel.Filter(in, a, pred)      => in.free ++ (pred.free - a)
     case Rel.Map(in, a, value, _)     => in.free ++ (value.free - a)
     case Rel.Sort(in, a, keys)        => in.free ++ (keys.iterator.flatMap(_.key.free).toSet - a)
@@ -67,6 +71,13 @@ sealed trait Rel extends Product {
 object Rel {
   /** One row per element of the array `list`, the ordinal its position from 0. A null array has no rows. */
   final case class Unnest(list: Scalar, elem: CqlType) extends Rel
+
+  /** The resources retrieve `retrieve` reads for each subject, filtered by its codes and profile, ordered by
+    * resource id (DATA-RETRIEVER, LANG-TERMINOLOGY). */
+  final case class Scan(retrieve: Retrieve, elem: CqlType) extends Rel
+
+  /** The stored rows of list define `define`. */
+  final case class Rows(define: String, elem: CqlType) extends Rel
 
   /** The rows of `input` where `pred` is true, `alias` bound to each row's value (LANG-QUERY-WHERE). */
   final case class Filter(input: Rel, alias: String, pred: Scalar) extends Rel { def elem: CqlType = input.elem }
@@ -170,12 +181,26 @@ object ScalarOp {
   /** `args` are the pattern and the string. */
   case object PositionOf extends ScalarOp
   case object Concatenate extends ScalarOp
+  /** The element `path` (dotted) of a resource or tuple. */
+  final case class Field(path: String) extends ScalarOp
   /** A conversion to CQL type `to` (`{urn:hl7-org:elm-types:r1}Decimal`). */
   final case class Convert(to: String) extends ScalarOp
 }
 
-/** A define the plan computes once per subject. A list define's value is a list-typed scalar, its array. */
-final case class DefinePlan(name: String, value: Scalar)
+/** A define the plan computes once per subject. */
+sealed trait DefinePlan {
+  def name: String
+  /** The define's CQL type. */
+  def tpe: CqlType
+}
+
+/** A define whose value is one value per subject. A list of scalars is its array. */
+final case class ValueDefine(name: String, value: Scalar) extends DefinePlan { def tpe: CqlType = value.tpe }
+
+/** A list define stored as its rows: a list of resources, as the array lowering stores it. */
+final case class RowsDefine(name: String, rows: Rel) extends DefinePlan {
+  def tpe: CqlType = CqlType.ListType(rows.elem)
+}
 
 /** A library's plan: its defines in dependency order. */
 final case class LibraryPlan(defines: Seq[DefinePlan])

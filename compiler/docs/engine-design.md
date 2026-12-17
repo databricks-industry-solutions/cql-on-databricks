@@ -137,7 +137,8 @@ being built construct by construct. A construct it does not plan yet fails the c
   value per subject. A list a computation iterates is a relation (`Rel`): rows of an ordinal and a value per subject.
   A reduction (`Reduce`: `exists`, `Count`, `First`, `in`, an aggregate) turns a relation into a scalar. A query
   binds its alias to the element of the relation it iterates. A query that reads an enclosing query's binder is not
-  planned yet.
+  planned yet. A retrieve is a `Scan` of its mount, filtered by its codes and profile. A list of resources is
+  stored as its rows, as the array lowering stores it, and a reader reads those rows (`Rows`).
 - `plan/PlanEmit.scala` writes the SQL from the finished plan: the base view of the subjects, then one view per
   define with its value as `__val`. A list define's value is its array. Each statement computes its values over one
   input, the base view or a relation's rows, joined flat on the subject to each define value and reduction they

@@ -430,7 +430,6 @@ object SqlQueryLowering {
   private val Resource   = SystemColumns.Resource
 
   /** DATA-EXPORT: a resource's identity, read from its own `id`; a resource carries no lineage field. */
-  private def resourceIdOf(resource: SqlExpr): SqlExpr = Cast(Field(resource, "id"), "STRING")
 
   /** `{http://hl7.org/fhir}Encounter` -> `Encounter`. The single home for FHIR type-name localization
     * (mirrors `QueryLowering.localName`). */
@@ -438,8 +437,6 @@ object SqlQueryLowering {
   private def ordName(alias: String): String = s"__ord_$alias"
 
   /** Navigate a dotted FHIR path off a base struct: `__resource` + `code.coding` -> `__resource.code.coding`. */
-  private def navPath(base: SqlExpr, path: String): SqlExpr =
-    path.split("\\.").filter(_.nonEmpty).foldLeft(base)((b, seg) => Field(b, seg))
 
   /** The realized combined query: the relation (rows keyed by `__subject_id`, one struct column per
     * source alias, plus `__ord_<alias>`), the per-alias bindings, the value[x]-rewritten query, and the
@@ -540,15 +537,6 @@ object SqlQueryLowering {
     * `resourceExpr` navigates the coding/id off the row (a mount navigates `__resource`). */
   /** LANG-TERMINOLOGY: the codings of code element `codeProperty` of a resource of type `rt`: a CodeableConcept's
     * `coding`, or a Coding itself (`Encounter.class`), flattened across a list of either. */
-  private def codingsOf(resourceExpr: SqlExpr, rt: Option[String], codeProperty: String, codeIsList: Boolean): SqlExpr =
-    if (rt.exists(t => FhirModel.elementType(t, codeProperty).contains("Coding"))) {
-      val c = navPath(resourceExpr, codeProperty)
-      if (codeIsList) c else Call("array", Seq(c))
-    } else {
-      val c = navPath(resourceExpr, s"$codeProperty.coding")
-      if (codeIsList) Call("flatten", Seq(c)) else c
-    }
-
   private def membershipSemiJoin(resources: SqlRel, resourceExpr: SqlExpr, codeProperty: String,
                                  vsId: String, env: SqlEvalEnv, codeIsList: Boolean, lib: Library,
                                  rt: Option[String]): SqlRel = {
@@ -559,20 +547,7 @@ object SqlQueryLowering {
       // explode each resource's codings to `(id, system, code)` rows, EQUI-semi-join the expansion
       // `USING (system, code)` (a hash join, not a nested loop), DISTINCT the matching ids, then equi-semi-join
       // the mount back on the id — two hash joins that scale linearly instead of the `exists`-lambda cartesian.
-      case mount: SqlRel.TableRef =>
-        val idExpr = resourceIdOf(resourceExpr) // stable resource identity
-        val exploded = SqlRel.Select(
-          projections = Seq(
-            SqlRel.Proj(idExpr, "__mid"),
-            SqlRel.Proj(Field(Col("__coding"), "system"), "system"),
-            SqlRel.Proj(Field(Col("__coding"), "code"), "code")),
-          from = SqlRel.LateralView(mount, Call("explode", Seq(codings)), "__cx", Seq("__coding")))
-        val matched = SqlRel.Select(
-          projections = Seq(SqlRel.Proj(Col("__mid"))), distinct = true,
-          from = SqlRel.Join(asFrom(exploded, "__ex"), SqlRel.AliasRel(valueSetMount(vsId, lib, env), "__vs"),
-            SqlRel.JoinKind.LeftSemi, using = Seq("system", "code")))
-        SqlRel.Join(mount, SqlRel.AliasRel(matched, "__mids"), SqlRel.JoinKind.LeftSemi,
-          on = Some(Infix("=", idExpr, Col("__mid"))))
+      case mount: SqlRel.TableRef => valueSetSemiJoin(mount, resourceExpr, codings, vsId, lib, env)
 
       // The query-WHERE membership path: `resources` is a combined FRAME (not a table), referenced ONCE to
       // avoid duplicating that subtree. Keep the single-reference `exists`-lambda semi-join (the value-set is
@@ -665,29 +640,6 @@ object SqlQueryLowering {
     profileScanFilter(r).fold(periodFiltered)(wrapWhere(periodFiltered, _))
   }
 
-  /** LANG-RETRIEVE-PROFILE: keep rows conforming to the retrieve's SPECIALISED profile
-    * (`Retrieve.profileConstraint`), tested against `meta.profile`.
-    *
-    * Why a retrieve needs this at all: a PROFILE-ONLY retrieve — `[USCoreObservationOccupationProfile]`,
-    * no code filter — is otherwise indistinguishable from `[Observation]`, so it returns every Observation
-    * for the subject. A measure that does exactly that sends the over-matched rows into
-    * `O.value in "<VS>"` where another profile's observation `value[x]` is a `Quantity`.
-    *
-    * A resource that claims NO profile is KEPT: `meta.profile` is a claim, not a guarantee, and real
-    * (especially customer) FHIR data is frequently untagged — excluding untagged rows would silently
-    * empty every QI-Core retrieve against such data. So the predicate is "if you declare profiles, you
-    * must declare THIS one". Identical to the reference's rule
-    * (`InMemoryFhirRetrieveProvider.profileMatches`) so the differential compares like with like.
-    *
-    * `size(...) < 1` covers the empty array in either mode (a NULL array is caught by the `IS NULL` arm
-    * first, so `size(NULL)`'s mode-dependent −1-vs-NULL result is never reached). */
-  private[lower] def profileScanFilter(r: Retrieve): Option[SqlExpr] =
-    r.profileConstraint.map { profile =>
-      val profiles = navPath(Col(Resource), "meta.profile")
-      Infix("OR",
-        Infix("OR", Postfix(profiles, "IS NULL"), Infix("<", Call("size", Seq(profiles)), Lit("1"))),
-        Call("array_contains", Seq(profiles, str(profile))))
-    }
 
   /** Lower a resource-rooted scan predicate over a retrieve mount, navigating every alias/scope property
     * THROUGH the `__resource` struct (mirrors `QueryLowering.resourceScanPredicate`): `bindScopes`
