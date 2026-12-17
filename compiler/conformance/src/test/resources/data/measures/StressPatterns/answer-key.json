@@ -1,0 +1,100 @@
+{
+  "measure": "StressPatterns",
+  "version": "1.0.0",
+  "measurementPeriod": "Interval[@2026-01-01T00:00:00.000, @2026-12-31T23:59:59.999]",
+  "populations": {
+    "Initial Population": "initial-population",
+    "Measure Population": "measure-population",
+    "Measure Population Exclusions": "measure-population-exclusion"
+  },
+  "supplemental": [
+    "Choice Span Read Thrice",
+    "Problem Marker Follow Up",
+    "Fourteen Step Chain",
+    "Visit Marker Table",
+    "Nested Tuple Lists",
+    "Tuple Lists Hold Marker",
+    "Visit Problem Marker Triple",
+    "Marker Status List Matches",
+    "Collapsed Marker Spans",
+    "Long Collapsed Span",
+    "Stress Composite",
+    "Marker Events",
+    "Refuted Problem"
+  ],
+  "about": "Written for this repository. For each synthetic patient, the value of each population define (1 true, 0 false or null) over the measurement period, and why. The pattern defines are not scored here: the differential gate checks each of them against the reference.",
+  "patients": {
+    "sp-01": {
+      "initial-population": 1,
+      "measure-population": 1,
+      "measure-population-exclusion": 0,
+      "why": "One visit. One ST-1 period of 2.5 hours from 09:00 to 11:30 at +05:30. A confirmed problem recorded before the marker. Choice span, problem follow up, visit tuple and status list hold. The chain is -10 and the merged span is under 3 hours."
+    },
+    "sp-02": {
+      "initial-population": 1,
+      "measure-population": 1,
+      "measure-population-exclusion": 0,
+      "why": "One visit at -07:00. Two point markers, ST-2 and ST-3, inside it. No problem. The visit tuple and the status list hold. The choice span does not, since a point lasts 0 hours. The fourteen step chain is null, so it lists no visit."
+    },
+    "sp-03": {
+      "initial-population": 1,
+      "measure-population": 0,
+      "measure-population-exclusion": 0,
+      "why": "One visit and nothing else. No marker, no problem, so every pattern is false and the composite is false."
+    },
+    "sp-04": {
+      "initial-population": 1,
+      "measure-population": 1,
+      "measure-population-exclusion": 0,
+      "why": "ST-1 period from 07:00 to 08:30 UTC, ST-2 with no effective time, and a confirmed problem with no recorded date. The choice span holds on the 90 minute period. The problem follow up is empty, since its date is unknown. The visit tuple and the visit triple hold because ST-1 starts inside the visit."
+    },
+    "sp-05": {
+      "initial-population": 1,
+      "measure-population": 1,
+      "measure-population-exclusion": 1,
+      "why": "Two overlapping periods, 01:00 to 03:00 and 02:00 to 05:00, merge into a 4 hour span. The refuted problem is an exclusion. The composite holds, so the patient is in the measure population and is excluded."
+    },
+    "sp-06": {
+      "initial-population": 1,
+      "measure-population": 1,
+      "measure-population-exclusion": 0,
+      "why": "ST-1 has an end and no start, so its span has an unknown start. It ends before ST-2 starts, so the two stay separate in the merge. ST-2 runs 6 hours at -03:30. The choice span and the visit tuple hold on ST-2, and the status list holds on ST-1."
+    },
+    "sp-07": {
+      "initial-population": 0,
+      "measure-population": 0,
+      "measure-population-exclusion": 0,
+      "why": "No stress visit, so the patient is not in the initial population. A problem and a marker would meet the patterns, but the measure needs the visit."
+    },
+    "sp-08": {
+      "initial-population": 1,
+      "measure-population": 1,
+      "measure-population-exclusion": 0,
+      "why": "One visit at +09:00 with five markers, two of them ST-3. The chain reaches 18, so the visit passes the chain. The choice span holds on the 2 hour ST-1 period."
+    },
+    "sp-09": {
+      "initial-population": 1,
+      "measure-population": 0,
+      "measure-population-exclusion": 0,
+      "why": "One visit. One ST-2 point two days after it, outside the visit, with preliminary status. No problem, and preliminary is not in the status list. Every pattern is false, so the composite is false."
+    },
+    "sp-10": {
+      "initial-population": 1,
+      "measure-population": 0,
+      "measure-population-exclusion": 0,
+      "why": "One visit. An ST-2 with no effective time and preliminary status, and a problem with no recorded date. Each pattern is false or null, so the composite is false."
+    },
+    "sp-11": {
+      "initial-population": 1,
+      "measure-population": 0,
+      "measure-population-exclusion": 0,
+      "why": "One visit. A refuted problem after the visit and no marker. Every pattern is false, so the composite is false."
+    },
+    "sp-12": {
+      "initial-population": 1,
+      "measure-population": 1,
+      "measure-population-exclusion": 0,
+      "why": "Two visits at +09:00 and -03:30. A 30 minute ST-1 period inside the first visit, and an ST-3 at +01:00. The problem recorded date comes before the markers. The visit triple and the problem follow up hold. The choice span does not, since the period is under an hour."
+    }
+  }
+}

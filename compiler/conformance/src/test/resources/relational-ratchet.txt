@@ -76,12 +76,16 @@ differential:Nullological
 differential:Quantities
 differential:QueryClauses
 differential:StatinAfterCardiacEvent
+differential:StressPatterns
 included:DiabetesKidneyProtection/no-root-name
 included:DiabetesKidneyProtection/owner-names
 included:DiabetesKidneyProtection/same-recipe
 included:StatinAfterCardiacEvent/no-root-name
 included:StatinAfterCardiacEvent/owner-names
 included:StatinAfterCardiacEvent/same-recipe
+included:StressPatterns/no-root-name
+included:StressPatterns/owner-names
+included:StressPatterns/same-recipe
 measure:DiabetesKidneyProtection/denominator
 measure:DiabetesKidneyProtection/denominator-exception
 measure:DiabetesKidneyProtection/denominator-exclusion
@@ -98,6 +102,10 @@ measure:StatinAfterCardiacEvent/denominator-exclusion
 measure:StatinAfterCardiacEvent/initial-population
 measure:StatinAfterCardiacEvent/numerator
 measure:StatinAfterCardiacEvent/report
+measure:StressPatterns/initial-population
+measure:StressPatterns/measure-population
+measure:StressPatterns/measure-population-exclusion
+measure:StressPatterns/report
 operator:CqlAggregateFunctionsTest/PopulationStdDev.PopulationStdDevIsNull
 operator:CqlAggregateFunctionsTest/PopulationVariance.PopVarianceIsNull
 operator:CqlAggregateFunctionsTest/StdDev.StdDevIsNull
@@ -203,3 +211,4 @@ operator:CqlNullologicalOperatorsTest/Coalesce.DateTimeCoalesce
 operator:CqlNullologicalOperatorsTest/Coalesce.TimeCoalesce
 pipeline:DiabetesKidneyProtection
 pipeline:StatinAfterCardiacEvent
+pipeline:StressPatterns

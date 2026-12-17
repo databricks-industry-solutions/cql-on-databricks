@@ -1,0 +1,12 @@
+{"resourceType":"Patient","id":"sp-01","gender":"female","birthDate":"1980-02-03"}
+{"resourceType":"Patient","id":"sp-02","gender":"male","birthDate":"1975-06-14"}
+{"resourceType":"Patient","id":"sp-03","gender":"female","birthDate":"1969-11-22"}
+{"resourceType":"Patient","id":"sp-04","gender":"male","birthDate":"1990-04-09"}
+{"resourceType":"Patient","id":"sp-05","gender":"female","birthDate":"1984-08-30"}
+{"resourceType":"Patient","id":"sp-06","gender":"male","birthDate":"1961-01-17"}
+{"resourceType":"Patient","id":"sp-07","gender":"female","birthDate":"1978-05-05"}
+{"resourceType":"Patient","id":"sp-08","gender":"male","birthDate":"1993-10-12"}
+{"resourceType":"Patient","id":"sp-09","gender":"female","birthDate":"1971-03-27"}
+{"resourceType":"Patient","id":"sp-10","gender":"male","birthDate":"1966-07-08"}
+{"resourceType":"Patient","id":"sp-11","gender":"female","birthDate":"1988-12-01"}
+{"resourceType":"Patient","id":"sp-12","gender":"male","birthDate":"1955-09-19"}
