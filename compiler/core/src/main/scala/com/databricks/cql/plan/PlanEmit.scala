@@ -697,9 +697,16 @@ object PlanEmit {
         }
       val partition = scope.keys.map(Col(_))
       // The indexer counts positions in order, so the rows are numbered from 0 first.
-      val input = if (r.kind != Reduction.At) rows
-        else SqlRel.Select(Seq(SqlRel.Proj(Col("*")), proj(Over(Call("row_number", Nil), partition,
-          Seq(SqlRel.SortKey(Col(Ordinal)))) - int(1), "__pos")), SqlRel.AliasRel(rows, "__n"))
+      val input = r.kind match {
+        case Reduction.At =>
+          SqlRel.Select(Seq(SqlRel.Proj(Col("*")), proj(Over(Call("row_number", Nil), partition,
+            Seq(SqlRel.SortKey(Col(Ordinal)))) - int(1), "__pos")), SqlRel.AliasRel(rows, "__n"))
+        // Aggregate Functions, Mode: each value that is not null once, with how often it occurs.
+        case Reduction.Mode =>
+          SqlRel.Select(scope.keys.map(k => SqlRel.Proj(Col(k))) ++ Seq(valueCol, proj(Call("count", Seq(int(1))), "__cnt")),
+            SqlRel.AliasRel(rows, "__m"), where = Some(Col(Value).isNotNull), groupBy = partition :+ Col(Value))
+        case _ => rows
+      }
       val f = over(input, None, scope)
       val args = r.args.map(f.sql)
       val (v, o) = (Col(Value), Col(Ordinal))
@@ -729,6 +736,24 @@ object PlanEmit {
         case Reduction.Avg          => Cast(Call("avg", Seq(v)), sqlType(r.tpe))
         case Reduction.AllTrue      => Call("bool_and", Seq(v))
         case Reduction.AnyTrue      => Call("bool_or", Seq(v))
+        // HL7 CQL 1.5.3 Reference, Aggregate Functions. Each ignores nulls and is null when no value is left.
+        case Reduction.Median       =>
+          val sorted = Call("array_sort", Seq(Call("collect_list", Seq(Cast(v, sqlType(r.tpe))))))
+          val n = Call("size", Seq(sorted))
+          Cast(SqlExpr.Case(Seq((n === int(0)) -> Null), Some(
+            (Call("get", Seq(sorted, Infix("div", n - int(1), int(2)))) + Call("get", Seq(sorted, Infix("div", n, int(2))))) /
+              int(2))), sqlType(r.tpe))
+        // The least of the most frequent values: the count descending, then the value.
+        case Reduction.Mode         =>
+          val order = if (Planner.isTemporal(r.tpe)) TemporalForms.orderKey(v, TemporalForms.Unknown, offset) else v
+          Call("min_by", Seq(v, Struct(Seq("n" -> Prefix("-", Col("__cnt")), "v" -> order))))
+        case Reduction.Variance           => Cast(Call("var_samp", Seq(v)), sqlType(r.tpe))
+        case Reduction.StdDev             => Cast(Call("stddev_samp", Seq(v)), sqlType(r.tpe))
+        case Reduction.PopulationVariance => Cast(Call("var_pop", Seq(v)), sqlType(r.tpe))
+        case Reduction.PopulationStdDev   => Cast(Call("stddev_pop", Seq(v)), sqlType(r.tpe))
+        case Reduction.Product            => Cast(Call("product", Seq(v)), sqlType(r.tpe))
+        case Reduction.GeometricMean      =>
+          Cast(Call("power", Seq(Call("product", Seq(v)), Call("try_divide", Seq(decimal(BigDecimal(1)), Call("count", Seq(v)))))), sqlType(r.tpe))
       }
       // A reduction per enclosing row names that row's key as the row's ordinal, the column it joins on.
       val keys = scope.keys.map(k => if (rowKey.contains(k)) proj(Col(k), Ordinal) else SqlRel.Proj(Col(k)))

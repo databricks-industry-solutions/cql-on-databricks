@@ -681,7 +681,14 @@ final class Planner(lib: Library) {
         case AggregateOp.Avg     => Reduction.Avg
         case AggregateOp.AllTrue => Reduction.AllTrue
         case AggregateOp.AnyTrue => Reduction.AnyTrue
-        case other               => refuse(e, s"the aggregate ${other.elmType}")
+        case AggregateOp.Median  => Reduction.Median
+        case AggregateOp.Mode    => Reduction.Mode
+        case AggregateOp.Variance => Reduction.Variance
+        case AggregateOp.StdDev  => Reduction.StdDev
+        case AggregateOp.PopulationVariance => Reduction.PopulationVariance
+        case AggregateOp.PopulationStdDev   => Reduction.PopulationStdDev
+        case AggregateOp.Product => Reduction.Product
+        case AggregateOp.GeometricMean => Reduction.GeometricMean
       }
       val t = typeOf(e)
       if (!isScalar(t) || t.isInstanceOf[QuantityType] || elementOf(a).isInstanceOf[QuantityType])

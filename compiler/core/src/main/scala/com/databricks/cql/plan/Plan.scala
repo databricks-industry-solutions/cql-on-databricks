@@ -145,6 +145,18 @@ object Reduction {
   case object Avg extends Reduction
   case object AllTrue extends Reduction
   case object AnyTrue extends Reduction
+  /** The middle value in order, or the mean of the middle two for an even count. */
+  case object Median extends Reduction
+  /** The most frequent value, the least of those that tie. */
+  case object Mode extends Reduction
+  /** The sample variance (n - 1) and standard deviation, and the population ones (n). */
+  case object Variance extends Reduction
+  case object StdDev extends Reduction
+  case object PopulationVariance extends Reduction
+  case object PopulationStdDev extends Reduction
+  case object Product extends Reduction
+  /** The product to the power of one over the count. */
+  case object GeometricMean extends Reduction
 }
 
 /** The scalar operators of the plan. Each has one SQL form, in `PlanEmit`. */

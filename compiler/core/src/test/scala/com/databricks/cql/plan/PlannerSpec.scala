@@ -261,6 +261,19 @@ class PlannerSpec extends AnyFunSuite {
       Planner.plan(lib(edef("W", Exists(q)))).defines.head.value
   }
 
+  test("Median, Mode, the variances, Product and GeometricMean reduce with native aggregates and no lambda (LANG-AGGREGATE-FUNCTIONS)") {
+    val values = ListExpr(Seq(int("3"), int("1"), int("2")))
+    val ops = Seq(AggregateOp.Median, AggregateOp.Mode, AggregateOp.Variance, AggregateOp.StdDev,
+      AggregateOp.PopulationVariance, AggregateOp.PopulationStdDev, AggregateOp.Product, AggregateOp.GeometricMean)
+    val library = lib(ops.map(op => edef(op.elmType, AggregateFunction(op, values))): _*)
+    val kinds = Planner.plan(library).defines.map(_.value).collect { case Scalar.Reduce(k, _, _, _) => k }
+    assert(kinds.toSet == Set(Reduction.Median, Reduction.Mode, Reduction.Variance, Reduction.StdDev,
+      Reduction.PopulationVariance, Reduction.PopulationStdDev, Reduction.Product, Reduction.GeometricMean))
+    val sql = sqlOf(library)
+    assert(sql.contains("array_sort(collect_list(") && sql.contains("var_samp(") && sql.contains("product("), sql)
+    assert(!sql.contains("->"), sql)
+  }
+
   test("a correlated reduction in a relation keyed by an enclosing row is a statement of its own (ARCH-STMT-CUT)") {
     def id(a: String) = Property(None, Some(a), "id")
     val inner = Query(Seq(QuerySource("P", retrieve("Procedure"))), None,
