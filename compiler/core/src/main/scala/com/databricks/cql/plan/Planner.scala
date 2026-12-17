@@ -40,7 +40,8 @@ object Planner {
   }
 }
 
-/** One planning of `lib`. `timesPlanned` counts the plannings of each IR node, for the check that each is one. */
+/** One planning of `lib`. `timesPlanned` counts the finished plannings of each IR node, for the check that each is
+  * one. */
 final class Planner(lib: Library) {
   import Planner._
 
@@ -56,7 +57,14 @@ final class Planner(lib: Library) {
     Schedule.order(lib.statements.collect { case d: ExpressionDef => d }).filterNot(d => contextNames.contains(d.name))
   private val defineNames = defines.map(_.name).toSet
 
-  lazy val library: LibraryPlan = LibraryPlan(defines.map { d =>
+  lazy val library: LibraryPlan = LibraryPlan(defines.map(define))
+
+  /** Each define's plan, or the construct that refused it. Every define is planned, so a refusal in one does not stop
+    * the rest. */
+  def eachDefine: Seq[(String, Either[UnsupportedNode, DefinePlan])] =
+    defines.map(d => d.name -> (try Right(define(d)) catch { case u: UnsupportedNode => Left(u) }))
+
+  private def define(d: ExpressionDef): DefinePlan = {
     val t = typeOf(d.expression)
     if (!isValue(t))
       refuse(d.expression, s"define '${d.name}' has type ${t.show}, which the relational lowering does not lower yet")
@@ -64,7 +72,7 @@ final class Planner(lib: Library) {
       case ListType(_) => array(rel(d.expression))
       case _           => coerce(scalar(d.expression), t, d.expression)
     })
-  })
+  }
 
   private def typeOf(e: Expr): CqlType = e.elmResultType.map(TranslatorType.of(_)).getOrElse(typer(e))
 
@@ -81,8 +89,8 @@ final class Planner(lib: Library) {
     val hit = memo.get(e)
     if (hit != null) hit
     else {
-      timesPlanned.put(e, Integer.valueOf(Option(timesPlanned.get(e)).map(_.intValue).getOrElse(0) + 1))
       val p = build
+      timesPlanned.put(e, Integer.valueOf(Option(timesPlanned.get(e)).map(_.intValue).getOrElse(0) + 1))
       memo.put(e, p)
       p
     }
