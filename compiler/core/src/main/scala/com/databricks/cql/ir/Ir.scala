@@ -45,7 +45,7 @@ sealed trait Expr extends IrNode {
 
   /** ARCH-TYPE-DIRECTED-LOWER: the result type the CQL translator gave this node (ELM `resultTypeSpecifier`, else
     * `resultTypeName`), set at Load. It is an attribute beside the node's fields, so it takes no part in equality, and
-    * a rebuild with new children keeps it (`carryTo`). A node a pass builds has none. */
+    * a rebuild with new children keeps it (`IrNode.withNewChildren`). A node a pass builds has none. */
   @transient var elmResultType: Option[TypeSpecifier] = None
 }
 

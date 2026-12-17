@@ -77,6 +77,14 @@ object TypeEncoding {
     def withRule(rule: Rule): Typer = new Typer(ctx, rules.copy(node = rule :: rules.node))
     /** This typer with navigation rule `nav` consulted first. */
     def withNav(nav: NavRule): Typer = new Typer(ctx, rules.copy(nav = nav :: rules.nav))
+    /** ARCH-TYPE-DIRECTED-LOWER: every node this typer has typed so far, with the type it inferred in the node's own
+      * scope (query aliases and lets bound), for the check against the translator's types. A node typed in two scopes
+      * gives the first. */
+    def typedInScope: java.util.IdentityHashMap[Expr, CqlType] = {
+      val all = new java.util.IdentityHashMap[Expr, CqlType]()
+      memo.byCtx.values.forEach(_.forEach((e, t) => all.putIfAbsent(e, t)))
+      all
+    }
   }
 
   /** The [[Typer]] of a library's typing context, with no rules. */
@@ -306,11 +314,16 @@ object TypeEncoding {
       // -- Type conversions carry their declared target type. An As to a ChoiceTypeSpecifier
       //    CONSTRUCTS a choice (LANG-CHOICE); a named As projects to that type. --
       case Convert(_, toType)            => CqlType.parse(toType)
-      // As-to-choice: a list operand makes it List<Choice> (e.g. `union` of mixed lists), else a scalar choice.
+      // As-to-choice: a list operand cast to a choice of element types is a List<Choice> (`union` of mixed lists). A
+      // choice whose members are lists (`if c then [Encounter] else [Condition]`) is that choice itself.
       case As(o, _, _, cts) if cts.nonEmpty =>
-        val choice = ChoiceType(cts.map(CqlType.parse))
-        go(o) match { case _: ListType => ListType(choice); case _ => choice }
-      case As(_, asType, _, _)           => CqlType.parse(asType)
+        val members = cts.map(asTarget)
+        val choice = ChoiceType(members)
+        go(o) match {
+          case _: ListType if !members.forall(_.isInstanceOf[ListType]) => ListType(choice)
+          case _                                                        => choice
+        }
+      case As(_, asType, _, _)           => asTarget(asType)
 
       // -- Tuple (LANG-QUERY-MULTISOURCE): a record of named slots, each typed from its value. --
       case TupleExpr(elems)       => TupleType(elems.map(e => e.name -> go(e.value)))
@@ -468,6 +481,22 @@ object TypeEncoding {
     case (qa: QuantityType, _) => qa
     case (_, qb: QuantityType) => qb
     case (ta, tb)              => CqlType.join(ta, tb)
+  }
+
+  /** The type an `As` casts to. A FHIR primitive (`{http://hl7.org/fhir}dateTime`, also as a list's element) is its
+    * value's type, as navigation to that element gives (TYPE-FHIR-MODEL). */
+  private def asTarget(name: String): CqlType = {
+    def fhir(local: String): Boolean = {
+      val n = "{http://hl7.org/fhir}" + local
+      name == n || name.contains(n + ">")
+    }
+    def unwrap(t: CqlType): CqlType = t match {
+      case NamedType(n) if fhir(n) => FhirModel.primitiveType(n).getOrElse(t)
+      case ListType(e)             => ListType(unwrap(e))
+      case IntervalType(p)         => IntervalType(unwrap(p))
+      case other                   => other
+    }
+    unwrap(CqlType.parse(name))
   }
 
   private def isTemporal(t: CqlType): Boolean = t match {

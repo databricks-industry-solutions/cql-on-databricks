@@ -69,6 +69,11 @@ object FhirModel {
   def primitiveBase(typeName: String): Option[String] =
     types.get(localName(typeName)).filter(_.isPrimitive).map(_.primitiveBase.getOrElse("string"))
 
+  /** The CQL type the compiler reads FHIR primitive `typeName` as (`dateTime` a DateTime, `id` a String), or `None`
+    * when it is not a modeled primitive (TYPE-FHIR-MODEL). */
+  def primitiveType(typeName: String): Option[CqlType] =
+    types.get(localName(typeName)).filter(_.isPrimitive).map(t => primitiveCqlType(t.primitiveBase.getOrElse("string")))
+
   /** The element named `path` on a (localized) FHIR type, if modeled and monomorphic (not a
     * `value[x]` choice base). */
   private def element(typeName: String, path: String): Option[Element] =
@@ -148,10 +153,13 @@ object FhirModel {
     * (`AnyType`, e.g. a context `ExpressionRef` with no resolvable body): the CQL temporal type if
     * EVERY modeled element named `path` agrees on a temporal primitive (so it is unambiguous), else
     * `None`. Supersedes the old hand-maintained `DateElements`/`DateTimeElements` lists with a
-    * model-derived, conflict-free fact. */
+    * model-derived, conflict-free fact. A name that is a `value[x]` choice on any type gives none: `onset` is a
+    * dateTime on `AllergyIntolerance.reaction` but a choice of five types on `Condition`. */
   val temporalLeaf: Map[String, CqlType] = {
+    val choiceBases = types.values.flatMap(_.elements).flatMap(_.choiceBase).toSet
     val byName = types.values.flatMap(_.elements)
       .filter(_.choiceBase.isEmpty)
+      .filterNot(e => choiceBases.contains(e.name))
       .groupBy(_.name)
     byName.flatMap { case (name, es) =>
       val fhirTypes = es.map(_.fhirType).toVector.distinct
