@@ -111,8 +111,63 @@ class PlannerSpec extends AnyFunSuite {
     val ValueDefine("Any", Scalar.Reduce(Reduction.Exists, Rel.Rows("Encounters", _), Nil, BooleanType)) = byName("Any")
   }
 
-  test("a retrieve with a date filter fails, naming it (EMIT-SQL-LOWERING-KEY)") {
-    val e = intercept[UnsupportedNode](Planner.plan(lib(edef("E", Exists(retrieve("Encounter", Some(NullExpr())))))))
-    assert(e.getMessage.contains("a retrieve with a date filter"), e.getMessage)
+  private def dateTime(parts: Int*): DateTimeExpr = DateTimeExpr(parts.map(p => int(p.toString)))
+  private def date(parts: Int*): DateExpr = DateExpr(parts.map(p => int(p.toString)))
+  private def interval(lo: Expr, hi: Expr, lowClosed: Boolean = true, highClosed: Boolean = true): IntervalExpr =
+    IntervalExpr(Some(lo), Some(hi), lowClosed, highClosed)
+  private def sqlOf(library: Library): String =
+    SqlRender.render(PlanEmit.emit(Planner.plan(library), library, SqlEvalEnv(Context.Unfiltered), None).script)
+
+  test("a retrieve with a date range is the range's `in` over the scan's rows (ARCH-PUSHDOWN, DATA-RETRIEVER)") {
+    val r = retrieve("Encounter", Some(interval(dateTime(2024, 1, 1), dateTime(2024, 12, 31))))
+      .copy(dateProperty = Some("period.start"), datePointConverter = Some("ToDateTime"))
+    val Scalar.Reduce(Reduction.Exists, Rel.Filter(Rel.Scan(scanned, _), "$date", _), Nil, BooleanType) =
+      Planner.plan(lib(edef("E", Exists(r)))).defines.head.value
+    assert(scanned.dateRange.isEmpty && scanned.dateProperty.isEmpty)
+  }
+
+  test("a date-time literal is its time, precision and offset, and a define publishes its text (EXEC-CANON-TYPE)") {
+    val library = lib(edef("D", DateTimeExpr(Seq(2024, 3, 1, 23, 30).map(p => int(p.toString)), Some(BigDecimal(-5)))))
+    val Scalar.Op(ScalarOp.Stored, Seq(Scalar.Const(SqlExpr.Struct(fields), _)), DateTimeType(None)) =
+      Planner.plan(library).defines.head.value
+    assert(fields.map(_._1) == Seq("ts", "p", "off"))
+    assert(fields(1)._2 == SqlExpr.Lit("4") && fields(2)._2 == SqlExpr.Lit("-300"))
+    val sql = sqlOf(library)
+    // The published text is moved to the evaluation offset, as the value has an offset.
+    assert(sql.contains("timestampadd(MINUTE"), sql)
+    assert(sql.contains("CAST('2024-03-01T23:30:00.000' AS TIMESTAMP_NTZ)"), sql)
+  }
+
+  test("a named precision below hour compares each value's own time, a plain comparison moves an offset (LANG-INTERVAL-PRECISION)") {
+    val west = DateTimeExpr(Seq(2024, 3, 1, 23, 30).map(p => int(p.toString)), Some(BigDecimal(-5)))
+    val utc  = DateTimeExpr(Seq(2024, 3, 2, 1, 0).map(p => int(p.toString)), Some(BigDecimal(0)))
+    val sameDay = sqlOf(lib(edef("S", SameAs(west, utc, Some("Day")))))
+    assert(!sameDay.contains("timestampadd(MINUTE"), sameDay)
+    val before = sqlOf(lib(edef("B", Less(west, utc))))
+    assert(before.contains("timestampadd(MINUTE"), before)
+  }
+
+  test("an open bound is closed at its successor, and a null bound read by a comparison is unbounded (LANG-INTERVAL)") {
+    val plan = Planner.plan(lib(edef("I", interval(int("1"), int("10"), lowClosed = false))))
+    val Scalar.Op(ScalarOp.MakeInterval, Seq(Scalar.Op(ScalarOp.Successor, _, IntegerType), _), _) = plan.defines.head.value
+    val unbounded = IntervalExpr(Some(int("1")), Some(As(NullExpr(), "{urn:hl7-org:elm-types:r1}Integer", false, Nil)),
+      lowClosed = true, highClosed = true)
+    val sql = sqlOf(lib(edef("G", Greater(End(unbounded), int("5")))))
+    // A null high bound of an interval that is not null decides the comparison: above every point.
+    assert(sql.contains("WHEN __c0.high IS NULL THEN true"), sql)
+  }
+
+  test("a date moves by a calendar quantity, and another unit fails, naming it (LANG-INTERVAL, EMIT-SQL-LOWERING-KEY)") {
+    val Scalar.Op(ScalarOp.AddCalendar("month", false), _, DateType(None)) =
+      Planner.plan(lib(edef("M", Add(date(2024, 1, 31), QuantityExpr(BigDecimal(1), Some("month")))))).defines.head
+        .value.asInstanceOf[Scalar.Op].args.head
+    val e = intercept[UnsupportedNode](Planner.plan(lib(edef("G", Add(date(2024, 1, 31), QuantityExpr(BigDecimal(1), Some("g")))))))
+    assert(e.getMessage.contains("date arithmetic in the unit 'g'"), e.getMessage)
+  }
+
+  test("a duration is a count between two values, with the end of its uncertainty interval (LANG-INTERVAL-UNCERTAINTY)") {
+    val Scalar.Op(ScalarOp.Between(false, "DAY", 2, Some(true)), Seq(_, _), IntegerType) =
+      Planner.plan(lib(edef("D", UncertainEnd(DurationBetween(date(2024), date(2024, 3, 1), "Day"), Some(true)))))
+        .defines.head.value
   }
 }

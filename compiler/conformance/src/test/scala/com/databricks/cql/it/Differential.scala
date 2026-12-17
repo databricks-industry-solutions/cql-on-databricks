@@ -50,7 +50,13 @@ object Differential {
     * Deviating is not free — matching CQF's all-null-interval collapse measured +15% to +40% emitted SQL
     * across the four measures, and matching its list order would need an ingestion-sequence column
     * threaded through every retrieve — so the reason field records the trade that was accepted. */
-  sealed trait Deviation { def define: String; def reason: String }
+  sealed trait Deviation {
+    def define: String
+    def reason: String
+    /** The lowering the divergence belongs to, or `None` when it is the reference's and holds under every lowering
+      * (EMIT-SQL-LOWERING-KEY). */
+    def lowering: Option[Config.Lowering] = None
+  }
 
   /** The same elements in a different ORDER. Accepted only if the two lists are permutations of each
     * other, so a genuine VALUE change on the same define still fails. */
@@ -58,7 +64,8 @@ object Differential {
 
   /** A specific `(subject, define)` pair whose value differs by design. Narrow on purpose: a sibling
     * subject's divergence on the same define is still a failure. */
-  final case class ValueFor(define: String, subject: String, reason: String) extends Deviation
+  final case class ValueFor(define: String, subject: String, reason: String,
+                            override val lowering: Option[Config.Lowering] = None) extends Deviation
 
   /** A multi-library measure to flatten before lowering (CONF-GATE-MEASURE): the loaded dependency
     * libraries to merge into `library`, and the population define names the slice prunes to. */

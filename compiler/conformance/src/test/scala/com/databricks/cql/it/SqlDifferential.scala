@@ -525,10 +525,12 @@ object SqlDifferential {
         x.arr.map(_.render()).sorted == y.arr.map(_.render()).sorted
       case _ => false
     }
+    // A deviation of one lowering applies only when the gate runs under it.
+    val deviations = c.deviations.filter(_.lowering.forall(_ == Differential.harnessDefaults.lowering))
     def declaredFor(key: String, n: String, sql: ujson.Value, ref: ujson.Value): Option[Differential.Deviation] =
-      c.deviations.find {
+      deviations.find {
         case Differential.OrderOnly(d, _)  => d == n && sameElements(sql, ref)
-        case Differential.ValueFor(d, s, _) => d == n && s == key
+        case Differential.ValueFor(d, s, _, _) => d == n && s == key
       }
     val (declared, mismatches) = raw.partition { case (k, n, sql, ref) => declaredFor(k, n, sql, ref).isDefined }
 
@@ -539,7 +541,7 @@ object SqlDifferential {
     // STALENESS: a declaration that never fired describes behaviour that no longer exists, so it must be
     // removed rather than left to silently widen what the gate tolerates.
     val fired = declared.flatMap { case (k, n, sql, ref) => declaredFor(k, n, sql, ref) }.toSet
-    val stale = c.deviations.filterNot(fired)
+    val stale = deviations.filterNot(fired)
     assert(stale.isEmpty,
       s"${stale.size} DECLARED deviation(s) did not occur — the behaviour they describe is gone, so delete " +
         s"them (`CONF-REF-DEVIATION` staleness check):\n" +

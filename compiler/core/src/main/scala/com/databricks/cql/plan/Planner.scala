@@ -23,9 +23,39 @@ object Planner {
   def plan(lib: Library): LibraryPlan = new Planner(lib).library
 
   /** The scalar types the plan reads and writes so far. */
-  private[plan] def isScalar(t: CqlType): Boolean = t match {
+  private[plan] def isScalar(t: CqlType): Boolean = isPlain(t) || isTemporal(t)
+
+  /** A scalar held as one SQL value of a native type. */
+  private[plan] def isPlain(t: CqlType): Boolean = t match {
     case BooleanType | IntegerType | LongType | DecimalType | StringType => true
     case _                                                               => false
+  }
+
+  /** A Date or DateTime, held as a struct of its time, precision and offset (EXEC-CANON-TYPE, `TemporalForms`). */
+  private[plan] def isTemporal(t: CqlType): Boolean = t match {
+    case _: DateType | _: DateTimeType => true
+    case _                             => false
+  }
+
+  /** An interval of scalar points, held as a struct of its two closed bounds (LANG-INTERVAL). */
+  private[plan] def isInterval(t: CqlType): Boolean = t match {
+    case IntervalType(p) => isScalar(p)
+    case _               => false
+  }
+
+  /** A type whose values hold a Date or DateTime, which a define publishes as text (`ScalarOp.Stored`). */
+  private[plan] def holdsTemporal(t: CqlType): Boolean = t match {
+    case IntervalType(p) => isTemporal(p)
+    case other           => isTemporal(other)
+  }
+
+  /** `t` with each Date and DateTime type's precision dropped: a value's precision is in its data. */
+  private def canon(t: CqlType): CqlType = t match {
+    case _: DateType     => DateType()
+    case _: DateTimeType => DateTimeType()
+    case ListType(e)     => ListType(canon(e))
+    case IntervalType(p) => IntervalType(canon(p))
+    case other           => other
   }
 
   /** A FHIR resource or element type of the compiler's model, held as a struct. */
@@ -42,8 +72,8 @@ object Planner {
 
   /** A list of scalars or resources, or a scalar. */
   private[plan] def isValue(t: CqlType): Boolean = t match {
-    case ListType(e) => isScalar(e) || e == AnyType || isResource(e)
-    case other       => isScalar(other) || other == AnyType // a value of no known type is a null
+    case ListType(e) => isScalar(e) || isInterval(e) || e == AnyType || isResource(e)
+    case other       => isScalar(other) || isInterval(other) || other == AnyType // a value of no known type is a null
   }
 
   /** FHIRHelpers' conversions of a FHIR primitive to its System value. */
@@ -90,12 +120,17 @@ final class Planner(lib: Library) {
       refuse(d.expression, s"define '${d.name}' has type ${t.show}, which the relational lowering does not lower yet")
     t match {
       case ListType(e) if isResource(e) => RowsDefine(d.name, rel(d.expression))
+      // A define publishes its value in the result encoding (EXEC-CANON-TYPE): a Date or DateTime as its text.
+      case ListType(e) if holdsTemporal(e) =>
+        ValueDefine(d.name, Reduce(Reduction.Nest, Rel.Map(rel(d.expression), "$stored",
+          Op(ScalarOp.Stored, Seq(Element("$stored", e)), e), e), Nil, t))
       case ListType(_)                  => ValueDefine(d.name, array(rel(d.expression)))
+      case _ if holdsTemporal(t)        => ValueDefine(d.name, Op(ScalarOp.Stored, Seq(coerce(scalar(d.expression), t, d.expression)), t))
       case _                            => ValueDefine(d.name, coerce(scalar(d.expression), t, d.expression))
     }
   }
 
-  private def typeOf(e: Expr): CqlType = e.elmResultType.map(TranslatorType.of(_)).getOrElse(typer(e))
+  private def typeOf(e: Expr): CqlType = canon(e.elmResultType.map(TranslatorType.of(_)).getOrElse(typer(e)))
 
   private def refuse(e: Expr, why: String): Nothing =
     throw UnsupportedNode(e.elmType, s"the relational lowering does not lower ${e.elmType}: $why")
@@ -119,7 +154,7 @@ final class Planner(lib: Library) {
 
   /** The element type of list `e`. */
   private def elementOf(e: Expr): CqlType = typeOf(e) match {
-    case ListType(t) if isScalar(t) || t == AnyType || isResource(t) => t
+    case ListType(t) if isScalar(t) || isInterval(t) || t == AnyType || isResource(t) => t
     case t => refuse(e, s"a list of type ${t.show}")
   }
 
@@ -147,14 +182,23 @@ final class Planner(lib: Library) {
     case ExpressionRef(name, None) if rowsDefines.contains(name) => Rel.Rows(name, elementOf(e))
     case ExpressionRef(name, None) if defineNames.contains(name) => Rel.Unnest(DefineValue(name, typeOf(e)), elementOf(e))
     // DATA-RETRIEVER: a retrieve is a scan of its type, filtered by its codes (LANG-TERMINOLOGY) and profile
-    // (LANG-RETRIEVE-PROFILE). A date filter on it is not planned yet.
+    // (LANG-RETRIEVE-PROFILE). ARCH-PUSHDOWN: a date range folded into it is the `in` it came from, over the scan's
+    // rows. A Period pre-filter adds nothing to the `during` the query keeps, so the scan does not read it.
     case r: Retrieve =>
-      if (r.dateRange.isDefined || r.periodScanFilter.isDefined) refuse(r, "a retrieve with a date filter")
       r.codes.foreach {
         case ValueSetRef(_, None) | ToList(ValueSetRef(_, None)) | CodeRef(_, None) | ToList(CodeRef(_, None)) => ()
         case other => refuse(r, s"a retrieve filtered by a ${other.elmType}")
       }
-      Rel.Scan(r, elementOf(e))
+      val t = elementOf(e)
+      val scan = Rel.Scan(r.copy(dateProperty = None, dateRange = None, datePointConverter = None,
+        periodScanFilter = None), t)
+      (r.dateProperty, r.dateRange) match {
+        case (Some(path), Some(range)) =>
+          val read = Op(ScalarOp.FromText, Seq(Op(ScalarOp.Field(path), Seq(Element("$date", t)), StringType)), DateTimeType())
+          val point = if (r.datePointConverter.contains("ToDate")) Op(ScalarOp.DateFrom, Seq(read), DateType()) else read
+          Rel.Filter(scan, "$date", inInterval(point, scalar(range), None))
+        case _ => scan
+      }
     case NullExpr() | As(NullExpr(), _, _, _) =>
       val t = elementOf(e)
       Rel.Unnest(Const(SqlExpr.Cast(SqlExpr.Null, s"ARRAY<${sqlTypeOf(t, e)}>"), ListType(t)), t)
@@ -202,7 +246,11 @@ final class Planner(lib: Library) {
       within(lets: _*) {
         val filtered = q.where.fold(input)(w => Rel.Filter(input, x, coerce(scalar(w), BooleanType, w)))
         val returned = q.returnExpr.fold(filtered) { r =>
-          val t = elementOf(q) // the query's type is the list of what it returns
+          // The query's type is the list of what it returns. A return the translator types `Any` has its own type.
+          val t = elementOf(q) match {
+            case AnyType => scalar(r).tpe
+            case known   => known
+          }
           val mapped = Rel.Map(filtered, x, coerce(scalar(r), t, r), t)
           if (q.returnDistinct) Rel.Distinct(mapped) else mapped
         }
@@ -242,6 +290,8 @@ final class Planner(lib: Library) {
     case DecimalType => "DECIMAL(28,8)"
     case StringType  => "STRING"
     case AnyType     => "STRING"
+    case t if isTemporal(t) => TemporalForms.SqlType
+    case IntervalType(p) if isScalar(p) => s"STRUCT<low: ${sqlTypeOf(p, at)}, high: ${sqlTypeOf(p, at)}>"
     case other       => refuse(at, s"a null of type ${other.show}")
   }
 
@@ -284,15 +334,20 @@ final class Planner(lib: Library) {
         case AnyType => modeled.getOrElse(AnyType)
         case known   => known
       }
-      Op(ScalarOp.Field(path), Seq(src), tpe)
+      // EXEC-CANON-TYPE: a FHIR date or dateTime is typed from its text where it is read.
+      if (isTemporal(tpe)) Op(ScalarOp.FromText, Seq(Op(ScalarOp.Field(path), Seq(src), StringType)), tpe)
+      else Op(ScalarOp.Field(path), Seq(src), tpe)
     case t => refuse(e, s"the property $path of a ${t.show}")
   }
 
   /** `s`, read as a value of type `t`. */
   private def coerceAny(s: Scalar, t: CqlType): Scalar = s match {
-    case Op(o, args, _)    => Op(o, args, t)
-    case Element(a, _)     => Element(a, t)
-    case other             => other
+    case Op(o, args, _)        => Op(o, args, t)
+    case Element(a, _)         => Element(a, t)
+    case Const(c, _)           => Const(c, t)
+    case DefineValue(n, _)     => DefineValue(n, t)
+    case Reduce(k, r, args, _) => Reduce(k, r, args, t)
+    case other                 => other
   }
 
   /** `Floor`, `Ceiling` or `Truncate` of a number, giving an Integer. */
@@ -312,7 +367,7 @@ final class Planner(lib: Library) {
   /** The branches of a conditional, each as a value of the conditional's type. */
   private def branch(e: Expr, b: Expr): Scalar = {
     val t = typeOf(e)
-    if (!isScalar(t)) refuse(e, s"a conditional giving ${t.show}")
+    if (!isScalar(t) && !isInterval(t)) refuse(e, s"a conditional giving ${t.show}")
     coerce(scalar(b), t, b)
   }
 
@@ -333,7 +388,7 @@ final class Planner(lib: Library) {
     case IsFalse(a)     => op(ScalarOp.IsFalse, e, a)
     case IsNull(a)      =>
       val t = scalar(a).tpe
-      if (!isScalar(t) && t != AnyType) refuse(e, s"a null test of a ${t.show}")
+      if (!isScalar(t) && !isInterval(t) && t != AnyType) refuse(e, s"a null test of a ${t.show}")
       op(ScalarOp.IsNull, e, a)
 
     case Equal(a, b)          => compare(ScalarOp.Equal, e, a, b)
@@ -344,6 +399,9 @@ final class Planner(lib: Library) {
     case LessOrEqual(a, b)    => compare(ScalarOp.LessOrEqual, e, a, b)
     case GreaterOrEqual(a, b) => compare(ScalarOp.GreaterOrEqual, e, a, b)
 
+    // HL7 CQL 1.5.3 Reference, Date and Time Operators, Add and Subtract: a calendar quantity literal.
+    case Add(a, QuantityExpr(n, Some(u))) if isTemporal(typeOf(a)) => calendar(e, a, n, u, minus = false)
+    case Subtract(a, QuantityExpr(n, Some(u))) if isTemporal(typeOf(a)) => calendar(e, a, n, u, minus = true)
     case Add(a, b)             => arithmetic(ScalarOp.Add, e, a, b)
     case Subtract(a, b)        => arithmetic(ScalarOp.Subtract, e, a, b)
     case Multiply(a, b)        => arithmetic(ScalarOp.Multiply, e, a, b)
@@ -402,12 +460,14 @@ final class Planner(lib: Library) {
     case PositionOf(p, s) => typed(ScalarOp.PositionOf, IntegerType, p -> StringType, s -> StringType)
     case Concatenate(ps)  => typed(ScalarOp.Concatenate, StringType, ps.map(_ -> StringType): _*)
 
+    case Convert(a, _) if isTemporal(typeOf(e)) => temporalOf(e, a)
+    case ToDateTimeExpr(a) => temporalOf(e, a)
     case Convert(a, to) =>
       val (from, t) = (scalar(a).tpe, typeOf(e))
-      if (!isScalar(t) || !(isScalar(from) || from == AnyType)) refuse(e, s"a conversion from ${from.show} to ${t.show}")
+      if (!isPlain(t) || !(isPlain(from) || from == AnyType)) refuse(e, s"a conversion from ${from.show} to ${t.show}")
       Op(ScalarOp.Convert(to), Seq(scalar(a)), t)
-    // An `As` to a scalar type keeps a value of that type and types a null.
-    case As(a, _, _, Nil) if isScalar(typeOf(e)) => coerce(scalar(a), typeOf(e), a)
+    // An `As` to a scalar or interval type keeps a value of that type and types a null.
+    case As(a, _, _, Nil) if isScalar(typeOf(e)) || isInterval(typeOf(e)) => coerce(scalar(a), typeOf(e), a)
 
     case ExpressionRef(name, None) if defineNames.contains(name) && !isList(e) => DefineValue(name, typeOf(e))
     case ExpressionRef(name, None) if contextNames.contains(name) => Context(name, typeOf(e))
@@ -415,6 +475,8 @@ final class Planner(lib: Library) {
     // to a System type reads it as it is.
     case FunctionRef(fn, Some("FHIRHelpers"), Seq(a), _) if FhirPrimitiveConversions.contains(fn) && isScalar(scalar(a).tpe) =>
       scalar(a)
+    case FunctionRef("ToDateTime" | "ToDate", Some("FHIRHelpers"), Seq(a), _) if isTemporal(scalar(a).tpe) =>
+      coerce(scalar(a), typeOf(e), a)
     case Property(Some(src), _, path) => property(e, scalar(src), path)
     case Property(None, Some(alias), path) =>
       property(e, scope.getOrElse(alias, refuse(e, s"the alias $alias outside the query that binds it")), path)
@@ -428,7 +490,9 @@ final class Planner(lib: Library) {
     case Last(a)         => reduce(Reduction.Last, e, a, elementOf(a))
     case SingletonFrom(a) => reduce(Reduction.Singleton, e, a, elementOf(a))
     case Indexer(a, i) if isList(a) => reduce(Reduction.At, e, a, elementOf(a), coerce(scalar(i), IntegerType, i))
-    case In(x, a) if isList(a) => reduce(Reduction.Contains, e, a, BooleanType, coerce(scalar(x), elementOf(a), x))
+    case In(x, a) if isList(a) =>
+      if (holdsTemporal(elementOf(a))) refuse(e, s"In over a list of ${elementOf(a).show}")
+      reduce(Reduction.Contains, e, a, BooleanType, coerce(scalar(x), elementOf(a), x))
     case AggregateFunction(op, a) =>
       val kind = op match {
         case AggregateOp.Sum     => Reduction.Sum
@@ -448,7 +512,7 @@ final class Planner(lib: Library) {
         q.aggregate.isEmpty && q.sort.isEmpty =>
       val src = q.sources.head
       val t = typeOf(e)
-      if (!isScalar(t)) refuse(e, s"a query over one value giving ${t.show}")
+      if (!isScalar(t) && !isInterval(t)) refuse(e, s"a query over one value giving ${t.show}")
       within(src.alias -> scalar(src.expr)) {
         val lets = q.lets.foldLeft(Seq.empty[(String, Scalar)]) { (acc, l) =>
           acc :+ (l.identifier -> within(acc: _*)(scalar(l.expr)))
@@ -461,6 +525,178 @@ final class Planner(lib: Library) {
         }
       }
 
+    // HL7 CQL 1.5.3 Reference, Types, Date and DateTime: a literal's precision is its last component.
+    case DateExpr(parts)                 => temporalLiteral(e, parts, None)
+    case DateTimeExpr(parts, offsetHours) => temporalLiteral(e, parts, offsetHours)
+    // LANG-INTERVAL, LANG-INTERVAL-PRECISION: point comparisons, at a precision when one is named.
+    case SameAs(a, b, p) if isPoint(a, b)       => atPrecision(ScalarOp.Equal, e, a, b, p)
+    case SameOrBefore(a, b, p) if isPoint(a, b) => atPrecision(ScalarOp.LessOrEqual, e, a, b, p)
+    case SameOrAfter(a, b, p) if isPoint(a, b)  => atPrecision(ScalarOp.GreaterOrEqual, e, a, b, p)
+    case Before(a, b, p) if isPoint(a, b)       => atPrecision(ScalarOp.Less, e, a, b, p)
+    case After(a, b, p) if isPoint(a, b)        => atPrecision(ScalarOp.Greater, e, a, b, p)
+    // LANG-INTERVAL-UNCERTAINTY: an end of the uncertainty interval of a duration, a difference or an age.
+    case UncertainEnd(n, high) =>
+      val (a, b, difference, unitName) = n match {
+        case DurationBetween(x, y, p)              => (x, y, false, p)
+        case DifferenceBetween(x, y, p) if p != "Week" => (x, y, true, p)
+        // Clinical Operators, CalculateAgeAt: the age in a unit is the duration in it from the birth date.
+        case CalculateAgeAt(x, y, Some(p))         => (x, y, false, p)
+        case other                                 => refuse(e, s"the uncertainty interval of ${other.elmType}")
+      }
+      val (unit, rank) = TemporalForms.countUnit(unitName).getOrElse(refuse(e, s"a count in $unitName"))
+      val (sa, sb) = (temporalArg(e, a), temporalArg(e, b))
+      val t = if (sa.tpe == sb.tpe) sa.tpe else DateTimeType()
+      Op(ScalarOp.Between(difference, unit, rank, high), Seq(retype(sa, t), retype(sb, t)), IntegerType)
+    case DateFrom(a) => Op(ScalarOp.DateFrom, Seq(temporalArg(e, a)), DateType())
+
+    // LANG-INTERVAL: an interval is its two bounds, an open bound closed at its successor or predecessor and a null
+    // bound unbounded (HL7 CQL 1.5.3 Reference, Interval Operators).
+    case IntervalExpr(low, high, lowClosed, highClosed) =>
+      val t = typeOf(e)
+      val p = t match {
+        case IntervalType(pt) if isScalar(pt) => pt
+        case other                            => refuse(e, s"an interval of type ${other.show}")
+      }
+      def bound(b: Option[Expr], closed: Boolean, minus: Boolean): Scalar = b match {
+        case None    => Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(p, e)), p)
+        case Some(x) =>
+          val v = coerce(scalar(x), p, x)
+          if (closed) v
+          else if (isTemporal(p) || p == IntegerType || p == DecimalType)
+            Op(if (minus) ScalarOp.Predecessor else ScalarOp.Successor, Seq(v), p)
+          else refuse(e, s"an open bound of a ${p.show} interval")
+      }
+      Op(ScalarOp.MakeInterval, Seq(bound(low, lowClosed, minus = false), bound(high, highClosed, minus = true)), t)
+    case Start(iv) => boundOf(e, iv, high = false)
+    case End(iv)   => boundOf(e, iv, high = true)
+    case In(x, iv) if isInterval(typeOf(iv)) => inInterval(scalar(x), scalar(iv), None)
+    case IncludedIn(a, b, p) if isInterval(typeOf(b)) => relation(e, a, b, p) { (al, ah, bl, bh, at) =>
+      and(at(ScalarOp.LessOrEqual, bl, al), at(ScalarOp.LessOrEqual, ah, bh)) }
+    case Includes(a, b, p) if isInterval(typeOf(a)) => relation(e, a, b, p) { (al, ah, bl, bh, at) =>
+      and(at(ScalarOp.LessOrEqual, al, bl), at(ScalarOp.LessOrEqual, bh, ah)) }
+    case Overlaps(a, b, p) => relation(e, a, b, p) { (al, ah, bl, bh, at) =>
+      and(at(ScalarOp.LessOrEqual, al, bh), at(ScalarOp.LessOrEqual, bl, ah)) }
+    case Before(a, b, p) => relation(e, a, b, p) { (_, ah, bl, _, at) => at(ScalarOp.Less, ah, bl) }
+    case After(a, b, p) => relation(e, a, b, p) { (al, _, _, bh, at) => at(ScalarOp.Greater, al, bh) }
+    case SameOrBefore(a, b, p) => relation(e, a, b, p) { (_, ah, bl, _, at) => at(ScalarOp.LessOrEqual, ah, bl) }
+    case SameOrAfter(a, b, p) => relation(e, a, b, p) { (al, _, _, bh, at) => at(ScalarOp.GreaterOrEqual, al, bh) }
+    case Starts(a, b, p) => relation(e, a, b, p) { (al, ah, bl, bh, at) =>
+      and(at(ScalarOp.Equal, al, bl), at(ScalarOp.LessOrEqual, ah, bh)) }
+    case Ends(a, b, p) => relation(e, a, b, p) { (al, ah, bl, bh, at) =>
+      and(at(ScalarOp.Equal, ah, bh), at(ScalarOp.GreaterOrEqual, al, bl)) }
+    // FHIRHelpers 4.0.1, ToInterval of a Period: null for a null period, else its start and end, a missing one
+    // unbounded.
+    case FunctionRef("ToInterval", Some("FHIRHelpers"), Seq(a), _) =>
+      val src = scalar(a)
+      src.tpe match {
+        case NamedType(n) if FhirModel.localName(n) == "Period" =>
+          val t = IntervalType(DateTimeType())
+          def read(f: String) = Op(ScalarOp.FromText, Seq(Op(ScalarOp.Field(f), Seq(src), StringType)), DateTimeType())
+          Op(ScalarOp.CaseWhen, Seq(Op(ScalarOp.IsNull, Seq(src), BooleanType), Const(SqlExpr.Cast(SqlExpr.Null,
+            sqlTypeOf(t, e)), t), Op(ScalarOp.MakeInterval, Seq(read("start"), read("end")), t)), t)
+        case other => refuse(e, s"ToInterval of a ${other.show}")
+      }
+    // LANG-DATETIME-COMPONENT
+    case DateTimeComponentFrom(a, p) =>
+      val rank = DateTimePrecision.byName(p).getOrElse(refuse(e, s"the component $p"))
+      Op(ScalarOp.Component(rank.rank), Seq(temporalArg(e, a)), IntegerType)
+
     case other => refuse(other, "not yet planned")
+  }
+
+  private def isPoint(a: Expr, b: Expr): Boolean = isTemporal(typeOf(a)) && isTemporal(typeOf(b))
+
+  private def and(a: Scalar, b: Scalar): Scalar = Op(ScalarOp.And, Seq(a, b), BooleanType)
+
+  /** The point type of interval `t`. */
+  private def pointOf(t: CqlType, at: Expr): CqlType = t match {
+    case IntervalType(p) if isScalar(p) => p
+    case other                          => refuse(at, s"an interval of type ${other.show}")
+  }
+
+  /** `start of` or `end of` interval `iv`. */
+  private def boundOf(e: Expr, iv: Expr, high: Boolean): Scalar = {
+    val s = scalar(iv)
+    Op(ScalarOp.Bound(high), Seq(s), pointOf(s.tpe, e))
+  }
+
+  /** Comparison `o` of points `x` and `y`, at precision `p` (a rank) when they are temporal. */
+  private def pointCompare(o: ScalarOp, p: Option[Int])(x: Scalar, y: Scalar): Scalar =
+    if (isTemporal(x.tpe) || isTemporal(y.tpe)) Op(ScalarOp.AtPrecision(o, p), Seq(x, y), BooleanType)
+    else Op(o, Seq(x, y), BooleanType)
+
+  /** HL7 CQL 1.5.3 Reference, Interval Operators, In: `x` is at or after the low bound and at or before the high one.
+    * A null point or interval gives null. */
+  private def inInterval(x: Scalar, iv: Scalar, p: Option[Int]): Scalar = {
+    val pt = iv.tpe match { case IntervalType(t) => t; case _ => x.tpe }
+    val (lo, hi) = (Op(ScalarOp.Bound(high = false), Seq(iv), pt), Op(ScalarOp.Bound(high = true), Seq(iv), pt))
+    and(pointCompare(ScalarOp.LessOrEqual, p)(lo, x), pointCompare(ScalarOp.LessOrEqual, p)(x, hi))
+  }
+
+  /** LANG-INTERVAL, LANG-INTERVAL-PRECISION: an interval relation of `a` and `b`, each an interval or a point (a point
+    * is both of its bounds), as comparisons of their bounds at precision `p` when one is named. `body` gets the low
+    * and high bound of each and the comparison. */
+  private def relation(e: Expr, a: Expr, b: Expr, p: Option[String])(
+      body: (Scalar, Scalar, Scalar, Scalar, (ScalarOp, Scalar, Scalar) => Scalar) => Scalar): Scalar = {
+    val rank = p.map(n => DateTimePrecision.byName(n).getOrElse(refuse(e, s"the precision $n")).rank)
+    def bounds(x: Expr): (Scalar, Scalar) = {
+      val s = scalar(x)
+      if (isInterval(s.tpe)) {
+        val pt = pointOf(s.tpe, e)
+        (Op(ScalarOp.Bound(high = false), Seq(s), pt), Op(ScalarOp.Bound(high = true), Seq(s), pt))
+      } else if (isScalar(s.tpe)) (s, s)
+      else refuse(e, s"${e.elmType} of a ${s.tpe.show}")
+    }
+    val ((al, ah), (bl, bh)) = (bounds(a), bounds(b))
+    body(al, ah, bl, bh, (o, x, y) => pointCompare(o, rank)(x, y))
+  }
+
+  /** A Date read as a DateTime where the two meet: the value is the same. */
+  private def retype(s: Scalar, t: CqlType): Scalar = if (s.tpe == t) s else coerceAny(s, t)
+
+  /** `a` moved by `n` of calendar unit `u`. A unit that is not a calendar unit is refused. */
+  private def calendar(e: Expr, a: Expr, n: BigDecimal, u: String, minus: Boolean): Scalar = {
+    if (!TemporalForms.isCalendarUnit(u)) refuse(e, s"date arithmetic in the unit '$u'")
+    if (!n.isValidInt) refuse(e, s"date arithmetic by the quantity $n, which is not an Integer")
+    Op(ScalarOp.AddCalendar(u, minus), Seq(temporalArg(e, a), Const(SqlExpr.int(n.toInt), IntegerType)), typeOf(e))
+  }
+
+  /** Operand `a` of `e`, a Date or DateTime. */
+  private def temporalArg(e: Expr, a: Expr): Scalar = {
+    val s = scalar(a)
+    if (isTemporal(s.tpe)) s
+    else if (s.tpe == AnyType) coerce(s, typeOf(a), a)
+    else refuse(e, s"${e.elmType} of a ${s.tpe.show}")
+  }
+
+  /** `op` over Date or DateTime points `a` and `b`, at precision `p` when one is named. */
+  private def atPrecision(o: ScalarOp, e: Expr, a: Expr, b: Expr, p: Option[String]): Scalar = {
+    val rank = p.map(n => DateTimePrecision.byName(n).getOrElse(refuse(e, s"the precision $n")).rank)
+    val (sa, sb) = (scalar(a), scalar(b))
+    val t = if (sa.tpe == AnyType) sb.tpe else sa.tpe
+    Op(ScalarOp.AtPrecision(o, rank), Seq(coerce(sa, t, a), coerce(sb, t, b)), BooleanType)
+  }
+
+  /** A Date or DateTime literal whose components are literals. */
+  private def temporalLiteral(e: Expr, parts: Seq[Expr], offsetHours: Option[BigDecimal]): Scalar = {
+    val values = parts.map {
+      case Literal(_, Some(raw)) => raw.toIntOption.getOrElse(refuse(e, s"the component $raw"))
+      case other                 => refuse(e, s"a ${e.elmType} built from a ${other.elmType}")
+    }
+    Const(TemporalForms.literal(values, offsetHours.map(h => (h * 60).toIntExact)), typeOf(e))
+  }
+
+  /** HL7 CQL 1.5.3 Reference, Type Operators, ToDateTime and ToDate: a Date as a DateTime keeps its value, and text
+    * is read as CQL date-time text, null when it is none. */
+  private def temporalOf(e: Expr, a: Expr): Scalar = {
+    val (s, t) = (scalar(a), typeOf(e))
+    s.tpe match {
+      case StringType | AnyType =>
+        val read = Op(ScalarOp.FromText, Seq(coerce(s, StringType, a)), DateTimeType())
+        if (t == DateType()) Op(ScalarOp.DateFrom, Seq(read), t) else read
+      case DateType(_) if t == DateTimeType() => coerceAny(s, t)
+      case from if from == t => s
+      case from => refuse(e, s"a conversion from ${from.show} to ${t.show}")
+    }
   }
 }

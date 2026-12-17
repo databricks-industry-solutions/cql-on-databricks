@@ -117,7 +117,8 @@ object Reduction {
   case object Contains extends Reduction
   /** The first value that is not null. */
   case object FirstNotNull extends Reduction
-  /** The values as an array, in order: an empty array when there are none. */
+  /** The values as an array, in order: an empty array when there are none. A define's list of Date or DateTime values
+    * nests them in the result encoding ([[ScalarOp.Stored]]). */
   case object Nest extends Reduction
   case object Sum extends Reduction
   case object Min extends Reduction
@@ -185,6 +186,29 @@ object ScalarOp {
   final case class Field(path: String) extends ScalarOp
   /** A conversion to CQL type `to` (`{urn:hl7-org:elm-types:r1}Decimal`). */
   final case class Convert(to: String) extends ScalarOp
+
+  /** `op` (`Less`, `LessOrEqual`, `Greater`, `GreaterOrEqual` or `Equal`) over two Date or DateTime values, at
+    * `precision` (a `CqlType.DateTimePrecision` rank) when one is named. */
+  final case class AtPrecision(op: ScalarOp, precision: Option[Int]) extends ScalarOp
+  /** A Date or DateTime read from text: a FHIR `date` or `dateTime`, or CQL date-time text. */
+  case object FromText extends ScalarOp
+  /** A value in the result encoding: what a define publishes. Its type stays the value's CQL type. */
+  case object Stored extends ScalarOp
+  /** The date of a Date or DateTime. */
+  case object DateFrom extends ScalarOp
+  /** Component `rank` (a `CqlType.DateTimePrecision` rank) of a Date or DateTime. */
+  final case class Component(rank: Int) extends ScalarOp
+  /** An interval of its two closed bounds, `args` low then high. A null bound is unbounded (LANG-INTERVAL). */
+  case object MakeInterval extends ScalarOp
+  /** The low bound (or the high one, `high`) of an interval. Read by a comparison, a null bound of an interval that is
+    * not null is an infinity, below or above every point. */
+  final case class Bound(high: Boolean) extends ScalarOp
+  /** A Date or DateTime moved by an Integer count of calendar unit `unit` (`month`, `d`): back when `minus`. */
+  final case class AddCalendar(unit: String, minus: Boolean) extends ScalarOp
+  /** The count of `unit` (a `timestampdiff` unit) between two Date or DateTime values: the whole periods, or the unit
+    * boundaries crossed when `difference`. `rank` is the unit's precision. `high` picks an end of the uncertainty
+    * interval, `None` the one value (LANG-INTERVAL-UNCERTAINTY). */
+  final case class Between(difference: Boolean, unit: String, rank: Int, high: Option[Boolean]) extends ScalarOp
 }
 
 /** A define the plan computes once per subject. */

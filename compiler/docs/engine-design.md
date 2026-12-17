@@ -145,6 +145,14 @@ being built construct by construct. A construct it does not plan yet fails the c
   read. A relation is a statement of `(__subject_id, __ordinal, __val)` rows, and a reduction groups them by
   subject. A value a shared form reads several times (`Substring`, `PositionOf`) is a column one level below its
   readers.
+- `plan/TemporalForms.scala` holds the forms over Dates and DateTimes (`EXEC-CANON-TYPE`). A value is
+  `STRUCT<ts TIMESTAMP_NTZ, p INT, off INT>`: its own wall-clock time, its precision and its offset in minutes, null
+  for the evaluation offset. A FHIR date or dateTime is typed from its text where it is read. A named precision below
+  hour compares each value's own time, and every other comparison moves a value of hour precision or finer to the
+  evaluation offset first. Only the evaluation offset reads the session time zone, as in the array lowering. A define publishes a value in the array lowering's
+  text encoding, and a reader types it again. An interval is a struct of its two closed bounds. A null bound read by
+  a comparison is an infinity (`LANG-INTERVAL`). A retrieve's folded date range is the `in` it came from, over the
+  scan's rows.
 - Both lowerings share the SQL forms of scalar operators (`SqlScalarForms`) and the data and value-set sites
   (`SqlSites`), so each operator has one form.
 

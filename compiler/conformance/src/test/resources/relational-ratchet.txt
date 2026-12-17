@@ -11,21 +11,14 @@ differential:CodeEquality
 differential:Collapse
 differential:ColorectalScreening
 differential:ConvertQuantity
-differential:DateArithmeticPrecision
 differential:DateTimeComponent
-differential:DateTimeOffsetPrecision
-differential:DateTimeOffsetReturned
 differential:DecimalStep
 differential:DiabetesHighOrMissingA1c
 differential:DiabetesKidneyProtection
-differential:DurationBetween
 differential:EmergencyReturnWithin72Hours
 differential:EmergencyTimeToGlucose
-differential:FhirAdverseEventCommunication
-differential:FhirAgeInMonths
 differential:FhirAgeIntervalBoundaries
 differential:FhirAgeOnsetPrevalence
-differential:FhirAggregateMostRecent
 differential:FhirAnyInValueSet
 differential:FhirChoiceArgument
 differential:FhirChoiceArgumentWide
@@ -54,19 +47,13 @@ differential:FhirConditionalUnionHet
 differential:FhirCorrelatedExistsDisjunction
 differential:FhirCorrelatedScalarQuery
 differential:FhirCrossLibraryUnionField
-differential:FhirDateArithmetic
-differential:FhirDateComponent
-differential:FhirDatePushdown
 differential:FhirDateTimeOffsetData
-differential:FhirDateTimeOffsetNoMillis
 differential:FhirDateTimePropertyPrecision
-differential:FhirDayPrecisionDuring
 differential:FhirDeepNavigation
 differential:FhirDisjunctiveMembership
 differential:FhirDisjunctiveTemporalExists
 differential:FhirEarliestDispenseEpisode
 differential:FhirExceptSource
-differential:FhirExistsCompound
 differential:FhirExpandPerDay
 differential:FhirFlattenLocations
 differential:FhirFluentLetTimingPoint
@@ -76,11 +63,9 @@ differential:FhirFunctionArgumentCapture
 differential:FhirFunctionResultTiming
 differential:FhirHetUnionRelatedSource
 differential:FhirHetUnionValueX
-differential:FhirInAtPrecisionFunction
 differential:FhirIncludedFunctionResults
 differential:FhirLastResourceValue
 differential:FhirLetChainSize
-differential:FhirLetInAggregate
 differential:FhirLetListReturnQuery
 differential:FhirListDefineVsFilter
 differential:FhirListWholeListOp
@@ -94,15 +79,9 @@ differential:FhirNestedOuterAlias
 differential:FhirNestedQuantityValue
 differential:FhirNonRelationRelatedSource
 differential:FhirNullableList
-differential:FhirNumerator
-differential:FhirOverloadPrune
-differential:FhirPartialBirthDate
-differential:FhirPartialPrecision
 differential:FhirPeriodOpenBound
-differential:FhirPeriodWhere
 differential:FhirPlainToChoiceParam
 differential:FhirProfileElementInFluent
-differential:FhirProfileOnlyRetrieve
 differential:FhirQuantityQuotient
 differential:FhirQueryOverCorrelatedQuery
 differential:FhirQueryOverFluentValue
@@ -114,11 +93,8 @@ differential:FhirRelatedSourceOuterAlias
 differential:FhirRelationClauses
 differential:FhirResourceExport
 differential:FhirRetrieveInRelationship
-differential:FhirRetrieveParameters
-differential:FhirRetrieveRelation
 differential:FhirSingleValueSource
 differential:FhirSingletonUnionCode
-differential:FhirSortKeyFunctionReadsPatient
 differential:FhirSortKeyReadsPatient
 differential:FhirSortKeyThis
 differential:FhirSubjectReferenceFields
@@ -126,10 +102,8 @@ differential:FhirSubsetShape
 differential:FhirSumDecimal
 differential:FhirTaskRejected
 differential:FhirTemporalDynamic
-differential:FhirTemporalWhere
 differential:FhirTimingBounds
 differential:FhirTupleChoiceUnion
-differential:FhirUncertaintySingleValue
 differential:FhirUnionListProperty
 differential:FhirUnionMissingChoice
 differential:FhirUnionProfileElement
@@ -142,11 +116,7 @@ differential:FhirWithArrayList
 differential:FhirWithSingletonDefine
 differential:Flatten
 differential:HypertensionBPControl
-differential:IntervalContainsPoint
 differential:IntervalIntersect
-differential:IntervalNullBound
-differential:IntervalOpenClosed
-differential:IntervalUnbounded
 differential:Intervals
 differential:MultiSource
 differential:Nullological
@@ -154,14 +124,9 @@ differential:OlderAdultPreventiveCare
 differential:Quantities
 differential:QuantitySelectorUnit
 differential:QueryClauses
-differential:QueryLet
 differential:Relationships
 differential:SingleValueQuery
 differential:StatinAfterCardiacEvent
-differential:Temporal
-differential:TemporalNamedPrecision
-differential:TemporalPartialPrecision
-differential:UncertainDuration
 measure:AdultFluImmunization/denominator
 measure:AdultFluImmunization/denominator-exception
 measure:AdultFluImmunization/denominator-exclusion
@@ -216,12 +181,9 @@ measure:StatinAfterCardiacEvent/denominator-exclusion
 measure:StatinAfterCardiacEvent/initial-population
 measure:StatinAfterCardiacEvent/numerator
 measure:StatinAfterCardiacEvent/report
-operator:CqlAggregateFunctionsTest/Count.CountTestDateTime
 operator:CqlAggregateFunctionsTest/Count.CountTestTime
-operator:CqlAggregateFunctionsTest/Max.MaxTestDateTime
 operator:CqlAggregateFunctionsTest/Max.MaxTestTime
 operator:CqlAggregateFunctionsTest/Median.MedianTestDecimal
-operator:CqlAggregateFunctionsTest/Min.MinTestDateTime
 operator:CqlAggregateFunctionsTest/Min.MinTestTime
 operator:CqlAggregateFunctionsTest/Mode.ModeTestDateTime
 operator:CqlAggregateFunctionsTest/Mode.ModeTestDateTime2
@@ -277,13 +239,8 @@ operator:CqlArithmeticFunctionsTest/Truncated Divide.TruncatedDivide10By0DQuanti
 operator:CqlArithmeticFunctionsTest/Truncated Divide.TruncatedDivide10By5DQuantity
 operator:CqlArithmeticFunctionsTest/Truncated Divide.TruncatedDivide10d1ByNeg3D1Quantity
 operator:CqlArithmeticFunctionsTest/Truncated Divide.TruncatedDivide414By206DQuantity
-operator:CqlComparisonOperatorsTest/Equal.DateTimeDayCompare
-operator:CqlComparisonOperatorsTest/Equal.DateTimeEqJanJan
-operator:CqlComparisonOperatorsTest/Equal.DateTimeEqJanJuly
-operator:CqlComparisonOperatorsTest/Equal.DateTimeEqMissingArg
 operator:CqlComparisonOperatorsTest/Equal.DateTimeEqNull
 operator:CqlComparisonOperatorsTest/Equal.DateTimeEqTrue
-operator:CqlComparisonOperatorsTest/Equal.DateTimeUTC
 operator:CqlComparisonOperatorsTest/Equal.QuantityEqCM1CM1
 operator:CqlComparisonOperatorsTest/Equal.QuantityEqCM1M01
 operator:CqlComparisonOperatorsTest/Equal.QuantityEqDiffPrecision
@@ -299,9 +256,6 @@ operator:CqlComparisonOperatorsTest/Equivalent.EquivTime10A10P
 operator:CqlComparisonOperatorsTest/Equivalent.RatioEquivalent
 operator:CqlComparisonOperatorsTest/Equivalent.RatioNotEquivalentDiffDenominator
 operator:CqlComparisonOperatorsTest/Equivalent.RatioNotEquivalentDiffNumerator
-operator:CqlComparisonOperatorsTest/Greater Or Equal.DateTimeGreaterEqFalse
-operator:CqlComparisonOperatorsTest/Greater Or Equal.DateTimeGreaterEqTrue
-operator:CqlComparisonOperatorsTest/Greater Or Equal.DateTimeGreaterEqTrue2
 operator:CqlComparisonOperatorsTest/Greater Or Equal.GreaterOrEqualCM0CM0
 operator:CqlComparisonOperatorsTest/Greater Or Equal.GreaterOrEqualCM0CM1
 operator:CqlComparisonOperatorsTest/Greater Or Equal.GreaterOrEqualCM0NegCM1
@@ -310,11 +264,6 @@ operator:CqlComparisonOperatorsTest/Greater Or Equal.GreaterOrEqualM1CM10
 operator:CqlComparisonOperatorsTest/Greater Or Equal.TimeGreaterEqFalse
 operator:CqlComparisonOperatorsTest/Greater Or Equal.TimeGreaterEqTrue
 operator:CqlComparisonOperatorsTest/Greater Or Equal.TimeGreaterEqTrue2
-operator:CqlComparisonOperatorsTest/Greater Or Equal.UncertaintyGreaterEqualFalse
-operator:CqlComparisonOperatorsTest/Greater Or Equal.UncertaintyGreaterEqualNull
-operator:CqlComparisonOperatorsTest/Greater Or Equal.UncertaintyGreaterEqualTrue
-operator:CqlComparisonOperatorsTest/Greater.DateTimeGreaterFalse
-operator:CqlComparisonOperatorsTest/Greater.DateTimeGreaterTrue
 operator:CqlComparisonOperatorsTest/Greater.GreaterCM0CM0
 operator:CqlComparisonOperatorsTest/Greater.GreaterCM0CM1
 operator:CqlComparisonOperatorsTest/Greater.GreaterCM0NegCM1
@@ -322,12 +271,6 @@ operator:CqlComparisonOperatorsTest/Greater.GreaterM1CM1
 operator:CqlComparisonOperatorsTest/Greater.GreaterM1CM10
 operator:CqlComparisonOperatorsTest/Greater.TimeGreaterFalse
 operator:CqlComparisonOperatorsTest/Greater.TimeGreaterTrue
-operator:CqlComparisonOperatorsTest/Greater.UncertaintyGreaterFalse
-operator:CqlComparisonOperatorsTest/Greater.UncertaintyGreaterNull
-operator:CqlComparisonOperatorsTest/Greater.UncertaintyGreaterTrue
-operator:CqlComparisonOperatorsTest/Less Or Equal.DateTimeLessEqFalse
-operator:CqlComparisonOperatorsTest/Less Or Equal.DateTimeLessEqTrue
-operator:CqlComparisonOperatorsTest/Less Or Equal.DateTimeLessEqTrue2
 operator:CqlComparisonOperatorsTest/Less Or Equal.LessOrEqualCM0CM0
 operator:CqlComparisonOperatorsTest/Less Or Equal.LessOrEqualCM0CM1
 operator:CqlComparisonOperatorsTest/Less Or Equal.LessOrEqualCM0NegCM1
@@ -336,11 +279,6 @@ operator:CqlComparisonOperatorsTest/Less Or Equal.LessOrEqualM1CM10
 operator:CqlComparisonOperatorsTest/Less Or Equal.TimeLessEqFalse
 operator:CqlComparisonOperatorsTest/Less Or Equal.TimeLessEqTrue
 operator:CqlComparisonOperatorsTest/Less Or Equal.TimeLessEqTrue2
-operator:CqlComparisonOperatorsTest/Less Or Equal.UncertaintyLessEqualFalse
-operator:CqlComparisonOperatorsTest/Less Or Equal.UncertaintyLessEqualNull
-operator:CqlComparisonOperatorsTest/Less Or Equal.UncertaintyLessEqualTrue
-operator:CqlComparisonOperatorsTest/Less.DateTimeLessFalse
-operator:CqlComparisonOperatorsTest/Less.DateTimeLessTrue
 operator:CqlComparisonOperatorsTest/Less.LessCM0CM0
 operator:CqlComparisonOperatorsTest/Less.LessCM0CM1
 operator:CqlComparisonOperatorsTest/Less.LessCM0NegCM1
@@ -348,9 +286,6 @@ operator:CqlComparisonOperatorsTest/Less.LessM1CM1
 operator:CqlComparisonOperatorsTest/Less.LessM1CM10
 operator:CqlComparisonOperatorsTest/Less.TimeLessFalse
 operator:CqlComparisonOperatorsTest/Less.TimeLessTrue
-operator:CqlComparisonOperatorsTest/Less.UncertaintyLessFalse
-operator:CqlComparisonOperatorsTest/Less.UncertaintyLessNull
-operator:CqlComparisonOperatorsTest/Less.UncertaintyLessTrue
 operator:CqlComparisonOperatorsTest/Not Equal.QuantityNotEqCM1CM1
 operator:CqlComparisonOperatorsTest/Not Equal.QuantityNotEqCM1M01
 operator:CqlComparisonOperatorsTest/Not Equal.TimeNotEq10A10A
@@ -397,6 +332,5 @@ operator:CqlNullologicalOperatorsTest/Coalesce.CoalesceFirstList
 operator:CqlNullologicalOperatorsTest/Coalesce.CoalesceLastList
 operator:CqlNullologicalOperatorsTest/Coalesce.CoalesceNullA
 operator:CqlNullologicalOperatorsTest/Coalesce.DateTimeCoalesce
-operator:CqlNullologicalOperatorsTest/Coalesce.DateTimeListCoalesce
 operator:CqlNullologicalOperatorsTest/Coalesce.TimeCoalesce
 operator:CqlNullologicalOperatorsTest/Coalesce.TimeListCoalesce

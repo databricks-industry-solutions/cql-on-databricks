@@ -92,8 +92,8 @@ final class FixtureScaleSpec extends AnyFunSuite {
     val c = base.copy(
       data = Some(data.over(scaled.dir)),
       deviations = base.deviations.flatMap {
-        case Differential.ValueFor(d, subject, reason) =>
-          (0 until factor).map(k => Differential.ValueFor(d, ScaleData.replicaId(subject, k), reason))
+        case Differential.ValueFor(d, subject, reason, lowering) =>
+          (0 until factor).map(k => Differential.ValueFor(d, ScaleData.replicaId(subject, k), reason, lowering))
         case order: Differential.OrderOnly => Seq(order)
       },
       refEnv = base.refEnv.copy(
