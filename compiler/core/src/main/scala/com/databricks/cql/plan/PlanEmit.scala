@@ -106,6 +106,7 @@ object PlanEmit {
       case Rel.Concat(l, x, _)       => rel(l); rel(x)
       case Rel.InValueSet(in, _)     => rel(in)
       case Rel.Flatten(in, _)        => rel(in)
+      case Rel.Collapse(in, _)       => rel(in)
       case Rel.Except(l, x)          => rel(l); rel(x)
       case Rel.Product(srcs, _)      => srcs.foreach { case (_, x) => rel(x) }
       case _: Rel.Scan | _: Rel.Rows => ()
@@ -646,6 +647,44 @@ object PlanEmit {
         SqlRel.Select(keys ++ Seq(proj(Over(Call("row_number", Nil), partition, order), Ordinal), proj(Col("__fv"), Value)),
           SqlRel.LateralView(SqlRel.AliasRel(relation(in, scope), "__i"), Call("posexplode", Seq(Col(Value))), "__f",
             Seq("__fo", "__fv")))
+      // EVAL-COLLAPSE-ISLANDS, HL7 CQL 1.5.3 Reference, Interval Operators, Collapse: gaps and islands. The intervals,
+      // nulls dropped, in order of their starts (a null start first). An interval starts an island when no interval
+      // before it reaches its start: it starts after the successor of the latest end before it, and none before it is
+      // unbounded above. Each island is one interval, from its least start to its greatest end, a null bound unbounded.
+      case Rel.Collapse(in, per) =>
+        val point = in.elem match { case IntervalType(p) => p; case other => throw new IllegalStateException(other.show) }
+        val temporal = Planner.isTemporal(point)
+        val (lo, hi) = (Col("__lo"), Col("__hi"))
+        def key(v: SqlExpr): SqlExpr = if (temporal) TemporalForms.orderKey(v, TemporalForms.Unknown, offset) else v
+        val bounds = SqlRel.Select(keys ++ Seq(ordinalCol, proj(Field(Col(Value), "low"), "__lo"),
+          proj(Field(Col(Value), "high"), "__hi")), SqlRel.AliasRel(relation(in, scope), "__i"),
+          where = Some(Col(Value).isNotNull))
+        // The order is unique, so each window below runs over the rows up to and including the current one.
+        val order = Seq(SqlRel.SortKey(lo.isNotNull), SqlRel.SortKey(key(lo)), SqlRel.SortKey(Col(Ordinal)))
+        // The latest end so far: an unbounded end above every other, then by instant.
+        val latest = Struct(Seq("inf" -> hi.isNull, "at" -> key(hi), "v" -> hi))
+        val running = SqlRel.Select(Seq(SqlRel.Proj(Col("*")), proj(Over(Call("max", Seq(latest)), partition, order), "__run"),
+          proj(Over(Call("row_number", Nil), partition, order), "__rn")), SqlRel.AliasRel(bounds, "__b"))
+        val before = SqlRel.Select(Seq(SqlRel.Proj(Col("*")), proj(Over(Call("lag", Seq(Col("__run"), int(1))), partition, order), "__prev")),
+          SqlRel.AliasRel(running, "__r"))
+        val pe = Field(Col("__prev"), "v")
+        val reaches: SqlExpr = (point, per) match {
+          case (IntegerType, _) => lo <= pe + int(1)
+          case (_, None)        =>
+            TemporalForms.compare(TemporalForms.LessOrEqual, lo, TemporalForms.Unknown,
+              TemporalForms.step(pe, minus = false, identity), TemporalForms.Unknown, None, offset, identity)
+          case (_, Some(rank))  =>
+            TemporalForms.withinOneUnit(lo, pe, Seq("year", "month", "day", "hour", "minute", "second")(rank), offset,
+              identity)
+        }
+        val starts = (Col("__rn") === int(1)) ||
+          (!Field(Col("__prev"), "inf") && !(lo.isNull || Call("coalesce", Seq(reaches, bool(false)))))
+        val numbered = SqlRel.Select(Seq(SqlRel.Proj(Col("*")),
+          proj(Over(Call("sum", Seq(Cast(starts, "INT"))), partition, order), "__isl")), SqlRel.AliasRel(before, "__p"))
+        val low = Field(Call("min", Seq(Struct(Seq("bounded" -> lo.isNotNull, "at" -> key(lo), "v" -> lo)))), "v")
+        val high = Field(Call("max", Seq(latest)), "v")
+        SqlRel.Select(keys ++ Seq(proj(Col("__isl"), Ordinal), proj(Struct(Seq("low" -> low, "high" -> high)), Value)),
+          SqlRel.AliasRel(numbered, "__n"), groupBy = partition ++ scope.carried.map(Col(_)) :+ Col("__isl"))
       case Rel.InValueSet(in, vsId) =>
         SqlRel.Select(keys ++ Seq(ordinalCol, valueCol), SqlRel.Join(SqlRel.AliasRel(relation(in, scope), "__i"),
           SqlRel.AliasRel(SqlSites.valueSetMount(vsId, lib, env), "__vs"), SqlRel.JoinKind.LeftSemi,

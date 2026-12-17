@@ -222,6 +222,19 @@ object TemporalForms {
     nullable(ts, Field(v, "p"), Field(v, "off"))
   }
 
+  /** EVAL-COLLAPSE-ISLANDS, Interval Operators, Collapse with `per 1 <unit>`: whether `start` is on or before `end` plus
+    * one unit, both first cut to that unit (`unit` a calendar unit of [[add]], year to second). The points compare as
+    * instants in the evaluation offset (`offset` minutes). A second cut drops the milliseconds, unlike a comparison at
+    * second precision. `bind` is as for [[fromStored]]. */
+  def withinOneUnit(start0: SqlExpr, end0: SqlExpr, unit: String, offset: Int, bind: SqlExpr => SqlExpr): SqlExpr = {
+    val slot = UnitSlots.indexWhere(_.contains(unit))
+    require(slot >= 0 && slot != 2, s"$unit is no unit collapse steps by")
+    val rank = Seq(0, 1, -1, 2, 3, 4, 5)(slot)
+    def cut(v0: SqlExpr): SqlExpr = { val v = bind(v0); bind(truncated(normalized(v, Unknown, offset), Left(rank))) }
+    val step = Call("make_interval", UnitSlots.indices.map(i => if (i == slot) int(1) else int(0)))
+    cut(start0) <= Cast(cut(end0) + step, "TIMESTAMP_NTZ")
+  }
+
   /** Date and Time Operators, Add and Subtract, with a quantity whose unit is known only per row (a FHIR `Age`): as
     * [[add]], the count the quantity's value cut to an Integer, back when `minus`. A unit that is not a calendar unit
     * gives null. `bind` is as for [[fromStored]]. */

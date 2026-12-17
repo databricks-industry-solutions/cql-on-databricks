@@ -262,6 +262,16 @@ class PlannerSpec extends AnyFunSuite {
     assert(sql.contains("AS __l25") && !sql.contains("__l26"), sql)
   }
 
+  test("collapse is gaps and islands over a window ordered by start, with no lambda (EVAL-COLLAPSE-ISLANDS)") {
+    val list = ListExpr(Seq(interval(int("1"), int("5")), interval(int("3"), int("8")), interval(int("10"), int("12"))))
+    val sql = sqlOf(lib(edef("C", Collapse(list, NullExpr()))))
+    assert(!sql.contains("->"), sql)
+    // The latest end before each interval, from a running max, then a running count of the islands started.
+    assert(sql.contains("lag(__run, 1) OVER"), sql)
+    assert(sql.contains("AS __isl"), sql)
+    assert(sql.contains("GROUP BY"), sql)
+  }
+
   test("with and without are an exists and a not exists per row of the query (LANG-QUERY-WITH)") {
     val q = Query(Seq(QuerySource("E", retrieve("Encounter"))), None, None, false, Nil, None,
       Seq(RelationshipClause("C", retrieve("Condition"), Equal(Property(None, Some("C"), "id"), Property(None, Some("E"), "id")), negated = false),

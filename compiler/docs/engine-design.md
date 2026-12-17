@@ -190,6 +190,11 @@ being built construct by construct. A construct it does not plan yet fails the c
   not push a filter on a generated column below its generator, so the filter does not copy into itself the bound
   columns its predicate reads at each level below. Without it, a predicate over a deep chain of bound columns grew
   the optimized plan past the time limit.
+- `collapse` is gaps and islands (`EVAL-COLLAPSE-ISLANDS`). Over the intervals in order of their starts, a running
+  `max` keeps the latest end so far, an unbounded end above every other, and `lag` reads it for the next interval. An
+  interval starts an island when it starts after the successor of that end, or with `per 1 <unit>` after that end plus
+  one unit, both cut to the unit (a second cut drops the milliseconds). A running count of the starts numbers the
+  islands, and each island is one interval from its least start to its greatest end. A null list gives null.
 - Both lowerings share the SQL forms of scalar operators (`SqlScalarForms`) and the data and value-set sites
   (`SqlSites`), so each operator has one form.
 

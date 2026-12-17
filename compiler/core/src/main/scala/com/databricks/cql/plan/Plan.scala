@@ -67,6 +67,7 @@ sealed trait Rel extends Product {
     case Rel.Concat(l, r, _)          => l.free ++ r.free
     case Rel.InValueSet(in, _)        => in.free
     case Rel.Flatten(in, _)           => in.free
+    case Rel.Collapse(in, _)          => in.free
     case Rel.Except(l, r)             => l.free ++ r.free
     case Rel.Product(srcs, _)         => srcs.iterator.flatMap(_._2.free).toSet
   }
@@ -109,6 +110,12 @@ object Rel {
 
   /** List Operators, Flatten: the elements of each row's list, in row order then list order. */
   final case class Flatten(input: Rel, elem: CqlType) extends Rel
+
+  /** EVAL-COLLAPSE-ISLANDS, Interval Operators, Collapse: the intervals of `input` that overlap or meet, merged, in
+    * order of their starts, null intervals dropped. Two meet when the later starts on or before the successor of the
+    * earlier's end: at the point's own unit, or one `per` unit (`year` to `second`, a `CqlType.DateTimePrecision`
+    * rank) when the query names one. */
+  final case class Collapse(input: Rel, per: Option[Int]) extends Rel { def elem: CqlType = input.elem }
 
   /** LANG-TERMINOLOGY: the rows of `input`, each a System.Code or FHIR Coding, whose system and code are in value set
     * `vsId`. */

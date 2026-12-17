@@ -148,6 +148,7 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 | `EVAL-RETRIEVE-RELATIONAL` | A `Retrieve` lowers to compiler-emitted relational subplan, never a runtime UDTF. | `execution-model.md` |
 | `EVAL-VS-PUSHDOWN` | Value-set membership is retrieve-level broadcast semi-join by default. | `execution-model.md` |
 | `EVAL-JOIN-PUSHDOWN` | `with`/`without` lower to SEMI/ANTI joins with 3VL `such that` on the `ON` clause. | `execution-model.md` |
+| `EVAL-COLLAPSE-ISLANDS` | Under the relational lowering, `collapse` is gaps and islands over a window ordered by start. An interval starts an island when it starts after the successor of the latest end before it, or with `per 1 <unit>` after that end plus one unit, both points cut to the unit. Null intervals are dropped, and a null list gives null. | `engine-design.md` |
 | `EVAL-STATUS-RELATIONAL` | QICore status/profile helpers inline to relational `status`-set predicates and profile filters. | `execution-model.md` |
 | `EVAL-GLOBAL-PRELOAD` | Global state (value-sets, code systems, parameters) loaded once per executor JVM, version-pinned. | `execution-model.md` |
 | `EVAL-OPS-CORE` | CQL semantics live once in `…runtime.eval.CqlOps` (~25–30 operator fns). | `execution-model.md` |

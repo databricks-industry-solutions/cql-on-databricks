@@ -156,14 +156,26 @@ final class Planner(lib: Library) {
       // A define is published by its planned type, which knows what a translator `Any` holds.
       case ListType(_) =>
         val r = rel(d.expression)
-        if (holdsTemporal(r.elem))
-          ValueDefine(d.name, Reduce(Reduction.Nest, Rel.Map(r, "$stored", Op(ScalarOp.Stored, Seq(Element("$stored", r.elem)),
-            r.elem), r.elem), Nil, ListType(r.elem)))
-        else ValueDefine(d.name, array(r))
+        val nested =
+          if (holdsTemporal(r.elem)) Reduce(Reduction.Nest, Rel.Map(r, "$stored", Op(ScalarOp.Stored,
+            Seq(Element("$stored", r.elem)), r.elem), r.elem), Nil, ListType(r.elem))
+          else array(r)
+        ValueDefine(d.name, nullSource(d.expression).fold(nested) { list =>
+          Op(ScalarOp.CaseWhen, Seq(Op(ScalarOp.IsNull, Seq(list), BooleanType), Const(SqlExpr.Null, nested.tpe), nested),
+            nested.tpe)
+        })
       case _ =>
         val v = coerce(scalar(d.expression), t, d.expression)
         if (holdsTemporal(v.tpe)) ValueDefine(d.name, Op(ScalarOp.Stored, Seq(v), v.tpe)) else ValueDefine(d.name, v)
     }
+  }
+
+  /** ARCH-LIST-NULL-SIDECAR: the array whose null state list `e` takes, where `e` is null exactly when its input is and
+    * that input is array-encoded (its null state is the array itself). Interval Operators, Collapse: a null list gives
+    * null, where its rows alone would give an empty list. */
+  private def nullSource(e: Expr): Option[Scalar] = e match {
+    case Collapse(a, _, _) => rel(a) match { case Rel.Unnest(list, _) => Some(list); case _ => None }
+    case _                 => None
   }
 
   private def typeOf(e: Expr): CqlType = canon(e.elmResultType.map(TranslatorType.of(_)).getOrElse(typer(e)))
@@ -273,6 +285,23 @@ final class Planner(lib: Library) {
         case ListType(t) if isScalar(t) || isResource(t) || t == AnyType => Rel.Flatten(r, t)
         case other => refuse(e, s"flatten of a list of ${other.show}")
       }
+    // EVAL-COLLAPSE-ISLANDS: intervals of Integer, Date or DateTime points. A `per` is one unit: a DateTime one from
+    // year to second, a Date one day. Any other `per` is refused, as under the array lowering.
+    case Collapse(a, per, _) =>
+      val point = elementOf(e) match {
+        case IntervalType(p) => p
+        case other           => refuse(e, s"collapse of a list of ${other.show}")
+      }
+      val units = Map("year" -> 0, "years" -> 0, "month" -> 1, "months" -> 1, "day" -> 2, "days" -> 2, "hour" -> 3,
+        "hours" -> 3, "minute" -> 4, "minutes" -> 4, "second" -> 5, "seconds" -> 5)
+      val step = (point, per) match {
+        case (IntegerType | _: DateType | _: DateTimeType, NullExpr()) => None
+        case (_: DateTimeType, QuantityExpr(n, Some(u))) if n == 1 && units.contains(u) => Some(units(u))
+        case (_: DateType, QuantityExpr(n, Some("day" | "days"))) if n == 1 => Some(2)
+        case (other, NullExpr()) => refuse(e, s"collapse of intervals of ${other.show}")
+        case (other, p) => refuse(e, s"collapse of intervals of ${other.show} per ${p.elmType}")
+      }
+      Rel.Collapse(rel(a), step)
     // String Operators, Split, at a literal separator.
     case Split(str, Literal(_, Some(sep))) =>
       Rel.Unnest(Op(ScalarOp.Split(sep), Seq(coerce(scalar(str), StringType, str)), ListType(StringType)), StringType)

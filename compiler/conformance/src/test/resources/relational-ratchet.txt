@@ -7,7 +7,6 @@ differential:AggregateFold
 differential:AggregateFunctions
 differential:ChoiceTypes
 differential:CodeEquality
-differential:Collapse
 differential:ConvertQuantity
 differential:DecimalStep
 differential:DiabetesKidneyProtection
@@ -77,9 +76,6 @@ differential:Quantities
 differential:QueryClauses
 differential:StatinAfterCardiacEvent
 differential:StressPatterns
-included:DiabetesKidneyProtection/no-root-name
-included:DiabetesKidneyProtection/owner-names
-included:DiabetesKidneyProtection/same-recipe
 included:StatinAfterCardiacEvent/no-root-name
 included:StatinAfterCardiacEvent/owner-names
 included:StatinAfterCardiacEvent/same-recipe
@@ -209,6 +205,5 @@ operator:CqlNullologicalOperatorsTest/Coalesce.CoalesceLastList
 operator:CqlNullologicalOperatorsTest/Coalesce.CoalesceNullA
 operator:CqlNullologicalOperatorsTest/Coalesce.DateTimeCoalesce
 operator:CqlNullologicalOperatorsTest/Coalesce.TimeCoalesce
-pipeline:DiabetesKidneyProtection
 pipeline:StatinAfterCardiacEvent
 pipeline:StressPatterns
