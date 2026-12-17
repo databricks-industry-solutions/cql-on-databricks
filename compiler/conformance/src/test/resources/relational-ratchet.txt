@@ -1,7 +1,8 @@
 # CONF-RELATIONAL-RATCHET: the gate cases expected to fail under `lowering = relational`, one key per line.
 # A listed case that passes fails the run, so remove it. An unlisted case that fails fails the run.
 # A run writes the cases that failed to compiler/conformance/build/relational-ratchet-observed.txt.
-# Keys: differential:<library>, operator:<file>/<group>.<name>, measure:<measure>/<population code or report>.
+# Keys: differential:<library>, operator:<file>/<group>.<name>, measure:<measure>/<population code or report>,
+# included:<measure>/<case>, pipeline:<measure>.
 differential:AggregateFold
 differential:AggregateFunctions
 differential:ChildAsthmaEmergencyFollowUp
@@ -87,6 +88,15 @@ differential:Quantities
 differential:QueryClauses
 differential:SingleValueQuery
 differential:StatinAfterCardiacEvent
+included:ChildAsthmaEmergencyFollowUp/no-root-name
+included:ChildAsthmaEmergencyFollowUp/owner-names
+included:ChildAsthmaEmergencyFollowUp/same-recipe
+included:DiabetesKidneyProtection/no-root-name
+included:DiabetesKidneyProtection/owner-names
+included:DiabetesKidneyProtection/same-recipe
+included:StatinAfterCardiacEvent/no-root-name
+included:StatinAfterCardiacEvent/owner-names
+included:StatinAfterCardiacEvent/same-recipe
 measure:ChildAsthmaEmergencyFollowUp/denominator
 measure:ChildAsthmaEmergencyFollowUp/denominator-exception
 measure:ChildAsthmaEmergencyFollowUp/denominator-exclusion
@@ -227,3 +237,7 @@ operator:CqlNullologicalOperatorsTest/Coalesce.CoalesceLastList
 operator:CqlNullologicalOperatorsTest/Coalesce.CoalesceNullA
 operator:CqlNullologicalOperatorsTest/Coalesce.DateTimeCoalesce
 operator:CqlNullologicalOperatorsTest/Coalesce.TimeCoalesce
+pipeline:ChildAsthmaEmergencyFollowUp
+pipeline:DiabetesKidneyProtection
+pipeline:EmergencyTimeToGlucose
+pipeline:StatinAfterCardiacEvent

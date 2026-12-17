@@ -5,7 +5,7 @@ import org.scalatest.exceptions.TestCanceledException
 
 import java.io.{File, FileWriter}
 
-/** CONF-RELATIONAL-RATCHET: under `lowering = relational` the differential, operator and measure-score gates read
+/** CONF-RELATIONAL-RATCHET: under `lowering = relational` the differential, operator, measure-score, included-reuse and pipeline gates read
   * `relational-ratchet.txt`, the gate cases expected to fail there. A listed case that passes fails the run, so the
   * list only shrinks, and an unlisted case that fails fails it. A construct the lowering refuses is a failure there,
   * not a skip. Each case that fails is appended to `build/relational-ratchet-observed.txt`, the list a run would check

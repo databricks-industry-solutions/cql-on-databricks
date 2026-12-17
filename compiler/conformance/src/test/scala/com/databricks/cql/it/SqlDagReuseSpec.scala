@@ -4,7 +4,7 @@ import com.databricks.cql.env.{Config, Context}
 import com.databricks.cql.passes.{LibraryLinker, Optimize, Pipeline}
 import com.databricks.cql.service.CompileService
 import com.databricks.cql.transpiler.emit.SqlNames
-import com.databricks.cql.transpiler.lower.{SqlEvalEnv, SqlFrameLowering}
+import com.databricks.cql.transpiler.lower.{Lowering, SqlEvalEnv}
 import org.apache.spark.sql.SparkSession
 import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
@@ -37,18 +37,21 @@ final class SqlDagReuseSpec extends AnyFunSuite {
     * (`SqlEvalEnv.describing`), so the value-set membership lowers; nothing executes. */
   private val dsCtx = SqlNames.DatasetNameContext("SdpDagReuse", "1.0.0")
 
+  /** EMIT-SQL-LOWERING-KEY: the defaults with the lowering `-Dcqldatabricks.lowering` names. */
+  private val config: Config = Differential.harnessDefaults
+
   private def cutPlan: com.databricks.cql.service.PipelinePlan = {
-    val optimized = Optimize.run(Pipeline().normalize(Paths.read(Paths.elm(Fixture))), Config.defaults)
-    val env = SqlEvalEnv(Context.Patient, Config.defaults,
+    val optimized = Optimize.run(Pipeline().normalize(Paths.read(Paths.elm(Fixture))), config)
+    val env = SqlEvalEnv(Context.Patient, config,
       cutSiblings = Some(mutable.Set.empty[String]), datasetNameCtx = Some(dsCtx)).describing
-    CompileService.cutPlan(SqlFrameLowering.lower(optimized, env), dsCtx = dsCtx)
+    CompileService.cutPlan(Lowering.lower(optimized, env), dsCtx = dsCtx)
   }
 
   /** The un-cut WHOLE-LIBRARY script (the re-inlined baseline structure) as one text blob. */
   private def reinlinedScript: String = {
-    val optimized = Optimize.run(Pipeline().normalize(Paths.read(Paths.elm(Fixture))), Config.defaults)
-    val env = SqlEvalEnv(Context.Patient, Config.defaults).describing
-    val lowered = SqlFrameLowering.lower(optimized, env)
+    val optimized = Optimize.run(Pipeline().normalize(Paths.read(Paths.elm(Fixture))), config)
+    val env = SqlEvalEnv(Context.Patient, config).describing
+    val lowered = Lowering.lower(optimized, env)
     lowered.script.statements.map(com.databricks.cql.transpiler.emit.SqlRender.render).mkString(";\n")
   }
 
@@ -142,6 +145,7 @@ final class SqlDagReuseSpec extends AnyFunSuite {
 
   Corpus.measureDefs.foreach { md =>
     test(s"PIPE-EMIT-SQL: ${md.library} full-measure SDP SQL files (CONF-GATE-MEASURE)") {
+      Ratchet.check(s"pipeline:${md.library}") {
       val root = Pipeline().load(Paths.read(Paths.elm(md.library)))
       val linked = Differential.buildLibrary(Corpus.offlineCase(md))
       val config = Differential.evalConfig(md.library)
@@ -149,7 +153,7 @@ final class SqlDagReuseSpec extends AnyFunSuite {
       val measureCtx = SqlNames.DatasetNameContext(root.id, root.version.getOrElse(""))
       val env = SqlEvalEnv(Context.Patient, config,
         cutSiblings = Some(mutable.Set.empty[String]), datasetNameCtx = Some(measureCtx)).describing
-      val plan = CompileService.cutPlan(SqlFrameLowering.lower(optimized, env),
+      val plan = CompileService.cutPlan(Lowering.lower(optimized, env),
         root.id, root.version.getOrElse(""), dsCtx = measureCtx)
 
       assert(plan.datasets.nonEmpty, s"${md.library} must produce at least one recipe")
@@ -180,6 +184,7 @@ final class SqlDagReuseSpec extends AnyFunSuite {
         val queryFromSqlFile = r.sqlFile.substring(asIdx + "\nAS\n".length)
         assert(queryFromSqlFile == r.query,
           s"recipe ${r.name}: query extracted from sqlFile must equal recipe.query")
+      }
       }
     }
   }

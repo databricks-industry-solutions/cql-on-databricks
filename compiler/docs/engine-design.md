@@ -173,7 +173,8 @@ being built construct by construct. A construct it does not plan yet fails the c
 - Each define is a view or a stored barrier by the materialize policy both lowerings share
   (`SqlMaterialization.decide`: populations and defines that filter under `costly`, every define under `all`). A
   define stored as a `table` is `<schema>.<object>`: its readers read that name, and the result reports it in
-  `storedObjects`, which consumers read through.
+  `storedObjects`, which consumers read through. On the pipeline cut (`compilePipeline`, durable or not) a reader
+  reads a stored define by its published dataset name, so each stored define is its own recipe (`PIPE-SQL-DAG-REUSE`).
 - A System Quantity is a struct of its value and unit. A comparison converts two known units by the UCUM table, scales
   a unit known per row to a literal's (a native map lookup), and compares two units known per row only when they are
   equal.

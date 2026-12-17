@@ -40,7 +40,13 @@ object PlanEmit {
     val storedObjects = mutable.LinkedHashMap.empty[String, String]
     val bodies = lib.statements.collect { case d: ExpressionDef => d.name -> d.expression }.toMap
     val relDefs = plan.defines.collect { case RowsDefine(n, _) => n }.toSet
-    def ref(define: String, obj: String): String = storedObjects.getOrElse(obj, obj)
+    // PIPE-SQL-DAG-REUSE: on the pipeline cut a reader reads a stored define by its published dataset, so each stored
+    // define is its own recipe and its readers' recipes read it, as under the array lowering.
+    def ref(define: String, obj: String): String =
+      if (env.cutSiblings.isDefined && storedDefines.contains(define))
+        SqlNames.datasetName(define, env.datasetNameCtx.getOrElse(throw new IllegalStateException(
+          "a pipeline cut has a dataset naming context")))
+      else storedObjects.getOrElse(obj, obj)
     val emitter = new Emitter(prefix, base, lib, env, shared(plan), ref)
     plan.defines.foreach { d =>
       val (obj, rel) = d match {

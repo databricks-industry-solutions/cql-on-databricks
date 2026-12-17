@@ -148,7 +148,7 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # CONF-RELATIONAL-RATCHET, EMIT-SQL-LOWERING-KEY: the differential, operator and measure-score gates under the
+  # CONF-RELATIONAL-RATCHET, EMIT-SQL-LOWERING-KEY: the differential, operator, measure-score, included-reuse and pipeline gates under the
   # relational lowering. A case listed in compiler/conformance/src/test/resources/relational-ratchet.txt must fail
   # there and every other case must pass, so the list only shrinks. Hermetic like `build`: a local OSS Spark Connect
   # server and no secrets.
@@ -188,6 +188,8 @@ jobs:
           --tests com.databricks.cql.it.SqlDifferentialSpec
           --tests com.databricks.cql.it.OperatorConformanceSpec
           --tests com.databricks.cql.it.MeasureScoreSpec
+          --tests com.databricks.cql.it.IncludedReuseSpec
+          --tests com.databricks.cql.it.SqlDagReuseSpec
           -Dcqldatabricks.lowering=relational -Dcqldatabricks.requireConnect=true --no-daemon
 
       - name: Connect server log
