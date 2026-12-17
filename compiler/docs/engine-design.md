@@ -35,8 +35,8 @@ stored, so it can't go stale after a rewrite.
 
 Load also keeps the type the CQL translator gave each expression, `Expr.elmResultType`
 (`ARCH-TYPE-DIRECTED-LOWER`). It is an attribute beside the node's fields: equality ignores it, a rebuild with new
-children keeps it (`IrNode.withNewChildren`), and a node a pass builds has none. `TypeAgreementSpec` reports how often the
-computed type agrees with it over the corpus, in `build/type-agreement.txt`.
+children keeps it (`IrNode.withNewChildren`), and a node a pass builds has none. `TypeAgreementSpec` compares the
+computed type with it at every node of the corpus (`build/type-agreement.txt`) and fails when any node differs.
 
 ## 3. IR and rules
 

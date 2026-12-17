@@ -10,7 +10,7 @@ import org.scalatestplus.junit.JUnitRunner
 
 import scala.collection.mutable
 
-/** ARCH-TYPE-DIRECTED-LOWER: how often the IR typer agrees with the translator's result type, over every expression of
+/** ARCH-TYPE-DIRECTED-LOWER: whether the IR typer agrees with the translator's result type, over every expression of
   * every corpus library after Normalize. Each node is compared in its own scope: the type the typer inferred for it
   * while typing its whole define, or, for a node that typing does not reach, the node typed alone with each outside
   * binder at its translator type.
@@ -20,7 +20,7 @@ import scala.collection.mutable
   * then gets one verdict, position by position: the types agree, the typer knows less (`Any` at some position), the
   * translator's type says nothing the compiler can check (`Any`, or a FHIR type outside the compiler's model such as
   * a profile or a code binding), or they differ. A translator choice of tuples compares each member with the typer's
-  * one joined tuple. The counts and every differing pair go to `build/type-agreement.txt`. It reports and does not assert. */
+  * one joined tuple. The counts and every differing pair go to `build/type-agreement.txt`. The gate: no node differs. */
 @RunWith(classOf[JUnitRunner])
 final class TypeAgreementSpec extends AnyFunSuite {
 
@@ -140,5 +140,7 @@ final class TypeAgreementSpec extends AnyFunSuite {
       Seq("per library:") ++ perLibrary
     val w = new java.io.FileWriter(out, false); try lines.foreach(l => w.write(l + "\n")) finally w.close()
     lines.take(42).foreach(info(_))
+    assert(total(Differ) == 0, s"the IR typer differs from the translator on ${total(Differ)} nodes:\n" +
+      ranked.map { case ((node, want, got), n) => s"  $n $node $want vs $got" }.mkString("\n"))
   }
 }
