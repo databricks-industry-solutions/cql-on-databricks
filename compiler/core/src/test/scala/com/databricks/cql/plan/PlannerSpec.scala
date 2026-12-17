@@ -252,14 +252,14 @@ class PlannerSpec extends AnyFunSuite {
   }
 
   test("each plan node is written once per statement, so a DAG whose tree is exponential emits in linear time (ARCH-PLAN-DAG)") {
-    // 26 levels, each adding the level below to itself: the tree has 2^26 paths, the DAG 27 nodes. (Passes before the
-    // planner walk the IR as a tree, so N stays where that walk takes a second or so.)
-    val top = (1 to 26).foldLeft(int("1"): Expr)((e, _) => Add(e, e))
+    // 60 levels, each adding the level below to itself: the tree has 2^60 paths, the DAG 61 nodes. The planner's
+    // define order visits each node once too (`Schedule.order`).
+    val top = (1 to 60).foldLeft(int("1"): Expr)((e, _) => Add(e, e))
     val t0 = System.nanoTime()
     val sql = sqlOf(lib(edef("D", top)))
     assert((System.nanoTime() - t0) / 1000000L < 10000L)
     assert(sql.split("\\(1 \\+ 1\\)", -1).length == 2, sql)
-    assert(sql.contains("AS __l25") && !sql.contains("__l26"), sql)
+    assert(sql.contains("AS __l59") && !sql.contains("__l60"), sql)
   }
 
   test("collapse is gaps and islands over a window ordered by start, with no lambda (EVAL-COLLAPSE-ISLANDS)") {

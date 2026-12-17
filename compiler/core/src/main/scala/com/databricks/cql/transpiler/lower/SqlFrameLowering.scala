@@ -923,7 +923,8 @@ object SqlFrameLowering {
     * most informative cause when a define carries several. */
   private def filterReason(expr: Expr): Option[String] = {
     var vs, date, profile, filter = false
-    expr.foreach {
+    // Each node once: a `let` or an inlined argument is one node at every use, so a walk per path can be exponential.
+    expr.collectOnce { case n @ (_: Retrieve | _: Query) => n }.foreach {
       case r: Retrieve =>
         if (r.codes.isDefined) vs = true
         if (r.dateRange.isDefined || r.periodScanFilter.isDefined) date = true

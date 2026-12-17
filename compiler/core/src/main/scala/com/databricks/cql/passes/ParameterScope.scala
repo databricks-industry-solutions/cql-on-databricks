@@ -22,7 +22,7 @@ object ParameterScope {
       case f: FunctionDef => f.name -> f.body
     }.toMap
     val parameters = lib.parameters.map(p => p.name -> p).toMap
-    def referenced(expr: Expr): Set[String] = expr.collect { case p: ParameterRef => p.name }.toSet
+    def referenced(expr: Expr): Set[String] = expr.collectOnce { case p: ParameterRef => p.name }.toSet
     def closure(name: String, visited: Set[String] = Set.empty): Set[String] =
       if (visited(name)) Set.empty
       else statements.get(name).toSet.flatMap(referenced) ++
