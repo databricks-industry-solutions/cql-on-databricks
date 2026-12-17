@@ -328,9 +328,18 @@ object PlanEmit {
         named.fold(leveled)(n => SqlRel.AliasRel(SqlRel.With(Seq(n -> input), SqlRel.Select(Seq(SqlRel.Proj(Col("*"))), leveled)), "__w"))
       }
 
+      /** ARCH-PLAN-DAG: the SQL of each plan node this frame has written, by node. A plan is a DAG whose tree can be far
+        * larger than it (a `let` read by the two lets after it), so each node is written once per frame. */
+      private val written = new java.util.IdentityHashMap[Scalar, SqlExpr]()
+
       /** The SQL of `s` in this frame. Each operator's form follows the HL7 CQL 1.5.3 Reference, through the forms
         * every lowering shares (`SqlScalarForms`). */
-      def sql(s: Scalar): SqlExpr = s match {
+      def sql(s: Scalar): SqlExpr = {
+        val hit = written.get(s)
+        if (hit != null) hit else { val e = sqlOnce(s); written.put(s, e); e }
+      }
+
+      private def sqlOnce(s: Scalar): SqlExpr = s match {
         case Const(c, _)       => c
         case Element(a, _) if own.contains(a)            => Col(Value)
         case Element(a, _) if scope.binders.contains(a)  => Col(valueOf(a))

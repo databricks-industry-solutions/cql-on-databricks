@@ -5,7 +5,6 @@
 # included:<measure>/<case>, pipeline:<measure>.
 differential:AggregateFold
 differential:AggregateFunctions
-differential:ChildAsthmaEmergencyFollowUp
 differential:ChoiceTypes
 differential:CodeEquality
 differential:Collapse
@@ -39,12 +38,9 @@ differential:FhirDeepNavigation
 differential:FhirDisjunctiveTemporalExists
 differential:FhirEarliestDispenseEpisode
 differential:FhirExpandPerDay
-differential:FhirFluentLetTimingPoint
 differential:FhirFluentOverloads
-differential:FhirFunctionResultTiming
 differential:FhirHetUnionRelatedSource
 differential:FhirHetUnionValueX
-differential:FhirIncludedFunctionResults
 differential:FhirLetChainSize
 differential:FhirLetListReturnQuery
 differential:FhirMessageNullBranch
@@ -76,26 +72,16 @@ differential:FhirValueSetInRelationship
 differential:FhirWithArrayList
 differential:FhirWithSingletonDefine
 differential:Flatten
-differential:MultiSource
 differential:Nullological
 differential:Quantities
 differential:QueryClauses
 differential:StatinAfterCardiacEvent
-included:ChildAsthmaEmergencyFollowUp/no-root-name
-included:ChildAsthmaEmergencyFollowUp/owner-names
-included:ChildAsthmaEmergencyFollowUp/same-recipe
 included:DiabetesKidneyProtection/no-root-name
 included:DiabetesKidneyProtection/owner-names
 included:DiabetesKidneyProtection/same-recipe
 included:StatinAfterCardiacEvent/no-root-name
 included:StatinAfterCardiacEvent/owner-names
 included:StatinAfterCardiacEvent/same-recipe
-measure:ChildAsthmaEmergencyFollowUp/denominator
-measure:ChildAsthmaEmergencyFollowUp/denominator-exception
-measure:ChildAsthmaEmergencyFollowUp/denominator-exclusion
-measure:ChildAsthmaEmergencyFollowUp/initial-population
-measure:ChildAsthmaEmergencyFollowUp/numerator
-measure:ChildAsthmaEmergencyFollowUp/report
 measure:DiabetesKidneyProtection/denominator
 measure:DiabetesKidneyProtection/denominator-exception
 measure:DiabetesKidneyProtection/denominator-exclusion
@@ -215,6 +201,5 @@ operator:CqlNullologicalOperatorsTest/Coalesce.CoalesceLastList
 operator:CqlNullologicalOperatorsTest/Coalesce.CoalesceNullA
 operator:CqlNullologicalOperatorsTest/Coalesce.DateTimeCoalesce
 operator:CqlNullologicalOperatorsTest/Coalesce.TimeCoalesce
-pipeline:ChildAsthmaEmergencyFollowUp
 pipeline:DiabetesKidneyProtection
 pipeline:StatinAfterCardiacEvent

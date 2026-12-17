@@ -251,6 +251,17 @@ class PlannerSpec extends AnyFunSuite {
     assert(sql.split("\\(6 \\* 7\\)", -1).length == 2, sql)
   }
 
+  test("each plan node is written once per statement, so a DAG whose tree is exponential emits in linear time (ARCH-PLAN-DAG)") {
+    // 26 levels, each adding the level below to itself: the tree has 2^26 paths, the DAG 27 nodes. (Passes before the
+    // planner walk the IR as a tree, so N stays where that walk takes a second or so.)
+    val top = (1 to 26).foldLeft(int("1"): Expr)((e, _) => Add(e, e))
+    val t0 = System.nanoTime()
+    val sql = sqlOf(lib(edef("D", top)))
+    assert((System.nanoTime() - t0) / 1000000L < 10000L)
+    assert(sql.split("\\(1 \\+ 1\\)", -1).length == 2, sql)
+    assert(sql.contains("AS __l25") && !sql.contains("__l26"), sql)
+  }
+
   test("with and without are an exists and a not exists per row of the query (LANG-QUERY-WITH)") {
     val q = Query(Seq(QuerySource("E", retrieve("Encounter"))), None, None, false, Nil, None,
       Seq(RelationshipClause("C", retrieve("Condition"), Equal(Property(None, Some("C"), "id"), Property(None, Some("E"), "id")), negated = false),

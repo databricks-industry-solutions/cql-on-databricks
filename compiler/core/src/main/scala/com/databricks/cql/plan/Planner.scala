@@ -115,7 +115,11 @@ object Planner {
 final class Planner(lib: Library) {
   import Planner._
 
+  /** ARCH-TYPE-DIRECTED-LOWER: the IR typer, taking the translator's type of each node that has one. A node the
+    * translator gave no type (a property of a `let`) is then typed from its operands' translator types, with no query
+    * scope: a `let` typed alone is `Any`, and a typer per scope would type a node once per scope. */
   private val typer = TypeEncoding.typer(TypeEncoding.ctxOf(lib))
+    .withRule((e, _) => e.elmResultType.map(TranslatorType.of(_)).filter(_ != AnyType))
   private val planned = new java.util.IdentityHashMap[Expr, Scalar]()
   private val plannedRel = new java.util.IdentityHashMap[Expr, Rel]()
   /** The query binders in scope while a query's clauses are planned: each alias and `let` to its value. */
