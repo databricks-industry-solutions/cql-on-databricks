@@ -198,11 +198,21 @@ object ScalarOp {
   case object DateFrom extends ScalarOp
   /** Component `rank` (a `CqlType.DateTimePrecision` rank) of a Date or DateTime. */
   final case class Component(rank: Int) extends ScalarOp
+  /** LANG-CHOICE-MODEL: choice element `base` of FHIR resource or element type `typeName`, one typed slot per member
+    * (`performedDateTime`, `performedPeriod`). It has no value of its own: `is` and `as` read one slot. */
+  final case class Choice(typeName: String, base: String) extends ScalarOp
+  /** LANG-CHOICE: a choice built by a conditional, `args` as for [[CaseWhen]], each value a member of the choice of its
+    * own type. Like [[Choice]] it has no value of its own: `is` and `as` read each branch. */
+  case object ChoiceCase extends ScalarOp
   /** An interval of its two closed bounds, `args` low then high. A null bound is unbounded (LANG-INTERVAL). */
   case object MakeInterval extends ScalarOp
   /** The low bound (or the high one, `high`) of an interval. Read by a comparison, a null bound of an interval that is
     * not null is an infinity, below or above every point. */
   final case class Bound(high: Boolean) extends ScalarOp
+  /** FHIRHelpers 4.0.1, ToQuantity: a FHIR Quantity as a System Quantity, `STRUCT<value, unit>`. */
+  case object FhirQuantity extends ScalarOp
+  /** A Date or DateTime moved by a Quantity whose unit is known only per row: back when `minus`. */
+  final case class AddQuantity(minus: Boolean) extends ScalarOp
   /** A Date or DateTime moved by an Integer count of calendar unit `unit` (`month`, `d`): back when `minus`. */
   final case class AddCalendar(unit: String, minus: Boolean) extends ScalarOp
   /** The count of `unit` (a `timestampdiff` unit) between two Date or DateTime values: the whole periods, or the unit

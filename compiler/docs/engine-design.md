@@ -153,6 +153,14 @@ being built construct by construct. A construct it does not plan yet fails the c
   text encoding, and a reader types it again. An interval is a struct of its two closed bounds. A null bound read by
   a comparison is an infinity (`LANG-INTERVAL`). A retrieve's folded date range is the `in` it came from, over the
   scan's rows.
+- A FHIR choice element (`performed[x]`) has no value of its own in the plan (`LANG-CHOICE-MODEL`). `is T` tests the
+  slot that holds a `T` (`performedDateTime`), `as T` reads it, typed from FHIR, and a type with no slot is false or
+  null. A choice a conditional builds answers `is` and `as` branch by branch. A FHIR Quantity read this way is a
+  struct of its value and calendar unit (FHIRHelpers `ToQuantity`). A date plus such a quantity reads the unit per row.
+- A filter reads its predicate as the one value of a generator (`LATERAL VIEW explode(array(<predicate>))`). Spark does
+  not push a filter on a generated column below its generator, so the filter does not copy into itself the bound
+  columns its predicate reads at each level below. Without it, a predicate over a deep chain of bound columns grew
+  the optimized plan past the time limit.
 - Both lowerings share the SQL forms of scalar operators (`SqlScalarForms`) and the data and value-set sites
   (`SqlSites`), so each operator has one form.
 

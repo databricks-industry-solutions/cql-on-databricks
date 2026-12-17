@@ -66,6 +66,7 @@ object PlanEmit {
     case ListType(e) => s"ARRAY<${sqlType(e)}>"
     case t if Planner.isTemporal(t) => TemporalForms.SqlType
     case IntervalType(p) => s"STRUCT<low: ${sqlType(p)}, high: ${sqlType(p)}>"
+    case _: QuantityType => TemporalForms.QuantityType
     case _           => "STRING" // a value of unknown type is null
   }
 
@@ -78,7 +79,7 @@ object PlanEmit {
       TemporalForms.Known(fs.collectFirst { case ("p", Lit(n)) => n.toInt },
         fs.exists { case ("off", Cast(Null, _)) => true; case _ => false })
     case DefineValue(_, _) | Op(ScalarOp.DateFrom, _, _) => TemporalForms.Known(None, noOffset = true)
-    case _ if s.tpe.isInstanceOf[DateType]               => TemporalForms.Known(None, noOffset = true)
+    case _ if s.tpe.isInstanceOf[DateType] || s.tpe.isInstanceOf[TimeType] => TemporalForms.Known(None, noOffset = true)
     case _                                               => TemporalForms.Unknown
   }
 
@@ -189,6 +190,10 @@ object PlanEmit {
           case ScalarOp.Equivalent if temporal => TemporalForms.equivalent(a, known(args(0)), b, known(args(1)), cols.bind)
           case ScalarOp.AtPrecision(o, p) => compared(o, p, args, a, b)
           case ScalarOp.MakeInterval      => Struct(Seq("low" -> a, "high" -> b))
+          case ScalarOp.ChoiceCase        =>
+            throw UnsupportedNode("Choice", "a choice read as a value, which the relational lowering does not lower")
+          case ScalarOp.Choice(t, base)   =>
+            throw UnsupportedNode("Choice", s"the choice $t.$base read as a value, which the relational lowering does not lower")
           case ScalarOp.Bound(high)       => Field(cols.bind(go(args(0))), if (high) "high" else "low")
           case ScalarOp.Predecessor | ScalarOp.Successor if temporal =>
             TemporalForms.step(a, op == ScalarOp.Predecessor, cols.bind)
@@ -196,6 +201,8 @@ object PlanEmit {
           case ScalarOp.Stored            => stored(args(0), a)
           case ScalarOp.DateFrom          => TemporalForms.dateFrom(a, cols.bind)
           case ScalarOp.Component(rank)   => TemporalForms.component(cols.bind(a), rank)
+          case ScalarOp.FhirQuantity      => TemporalForms.fhirQuantity(a, cols.bind)
+          case ScalarOp.AddQuantity(minus) => TemporalForms.addQuantity(a, b, minus, cols.bind)
           case ScalarOp.AddCalendar(unit, minus) =>
             TemporalForms.add(a, if (minus) Prefix("-", b) else b, unit, cols.bind)
           case ScalarOp.Between(difference, unit, rank, high) =>
@@ -328,10 +335,15 @@ object PlanEmit {
         }
         SqlRel.Select(Seq(subjectCol, proj(Col("__o"), Ordinal), proj(v, Value)),
           SqlRel.LateralView(f.from, Call("posexplode", Seq(array)), "__u", Seq("__o", "__v")))
+      // The predicate is the one value a generator gives, and the filter reads only that value. Spark does not push a
+      // filter on a generated column below its generator, so the filter does not copy the bound columns it reads
+      // into itself at each level below.
       case Rel.Filter(in, _, pred) =>
         val f = over(relation(in))
         val p = f.sql(pred)
-        SqlRel.Select(Seq(subjectCol, ordinalCol, valueCol), f.from, where = Some(p))
+        SqlRel.Select(Seq(subjectCol, ordinalCol, valueCol),
+          SqlRel.LateralView(f.from, Call("explode", Seq(Call("array", Seq(p)))), "__k", Seq("__keep")),
+          where = Some(Col("__keep")))
       case Rel.Map(in, _, value, _) =>
         val f = over(relation(in))
         val v = f.sql(value)

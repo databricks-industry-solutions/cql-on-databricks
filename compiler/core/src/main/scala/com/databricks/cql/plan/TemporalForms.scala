@@ -44,6 +44,15 @@ object TemporalForms {
       offsetMinutes.fold[SqlExpr](Cast(Null, "INT"))(m => int(m)))
   }
 
+  /** A Time literal, `parts` hour first: a time of day on 1970-01-01, as the result encoding holds it, with no
+    * offset. */
+  def timeLiteral(parts: Seq[Int]): SqlExpr = {
+    val c = parts.take(4)
+    def at(i: Int) = c.lift(i).getOrElse(0)
+    val text = f"1970-01-01T${at(0)}%02d:${at(1)}%02d:${at(2)}%02d.${at(3)}%03d"
+    value(Cast(str(text), "TIMESTAMP_NTZ"), int(math.min(c.size + 2, 6)), Cast(Null, "INT"))
+  }
+
   /** `+hh:mm` or `-hh:mm` text as minutes. */
   private def offsetMinutes(x: SqlExpr): SqlExpr =
     SqlExpr.Case(Seq((Call("substr", Seq(x, int(1), int(1))) === str("-")) -> int(-1)), Some(int(1))) *
@@ -201,15 +210,57 @@ object TemporalForms {
     * it moves the value's first instant, and the result is cut back to the precision (`@2024 + 400 days` is `@2025`).
     * `bind` is as for [[fromStored]]. */
   def add(v0: SqlExpr, n: SqlExpr, unit: String, bind: SqlExpr => SqlExpr): SqlExpr = {
-    val v = bind(v0)
     val slot = UnitSlots.indexWhere(_.contains(unit))
     val zero = int(0)
     val interval =
       if (slot >= 0) Call("make_interval", UnitSlots.indices.map(i => if (i == slot) n else zero))
       else Call("make_interval", Seq.fill(6)(zero) :+ (Cast(n, "DECIMAL(28,3)") * decimal(BigDecimal("0.001"))))
+    moved(bind(v0), interval, bind)
+  }
+
+  /** `v` moved by `interval`, cut back to its precision, its offset kept. */
+  private def moved(v: SqlExpr, interval: SqlExpr, bind: SqlExpr => SqlExpr): SqlExpr = {
     val ts = bind(truncated(Cast(Field(v, "ts") + interval, "TIMESTAMP_NTZ"), Right(Field(v, "p"))))
     nullable(ts, Field(v, "p"), Field(v, "off"))
   }
+
+  /** Date and Time Operators, Add and Subtract, with a quantity whose unit is known only per row (a FHIR `Age`): as
+    * [[add]], the count the quantity's value cut to an Integer, back when `minus`. A unit that is not a calendar unit
+    * gives null. `bind` is as for [[fromStored]]. */
+  def addQuantity(v0: SqlExpr, q0: SqlExpr, minus: Boolean, bind: SqlExpr => SqlExpr): SqlExpr = {
+    val (v, q) = (bind(v0), bind(q0))
+    val unit = Field(q, "unit")
+    val count = bind(Cast(Field(q, "value"), "INT"))
+    val n = if (minus) Prefix("-", count) else count
+    def in(names: Seq[String]): SqlExpr = Call("array_contains", Seq(Call("array", names.map(str)), unit))
+    val slots = UnitSlots.map(names => SqlExpr.Case(Seq(in(names) -> n), Some(int(0))))
+    val seconds = SqlExpr.Case(Seq(in(UnitSlots.last) -> n,
+      in(Milliseconds) -> (Cast(n, "DECIMAL(28,3)") * decimal(BigDecimal("0.001")))), Some(int(0)))
+    val calendar = in(UnitSlots.flatten ++ Milliseconds)
+    SqlExpr.Case(Seq((q.isNull || !calendar) -> Cast(Null, SqlType)),
+      Some(moved(v, Call("make_interval", slots.init :+ seconds), bind)))
+  }
+
+  /** FHIRHelpers 4.0.1, ToQuantity: null for a null quantity or value and for a comparator (a runtime error there,
+    * LANG-RUNTIME-COND), the value and its calendar unit (ToCalendarUnit of the code, else the unit, else `1`) for a
+    * UCUM or calendar-unit system or none, and null for another system. `bind` is as for [[fromStored]]. */
+  def fhirQuantity(q0: SqlExpr, bind: SqlExpr => SqlExpr): SqlExpr = {
+    val q = bind(q0)
+    val code = bind(Call("coalesce", Seq(Field(q, "code"), Field(q, "unit"), str("1"))))
+    val calendarUnit = SqlExpr.Case(Seq("ms" -> "millisecond", "s" -> "second", "min" -> "minute", "h" -> "hour",
+      "d" -> "day", "wk" -> "week", "mo" -> "month", "a" -> "year").map { case (c, u) => (code === str(c)) -> str(u) },
+      Some(code))
+    val system = Field(q, "system")
+    SqlExpr.Case(Seq(
+      (q.isNull || Field(q, "value").isNull || Field(q, "comparator").isNotNull) -> Cast(Null, QuantityType),
+      (system.isNull || system === str("http://unitsofmeasure.org") ||
+        system === str("http://hl7.org/fhirpath/CodeSystem/calendar-units")) ->
+        Struct(Seq("value" -> Cast(Field(q, "value"), "DECIMAL(28,8)"), "unit" -> calendarUnit))),
+      Some(Cast(Null, QuantityType)))
+  }
+
+  /** A System Quantity: its value and its unit. */
+  val QuantityType = "STRUCT<value: DECIMAL(28,8), unit: STRING>"
 
   /** The `timestampdiff` unit and the precision rank of a duration unit (`Week` counts days' precision). */
   def countUnit(name: String): Option[(String, Int)] = name match {

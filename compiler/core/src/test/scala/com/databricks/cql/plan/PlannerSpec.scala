@@ -165,6 +165,36 @@ class PlannerSpec extends AnyFunSuite {
     assert(e.getMessage.contains("date arithmetic in the unit 'g'"), e.getMessage)
   }
 
+  private val dateTimeType = "{urn:hl7-org:elm-types:r1}DateTime"
+  private def performedOf(alias: String): Property = Property(None, Some(alias), "performed")
+  private def procedures(where: Expr, ret: Option[Expr] = None): Query =
+    Query(Seq(QuerySource("P", retrieve("Procedure"))), Some(where), ret, false, Nil, None, Nil, Vector.empty)
+
+  test("`is` and `as` over a FHIR choice read its typed slot, and a type it has no slot for is false (LANG-CHOICE-MODEL)") {
+    val isDate = Planner.plan(lib(edef("D", Exists(procedures(Is(performedOf("P"), dateTimeType)))))).defines.head.value
+    val Scalar.Reduce(_, Rel.Filter(_, _, Scalar.Op(ScalarOp.Not, Seq(Scalar.Op(ScalarOp.IsNull,
+      Seq(Scalar.Op(ScalarOp.Field("performedDateTime"), _, _)), _)), _)), _, _) = isDate
+    val isText = Planner.plan(lib(edef("S", Exists(procedures(Is(performedOf("P"), "{urn:hl7-org:elm-types:r1}Boolean"))))))
+      .defines.head.value
+    val Scalar.Reduce(_, Rel.Filter(_, _, Scalar.Const(SqlExpr.Lit("false"), BooleanType)), _, _) = isText
+  }
+
+  test("a choice a conditional builds answers `is` and `as` branch by branch (LANG-CHOICE)") {
+    val built = If(Is(performedOf("P"), dateTimeType),
+      As(As(performedOf("P"), dateTimeType, false), "", false, Seq(dateTimeType, "Interval<" + dateTimeType + ">")),
+      NullExpr())
+    val plan = Planner.plan(lib(edef("B", Exists(procedures(Is(built, dateTimeType))))))
+    val Scalar.Reduce(_, Rel.Filter(_, _, Scalar.Op(ScalarOp.CaseWhen, Seq(_, Scalar.Op(ScalarOp.Not, _, _),
+      Scalar.Const(SqlExpr.Lit("false"), _)), BooleanType)), _, _) = plan.defines.head.value
+  }
+
+  test("a filter reads its predicate as a generated value, so Spark does not copy columns into it (ARCH-PLAN-DAG)") {
+    val sql = sqlOf(lib(edef("W", Exists(Query(Seq(QuerySource("X", ListExpr(Seq(int("1"), int("2"))))),
+      Some(Greater(AliasRef("X"), int("1"))), None, false, Nil, None, Nil, Vector.empty)))))
+    assert(sql.contains("LATERAL VIEW explode(array((__val > 1))) __k AS __keep"), sql)
+    assert(sql.contains("WHERE __keep"), sql)
+  }
+
   test("a duration is a count between two values, with the end of its uncertainty interval (LANG-INTERVAL-UNCERTAINTY)") {
     val Scalar.Op(ScalarOp.Between(false, "DAY", 2, Some(true)), Seq(_, _), IntegerType) =
       Planner.plan(lib(edef("D", UncertainEnd(DurationBetween(date(2024), date(2024, 3, 1), "Day"), Some(true)))))

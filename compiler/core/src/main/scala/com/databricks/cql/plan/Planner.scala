@@ -31,10 +31,11 @@ object Planner {
     case _                                                               => false
   }
 
-  /** A Date or DateTime, held as a struct of its time, precision and offset (EXEC-CANON-TYPE, `TemporalForms`). */
+  /** A Date, DateTime or Time, held as a struct of its time, precision and offset (EXEC-CANON-TYPE,
+    * `TemporalForms`). A Time is a time of day on 1970-01-01, as the result encoding holds it. */
   private[plan] def isTemporal(t: CqlType): Boolean = t match {
-    case _: DateType | _: DateTimeType => true
-    case _                             => false
+    case _: DateType | _: DateTimeType | _: TimeType => true
+    case _                                           => false
   }
 
   /** An interval of scalar points, held as a struct of its two closed bounds (LANG-INTERVAL). */
@@ -53,6 +54,8 @@ object Planner {
   private def canon(t: CqlType): CqlType = t match {
     case _: DateType     => DateType()
     case _: DateTimeType => DateTimeType()
+    case _: TimeType     => TimeType()
+    case _: QuantityType => QuantityType()
     case ListType(e)     => ListType(canon(e))
     case IntervalType(p) => IntervalType(canon(p))
     case other           => other
@@ -291,7 +294,8 @@ final class Planner(lib: Library) {
     case StringType  => "STRING"
     case AnyType     => "STRING"
     case t if isTemporal(t) => TemporalForms.SqlType
-    case IntervalType(p) if isScalar(p) => s"STRUCT<low: ${sqlTypeOf(p, at)}, high: ${sqlTypeOf(p, at)}>"
+    case _: QuantityType => TemporalForms.QuantityType
+    case IntervalType(p) if isScalar(p) || p.isInstanceOf[QuantityType] => s"STRUCT<low: ${sqlTypeOf(p, at)}, high: ${sqlTypeOf(p, at)}>"
     case other       => refuse(at, s"a null of type ${other.show}")
   }
 
@@ -320,6 +324,15 @@ final class Planner(lib: Library) {
     * type is the translator's, else the FHIR model's for the source's type. */
   private def property(e: Expr, src: Scalar, path: String): Scalar = src.tpe match {
     case t if path == "value" && isScalar(t) => src
+    case NamedType(n) if FhirModel.isModeled(n) && FhirModel.choiceSlots(n, path).nonEmpty =>
+      Op(ScalarOp.Choice(FhirModel.localName(n), path), Seq(src), ChoiceType(Nil))
+    // LANG-CHOICE-MODEL: a sub-field of a choice is that field of the one slot whose type has it (`onset.low` is
+    // `onsetRange.low`).
+    case _ if isChoice(src) =>
+      val Op(ScalarOp.Choice(t, base), Seq(res), _) = src
+      val slot = FhirModel.choiceSlotForSubfield(t, base, path).getOrElse(refuse(e, s"the field $path of the choice $t.$base"))
+      val ft = FhirModel.elementType(t, slot).getOrElse(refuse(e, s"the slot $slot of $t"))
+      Op(ScalarOp.Field(s"$slot.$path"), Seq(res), FhirModel.navType(ft, path).getOrElse(AnyType))
     case NamedType(n) if path == "value" && FhirModel.primitiveType(n).exists(isScalar) =>
       coerceAny(src, FhirModel.primitiveType(n).get)
     case t if isStruct(t) =>
@@ -386,6 +399,16 @@ final class Planner(lib: Library) {
     case Implies(a, b)  => op(ScalarOp.Implies, e, a, b)
     case IsTrue(a)      => op(ScalarOp.IsTrue, e, a)
     case IsFalse(a)     => op(ScalarOp.IsFalse, e, a)
+    // LANG-CHOICE-MODEL: a choice is null when every slot is.
+    case IsNull(a) if isChoice(scalar(a)) && scalar(a).isInstanceOf[Op] && scalar(a).asInstanceOf[Op].op == ScalarOp.ChoiceCase =>
+      eachMember(scalar(a), BooleanType) {
+        case m if isChoice(m) => refuse(e, "a null test of a choice inside a choice")
+        case m                => Op(ScalarOp.IsNull, Seq(m), BooleanType)
+      }
+    case IsNull(a) if isChoice(scalar(a)) =>
+      val c = scalar(a)
+      choiceSlots(c).map { case (slot, _) => Op(ScalarOp.IsNull, Seq(slotValue(c, slot)), BooleanType): Scalar }
+        .reduce(and)
     case IsNull(a)      =>
       val t = scalar(a).tpe
       if (!isScalar(t) && !isInterval(t) && t != AnyType) refuse(e, s"a null test of a ${t.show}")
@@ -402,6 +425,9 @@ final class Planner(lib: Library) {
     // HL7 CQL 1.5.3 Reference, Date and Time Operators, Add and Subtract: a calendar quantity literal.
     case Add(a, QuantityExpr(n, Some(u))) if isTemporal(typeOf(a)) => calendar(e, a, n, u, minus = false)
     case Subtract(a, QuantityExpr(n, Some(u))) if isTemporal(typeOf(a)) => calendar(e, a, n, u, minus = true)
+    // A quantity whose unit is known only per row (a FHIR Age).
+    case Add(a, b) if isTemporal(typeOf(a)) && typeOf(b).isInstanceOf[QuantityType] => byQuantity(e, a, b, minus = false)
+    case Subtract(a, b) if isTemporal(typeOf(a)) && typeOf(b).isInstanceOf[QuantityType] => byQuantity(e, a, b, minus = true)
     case Add(a, b)             => arithmetic(ScalarOp.Add, e, a, b)
     case Subtract(a, b)        => arithmetic(ScalarOp.Subtract, e, a, b)
     case Multiply(a, b)        => arithmetic(ScalarOp.Multiply, e, a, b)
@@ -434,6 +460,10 @@ final class Planner(lib: Library) {
     case Precision(l @ Literal(_, Some(raw))) if typeOf(l) == DecimalType =>
       Const(SqlExpr.int(raw.dropWhile(_ != '.').drop(1).count(_.isDigit)), IntegerType)
 
+    // LANG-CHOICE: a conditional giving a choice builds one.
+    case CqlCase(None, items, els) if typeOf(e).isInstanceOf[ChoiceType] =>
+      choiceCase(items.map(i => i.when -> i.thenExpr), els)
+    case If(c, t, f) if typeOf(e).isInstanceOf[ChoiceType] => choiceCase(Seq(c -> t), f)
     case If(c, t, f) => Op(ScalarOp.CaseWhen, Seq(scalar(c), branch(e, t), branch(e, f)), typeOf(e))
     case CqlCase(None, items, els) =>
       Op(ScalarOp.CaseWhen, items.flatMap(i => Seq(scalar(i.when), branch(e, i.thenExpr))) :+ branch(e, els), typeOf(e))
@@ -466,6 +496,17 @@ final class Planner(lib: Library) {
       val (from, t) = (scalar(a).tpe, typeOf(e))
       if (!isPlain(t) || !(isPlain(from) || from == AnyType)) refuse(e, s"a conversion from ${from.show} to ${t.show}")
       Op(ScalarOp.Convert(to), Seq(scalar(a)), t)
+    // LANG-CHOICE-MODEL: FHIRHelpers' ToValue of a choice element is the choice, and `is` and `as` read its slots.
+    case FunctionRef("ToValue", Some("FHIRHelpers"), Seq(a), _) if isChoice(scalar(a)) => scalar(a)
+    case Is(a, t) if isChoice(scalar(a)) => choiceIs(e, scalar(a), CqlType.parse(t))
+    case As(a, _, _, ms) if isChoice(scalar(a)) => if (ms.nonEmpty) scalar(a) else choiceAs(e, scalar(a), typeOf(e))
+    // An `As` to a choice type makes a member of a choice: the value keeps its own type (LANG-CHOICE).
+    case As(a, _, _, ms) if ms.nonEmpty => scalar(a)
+    // FHIRHelpers 4.0.1, ToQuantity of a FHIR Quantity, and an `As` to Quantity of one.
+    case FunctionRef("ToQuantity", Some("FHIRHelpers"), Seq(a), _) if isFhirQuantity(scalar(a).tpe) =>
+      Op(ScalarOp.FhirQuantity, Seq(scalar(a)), QuantityType())
+    case As(a, _, _, Nil) if typeOf(e).isInstanceOf[QuantityType] && isFhirQuantity(scalar(a).tpe) =>
+      Op(ScalarOp.FhirQuantity, Seq(scalar(a)), QuantityType())
     // An `As` to a scalar or interval type keeps a value of that type and types a null.
     case As(a, _, _, Nil) if isScalar(typeOf(e)) || isInterval(typeOf(e)) => coerce(scalar(a), typeOf(e), a)
 
@@ -528,6 +569,12 @@ final class Planner(lib: Library) {
     // HL7 CQL 1.5.3 Reference, Types, Date and DateTime: a literal's precision is its last component.
     case DateExpr(parts)                 => temporalLiteral(e, parts, None)
     case DateTimeExpr(parts, offsetHours) => temporalLiteral(e, parts, offsetHours)
+    case TimeExpr(parts) =>
+      val values = parts.map {
+        case Literal(_, Some(raw)) => raw.toIntOption.getOrElse(refuse(e, s"the component $raw"))
+        case other                 => refuse(e, s"a Time built from a ${other.elmType}")
+      }
+      Const(TemporalForms.timeLiteral(values), TimeType())
     // LANG-INTERVAL, LANG-INTERVAL-PRECISION: point comparisons, at a precision when one is named.
     case SameAs(a, b, p) if isPoint(a, b)       => atPrecision(ScalarOp.Equal, e, a, b, p)
     case SameOrBefore(a, b, p) if isPoint(a, b) => atPrecision(ScalarOp.LessOrEqual, e, a, b, p)
@@ -584,16 +631,34 @@ final class Planner(lib: Library) {
       and(at(ScalarOp.Equal, al, bl), at(ScalarOp.LessOrEqual, ah, bh)) }
     case Ends(a, b, p) => relation(e, a, b, p) { (al, ah, bl, bh, at) =>
       and(at(ScalarOp.Equal, ah, bh), at(ScalarOp.GreaterOrEqual, al, bl)) }
+    // HL7 CQL 1.5.3 Reference, Interval Operators, Intersect: the later low bound and the earlier high bound when the
+    // intervals overlap, else null. A null bound is unbounded, so the other interval's bound is taken.
+    case Intersect(a, b) if isInterval(typeOf(e)) =>
+      val t = typeOf(e)
+      val p = pointOf(t, e)
+      val (sa, sb) = (coerce(scalar(a), t, a), coerce(scalar(b), t, b))
+      def bound(s: Scalar, high: Boolean): Scalar = Op(ScalarOp.Bound(high), Seq(s), p)
+      def pick(high: Boolean): Scalar = {
+        val (x, y) = (bound(sa, high), bound(sb, high))
+        val o = if (high) ScalarOp.LessOrEqual else ScalarOp.GreaterOrEqual
+        Op(ScalarOp.CaseWhen, Seq(Op(ScalarOp.IsNull, Seq(x), BooleanType), y, Op(ScalarOp.IsNull, Seq(y), BooleanType), x,
+          pointCompare(o, None)(x, y), x, y), p)
+      }
+      val overlaps = and(pointCompare(ScalarOp.LessOrEqual, None)(bound(sa, high = false), bound(sb, high = true)),
+        pointCompare(ScalarOp.LessOrEqual, None)(bound(sb, high = false), bound(sa, high = true)))
+      Op(ScalarOp.CaseWhen, Seq(overlaps, Op(ScalarOp.MakeInterval, Seq(pick(high = false), pick(high = true)), t),
+        Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(t, e)), t)), t)
+    // Interval Operators, Width: the high bound less the low one, for an interval of numbers.
+    case Width(iv) if isInterval(typeOf(iv)) && isNumeric(pointOf(typeOf(iv), e)) =>
+      val s = scalar(iv)
+      val p = pointOf(s.tpe, e)
+      Op(ScalarOp.Subtract, Seq(Op(ScalarOp.Bound(high = true), Seq(s), p), Op(ScalarOp.Bound(high = false), Seq(s), p)), p)
     // FHIRHelpers 4.0.1, ToInterval of a Period: null for a null period, else its start and end, a missing one
     // unbounded.
     case FunctionRef("ToInterval", Some("FHIRHelpers"), Seq(a), _) =>
       val src = scalar(a)
       src.tpe match {
-        case NamedType(n) if FhirModel.localName(n) == "Period" =>
-          val t = IntervalType(DateTimeType())
-          def read(f: String) = Op(ScalarOp.FromText, Seq(Op(ScalarOp.Field(f), Seq(src), StringType)), DateTimeType())
-          Op(ScalarOp.CaseWhen, Seq(Op(ScalarOp.IsNull, Seq(src), BooleanType), Const(SqlExpr.Cast(SqlExpr.Null,
-            sqlTypeOf(t, e)), t), Op(ScalarOp.MakeInterval, Seq(read("start"), read("end")), t)), t)
+        case NamedType(n) if FhirModel.localName(n) == "Period" => periodInterval(e, src)
         case other => refuse(e, s"ToInterval of a ${other.show}")
       }
     // LANG-DATETIME-COMPONENT
@@ -608,9 +673,131 @@ final class Planner(lib: Library) {
 
   private def and(a: Scalar, b: Scalar): Scalar = Op(ScalarOp.And, Seq(a, b), BooleanType)
 
+  /** A FHIR Quantity or one of its profiles. */
+  private def isFhirQuantity(t: CqlType): Boolean = t match {
+    case NamedType(n) => Set("Quantity", "Age", "Duration", "Distance", "Count", "SimpleQuantity").contains(FhirModel.localName(n))
+    case _            => false
+  }
+
+  /** `a` moved by quantity `b`, whose unit is read per row. */
+  private def byQuantity(e: Expr, a: Expr, b: Expr, minus: Boolean): Scalar = {
+    val q = scalar(b)
+    if (!q.tpe.isInstanceOf[QuantityType]) refuse(e, s"date arithmetic by a ${q.tpe.show}")
+    Op(ScalarOp.AddQuantity(minus), Seq(temporalArg(e, a), q), typeOf(e))
+  }
+
+  private def isChoice(s: Scalar): Boolean = s match {
+    case Op(_: ScalarOp.Choice, _, _) | Op(ScalarOp.ChoiceCase, _, _) => true
+    case _                                                           => false
+  }
+
+  /** A choice built by a conditional: each branch's value is a member of its own type. */
+  private def choiceCase(arms: Seq[(Expr, Expr)], els: Expr): Scalar =
+    Op(ScalarOp.ChoiceCase, arms.flatMap { case (w, v) => Seq(coerce(scalar(w), BooleanType, w), scalar(v)) } :+ scalar(els),
+      ChoiceType(Nil))
+
+  /** `c`, a [[ScalarOp.ChoiceCase]], with `f` applied to each branch's member, as a conditional of type `t`. */
+  private def eachMember(c: Scalar, t: CqlType)(f: Scalar => Scalar): Scalar = {
+    val Op(_, parts, _) = c
+    Op(ScalarOp.CaseWhen, parts.init.grouped(2).flatMap { case Seq(w, v) => Seq(w, f(v)) }.toSeq :+ f(parts.last), t)
+  }
+
+  /** Whether member `m` of a built choice, of its own type, is a value of type `t`. */
+  private def memberOf(m: Scalar, t: CqlType): Boolean = canon(m.tpe) == canon(t)
+
+  /** The typed slots of choice `c`, each with its FHIR type (`performedPeriod` -> `Period`). */
+  private def choiceSlots(c: Scalar): Seq[(String, String)] = c match {
+    case Op(ScalarOp.Choice(t, base), _, _) =>
+      FhirModel.choiceSlots(t, base).map(s => s -> FhirModel.elementType(t, s).getOrElse(""))
+    case _ => Nil
+  }
+
+  /** The raw value of slot `slot` of choice `c`. */
+  private def slotValue(c: Scalar, slot: String): Scalar = c match {
+    case Op(_: ScalarOp.Choice, Seq(src), _) => Op(ScalarOp.Field(slot), Seq(src), AnyType)
+    case other                               => other
+  }
+
+  /** The FHIR types a choice slot of CQL type `t` can have. */
+  private def fhirTypesOf(t: CqlType): Set[String] = t match {
+    case _: DateTimeType                => Set("dateTime", "instant")
+    case _: DateType                    => Set("date")
+    case IntervalType(_: DateTimeType)  => Set("Period")
+    case StringType                     => Set("string")
+    case BooleanType                    => Set("boolean")
+    case IntegerType                    => Set("integer")
+    case DecimalType                    => Set("decimal")
+    case _: QuantityType                => Set("Quantity", "Age", "Duration", "Distance", "Count", "SimpleQuantity")
+    case IntervalType(_: QuantityType)  => Set("Range")
+    case NamedType(n)                   => Set(FhirModel.localName(n))
+    case _                              => Set.empty
+  }
+
+  /** The slot of choice `c` that holds a value of type `t`, if it has one. */
+  private def slotOf(c: Scalar, t: CqlType): Option[(String, String)] =
+    choiceSlots(c).find { case (_, ft) => fhirTypesOf(t).contains(ft) }
+
+  /** HL7 CQL 1.5.3 Reference, Type Operators, Is: a choice is of type `t` when the slot of `t` holds a value. A type it
+    * has no slot for is false. */
+  private def choiceIs(e: Expr, c: Scalar, t: CqlType): Scalar = c match {
+    case Op(ScalarOp.ChoiceCase, _, _) => eachMember(c, BooleanType) {
+      case m if isChoice(m)  => choiceIs(e, m, t)
+      case m if memberOf(m, t) => Op(ScalarOp.Not, Seq(Op(ScalarOp.IsNull, Seq(m), BooleanType)), BooleanType)
+      case _                 => Const(SqlExpr.bool(false), BooleanType)
+    }
+    case _ => slotIs(c, t)
+  }
+
+  private def slotIs(c: Scalar, t: CqlType): Scalar = slotOf(c, t) match {
+    case Some((slot, _)) =>
+      Op(ScalarOp.Not, Seq(Op(ScalarOp.IsNull, Seq(slotValue(c, slot)), BooleanType)), BooleanType)
+    case None => Const(SqlExpr.bool(false), BooleanType)
+  }
+
+  /** HL7 CQL 1.5.3 Reference, Type Operators, As: the value of the slot of type `t`, typed from FHIR, null when the
+    * choice has no slot for it. */
+  private def choiceAs(e: Expr, c: Scalar, t: CqlType): Scalar = c match {
+    case Op(ScalarOp.ChoiceCase, _, _) => eachMember(c, t) {
+      case m if isChoice(m)    => choiceAs(e, m, t)
+      case m if memberOf(m, t) => m
+      case _                   => Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(t, e)), t)
+    }
+    case _ => slotAs(e, c, t)
+  }
+
+  private def slotAs(e: Expr, c: Scalar, t: CqlType): Scalar = slotOf(c, t) match {
+    case None => Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(t, e)), t)
+    case Some((slot, ft)) =>
+      val raw = slotValue(c, slot)
+      ft match {
+        case "dateTime" | "instant" => Op(ScalarOp.FromText, Seq(raw), DateTimeType())
+        case "date"                 => Op(ScalarOp.FromText, Seq(raw), DateType())
+        case "Period"               => periodInterval(e, raw)
+        case "Quantity" | "Age" | "Duration" | "Distance" | "Count" | "SimpleQuantity" =>
+          Op(ScalarOp.FhirQuantity, Seq(raw), QuantityType())
+        // A Range is the interval of its two quantities, null for a null range.
+        case "Range" =>
+          val it = IntervalType(QuantityType())
+          def bound(f: String): Scalar = Op(ScalarOp.FhirQuantity, Seq(Op(ScalarOp.Field(f), Seq(raw), AnyType)), QuantityType())
+          Op(ScalarOp.CaseWhen, Seq(Op(ScalarOp.IsNull, Seq(raw), BooleanType), Const(SqlExpr.Cast(SqlExpr.Null,
+            sqlTypeOf(it, e)), it), Op(ScalarOp.MakeInterval, Seq(bound("low"), bound("high")), it)), it)
+        case _ if FhirModel.primitiveType(ft).exists(isPlain) => coerceAny(raw, FhirModel.primitiveType(ft).get)
+        case other => refuse(e, s"a choice read as a FHIR $other")
+      }
+  }
+
+  /** FHIRHelpers 4.0.1, ToInterval of a Period: null for a null period, else its start and end, a missing one
+    * unbounded. */
+  private def periodInterval(e: Expr, period: Scalar): Scalar = {
+    val t = IntervalType(DateTimeType())
+    def read(f: String) = Op(ScalarOp.FromText, Seq(Op(ScalarOp.Field(f), Seq(period), StringType)), DateTimeType())
+    Op(ScalarOp.CaseWhen, Seq(Op(ScalarOp.IsNull, Seq(period), BooleanType), Const(SqlExpr.Cast(SqlExpr.Null,
+      sqlTypeOf(t, e)), t), Op(ScalarOp.MakeInterval, Seq(read("start"), read("end")), t)), t)
+  }
+
   /** The point type of interval `t`. */
   private def pointOf(t: CqlType, at: Expr): CqlType = t match {
-    case IntervalType(p) if isScalar(p) => p
+    case IntervalType(p) if isScalar(p) || p.isInstanceOf[QuantityType] => p
     case other                          => refuse(at, s"an interval of type ${other.show}")
   }
 
