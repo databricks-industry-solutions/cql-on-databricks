@@ -172,14 +172,18 @@ object Differential {
         .getOrElse(config.materializeRetrieveMinReuse))
 
   /** The per-CQL keyword filter shared by every gate: `-Dcqldatabricks.only=<substring>` runs only fixtures
-    * whose library name contains the (case-insensitive) substring; the rest cancel cleanly. */
+    * whose library name contains the (case-insensitive) substring; the rest cancel cleanly. `a|b` runs those that
+    * contain any of the substrings. */
   def onlyFilter(library: String): Unit =
     sys.props.get("cqldatabricks.only").map(_.trim.stripSuffix(".cql").stripSuffix(".CQL"))
       .filter(_.nonEmpty).foreach { kw =>
-        // CONF-RUN-TIME-LIMIT: `!kw` runs every library that does not contain `kw`, so a suite splits into runs that
-        // each fit the limit.
-        if (kw.startsWith("!")) assume(!library.toLowerCase.contains(kw.drop(1).toLowerCase), s"[$library] skipped: '$kw'")
-        else assume(library.toLowerCase.contains(kw.toLowerCase), s"[$library] skipped: != '$kw'")
+        // CONF-RUN-TIME-LIMIT: `!kw` runs every library that contains none of the substrings, so a suite splits into
+        // runs that each fit the limit.
+        val negated = kw.startsWith("!")
+        val matches = kw.stripPrefix("!").split('|').map(_.trim.toLowerCase).filter(_.nonEmpty)
+          .exists(library.toLowerCase.contains)
+        if (negated) assume(!matches, s"[$library] skipped: '$kw'")
+        else assume(matches, s"[$library] skipped: != '$kw'")
       }
 
   /** The default evaluation config for a fixture (PROC-DRY): grain-first, materialization policy (every

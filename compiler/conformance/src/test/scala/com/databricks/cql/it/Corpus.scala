@@ -524,6 +524,7 @@ object Corpus {
     construct("FhirChoiceParamProfiles", "FhirChoiceParamProfiles: a choice element read through a fluent parameter of a choice of two Condition profiles, on a union alias, diff clean (LANG-CHOICE-MODEL/LANG-FUNCTION)"),
     construct("FhirNonRelationRelatedSource", "FhirNonRelationRelatedSource: a define of one element and a query over a union of defines as related sources diff clean (LANG-QUERY-WITH)"),
     construct("FhirRelatedSourceOuterAlias", "FhirRelatedSourceOuterAlias: a related source and a nested let that read the enclosing alias diff clean (LANG-QUERY-WITH/LANG-QUERY-LET)"),
+    construct("FhirFunctionArgumentCapture", "FhirFunctionArgumentCapture: two calls of one function whose body binds the caller's alias name diff clean (LANG-FUNCTION/ARCH-RESOLVED-NAMES)"),
     construct("FhirWithArrayList", "FhirWithArrayList: with and without over a filtered define and a list of dates, in a define, a fluent function and a nested query, diff clean (LANG-QUERY-WITH)"),
     construct("FhirAgeOnsetPrevalence", "FhirAgeOnsetPrevalence: a prevalence interval from age-coded onset and abatement added to the birth date diff clean (LANG-CHOICE/LANG-INTERVAL/LANG-QUANTITY)",
       // CONF-REF-DEVIATION: co2's prevalence has two null closed bounds, unbounded in the CQL Reference.

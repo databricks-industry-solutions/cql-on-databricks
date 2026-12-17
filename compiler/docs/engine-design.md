@@ -38,6 +38,12 @@ Load also keeps the type the CQL translator gave each expression, `Expr.elmResul
 children keeps it (`IrNode.withNewChildren`), and a node a pass builds has none. `TypeAgreementSpec` compares the
 computed type with it at every node of the corpus (`build/type-agreement.txt`) and fails when any node differs.
 
+Normalize first gives every query binder a name unique within its define (`ARCH-RESOLVED-NAMES`,
+`passes/BinderNames.scala`): a later binder of a used name becomes `<name>_<k>`, and `FunctionInliner` names each
+inlined body's binders the same way. Two equal queries in one scope, and the bodies of calls with equal arguments,
+keep equal names, so a pass that shares equal expressions (`SqlCse`) still shares them. A name then identifies its
+binder, so no inlined body captures an argument's alias. The `ResolvedNames` verifier checks it after Normalize.
+
 ## 3. IR and rules
 
 The IR is a sealed ADT that mirrors the ELM node set (`ir/Ir.scala`). Traversal is `transformUp` and

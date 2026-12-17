@@ -81,7 +81,7 @@ final class Pipeline(config: Config) {
     // here on the kernel Lower consumes; it moves ahead of Normalize with type-directed
     // desugaring (Phase 4).
     if (config.verifiersEnabled)
-      Verifier.runAll(normalized, Seq(Verifier.WellTyped))
+      Verifier.runAll(normalized, Seq(Verifier.WellTyped, Verifier.ResolvedNames))
     normalized
   }
 
@@ -99,7 +99,8 @@ final class Pipeline(config: Config) {
     * real `RuleExecutor` so the fixpoint machinery stays exercised end to end. */
   def runNormalize(lib: Library): Library = {
     // Inline functions first so parameters referenced inside inlined bodies are then bound.
-    val inlined = FunctionInliner.normalize(lib)
+    // ARCH-RESOLVED-NAMES: binders take names unique in their define before any body is inlined into it.
+    val inlined = FunctionInliner.normalize(BinderNames.normalize(lib))
     val bound = ParameterResolver.normalize(inlined)
     // Resolve code/concept promotions to literal ConceptValues (LANG-TERMINOLOGY) after inlining, so
     // codes inside inlined fluent-function bodies (a status check, an onset interval) are resolved too.

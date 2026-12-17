@@ -280,6 +280,8 @@ CQL doesn't allow recursive functions. Bounded recursion uses `aggregate` (CQL D
 
 - Functions are inlined in Normalize (`FunctionInliner`). The call graph is acyclic, so inlining ends.
 - The ELM already resolves each `FunctionRef` to one `FunctionDef`. The compiler inlines that target.
+- Each inlined body's query binders take names the calling define does not use (`ARCH-RESOLVED-NAMES`). A body
+  that binds `E` and is called with the caller's `E` therefore reads the caller's row, as CQL scoping requires.
 - A circular reference is a compile error, found in Resolve.
 
 ## 11. No implicit includes — `LANG-NO-IMPLICIT-INCLUDE`

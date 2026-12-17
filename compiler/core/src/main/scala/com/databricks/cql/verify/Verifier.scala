@@ -2,7 +2,7 @@ package com.databricks.cql.verify
 
 import com.databricks.cql.error.{ReferenceCycle, TypeError, VerifierError}
 import com.databricks.cql.ir._
-import com.databricks.cql.passes.{FunctionInliner, TypeEncoding}
+import com.databricks.cql.passes.{BinderNames, FunctionInliner, TypeEncoding}
 
 /** A verifier pass: a cheap assertion of a post-condition at a pass boundary, run in
   * test/debug builds (CONF-VERIFIER, ARCH-ROBUSTNESS pillar 4; cf. LLVM's verifier and
@@ -63,6 +63,36 @@ object Verifier {
           case _: UnknownStatement => () // OnlyKernelNodes is the gate for these
         }
       case _ => () // verifier runs on the library root
+    }
+  }
+
+  /** Post-Normalize (ARCH-RESOLVED-NAMES, CONF-VERIFIER): in each define, no query binder hides an enclosing binder of
+    * the same name, and binders that share a name belong to equal queries (copies of one value, such as a `let` read
+    * twice). So a binder's name identifies it. */
+  object ResolvedNames extends Verifier {
+    val pass = "Normalize"
+    def verify(node: IrNode): Unit = node match {
+      case lib: Library =>
+        lib.statements.foreach {
+          case d: ExpressionDef =>
+            val byName = scala.collection.mutable.Map.empty[String, List[Query]].withDefaultValue(Nil)
+            def walk(e: Expr, bound: Set[String]): Unit = e match {
+              case q: Query =>
+                val own = BinderNames.bindersOf(q)
+                own.find(bound.contains).foreach { n =>
+                  throw VerifierError(pass, s"define '${d.name}': binder '$n' hides an enclosing binder of that name")
+                }
+                own.foreach(n => byName(n) = q :: byName(n))
+                q.children.foreach { case c: Expr => walk(c, bound ++ own); case _ => () }
+              case other => other.children.foreach { case c: Expr => walk(c, bound); case _ => () }
+            }
+            walk(d.expression, Set.empty)
+            byName.find(_._2.distinct.size > 1).foreach { case (n, _) =>
+              throw VerifierError(pass, s"define '${d.name}': two different binders are named '$n'")
+            }
+          case _ => ()
+        }
+      case _ => ()
     }
   }
 
