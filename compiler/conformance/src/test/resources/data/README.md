@@ -46,6 +46,7 @@ reference (`CONF-REF-ANSWER-KEY`) and `MeasureScoreSpec` against the engine (`CO
 | `valuesets/valueset-<name>.ndjson` | The expansion of one example measure value set, copied from `examples/valuesets/`. |
 | `qicore/` | The small QICore fixtures' patients (profile-only retrieve, negation rationale, day-precision `during`, age-coded onsets, abatements of each `abatement[x]` type, `value[x]` off a define, `Coverage` and `Immunization` keyed by `beneficiary` and `patient`, visits for a measure observation). |
 | `qicore-constructs/` | The QICore construct fixtures' patients (fluent functions written as queries over one value, reference follows to `Location`, union defines and unions of two Condition profiles, choice elements in `sort by`, Task keyed by `for`, partial birth dates for ages in months and hours, stays to `expand`, medication dispenses and Claims), apart from `qicore/` so they move no other fixture's answers. |
+| `qicore-shapes/` | The patients of the fixtures that pin the stress measure's shapes (a Period with no end, a Period with no start that overlaps another, a CodeableConcept compared with a Code), apart from `qicore/` so they move no other fixture's answers. |
 | `fhir/` | A small general-purpose data set for operator and language tests, not tied to one measure. |
 
 ## Terminology

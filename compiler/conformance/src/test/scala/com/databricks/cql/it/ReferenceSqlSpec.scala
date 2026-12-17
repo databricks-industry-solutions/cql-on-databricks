@@ -154,7 +154,7 @@ object ReferenceSqlSpec {
   val Defines: Seq[(String, String)] = Seq(
     "Problem Marker Follow Up" -> "problem-marker-follow-up",
     "Fourteen Step Chain" -> "fourteen-step-chain",
-    "Marker Status List Matches" -> "marker-status-list-matches",
+    "Marker Code Calls Match" -> "marker-code-calls-match",
     "Nested Tuple Lists" -> "nested-tuple-lists")
 
   /** Constructs a reference file must not use: a lambda, a higher-order function or a UDF call. */

@@ -28,7 +28,8 @@ directory `src/test/resources/data/measures/<library>/` holding one `<Type>.ndjs
 and an `answer-key.json`. The answer key names the library, its version, its measurement period and its
 populations (population define to population code), and gives, per patient, the value of each population
 define and the reason. An optional `deviations` list declares the measure's differences from the reference, each a
-define, its subjects and the reason (`CONF-REF-DEVIATION`). The CQL lives under `src/test/resources/cql/measures/`, and the include closure is
+define, its subjects and the reason (`CONF-REF-DEVIATION`), and optionally the `lowering` (`arrays` or `relational`) it
+belongs to. The CQL lives under `src/test/resources/cql/measures/`, and the include closure is
 read from the translated ELM. Adding a measure is adding its CQL and that directory.
 
 The measures are written for this repository, with synthetic test patients. Their CQL is a copy of the example
@@ -137,7 +138,7 @@ grow more than 2.5 times when N doubles, fail.
 ## Reference SQL — `CONF-REFERENCE-SQL`
 
 `src/test/resources/reference-sql/` holds hand-written Spark SQL for four defines of the stress measure
-`StressPatterns`: a correlated `Last`, a fourteen-step `let` chain, a list function and a tuple of nested lists. Each
+`StressPatterns`: a correlated `Last`, a per-visit fourteen-step `let` chain, a function called twelve times and a tuple of nested lists. Each
 file is written from the measure's CQL and the CQL, FHIR and QI-Core specifications. None copies or adapts SQL either
 lowering emits. `ReferenceSqlSpec` runs each file over the measure's data, compares its value for each patient with
 the CQF reference, and writes its statements and bytes to `build/reference-sql.txt`. The compiler's statements and

@@ -26,6 +26,7 @@ differential:FhirChoiceUnionNav
 differential:FhirChoiceUnionResources
 differential:FhirClaimForStay
 differential:FhirCodeAsValue
+differential:FhirCodeConceptTilde
 differential:FhirCodingInValueSet
 differential:FhirCodingMembership
 differential:FhirConditional

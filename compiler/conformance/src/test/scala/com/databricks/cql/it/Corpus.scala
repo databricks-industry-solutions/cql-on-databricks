@@ -191,6 +191,10 @@ object Corpus {
   /** The data the small QICore fixtures share. */
   def qicoreDataDir: File = new File(Paths.dataDir.getParentFile, "qicore")
 
+  /** The data of the fixtures that pin a stress measure's shapes (`StressPatterns`), apart from the other QICore data
+    * so their patients move no other fixture's answers. */
+  def qicoreShapesDataDir: File = new File(Paths.dataDir.getParentFile, "qicore-shapes")
+
   /** The data the QICore construct fixtures share (fluent functions, unions, choices, Task, linking), kept apart
     * from [[qicoreDataDir]] so their patients cannot move another fixture's answers. */
   def qicoreConstructsDataDir: File = new File(Paths.dataDir.getParentFile, "qicore-constructs")
@@ -456,6 +460,21 @@ object Corpus {
       // Reference, which the reference returns. The array lowering returns null; the relational lowering the value.
       deviations = Seq(Differential.ValueFor("Only Start End", "pb1",
         "a closed null bound is returned as null, not the maximum DateTime (LANG-INTERVAL)", arraysOnly))),
+    qicore("FhirOpenPeriodEnd", "FhirOpenPeriodEnd: end of and a duration on a span from a Period with a start and no end (LANG-INTERVAL)",
+      // CONF-REF-DEVIATION: the span's end is a closed null high, the maximum DateTime by the CQL Reference (Interval
+      // Operators, End). The array lowering returns it as null, so the duration is null; the relational one does not.
+      deviations = Seq(Differential.ValueFor("Span Over Ten Years", "op1",
+        "a closed null bound is returned as null, not the maximum DateTime (LANG-INTERVAL)", arraysOnly)),
+      dir = qicoreShapesDataDir),
+    qicore("FhirUnknownStartCollapse", "FhirUnknownStartCollapse: collapse of spans from Periods, one with an end and no start that overlaps another (EVAL-COLLAPSE-ISLANDS)",
+      // CONF-REF-DEVIATION: a Period with no start is an open null low, unknown (FHIRHelpers ToInterval), so whether it
+      // overlaps is unknown and collapse keeps it apart (Interval Operators, Overlaps). The array lowering reads an
+      // open null bound as unbounded, as it reads a closed one, and merges it.
+      deviations = Seq(Differential.ValueFor("Merged Span Count", "us2",
+        "an open null bound is read as unbounded, not unknown, so collapse merges it (LANG-INTERVAL)", arraysOnly)),
+      dir = qicoreShapesDataDir),
+    qicore("FhirCodeConceptTilde", "FhirCodeConceptTilde: a CodeableConcept ~ a Code in a query over a list of codes (LANG-EQUIV)",
+      dir = qicoreShapesDataDir),
     qicore("FhirNestedChoiceDose", "FhirNestedChoiceDose: a dose[x] choice read through lets and cast to each of its types diff clean (LANG-CHOICE-MODEL)"),
     qicore("FhirDayPrecisionDuring", "FhirDayPrecisionDuring: `during day of` admits a visit (and a visit's start, a point) on a boundary day outside the window's time of day; plain `during` does not (LANG-INTERVAL-PRECISION)"),
     qicore("FhirChoiceValueOffDefine", "FhirChoiceValueOffDefine: `is T`, `is null` and `as T` on the value[x] of a define holding one resource dispatch to the typed slots; an absent value is a null quantity (LANG-CHOICE-MODEL)",
@@ -628,9 +647,12 @@ object Corpus {
       .map(_.getName.stripSuffix(".ndjson")).sorted.toSeq
     val patients = key("patients").obj.size
     // CONF-REF-DEVIATION: a known, intended difference from the reference, one `(define, subject)` pair each, with
-    // its reason. As narrow as a fixture's declaration, and failing when it no longer fires.
+    // its reason. As narrow as a fixture's declaration, and failing when it no longer fires. An optional `lowering`
+    // (`arrays` or `relational`) scopes it to the gate run under that lowering; another value fails.
     val deviations = key.obj.get("deviations").map(_.arr.toSeq).getOrElse(Nil).flatMap { d =>
-      d("subjects").arr.map(subject => Differential.ValueFor(d("define").str, subject.str, d("reason").str))
+      val lowering = d.obj.get("lowering").map(v => Config.Lowering.fromKey(v.str).getOrElse(
+        throw new IllegalArgumentException(s"$library answer key: deviation lowering '${v.str}' is not arrays or relational")))
+      d("subjects").arr.map(subject => Differential.ValueFor(d("define").str, subject.str, d("reason").str, lowering))
     }
     MeasureDef(library,
       version = key("version").str,

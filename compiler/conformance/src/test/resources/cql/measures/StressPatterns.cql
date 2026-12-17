@@ -6,7 +6,8 @@
 @scope: QI-Core 6.0.0 Encounter, Condition and Observation resources. The codes are this repository's own.
 @nonGoal: Not a published measure, and not clinical guidance.
 @howToRead: Each population is a value per patient. The pattern defines are roots of their own, so each one can be
-  read alone.
+  read alone. The composite reads every pattern define, so each is a recipe when another library includes the
+  measure.
 */
 library StressPatterns version '1.0.0'
 
@@ -15,6 +16,7 @@ using QICore version '6.0.0'
 include FHIRHelpers version '4.0.1' called FHIRHelpers
 
 codesystem "ConditionVerificationStatusCodes": 'http://terminology.hl7.org/CodeSystem/condition-ver-status'
+codesystem "StressCodes": 'http://example.org/fhir/CodeSystem/stress'
 
 valueset "Stress Marker": 'http://example.org/fhir/ValueSet/stress-marker'
 valueset "Stress Alternate Marker": 'http://example.org/fhir/ValueSet/stress-alternate-marker'
@@ -22,6 +24,18 @@ valueset "Stress Problem": 'http://example.org/fhir/ValueSet/stress-problem'
 valueset "Stress Visit": 'http://example.org/fhir/ValueSet/stress-visit'
 
 code "refuted": 'refuted' from "ConditionVerificationStatusCodes" display 'Refuted'
+code "Marker Code ST-1": 'ST-1' from "StressCodes" display 'Stress marker ST-1'
+code "Marker Code ST-2": 'ST-2' from "StressCodes" display 'Stress marker ST-2'
+code "Marker Code ST-3": 'ST-3' from "StressCodes" display 'Stress marker ST-3'
+code "Marker Code ST-4": 'ST-4' from "StressCodes" display 'Stress marker ST-4'
+code "Marker Code ST-5": 'ST-5' from "StressCodes" display 'Stress marker ST-5'
+code "Marker Code ST-6": 'ST-6' from "StressCodes" display 'Stress marker ST-6'
+code "Marker Code ST-7": 'ST-7' from "StressCodes" display 'Stress marker ST-7'
+code "Marker Code ST-8": 'ST-8' from "StressCodes" display 'Stress marker ST-8'
+code "Marker Code ST-9": 'ST-9' from "StressCodes" display 'Stress marker ST-9'
+code "Marker Code ST-10": 'ST-10' from "StressCodes" display 'Stress marker ST-10'
+code "Marker Code ST-11": 'ST-11' from "StressCodes" display 'Stress marker ST-11'
+code "Marker Code ST-12": 'ST-12' from "StressCodes" display 'Stress marker ST-12'
 
 parameter "Measurement Period" Interval<DateTime>
 
@@ -32,6 +46,17 @@ context Patient
   to its end, and a period with no start or no end keeps that bound empty.
 */
 define fluent function toSpan(choice Choice<DateTime, Interval<DateTime>>):
+  case
+    when choice is DateTime then Interval[choice as DateTime, choice as DateTime]
+    when choice is Interval<DateTime> then choice as Interval<DateTime>
+    else null as Interval<DateTime>
+  end
+
+/*
+@description: The span of a whole effective time, read from the choice with its four arms. A date and time is a
+  point, and a period is its start to its end. A quantity or a range gives no span.
+*/
+define fluent function effectiveSpan(choice Choice<DateTime, Quantity, Interval<DateTime>, Interval<Quantity>>):
   case
     when choice is DateTime then Interval[choice as DateTime, choice as DateTime]
     when choice is Interval<DateTime> then choice as Interval<DateTime>
@@ -55,6 +80,24 @@ define "Choice Span Read Thrice":
       and duration in hours of Marker.effective.toSpan() >= 1)
 
 /*
+@description: A marker whose whole effective time gives a span of thirty minutes that starts in the measurement
+  period. The span is read from the whole effective time, through the helper with four arms.
+*/
+define "Whole Effective Read":
+  exists ("Marker Events" Marker
+    where Marker.effective.effectiveSpan() is not null
+      and start of Marker.effective.effectiveSpan() during "Measurement Period"
+      and duration in minutes of Marker.effective.effectiveSpan() = 30)
+
+/*
+@description: A marker whose span lasts more than ten years, which is 87600 hours. A span with an open end, or with
+  an unknown start, is the case this define reads.
+*/
+define "Span Over Ten Years":
+  exists ("Marker Events" Marker
+    where duration in hours of Marker.effective.toSpan() > 87600)
+
+/*
 @description: The span of a problem's recorded date: a point at that date and time.
 */
 define fluent function recordedSpan(recorded DateTime):
@@ -74,27 +117,28 @@ define "Problem Marker Follow Up":
     return Problem.id
 
 /*
-@description: The visits for which a fourteen-step chain of integer bindings reaches at least 10. Each step reads
-  the step before it. The seventh step divides by the marker count less two, so the chain is null when the
-  patient has exactly two markers.
+@description: The visits for which a fourteen-step chain of times ends after the visit's end, and whose ninth step
+  falls inside the visit. From the third step, each step reads the visit's start and the two steps before it, and
+  adds an hour. The ninth step is eight hours after the start, so it is inside a visit of at least eight hours.
 */
 define "Fourteen Step Chain":
   [Encounter: "Stress Visit"] Visit
-    let n1: Count("Marker Events"),
-      n2: n1 + 1,
-      n3: n2 * 2,
-      n4: n3 - Count([ConditionEncounterDiagnosis: "Stress Problem"]),
-      n5: n4 + n1,
-      n6: n5 * 3,
-      n7: n6 div (n1 - 2),
-      n8: n7 + 5,
-      n9: n8 - n1,
-      n10: n9 * 2,
-      n11: n10 div 4,
-      n12: n11 + Count([LaboratoryResultObservation: "Stress Alternate Marker"]),
-      n13: n12 - 1,
-      n14: n13 * 2
-    where n14 >= 10
+    let L1: start of Visit.period,
+      L2: L1 + 1 hour,
+      L3: Coalesce(L2, L1, start of Visit.period) + 1 hour,
+      L4: Coalesce(L3, L2, start of Visit.period) + 1 hour,
+      L5: Coalesce(L4, L3, start of Visit.period) + 1 hour,
+      L6: Coalesce(L5, L4, start of Visit.period) + 1 hour,
+      L7: Coalesce(L6, L5, start of Visit.period) + 1 hour,
+      L8: Coalesce(L7, L6, start of Visit.period) + 1 hour,
+      L9: Coalesce(L8, L7, start of Visit.period) + 1 hour,
+      L10: Coalesce(L9, L8, start of Visit.period) + 1 hour,
+      L11: Coalesce(L10, L9, start of Visit.period) + 1 hour,
+      L12: Coalesce(L11, L10, start of Visit.period) + 1 hour,
+      L13: Coalesce(L12, L11, start of Visit.period) + 1 hour,
+      L14: Coalesce(L13, L12, start of Visit.period) + 1 hour
+    where L14 after end of Visit.period
+      and L9 during Visit.period
     return Visit.id
 
 /*
@@ -137,20 +181,29 @@ define "Visit Problem Marker Triple":
       and start of Marker.effective.toSpan() during Visit.period)
 
 /*
-@description: Whether the marker's status is one of the statuses in the list.
+@description: Whether the marker's code is equivalent to the wanted code.
 */
-define function "Has Status In"(Marker LaboratoryResultObservation, Statuses List<String>):
-  Marker.status in Statuses
+define function "Has Code"(Marker LaboratoryResultObservation, Wanted Code):
+  Marker.code ~ Wanted
 
 /*
-@description: A marker whose status is one of twelve status codes.
+@description: A marker with one of twelve stress codes. The function is called twelve times, each call with a
+  different constant code.
 */
-define "Marker Status List Matches":
+define "Marker Code Calls Match":
   exists ("Marker Events" Marker
-    where "Has Status In"(Marker, {
-      'final', 'amended', 'corrected', 'registered', 'cancelled', 'entered-in-error',
-      'unknown', 'appended', 'retracted', 'partial', 'on-hold', 'superseded'
-    }))
+    where "Has Code"(Marker, "Marker Code ST-1")
+      or "Has Code"(Marker, "Marker Code ST-2")
+      or "Has Code"(Marker, "Marker Code ST-3")
+      or "Has Code"(Marker, "Marker Code ST-4")
+      or "Has Code"(Marker, "Marker Code ST-5")
+      or "Has Code"(Marker, "Marker Code ST-6")
+      or "Has Code"(Marker, "Marker Code ST-7")
+      or "Has Code"(Marker, "Marker Code ST-8")
+      or "Has Code"(Marker, "Marker Code ST-9")
+      or "Has Code"(Marker, "Marker Code ST-10")
+      or "Has Code"(Marker, "Marker Code ST-11")
+      or "Has Code"(Marker, "Marker Code ST-12"))
 
 /*
 @description: The spans of the markers, merged where they overlap or meet. A marker with no start has a span with
@@ -173,15 +226,18 @@ define "Refuted Problem":
     where Problem.verificationStatus ~ "refuted")
 
 /*
-@description: The patient meets at least one of the stress patterns.
+@description: The patient meets at least one of the stress patterns. It reads every pattern, so each is part of the
+  measure when another library includes it.
 */
 define "Stress Composite":
   "Choice Span Read Thrice"
+    or "Whole Effective Read"
+    or "Span Over Ten Years"
     or exists "Problem Marker Follow Up"
     or exists "Fourteen Step Chain"
     or "Tuple Lists Hold Marker"
     or "Visit Problem Marker Triple"
-    or "Marker Status List Matches"
+    or "Marker Code Calls Match"
     or "Long Collapsed Span"
 
 /*
