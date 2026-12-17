@@ -7,6 +7,7 @@ import com.databricks.cql.sema.{FhirModel, Ucum, ViewSlots}
 import com.databricks.cql.spark.SystemColumns
 import com.databricks.cql.transpiler.emit.SqlExpr
 import com.databricks.cql.transpiler.emit.SqlExpr._
+import com.databricks.cql.transpiler.lower.SqlScalarForms._
 import com.databricks.cql.transpiler.emit.SqlNames
 
 /** SQL-target scalar lowering (EMIT-SQL-EXECUTE): the SQL twin of the compiler's `ColumnLowering`. A
@@ -47,31 +48,6 @@ object SqlColumnLowering {
   private case object Eq extends Cmp; private case object Ne extends Cmp
   private case object Equiv extends Cmp
 
-  // A tiny operator DSL so the port reads like the Column original. Every binary infix is parenthesized
-  // by the renderer, so precedence is always explicit.
-  private implicit class Ops(private val e: SqlExpr) extends AnyVal {
-    def ===(o: SqlExpr): SqlExpr = Infix("=", e, o)
-    def =!=(o: SqlExpr): SqlExpr = Infix("<>", e, o)
-    def <(o: SqlExpr): SqlExpr = Infix("<", e, o)
-    def >(o: SqlExpr): SqlExpr = Infix(">", e, o)
-    def <=(o: SqlExpr): SqlExpr = Infix("<=", e, o)
-    def >=(o: SqlExpr): SqlExpr = Infix(">=", e, o)
-    def &&(o: SqlExpr): SqlExpr = Infix("AND", e, o)
-    def ||(o: SqlExpr): SqlExpr = Infix("OR", e, o)
-    def <=>(o: SqlExpr): SqlExpr = Infix("<=>", e, o)
-    def +(o: SqlExpr): SqlExpr = Infix("+", e, o)
-    def -(o: SqlExpr): SqlExpr = Infix("-", e, o)
-    def *(o: SqlExpr): SqlExpr = Infix("*", e, o)
-    def /(o: SqlExpr): SqlExpr = Infix("/", e, o)
-    def %(o: SqlExpr): SqlExpr = Infix("%", e, o)
-    def unary_! : SqlExpr = Prefix("NOT", e)
-    def isNull: SqlExpr = Postfix(e, "IS NULL")
-    def isNotNull: SqlExpr = Postfix(e, "IS NOT NULL")
-    def getField(n: String): SqlExpr = Field(e, n)
-    def cast(t: String): SqlExpr = Cast(e, sqlType(t))
-    def substr(pos: SqlExpr, len: SqlExpr): SqlExpr = Call("substr", Seq(e, pos, len))
-  }
-
   private def ifc(c: SqlExpr, t: SqlExpr, e: SqlExpr): SqlExpr = CqlSql.caseWhen(Seq(c -> t), e)
   private def whenChain(pairs: Seq[(SqlExpr, SqlExpr)], orElse: SqlExpr): SqlExpr = CqlSql.caseWhen(pairs, orElse)
   private val nullBool: SqlExpr = Cast(Null, "BOOLEAN")
@@ -81,17 +57,6 @@ object SqlColumnLowering {
     def caseWhen(pairs: Seq[(SqlExpr, SqlExpr)], orElse: SqlExpr): SqlExpr = SqlExpr.Case(pairs, Some(orElse))
   }
 
-  private def sqlType(ddl: String): String = ddl.trim.toLowerCase match {
-    case "int"           => "INT"
-    case "long"          => "BIGINT"
-    case "string"        => "STRING"
-    case "boolean"       => "BOOLEAN"
-    case "timestamp_ntz" => "TIMESTAMP_NTZ"
-    // A struct or array type keeps its field names as written: upper-casing them renames the fields of the value
-    // (a choice's Quantity member would return `VALUE` and `UNIT`). LANG-CHOICE.
-    case other if other.contains("<") => other
-    case other           => other.toUpperCase
-  }
 
   /** The `op` token each `Cmp` maps to for the `cql_temporal_cmp` opaque UDF (EMIT-SQL-TEMPORAL-UDF-OPAQUE). */
   private def cmpOp(kind: Cmp): String = kind match {
@@ -111,33 +76,7 @@ object SqlColumnLowering {
   // primitive below — doing so makes `'diabetes' in { 'Diabetes' }` wrongly true.
   // ---------------------------------------------------------------------------
 
-  /** STRING equivalence normalization: case- and locale-insensitive, with whitespace normalized.
-    *
-    * "Normalizing whitespace" is defined per CHARACTER — the CQL Reference (and FHIRPath, which it
-    * inherits from) says "all whitespace characters are treated as equivalent", over the whitespace
-    * lexical element `[ \t\r\n]`. It does NOT collapse runs and does NOT trim, so `'a b' ~ 'a  b'` and
-    * `'Diabetes ' ~ 'Diabetes'` are both FALSE; only `'a\tb' ~ 'a b'` is true. HL7's own fhirpath.js
-    * settled on this same reading ("treats different Unicode whitespace characters and ordinary spaces
-    * as identical and does not collapse consecutive spaces"), so a run-collapsing/trimming variant
-    * would be a deliberate divergence from the spec, not a stricter reading of it.
-    *
-    * CONF-REF-DEVIATION: the Java CQF reference (`EquivalentEvaluator`, 4.8.0) compares strings with a
-    * bare `equalsIgnoreCase` and so does NOT normalize whitespace at all — it returns false for
-    * `'a\tb' ~ 'a b'`. This engine follows the SPEC there; the divergence is declared on the
-    * `Comparison` fixture rather than quietly matching an upstream bug. */
-  private[lower] def normalizeString(e: SqlExpr): SqlExpr =
-    Call("regexp_replace", Seq(Call("lower", Seq(e)), str("[ \\t\\r\\n]"), str(" ")))
 
-  /** Equivalence at a CQL type, as a reusable two-argument comparison — the ONE place a type's
-    * equivalence rule lives, so the `~` arms cannot drift apart. Total by construction (`<=>`):
-    * equivalence NEVER returns null. Types whose equivalence needs the operand IR (precision-aware
-    * temporals, dimensional quantities, Code/Concept) keep their dedicated `Equivalent` arms in
-    * [[lower]] and reach here only as `<=>` on the already canonical struct/string encoding. */
-  private[lower] def equivAt(t: CqlType): (SqlExpr, SqlExpr) => SqlExpr = t match {
-    case StringType  => (a, b) => normalizeString(a) <=> normalizeString(b)
-    case DecimalType => (a, b) => Call("round", Seq(a, int(2))) <=> Call("round", Seq(b, int(2)))
-    case _           => (a, b) => a <=> b
-  }
 
   def lower(expr: Expr,
             resolveRef: RefResolver = rejectRefs,
@@ -229,8 +168,7 @@ object SqlColumnLowering {
     // only 6 places. The quotient is rounded to 8 places. The CQL spec names no rounding mode and the Java CQF
     // reference floors, so a quotient can differ from the reference by 1 in the 8th place (2/3 is 0.66666667 here,
     // 0.66666666 there). The fixtures declare each such difference as a deviation.
-    def decDivide(n: SqlExpr, d: SqlExpr): SqlExpr =
-      Call("round", Seq(Cast(n, "DECIMAL(28,8)") / Cast(d, "DECIMAL(28,8)"), int(8)))
+    def decDivide(n: SqlExpr, d: SqlExpr): SqlExpr = SqlScalarForms.decimalDivide(n, d)
     // The unit known at compile time: the quantity's type, or the string literal a `Quantity { value: …, unit: 'hour' }`
     // selector gives it (LANG-QUANTITY), so `date + Quantity { value: Hours, unit: 'hour' }` steps a static slot.
     def qStaticUnit(e: Expr): Option[String] = typeOf(e) match {
@@ -877,7 +815,7 @@ object SqlColumnLowering {
       case Not(o)     => !go(o)
       case IsTrue(o)  => go(o) <=> bool(true)
       case IsFalse(o) => go(o) <=> bool(false)
-      case Xor(a, b)  => val (ca, cb) = (go(a), go(b)); ifc(ca.isNull || cb.isNull, Null, ca =!= cb)
+      case Xor(a, b)  => xor(go(a), go(b))
       case Implies(a, b) => !go(a) || go(b)
 
       // --- Concept equivalence (LANG-TERMINOLOGY): coding membership. ---
@@ -1050,11 +988,9 @@ object SqlColumnLowering {
       case Add(a, b)      => go(a) + go(b)
       case Subtract(a, b) => go(a) - go(b)
       case Multiply(a, b) => go(a) * go(b)
-      case Divide(a, b)   => val d = go(b); ifc(d === int(0), Null, decDivide(go(a), d))
-      case Modulo(a, b)   => val d = go(b); ifc(d === int(0), Null, go(a) % d)
-      case TruncatedDivide(a, b) =>
-        val (n, d) = (go(a), go(b)); val qq = n / d
-        ifc(d === int(0), Null, ifc(qq < int(0), Call("ceil", Seq(qq)), Call("floor", Seq(qq))))
+      case Divide(a, b)   => divide(go(a), go(b))
+      case Modulo(a, b)   => modulo(go(a), go(b))
+      case TruncatedDivide(a, b) => truncatedDivide(go(a), go(b))
       case Power(a, b)    => Call("power", Seq(go(a), go(b)))
       case Negate(o) if isQuantity(o) => qStruct(Prefix("-", qValue(o)), qUnit(o))
       case Negate(o)      => Prefix("-", go(o))
@@ -2039,35 +1975,7 @@ object SqlColumnLowering {
   private[lower] val CalendarUnits: Seq[(String, String)] = Seq("ms" -> "millisecond", "s" -> "second", "min" -> "minute",
     "h" -> "hour", "d" -> "day", "wk" -> "week", "mo" -> "month", "a" -> "year")
 
-  private def castScalar(col: SqlExpr, cqlType: String): SqlExpr = {
-    val ty = cqlType.substring(cqlType.lastIndexOf('}') + 1)
-    ty match {
-      case "Boolean"  => col.cast("boolean")
-      case "Integer"  => col.cast("int")
-      case "Long"     => col.cast("long")
-      case "Decimal"  => col.cast("decimal(28,8)")
-      case "String"   => col.cast("string")
-      case "Quantity" => Struct(Seq("value" -> col.cast("decimal(28,8)"), "unit" -> str("1")))
-      case _          => col
-    }
-  }
 
-  private def literal(l: Literal): SqlExpr = l.value match {
-    case None => Null
-    case Some(raw) =>
-      val ty = l.valueType.substring(l.valueType.lastIndexOf('}') + 1)
-      ty match {
-        case "Boolean" => bool(raw.toBoolean)
-        case "Integer" =>
-          raw.toIntOption.map(i => int(i)).getOrElse(
-            raw.toLongOption.map(n => int(n)).getOrElse(
-              throw UnsupportedNode("Literal[Integer]", s"integer literal '$raw' exceeds the 64-bit range")))
-        case "Long"    => int(raw.toLong)
-        case "Decimal" => decimal(BigDecimal(raw))
-        case "String"  => str(raw)
-        case _ => throw UnsupportedNode(s"Literal[$ty]", s"scalar literal type not yet lowered: ${l.valueType}")
-      }
-  }
 
   private def precRank(name: String): Int =
     CqlType.DateTimePrecision.ordered.find(_.toString == name).map(_.rank).getOrElse(

@@ -5,12 +5,25 @@ import com.databricks.cql.ir._
 import com.databricks.cql.sema.FhirModel
 import com.databricks.cql.spark.SystemColumns
 import com.databricks.cql.transpiler.emit.SqlExpr._
-import com.databricks.cql.transpiler.emit.SqlRel
+import com.databricks.cql.transpiler.emit.{SqlNames, SqlRel}
 
 /** The call sites a lowering reads data through (BIND-CALL-SITE, BIND-RETRIEVE-REQUEST): a retrieve's request and
   * mount, a value set's mount, the context's per-subject relation, and the names they resolve. Every lowering uses
   * them. */
 object SqlSites {
+
+  /** EMIT-SQL-OBJECT-PREFIX: the base view is a SESSION object like any define view, so it must be
+    * namespaced too. It is the one object EVERY library emits under the SAME name, which makes it the
+    * FIRST thing two libraries in one session collide on — a bare `__frame_base` from the second compile
+    * silently rebinds the subject universe the first one's lazy DataFrames still read through. */
+  private[cql] def baseView(prefix: String): String = SqlNames.qualify("__frame_base", prefix)
+
+  /** The relation of the subjects a library is evaluated for (ARCH-SET-EVAL): the context's per-subject resource
+    * ([[contextRel]]), or for an ungrouped context one synthetic subject, read from no data. */
+  private[cql] def baseRel(env: SqlEvalEnv, lib: Library): SqlRel =
+    contextRel(env, lib).getOrElse(
+      SqlRel.Select(Seq(SqlRel.Proj(str(SystemColumns.UnfilteredSubject), SystemColumns.SubjectId)),
+        from = SqlRel.AliasRel(SqlRel.OneRow, "__one")))
 
   /** The per-subject context resource as a relation exposing `__subject_id` + a struct column named for
     * the context (`Patient`) — the SQL twin of `FrameLowering.contextFrame`, over the context retrieve
@@ -20,7 +33,7 @@ object SqlSites {
     * arguments (`library`, `parameters`) — those do not depend on a retrieve, and a binding for the
     * context type deserves the same evaluation metadata as any other, so a `Patient`
     * binding sees the library and parameters. */
-  private[lower] def contextRel(env: SqlEvalEnv, lib: Library): Option[SqlRel] =
+  private[cql] def contextRel(env: SqlEvalEnv, lib: Library): Option[SqlRel] =
     if (env.context.hasSubjectGrouping)
       Some(SqlRel.Select(
         projections = Seq(SqlRel.Proj(Col(SystemColumns.SubjectId)), SqlRel.Proj(Col(SystemColumns.Resource), env.context.name)),

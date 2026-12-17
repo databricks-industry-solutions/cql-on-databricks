@@ -36,12 +36,7 @@ object SqlFrameLowering {
 
   private val SubjectId = SystemColumns.SubjectId
   private val ValueCol  = SystemColumns.Val
-  private val BaseView  = "__frame_base"
-  /** EMIT-SQL-OBJECT-PREFIX: the base view is a SESSION object like any define view, so it must be
-    * namespaced too. It is the one object EVERY library emits under the SAME name, which makes it the
-    * FIRST thing two libraries in one session collide on — a bare `__frame_base` from the second compile
-    * silently rebinds the subject universe the first one's lazy DataFrames still read through. */
-  private def baseView(prefix: String): String = SqlNames.qualify(BaseView, prefix)
+  private def baseView(prefix: String): String = SqlSites.baseView(prefix)
 
   /** The whole lowered library: the ordered [[SqlScript]] plus the metadata the boundary/consumers need
     * (mirrors `LoweredFrame`). `names` is every lowered define in Schedule order (the `defines`
@@ -136,9 +131,7 @@ object SqlFrameLowering {
     //     context struct (`Patient`);
     //   - ungrouped (Unfiltered/Population) -> a single synthetic-subject row (ARCH-SET-EVAL), the
     //     degenerate one-subject case, seeded with no data (`SELECT '*' AS __subject_id FROM (SELECT 1)`).
-    val baseRel = SqlSites.contextRel(env, lib).getOrElse(
-      SqlRel.Select(Seq(SqlRel.Proj(str(SystemColumns.UnfilteredSubject), SubjectId)),
-        from = SqlRel.AliasRel(SqlRel.OneRow, "__one")))
+    val baseRel = SqlSites.baseRel(env, lib)
     stmts += SqlStmt.CreateView(baseView(env.config.objectPrefix), baseRel)
     decisions += SqlMaterialization.Decision(baseView(env.config.objectPrefix), "view", "base")
 
