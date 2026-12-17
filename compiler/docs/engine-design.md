@@ -157,6 +157,17 @@ being built construct by construct. A construct it does not plan yet fails the c
   slot that holds a `T` (`performedDateTime`), `as T` reads it, typed from FHIR, and a type with no slot is false or
   null. A choice a conditional builds answers `is` and `as` branch by branch. A FHIR Quantity read this way is a
   struct of its value and calendar unit (FHIRHelpers `ToQuantity`). A date plus such a quantity reads the unit per row.
+- A relation that reads an enclosing query's row (a correlated `exists`, `First` or `Count`, a `with` or `without`)
+  is planned per row of that query. Its rows carry the subject, one key column per enclosing row (`__k_<binder>`,
+  that row's ordinal) and that row's value (`__v_<binder>`). A part that reads no enclosing row is planned alone and
+  joined to the enclosing rows on the subject. The reduction groups by the keys and joins back to its query's rows on
+  the subject and the row's ordinal. This is decorrelation into joins: no correlated subquery and no lambda. `with`
+  and `without` are an `exists` and a `not exists` per row. A code in a value set is its codings as rows,
+  semi-joined to the expansion. `union`, `except` and `distinct` of resources compare them by identity, and
+  `flatten` unnests each row's list in order.
+- A System Quantity is a struct of its value and unit. A comparison converts two known units by the UCUM table, scales
+  a unit known per row to a literal's (a native map lookup), and compares two units known per row only when they are
+  equal.
 - A filter reads its predicate as the one value of a generator (`LATERAL VIEW explode(array(<predicate>))`). Spark does
   not push a filter on a generated column below its generator, so the filter does not copy into itself the bound
   columns its predicate reads at each level below. Without it, a predicate over a deep chain of bound columns grew

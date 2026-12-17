@@ -93,12 +93,28 @@ class PlannerSpec extends AnyFunSuite {
     val Scalar.Reduce(Reduction.Count, Rel.Unnest(Scalar.DefineValue("Q", _), _), Nil, IntegerType) = byName("N")
   }
 
-  test("a list that reads an enclosing query's binder fails, naming it (EMIT-SQL-LOWERING-KEY)") {
+  test("a list that reads an enclosing query's binder is reduced per row of that query, joined on its keys (ARCH-PLAN-DAG)") {
     val inner = Query(Seq(QuerySource("Y", ListExpr(Seq(int("3"))))), where = Some(Equal(AliasRef("Y"), AliasRef("X"))),
       returnExpr = None)
     val outer = Query(Seq(QuerySource("X", ListExpr(Seq(int("1"))))), where = Some(Exists(inner)), returnExpr = None)
-    val e = intercept[UnsupportedNode](Planner.plan(lib(edef("C", outer))))
-    assert(e.getMessage.contains("enclosing query's X"), e.getMessage)
+    val library = lib(edef("C", Exists(outer)))
+    val Scalar.Reduce(_, Rel.Filter(_, "X", Scalar.Reduce(Reduction.Exists, correlated, Nil, _)), _, _) =
+      Planner.plan(library).defines.head.value
+    assert(correlated.free == Set("X"))
+    val sql = sqlOf(library).replaceAll("\\s+", " ")
+    // The inner rows carry the outer row's key and value, and the reduction joins back on the subject and the row.
+    assert(sql.contains("__ordinal AS __k_X"), sql)
+    assert(sql.contains("__val AS __v_X"), sql)
+    assert(sql.contains("USING (__subject_id, __ordinal)"), sql)
+  }
+
+  test("a value bound by no query row in a list fails, naming it (EMIT-SQL-LOWERING-KEY)") {
+    val inner = Query(Seq(QuerySource("Y", ListExpr(Seq(int("3"))))), where = Some(Equal(AliasRef("Y"), AliasRef("V"))),
+      returnExpr = None)
+    // `V` is bound to one value, by substitution, so the inner list reads no row binder of it.
+    val outer = Query(Seq(QuerySource("V", int("1"))), where = None, returnExpr = Some(Exists(inner)))
+    val Scalar.Reduce(Reduction.Exists, r, Nil, _) = Planner.plan(lib(edef("D", outer))).defines.head.value
+    assert(r.free.isEmpty)
   }
 
   private def retrieve(t: String, dateRange: Option[Expr] = None): Retrieve =
@@ -193,6 +209,23 @@ class PlannerSpec extends AnyFunSuite {
       Some(Greater(AliasRef("X"), int("1"))), None, false, Nil, None, Nil, Vector.empty)))))
     assert(sql.contains("LATERAL VIEW explode(array((__val > 1))) __k AS __keep"), sql)
     assert(sql.contains("WHERE __keep"), sql)
+  }
+
+  test("with and without are an exists and a not exists per row of the query (LANG-QUERY-WITH)") {
+    val q = Query(Seq(QuerySource("E", retrieve("Encounter"))), None, None, false, Nil, None,
+      Seq(RelationshipClause("C", retrieve("Condition"), Equal(Property(None, Some("C"), "id"), Property(None, Some("E"), "id")), negated = false),
+        RelationshipClause("P", retrieve("Procedure"), bool(true), negated = true)), Vector.empty)
+    val Scalar.Reduce(_, Rel.Filter(_, "E", Scalar.Op(ScalarOp.And, Seq(
+      Scalar.Reduce(Reduction.Exists, Rel.Filter(_, "C", _), _, _),
+      Scalar.Op(ScalarOp.Not, Seq(Scalar.Reduce(Reduction.Exists, Rel.Filter(_, "P", _), _, _)), _)), _)), _, _) =
+      Planner.plan(lib(edef("W", Exists(q)))).defines.head.value
+  }
+
+  test("a quantity compares in a literal's unit, a unit known per row scaled to it (LANG-QUANTITY)") {
+    val sql = sqlOf(lib(edef("Q", Less(QuantityExpr(BigDecimal(1), Some("g")), QuantityExpr(BigDecimal(2000), Some("mg"))))))
+    assert(sql.contains("1000"), sql)
+    val e = intercept[UnsupportedNode](sqlOf(lib(edef("X", Less(QuantityExpr(BigDecimal(1), Some("g")), QuantityExpr(BigDecimal(2), Some("m")))))))
+    assert(e.getMessage.contains("do not convert"), e.getMessage)
   }
 
   test("a duration is a count between two values, with the end of its uncertainty interval (LANG-INTERVAL-UNCERTAINTY)") {

@@ -16,7 +16,9 @@ object TranslatorType {
     def go(s: TypeSpecifier): CqlType = s match {
       case TypeSpecifier.Named(n) if n.startsWith("{http://hl7.org/fhir") =>
         FhirModel.primitiveType(n).getOrElse(
-          if (FhirModel.isModeled(n)) CqlType.parse(n) else outside(FhirModel.localName(n)))
+          // A FHIR type is named as the model holds it: a backbone element by its path (`Encounter.Hospitalization`),
+          // and a FHIR Quantity stays the FHIR type, not the System one.
+          if (FhirModel.isModeled(n)) NamedType(FhirModel.localName(n)) else outside(FhirModel.localName(n)))
       case TypeSpecifier.Named(n)      => CqlType.parse(n) match { case NamedType("Any") => AnyType; case t => t }
       case TypeSpecifier.ListOf(e)     => ListType(go(e))
       case TypeSpecifier.IntervalOf(p) => IntervalType(go(p))

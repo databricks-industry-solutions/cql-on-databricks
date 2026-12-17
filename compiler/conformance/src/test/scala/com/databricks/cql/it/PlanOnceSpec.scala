@@ -23,8 +23,11 @@ final class PlanOnceSpec extends AnyFunSuite {
       val planner = new Planner(lib)
       val planned = planner.eachDefine.count(_._2.isRight)
       val counts = planner.timesPlanned
-      val twice = scala.jdk.CollectionConverters.MapHasAsScala(counts).asScala.collect {
-        case (n, k) if k.intValue != 1 => s"${n.elmType} planned ${k.intValue} times"
+      // A list value may have a scalar plan (its array) and a relation plan (its rows): each is built once.
+      val twice = Seq(counts -> "", planner.relsPlanned -> " as a relation").flatMap { case (m, how) =>
+        scala.jdk.CollectionConverters.MapHasAsScala(m).asScala.collect {
+          case (n, k) if k.intValue != 1 => s"${n.elmType} planned$how ${k.intValue} times"
+        }
       }
       assert(twice.isEmpty, s"[${c.library}] ${twice.take(5).mkString("; ")}")
       // Every planned read of a binder is the binder's plan. A read reached twice is one plan node, so the reads of one

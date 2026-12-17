@@ -241,27 +241,6 @@ object TemporalForms {
       Some(moved(v, Call("make_interval", slots.init :+ seconds), bind)))
   }
 
-  /** FHIRHelpers 4.0.1, ToQuantity: null for a null quantity or value and for a comparator (a runtime error there,
-    * LANG-RUNTIME-COND), the value and its calendar unit (ToCalendarUnit of the code, else the unit, else `1`) for a
-    * UCUM or calendar-unit system or none, and null for another system. `bind` is as for [[fromStored]]. */
-  def fhirQuantity(q0: SqlExpr, bind: SqlExpr => SqlExpr): SqlExpr = {
-    val q = bind(q0)
-    val code = bind(Call("coalesce", Seq(Field(q, "code"), Field(q, "unit"), str("1"))))
-    val calendarUnit = SqlExpr.Case(Seq("ms" -> "millisecond", "s" -> "second", "min" -> "minute", "h" -> "hour",
-      "d" -> "day", "wk" -> "week", "mo" -> "month", "a" -> "year").map { case (c, u) => (code === str(c)) -> str(u) },
-      Some(code))
-    val system = Field(q, "system")
-    SqlExpr.Case(Seq(
-      (q.isNull || Field(q, "value").isNull || Field(q, "comparator").isNotNull) -> Cast(Null, QuantityType),
-      (system.isNull || system === str("http://unitsofmeasure.org") ||
-        system === str("http://hl7.org/fhirpath/CodeSystem/calendar-units")) ->
-        Struct(Seq("value" -> Cast(Field(q, "value"), "DECIMAL(28,8)"), "unit" -> calendarUnit))),
-      Some(Cast(Null, QuantityType)))
-  }
-
-  /** A System Quantity: its value and its unit. */
-  val QuantityType = "STRUCT<value: DECIMAL(28,8), unit: STRING>"
-
   /** The `timestampdiff` unit and the precision rank of a duration unit (`Week` counts days' precision). */
   def countUnit(name: String): Option[(String, Int)] = name match {
     case "Week" => Some("WEEK" -> 2)

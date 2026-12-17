@@ -7,7 +7,7 @@ import com.databricks.cql.passes.{Schedule, TypeEncoding}
 import com.databricks.cql.plan.Scalar._
 import com.databricks.cql.sema.{FhirModel, TranslatorType}
 import com.databricks.cql.transpiler.emit.SqlExpr
-import com.databricks.cql.transpiler.lower.SqlScalarForms
+import com.databricks.cql.transpiler.lower.{SqlScalarForms, SqlSites}
 
 /** ARCH-PLAN-DAG: builds a library's logical plan. It is a pure function of the library: it emits nothing, plans each
   * IR node once (a node read twice, such as an inlined argument, is one plan node) and plans no define it does not
@@ -23,7 +23,7 @@ object Planner {
   def plan(lib: Library): LibraryPlan = new Planner(lib).library
 
   /** The scalar types the plan reads and writes so far. */
-  private[plan] def isScalar(t: CqlType): Boolean = isPlain(t) || isTemporal(t)
+  private[plan] def isScalar(t: CqlType): Boolean = isPlain(t) || isTemporal(t) || t.isInstanceOf[QuantityType]
 
   /** A scalar held as one SQL value of a native type. */
   private[plan] def isPlain(t: CqlType): Boolean = t match {
@@ -61,6 +61,12 @@ object Planner {
     case other           => other
   }
 
+  /** Two names of one FHIR type (`{http://hl7.org/fhir}Condition` and `Condition`). */
+  private[plan] def sameResource(a: CqlType, b: CqlType): Boolean = (a, b) match {
+    case (NamedType(x), NamedType(y)) => FhirModel.localName(x) == FhirModel.localName(y)
+    case _                            => false
+  }
+
   /** A FHIR resource or element type of the compiler's model, held as a struct. */
   private[plan] def isResource(t: CqlType): Boolean = t match {
     case NamedType(n) => FhirModel.isModeled(n)
@@ -76,7 +82,8 @@ object Planner {
   /** A list of scalars or resources, or a scalar. */
   private[plan] def isValue(t: CqlType): Boolean = t match {
     case ListType(e) => isScalar(e) || isInterval(e) || e == AnyType || isResource(e)
-    case other       => isScalar(other) || isInterval(other) || other == AnyType // a value of no known type is a null
+    // A value of no known type is a null. One resource is its struct, as a row of a list of them is.
+    case other       => isScalar(other) || isInterval(other) || isResource(other) || other == AnyType
   }
 
   /** FHIRHelpers' conversions of a FHIR primitive to its System value. */
@@ -99,6 +106,9 @@ final class Planner(lib: Library) {
   /** The query binders in scope while a query's clauses are planned: each alias and `let` to its value. */
   private var scope: Map[String, Scalar] = Map.empty
   val timesPlanned = new java.util.IdentityHashMap[Expr, Integer]()
+  /** The finished relation plannings of each IR node. A list value has a scalar plan (its array) and a relation plan
+    * (its rows), each built once. */
+  val relsPlanned = new java.util.IdentityHashMap[Expr, Integer]()
 
   private val contextNames = lib.contexts.map(_.name).toSet
   private val defines: Seq[ExpressionDef] =
@@ -139,17 +149,18 @@ final class Planner(lib: Library) {
     throw UnsupportedNode(e.elmType, s"the relational lowering does not lower ${e.elmType}: $why")
 
   /** The plan of `e`, built once per IR node. */
-  def scalar(e: Expr): Scalar = once(planned, e)(planOnce(e))
+  def scalar(e: Expr): Scalar = once(planned, timesPlanned, e)(planOnce(e))
 
   /** The relation of list `e`, built once per IR node. */
-  def rel(e: Expr): Rel = once(plannedRel, e)(relOnce(e))
+  def rel(e: Expr): Rel = once(plannedRel, relsPlanned, e)(relOnce(e))
 
-  private def once[P](memo: java.util.IdentityHashMap[Expr, P], e: Expr)(build: => P): P = {
+  private def once[P](memo: java.util.IdentityHashMap[Expr, P], times: java.util.IdentityHashMap[Expr, Integer], e: Expr)(
+      build: => P): P = {
     val hit = memo.get(e)
     if (hit != null) hit
     else {
       val p = build
-      timesPlanned.put(e, Integer.valueOf(Option(timesPlanned.get(e)).map(_.intValue).getOrElse(0) + 1))
+      times.put(e, Integer.valueOf(Option(times.get(e)).map(_.intValue).getOrElse(0) + 1))
       memo.put(e, p)
       p
     }
@@ -171,11 +182,19 @@ final class Planner(lib: Library) {
     * correlated, which is not planned yet. */
   private def reduce(kind: Reduction, e: Expr, list: Expr, tpe: CqlType, args: Scalar*): Scalar = {
     val r = rel(list)
-    if (r.free.nonEmpty) refuse(e, s"a list that reads the enclosing query's ${r.free.mkString(", ")}")
+    correlated(e, r)
     Reduce(kind, r, args, tpe)
   }
 
   private def isList(e: Expr): Boolean = typeOf(e).isInstanceOf[ListType]
+
+  /** ARCH-PLAN-DAG: a relation that reads an enclosing query's binders is planned per row of that query (decorrelation
+    * into joins, plan section 3.4). Each binder it reads must be a query's row: a value bound by substitution has no
+    * free binder. */
+  private def correlated(e: Expr, r: Rel): Unit =
+    r.free.foreach { b =>
+      if (!scope.get(b).exists(_.isInstanceOf[Element])) refuse(e, s"a list that reads $b, which no query row binds")
+    }
 
   /** The relation of list `e`. */
   private def relOnce(e: Expr): Rel = e match {
@@ -206,9 +225,10 @@ final class Planner(lib: Library) {
       val t = elementOf(e)
       Rel.Unnest(Const(SqlExpr.Cast(SqlExpr.Null, s"ARRAY<${sqlTypeOf(t, e)}>"), ListType(t)), t)
     case As(a, _, _, Nil) if isList(a) && elementOf(a) == elementOf(e) => rel(a)
-    case Distinct(a) if isScalar(elementOf(a)) => Rel.Distinct(rel(a))
-    // HL7 CQL 1.5.3 Reference, List Operators, Union: the distinct elements of both, a null list read as empty.
-    case Union(a, b) if isScalar(elementOf(e)) =>
+    case Distinct(a) if isScalar(elementOf(a)) || isResource(elementOf(a)) => Rel.Distinct(rel(a))
+    // HL7 CQL 1.5.3 Reference, List Operators, Union: the distinct elements of both, a null list read as empty. Two
+    // resources are equal when they are one resource.
+    case Union(a, b) if isScalar(elementOf(e)) || isResource(elementOf(e)) =>
       val t = elementOf(e)
       Rel.Distinct(Rel.Concat(coerceRel(rel(a), t, a), coerceRel(rel(b), t, b), t))
     // HL7 CQL 1.5.3 Reference, Type Operators, ToList: a null gives an empty list, a value a list of it.
@@ -218,12 +238,30 @@ final class Planner(lib: Library) {
       Rel.Filter(one, "$toList", Op(ScalarOp.Not, Seq(Op(ScalarOp.IsNull, Seq(Element("$toList", t)), BooleanType)),
         BooleanType))
     case q: Query if q.sources.size == 1 && isList(q.sources.head.expr) => queryRel(q)
+    // HL7 CQL 1.5.3 Reference, List Operators, Except: the distinct elements of the first list that are not in the
+    // second.
+    case Except(a, b) if isList(e) && (isScalar(elementOf(e)) || isResource(elementOf(e))) =>
+      val t = elementOf(e)
+      Rel.Distinct(Rel.Except(coerceRel(rel(a), t, a), coerceRel(rel(b), t, b)))
+    // List Operators, Flatten: a query that returns a list per row, each row's list in turn.
+    case Flatten(q: Query, _) if q.sources.size == 1 && isList(q.sources.head.expr) =>
+      val r = queryRel(q)
+      r.elem match {
+        case ListType(t) if isScalar(t) || isResource(t) || t == AnyType => Rel.Flatten(r, t)
+        case other => refuse(e, s"flatten of a list of ${other.show}")
+      }
+    // String Operators, Split, at a literal separator.
+    case Split(str, Literal(_, Some(sep))) =>
+      Rel.Unnest(Op(ScalarOp.Split(sep), Seq(coerce(scalar(str), StringType, str)), ListType(StringType)), StringType)
+    // TYPE-FHIR-MODEL: a list element of one FHIR value is its array.
+    case p: Property => Rel.Unnest(scalar(p), elementOf(p))
     case other => refuse(other, "a list not yet planned")
   }
 
   /** `r` with elements of type `t`. */
   private def coerceRel(r: Rel, t: CqlType, at: Expr): Rel =
     if (r.elem == t || r.elem == AnyType) r
+    else if (isResource(r.elem) && isResource(t) && sameResource(r.elem, t)) r
     else refuse(at, s"a list of ${r.elem.show} where a list of ${t.show} is expected")
 
   /** `body` planned with `binds` in scope. */
@@ -237,7 +275,6 @@ final class Planner(lib: Library) {
     * (LANG-QUERY-LET), `return` maps and, unless `return all`, keeps distinct values, and `sort` orders
     * (LANG-QUERY-SORT). */
   private def queryRel(q: Query): Rel = {
-    if (q.relationships.nonEmpty) refuse(q, "a query with a with or without clause")
     if (q.aggregate.isDefined) refuse(q, "a query with an aggregate clause")
     val src = q.sources.head
     val input = rel(src.expr)
@@ -247,14 +284,30 @@ final class Planner(lib: Library) {
         acc :+ (l.identifier -> within(acc: _*)(scalar(l.expr)))
       }
       within(lets: _*) {
-        val filtered = q.where.fold(input)(w => Rel.Filter(input, x, coerce(scalar(w), BooleanType, w)))
+        // LANG-QUERY-WITH: `with` keeps a row when a row of the related list meets `such that`, `without` when none
+        // does: a semi-join and an anti-join, as an `exists` per row.
+        val related = q.relationships.map { r =>
+          val inner = rel(r.expr)
+          val meets = within(r.alias -> Element(r.alias, inner.elem))(coerce(scalar(r.suchThat), BooleanType, r.suchThat))
+          val exists: Scalar = Reduce(Reduction.Exists, Rel.Filter(inner, r.alias, meets), Nil, BooleanType)
+          if (r.negated) Op(ScalarOp.Not, Seq(exists), BooleanType) else exists
+        }
+        val conditions = related ++ q.where.map(w => coerce(scalar(w), BooleanType, w))
+        val filtered = conditions.reduceOption(and).fold(input)(c => Rel.Filter(input, x, c))
         val returned = q.returnExpr.fold(filtered) { r =>
           // The query's type is the list of what it returns. A return the translator types `Any` has its own type.
-          val t = elementOf(q) match {
-            case AnyType => scalar(r).tpe
-            case known   => known
+          val (t, value) = typeOf(q) match {
+            // A return of a list (for `flatten`) is the list's array per row.
+            case ListType(ListType(inner)) if isList(r) =>
+              (ListType(inner), array(rel(r)))
+            case _ =>
+              val t = elementOf(q) match {
+                case AnyType => scalar(r).tpe
+                case known   => known
+              }
+              (t, coerce(scalar(r), t, r))
           }
-          val mapped = Rel.Map(filtered, x, coerce(scalar(r), t, r), t)
+          val mapped = Rel.Map(filtered, x, value, t)
           if (q.returnDistinct) Rel.Distinct(mapped) else mapped
         }
         if (q.sort.isEmpty) returned
@@ -275,12 +328,14 @@ final class Planner(lib: Library) {
   }
 
   private def coerceSortKey(k: Scalar, at: Expr): Scalar =
-    if (isScalar(k.tpe) || k.tpe == AnyType) k else refuse(at, s"a sort key of type ${k.tpe.show}")
+    if ((isScalar(k.tpe) && !k.tpe.isInstanceOf[QuantityType]) || k.tpe == AnyType) k
+    else refuse(at, s"a sort key of type ${k.tpe.show}")
 
   /** `s` as a value of type `to`: a null takes the type, and a value of another type fails. */
   private def coerce(s: Scalar, to: CqlType, at: Expr): Scalar = (s, to) match {
     case (Const(SqlExpr.Null, _), _)            => Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(to, at)), to)
     case _ if s.tpe == to                       => s
+    case _ if sameResource(s.tpe, to)           => s
     case (Const(SqlExpr.Cast(SqlExpr.Null, _), _), _) => Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(to, at)), to)
     case _ if s.tpe == AnyType && isScalar(to)  => s
     case _ => refuse(at, s"a ${s.tpe.show} where a ${to.show} is expected")
@@ -294,7 +349,7 @@ final class Planner(lib: Library) {
     case StringType  => "STRING"
     case AnyType     => "STRING"
     case t if isTemporal(t) => TemporalForms.SqlType
-    case _: QuantityType => TemporalForms.QuantityType
+    case _: QuantityType => QuantityForms.SqlType
     case IntervalType(p) if isScalar(p) || p.isInstanceOf[QuantityType] => s"STRUCT<low: ${sqlTypeOf(p, at)}, high: ${sqlTypeOf(p, at)}>"
     case other       => refuse(at, s"a null of type ${other.show}")
   }
@@ -306,6 +361,7 @@ final class Planner(lib: Library) {
     val (sa, sb) = (scalar(a), scalar(b))
     val t = if (sa.tpe == AnyType) sb.tpe else sa.tpe
     if (!isScalar(t) && t != AnyType) refuse(e, s"a comparison of ${t.show} values")
+    if (t.isInstanceOf[QuantityType] && o == ScalarOp.Equivalent) refuse(e, "equivalence of quantities")
     Op(o, Seq(coerce(sa, t, a), coerce(sb, t, b)), BooleanType)
   }
 
@@ -323,6 +379,9 @@ final class Planner(lib: Library) {
   /** TYPE-FHIR-MODEL: element `path` of `src`. A FHIR primitive is its value, so its `value` is itself. The element's
     * type is the translator's, else the FHIR model's for the source's type. */
   private def property(e: Expr, src: Scalar, path: String): Scalar = src.tpe match {
+    // A System Quantity's value and unit.
+    case _: QuantityType if path == "value" => Op(ScalarOp.Field("value"), Seq(src), DecimalType)
+    case _: QuantityType if path == "unit"  => Op(ScalarOp.Field("unit"), Seq(src), StringType)
     case t if path == "value" && isScalar(t) => src
     case NamedType(n) if FhirModel.isModeled(n) && FhirModel.choiceSlots(n, path).nonEmpty =>
       Op(ScalarOp.Choice(FhirModel.localName(n), path), Seq(src), ChoiceType(Nil))
@@ -411,11 +470,14 @@ final class Planner(lib: Library) {
         .reduce(and)
     case IsNull(a)      =>
       val t = scalar(a).tpe
-      if (!isScalar(t) && !isInterval(t) && t != AnyType) refuse(e, s"a null test of a ${t.show}")
+      if (!isScalar(t) && !isInterval(t) && !isStruct(t) && t != AnyType) refuse(e, s"a null test of a ${t.show}")
       op(ScalarOp.IsNull, e, a)
 
     case Equal(a, b)          => compare(ScalarOp.Equal, e, a, b)
     case NotEqual(a, b)       => compare(ScalarOp.NotEqual, e, a, b)
+    // LANG-TERMINOLOGY: a FHIR concept against a concept literal.
+    case Equivalent(FunctionRef("ToConcept", Some("FHIRHelpers"), Seq(a), _), ConceptValue(codes)) => conceptHas(e, a, codes)
+    case Equivalent(ConceptValue(codes), FunctionRef("ToConcept", Some("FHIRHelpers"), Seq(a), _)) => conceptHas(e, a, codes)
     case Equivalent(a, b)     => compare(ScalarOp.Equivalent, e, a, b)
     case Less(a, b)           => compare(ScalarOp.Less, e, a, b)
     case Greater(a, b)        => compare(ScalarOp.Greater, e, a, b)
@@ -478,6 +540,16 @@ final class Planner(lib: Library) {
     case Coalesce(Seq(a)) if isList(a) => reduce(Reduction.FirstNotNull, e, a, elementOf(a))
     case Coalesce(args) => Op(ScalarOp.Coalesce, args.map(a => branch(e, a)), typeOf(e))
 
+    // LANG-TERMINOLOGY: a code is in a value set when one of its codings is in the set's expansion: the codings as
+    // rows, semi-joined to the expansion, then `exists` per row.
+    case InValueSet(code, ValueSetRef(n, None), _) =>
+      val codings = codingsOf(e, code)
+      val coding = NamedType("{http://hl7.org/fhir}Coding")
+      val rows = Rel.Unnest(codings, coding)
+      val r = Rel.InValueSet(rows, SqlSites.valueSetId(lib, n))
+      correlated(e, r)
+      Reduce(Reduction.Exists, r, Nil, BooleanType)
+
     // LANG-STRING: the string operators over String operands. Length of a list is a list operator.
     case Upper(a)         => typed(ScalarOp.Upper, StringType, a -> StringType)
     case Lower(a)         => typed(ScalarOp.Lower, StringType, a -> StringType)
@@ -502,6 +574,9 @@ final class Planner(lib: Library) {
     case As(a, _, _, ms) if isChoice(scalar(a)) => if (ms.nonEmpty) scalar(a) else choiceAs(e, scalar(a), typeOf(e))
     // An `As` to a choice type makes a member of a choice: the value keeps its own type (LANG-CHOICE).
     case As(a, _, _, ms) if ms.nonEmpty => scalar(a)
+    // LANG-TERMINOLOGY: FHIRHelpers' ToConcept and ToCode keep a FHIR value's codings, which is all a null test, a
+    // membership or an equivalence with a concept literal reads. A Concept or Code define is not planned yet.
+    case FunctionRef("ToConcept" | "ToCode", Some("FHIRHelpers"), Seq(a), _) if isCoded(scalar(a).tpe) => scalar(a)
     // FHIRHelpers 4.0.1, ToQuantity of a FHIR Quantity, and an `As` to Quantity of one.
     case FunctionRef("ToQuantity", Some("FHIRHelpers"), Seq(a), _) if isFhirQuantity(scalar(a).tpe) =>
       Op(ScalarOp.FhirQuantity, Seq(scalar(a)), QuantityType())
@@ -532,7 +607,7 @@ final class Planner(lib: Library) {
     case SingletonFrom(a) => reduce(Reduction.Singleton, e, a, elementOf(a))
     case Indexer(a, i) if isList(a) => reduce(Reduction.At, e, a, elementOf(a), coerce(scalar(i), IntegerType, i))
     case In(x, a) if isList(a) =>
-      if (holdsTemporal(elementOf(a))) refuse(e, s"In over a list of ${elementOf(a).show}")
+      if (holdsTemporal(elementOf(a)) || elementOf(a).isInstanceOf[QuantityType]) refuse(e, s"In over a list of ${elementOf(a).show}")
       reduce(Reduction.Contains, e, a, BooleanType, coerce(scalar(x), elementOf(a), x))
     case AggregateFunction(op, a) =>
       val kind = op match {
@@ -545,7 +620,8 @@ final class Planner(lib: Library) {
         case other               => refuse(e, s"the aggregate ${other.elmType}")
       }
       val t = typeOf(e)
-      if (!isScalar(t)) refuse(e, s"${op.elmType} giving ${t.show}")
+      if (!isScalar(t) || t.isInstanceOf[QuantityType] || elementOf(a).isInstanceOf[QuantityType])
+        refuse(e, s"${op.elmType} giving ${t.show}")
       reduce(kind, e, a, t)
 
     // LANG-QUERY: a query over one value is that value, null when `where` drops it.
@@ -566,6 +642,8 @@ final class Planner(lib: Library) {
         }
       }
 
+    // LANG-QUANTITY: a quantity literal.
+    case QuantityExpr(n, unit) => Const(QuantityForms.literal(n, unit.getOrElse("1")), QuantityType())
     // HL7 CQL 1.5.3 Reference, Types, Date and DateTime: a literal's precision is its last component.
     case DateExpr(parts)                 => temporalLiteral(e, parts, None)
     case DateTimeExpr(parts, offsetHours) => temporalLiteral(e, parts, offsetHours)
@@ -671,7 +749,44 @@ final class Planner(lib: Library) {
 
   private def isPoint(a: Expr, b: Expr): Boolean = isTemporal(typeOf(a)) && isTemporal(typeOf(b))
 
+  /** HL7 CQL 1.5.3 Reference, Comparison Operators, Equivalent, over Concepts: a FHIR CodeableConcept `a` is
+    * equivalent to a concept of `codes` when a coding of it has the system and code of one of them. */
+  private def conceptHas(e: Expr, a: Expr, codes: Seq[(String, String)]): Scalar = {
+    val s = scalar(a)
+    s.tpe match {
+      case NamedType(n) if FhirModel.localName(n) == "CodeableConcept" && codes.nonEmpty =>
+        Op(ScalarOp.ConceptHas(codes), Seq(s), BooleanType)
+      case other => refuse(e, s"equivalence of a ${other.show} and a concept")
+    }
+  }
+
+  /** The codings of `code`, a FHIR CodeableConcept or Coding or a list of them, as an array of Codings. FHIRHelpers'
+    * ToConcept and ToCode keep the codings, so they are read through. */
+  private def codingsOf(e: Expr, code: Expr): Scalar = {
+    val inner = code match {
+      case FunctionRef("ToConcept" | "ToCode", Some("FHIRHelpers"), Seq(a), _) => a
+      case other                                                             => other
+    }
+    val s = scalar(inner)
+    def kind(t: CqlType): Option[Boolean] = t match {
+      case NamedType(n) if FhirModel.localName(n) == "CodeableConcept" => Some(true)
+      case NamedType(n) if FhirModel.localName(n) == "Coding"          => Some(false)
+      case _                                                           => None
+    }
+    val (concept, list) = s.tpe match {
+      case ListType(t) => (kind(t).getOrElse(refuse(e, s"membership of a list of ${t.show}")), true)
+      case t           => (kind(t).getOrElse(refuse(e, s"membership of a ${t.show}")), false)
+    }
+    Op(ScalarOp.Codings(concept, list), Seq(s), ListType(NamedType("{http://hl7.org/fhir}Coding")))
+  }
+
   private def and(a: Scalar, b: Scalar): Scalar = Op(ScalarOp.And, Seq(a, b), BooleanType)
+
+  /** A FHIR CodeableConcept or Coding. */
+  private def isCoded(t: CqlType): Boolean = t match {
+    case NamedType(n) => Set("CodeableConcept", "Coding").contains(FhirModel.localName(n))
+    case _            => false
+  }
 
   /** A FHIR Quantity or one of its profiles. */
   private def isFhirQuantity(t: CqlType): Boolean = t match {

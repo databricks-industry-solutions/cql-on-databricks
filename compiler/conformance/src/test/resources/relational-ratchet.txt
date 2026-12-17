@@ -2,17 +2,14 @@
 # A listed case that passes fails the run, so remove it. An unlisted case that fails fails the run.
 # A run writes the cases that failed to compiler/conformance/build/relational-ratchet-observed.txt.
 # Keys: differential:<library>, operator:<file>/<group>.<name>, measure:<measure>/<population code or report>.
-differential:AdultFluImmunization
 differential:AggregateFold
 differential:AggregateFunctions
 differential:ChildAsthmaEmergencyFollowUp
 differential:ChoiceTypes
 differential:CodeEquality
 differential:Collapse
-differential:ColorectalScreening
 differential:ConvertQuantity
 differential:DecimalStep
-differential:DiabetesHighOrMissingA1c
 differential:DiabetesKidneyProtection
 differential:EmergencyReturnWithin72Hours
 differential:EmergencyTimeToGlucose
@@ -25,12 +22,10 @@ differential:FhirChoiceIsInFluent
 differential:FhirChoiceIsNarrow
 differential:FhirChoiceParamProfiles
 differential:FhirChoiceResourcePrimitive
-differential:FhirChoiceSortKey
 differential:FhirChoiceTupleUnion
 differential:FhirChoiceUnionLabsMeds
 differential:FhirChoiceUnionNav
 differential:FhirChoiceUnionResources
-differential:FhirChoiceValueOffDefine
 differential:FhirClaimForStay
 differential:FhirCodeAsValue
 differential:FhirCodingInValueSet
@@ -38,18 +33,14 @@ differential:FhirCodingMembership
 differential:FhirConditional
 differential:FhirConditionalUnion
 differential:FhirConditionalUnionHet
-differential:FhirCorrelatedExistsDisjunction
 differential:FhirCorrelatedScalarQuery
 differential:FhirCrossLibraryUnionField
 differential:FhirDateTimeOffsetData
 differential:FhirDateTimePropertyPrecision
 differential:FhirDeepNavigation
-differential:FhirDisjunctiveMembership
 differential:FhirDisjunctiveTemporalExists
 differential:FhirEarliestDispenseEpisode
-differential:FhirExceptSource
 differential:FhirExpandPerDay
-differential:FhirFlattenLocations
 differential:FhirFluentLetTimingPoint
 differential:FhirFluentOverloads
 differential:FhirFluentSingletonQuery
@@ -58,18 +49,14 @@ differential:FhirFunctionResultTiming
 differential:FhirHetUnionRelatedSource
 differential:FhirHetUnionValueX
 differential:FhirIncludedFunctionResults
-differential:FhirLastResourceValue
 differential:FhirLetChainSize
 differential:FhirLetListReturnQuery
-differential:FhirListDefineVsFilter
 differential:FhirListWholeListOp
-differential:FhirMeasureObservation
 differential:FhirMessageNullBranch
 differential:FhirMultiSource
 differential:FhirNegationRationale
 differential:FhirNestedChoiceDose
 differential:FhirNestedChoiceValue
-differential:FhirNestedOuterAlias
 differential:FhirNestedQuantityValue
 differential:FhirNonRelationRelatedSource
 differential:FhirNullableList
@@ -77,31 +64,22 @@ differential:FhirPeriodOpenBound
 differential:FhirPlainToChoiceParam
 differential:FhirProfileElementInFluent
 differential:FhirQuantityQuotient
-differential:FhirQueryOverCorrelatedQuery
 differential:FhirQueryOverFluentValue
 differential:FhirRaceEthnicity
 differential:FhirReferenceFollow
-differential:FhirReferenceFollowValue
 differential:FhirRelatedElementFluentCall
 differential:FhirRelatedSourceOuterAlias
 differential:FhirRelationClauses
-differential:FhirResourceExport
-differential:FhirRetrieveInRelationship
 differential:FhirSingleValueSource
 differential:FhirSingletonUnionCode
-differential:FhirSortKeyReadsPatient
-differential:FhirSortKeyThis
 differential:FhirSubjectReferenceFields
 differential:FhirSubsetShape
 differential:FhirSumDecimal
-differential:FhirTaskRejected
-differential:FhirTemporalDynamic
 differential:FhirTimingBounds
 differential:FhirTupleChoiceUnion
 differential:FhirUnionListProperty
 differential:FhirUnionMissingChoice
 differential:FhirUnionProfileElement
-differential:FhirUnionRelatedSource
 differential:FhirUnionTupleListField
 differential:FhirValueQuantityMultiSource
 differential:FhirValueSetInCorrelatedValue
@@ -109,38 +87,20 @@ differential:FhirValueSetInRelationship
 differential:FhirWithArrayList
 differential:FhirWithSingletonDefine
 differential:Flatten
-differential:HypertensionBPControl
 differential:MultiSource
 differential:Nullological
 differential:OlderAdultPreventiveCare
 differential:Quantities
 differential:QuantitySelectorUnit
 differential:QueryClauses
-differential:Relationships
 differential:SingleValueQuery
 differential:StatinAfterCardiacEvent
-measure:AdultFluImmunization/denominator
-measure:AdultFluImmunization/denominator-exception
-measure:AdultFluImmunization/denominator-exclusion
-measure:AdultFluImmunization/initial-population
-measure:AdultFluImmunization/numerator
-measure:AdultFluImmunization/report
 measure:ChildAsthmaEmergencyFollowUp/denominator
 measure:ChildAsthmaEmergencyFollowUp/denominator-exception
 measure:ChildAsthmaEmergencyFollowUp/denominator-exclusion
 measure:ChildAsthmaEmergencyFollowUp/initial-population
 measure:ChildAsthmaEmergencyFollowUp/numerator
 measure:ChildAsthmaEmergencyFollowUp/report
-measure:ColorectalScreening/denominator
-measure:ColorectalScreening/denominator-exclusion
-measure:ColorectalScreening/initial-population
-measure:ColorectalScreening/numerator
-measure:ColorectalScreening/report
-measure:DiabetesHighOrMissingA1c/denominator
-measure:DiabetesHighOrMissingA1c/denominator-exclusion
-measure:DiabetesHighOrMissingA1c/initial-population
-measure:DiabetesHighOrMissingA1c/numerator
-measure:DiabetesHighOrMissingA1c/report
 measure:DiabetesKidneyProtection/denominator
 measure:DiabetesKidneyProtection/denominator-exception
 measure:DiabetesKidneyProtection/denominator-exclusion
@@ -157,11 +117,6 @@ measure:EmergencyTimeToGlucose/initial-population
 measure:EmergencyTimeToGlucose/measure-population
 measure:EmergencyTimeToGlucose/measure-population-exclusion
 measure:EmergencyTimeToGlucose/report
-measure:HypertensionBPControl/denominator
-measure:HypertensionBPControl/denominator-exclusion
-measure:HypertensionBPControl/initial-population
-measure:HypertensionBPControl/numerator
-measure:HypertensionBPControl/report
 measure:OlderAdultPreventiveCare/denominator
 measure:OlderAdultPreventiveCare/denominator-exclusion
 measure:OlderAdultPreventiveCare/initial-population
@@ -230,9 +185,6 @@ operator:CqlArithmeticFunctionsTest/Truncated Divide.TruncatedDivide10d1ByNeg3D1
 operator:CqlArithmeticFunctionsTest/Truncated Divide.TruncatedDivide414By206DQuantity
 operator:CqlComparisonOperatorsTest/Equal.DateTimeEqNull
 operator:CqlComparisonOperatorsTest/Equal.DateTimeEqTrue
-operator:CqlComparisonOperatorsTest/Equal.QuantityEqCM1CM1
-operator:CqlComparisonOperatorsTest/Equal.QuantityEqCM1M01
-operator:CqlComparisonOperatorsTest/Equal.QuantityEqDiffPrecision
 operator:CqlComparisonOperatorsTest/Equal.RatioEqual
 operator:CqlComparisonOperatorsTest/Equal.RatioNotEqualDiffDenominator
 operator:CqlComparisonOperatorsTest/Equal.RatioNotEqualDiffNumerator
@@ -241,28 +193,10 @@ operator:CqlComparisonOperatorsTest/Equivalent.EquivEqCM1M01
 operator:CqlComparisonOperatorsTest/Equivalent.RatioEquivalent
 operator:CqlComparisonOperatorsTest/Equivalent.RatioNotEquivalentDiffDenominator
 operator:CqlComparisonOperatorsTest/Equivalent.RatioNotEquivalentDiffNumerator
-operator:CqlComparisonOperatorsTest/Greater Or Equal.GreaterOrEqualCM0CM0
-operator:CqlComparisonOperatorsTest/Greater Or Equal.GreaterOrEqualCM0CM1
 operator:CqlComparisonOperatorsTest/Greater Or Equal.GreaterOrEqualCM0NegCM1
-operator:CqlComparisonOperatorsTest/Greater Or Equal.GreaterOrEqualM1CM1
-operator:CqlComparisonOperatorsTest/Greater Or Equal.GreaterOrEqualM1CM10
-operator:CqlComparisonOperatorsTest/Greater.GreaterCM0CM0
-operator:CqlComparisonOperatorsTest/Greater.GreaterCM0CM1
 operator:CqlComparisonOperatorsTest/Greater.GreaterCM0NegCM1
-operator:CqlComparisonOperatorsTest/Greater.GreaterM1CM1
-operator:CqlComparisonOperatorsTest/Greater.GreaterM1CM10
-operator:CqlComparisonOperatorsTest/Less Or Equal.LessOrEqualCM0CM0
-operator:CqlComparisonOperatorsTest/Less Or Equal.LessOrEqualCM0CM1
 operator:CqlComparisonOperatorsTest/Less Or Equal.LessOrEqualCM0NegCM1
-operator:CqlComparisonOperatorsTest/Less Or Equal.LessOrEqualM1CM1
-operator:CqlComparisonOperatorsTest/Less Or Equal.LessOrEqualM1CM10
-operator:CqlComparisonOperatorsTest/Less.LessCM0CM0
-operator:CqlComparisonOperatorsTest/Less.LessCM0CM1
 operator:CqlComparisonOperatorsTest/Less.LessCM0NegCM1
-operator:CqlComparisonOperatorsTest/Less.LessM1CM1
-operator:CqlComparisonOperatorsTest/Less.LessM1CM10
-operator:CqlComparisonOperatorsTest/Not Equal.QuantityNotEqCM1CM1
-operator:CqlComparisonOperatorsTest/Not Equal.QuantityNotEqCM1M01
 operator:CqlComparisonOperatorsTest/Unit Comparison.TestDayEqualHours
 operator:CqlComparisonOperatorsTest/Unit Comparison.TestHourEqualMinutes
 operator:CqlComparisonOperatorsTest/Unit Comparison.TestMinuteEqualSeconds

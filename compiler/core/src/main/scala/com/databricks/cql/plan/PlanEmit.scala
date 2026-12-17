@@ -66,7 +66,7 @@ object PlanEmit {
     case ListType(e) => s"ARRAY<${sqlType(e)}>"
     case t if Planner.isTemporal(t) => TemporalForms.SqlType
     case IntervalType(p) => s"STRUCT<low: ${sqlType(p)}, high: ${sqlType(p)}>"
-    case _: QuantityType => TemporalForms.QuantityType
+    case _: QuantityType => QuantityForms.SqlType
     case _           => "STRING" // a value of unknown type is null
   }
 
@@ -119,22 +119,41 @@ object PlanEmit {
       bound.toSeq.groupBy(_._2._2).toSeq.sortBy(_._1).map(_._2.map { case (e, (n, _)) => n -> e })
   }
 
+  /** The key column of the rows of query binder `b` a relation depends on: its ordinal there. */
+  private def keyOf(b: String): String = "__k_" + SqlNames.sanitize(b)
+  /** The column that carries the value query binder `b` is bound to. */
+  private def valueOf(b: String): String = "__v_" + SqlNames.sanitize(b)
+
+  /** ARCH-PLAN-DAG (plan section 3.4, decorrelation into joins): the enclosing query binders a relation depends on, in
+    * order. Its rows are keyed by the subject and one key column per binder, the ordinal of the enclosing row, and
+    * carry each binder's value as a column. `lift` holds those keys and values for every enclosing row; a relation
+    * that depends on none of them is joined to it on the subject. An empty scope is a relation per subject. */
+  private final case class Scope(binders: Seq[String], lift: Option[SqlRel]) {
+    def keys: Seq[String] = Subject +: binders.map(keyOf)
+    def carried: Seq[String] = binders.map(valueOf)
+    def columns: Seq[SqlRel.Proj] = (keys ++ carried).map(c => SqlRel.Proj(Col(c)))
+  }
+  private val NoScope = Scope(Nil, None)
+
   private final class Emitter(prefix: String, base: String, lib: Library, env: SqlEvalEnv) {
 
-    def overBase: Frame = new Frame(SqlRel.AliasRel(SqlRel.TableRef(base), "__b"), onBase = true)
-    def over(rel: SqlRel): Frame = new Frame(SqlRel.AliasRel(rel, "__i"), onBase = false)
+    def overBase: Frame = new Frame(SqlRel.TableRef(base), onBase = true, None, NoScope)
+    def over(rel: SqlRel, own: Option[String] = None, scope: Scope = NoScope): Frame =
+      new Frame(rel, onBase = false, own, scope)
 
-    /** Values computed per row of `input`, which has a subject column. Call [[sql]] for each value, then [[from]].
+    /** Values computed per row of `input`, which has the columns of `scope` and, for a relation, an ordinal and a
+      * value. `own` is the query binder a row's value is bound to. Call [[sql]] for each value, then [[from]].
       * `onBase` is true when the input is the base view, which holds the context resource. */
-    final class Frame(input: SqlRel, onBase: Boolean) {
-      private val joins = mutable.LinkedHashMap[String, SqlRel]()
+    final class Frame(input: SqlRel, onBase: Boolean, own: Option[String], scope: Scope) {
+      private val joins = mutable.LinkedHashMap[String, (SqlRel, Seq[String])]()
       private val reductions = mutable.LinkedHashMap[Reduce, String]()
       private val cols = new Columns
 
       /** The input joined to what the values read, with the bound levels: a relation to select from. */
       def from: SqlRel = {
-        val joined = joins.foldLeft(input) { case (acc, (alias, r)) =>
-          SqlRel.Join(acc, SqlRel.AliasRel(r, alias), SqlRel.JoinKind.LeftOuter, using = Seq(Subject))
+        val start: SqlRel = SqlRel.AliasRel(input, if (onBase) "__b" else "__i")
+        val joined = joins.foldLeft(start) { case (acc, (alias, (r, using))) =>
+          SqlRel.Join(acc, SqlRel.AliasRel(r, alias), SqlRel.JoinKind.LeftOuter, using = using)
         }
         val levels = cols.levels
         if (levels.isEmpty) joined
@@ -148,10 +167,12 @@ object PlanEmit {
         * every lowering shares (`SqlScalarForms`). */
       def sql(s: Scalar): SqlExpr = s match {
         case Const(c, _)       => c
-        case Element(_, _)     => Col(Value)
+        case Element(a, _) if own.contains(a)            => Col(Value)
+        case Element(a, _) if scope.binders.contains(a)  => Col(valueOf(a))
+        case Element(a, _) => throw new IllegalStateException(s"the query binder $a is not bound where it is read")
         case DefineValue(n, _) =>
-          joins.getOrElseUpdate("__j_" + SqlNames.sanitize(n), SqlRel.Select(Seq(subjectCol, proj(Col(Value), column(n))),
-            SqlRel.TableRef(SqlNames.obj(n, prefix))))
+          joins.getOrElseUpdate("__j_" + SqlNames.sanitize(n), (SqlRel.Select(Seq(subjectCol, proj(Col(Value), column(n))),
+            SqlRel.TableRef(SqlNames.obj(n, prefix))), Seq(Subject)))
           // EXEC-CANON-TYPE: a define publishes a Date or DateTime as its text, so a reader types it again.
           s.tpe match {
             case t if Planner.isTemporal(t) => TemporalForms.fromStored(Col(column(n)), cols.bind)
@@ -165,14 +186,14 @@ object PlanEmit {
         case Context(n, _) if onBase => Col(n)
         case Context(n, _)     =>
           val c = "__ctx_" + SqlNames.sanitize(n)
-          joins.getOrElseUpdate("__j" + c, SqlRel.Select(Seq(subjectCol, proj(Col(n), c)), SqlRel.TableRef(base)))
+          joins.getOrElseUpdate("__j" + c, (SqlRel.Select(Seq(subjectCol, proj(Col(n), c)), SqlRel.TableRef(base)), Seq(Subject)))
           Col(c)
         case MakeList(Nil, t)  => Cast(Call("array", Nil), sqlType(t))
         case MakeList(es, _)   => Call("array", es.map(sql))
         case r: Reduce         =>
           val name = reductions.getOrElseUpdate(r, {
             val n = s"__r${reductions.size}"
-            joins("__rj" + reductions.size) = reduction(r, n)
+            joins("__rj" + reductions.size) = correlated(r, n)
             n
           })
           reduced(r, Col(name))
@@ -201,7 +222,18 @@ object PlanEmit {
           case ScalarOp.Stored            => stored(args(0), a)
           case ScalarOp.DateFrom          => TemporalForms.dateFrom(a, cols.bind)
           case ScalarOp.Component(rank)   => TemporalForms.component(cols.bind(a), rank)
-          case ScalarOp.FhirQuantity      => TemporalForms.fhirQuantity(a, cols.bind)
+          case ScalarOp.Codings(concept, list) =>
+            if (concept) { val c = Field(a, "coding"); if (list) Call("flatten", Seq(c)) else c }
+            else if (list) a else Call("array", Seq(a))
+          case ScalarOp.ConceptHas(codes) =>
+            val c = cols.bind(a)
+            val pairs = Call("arrays_zip", Seq(Field(Field(c, "coding"), "system"), Field(Field(c, "coding"), "code")))
+            Call("coalesce", Seq(codes.map { case (sy, co) =>
+              Call("array_contains", Seq(pairs, Struct(Seq("system" -> str(sy), "code" -> str(co))))): SqlExpr }
+              .reduce(_ || _), bool(false)))
+          // A separator is matched as text, not as a pattern.
+          case ScalarOp.Split(sep)        => Call("split", Seq(a, str(java.util.regex.Pattern.quote(sep))))
+          case ScalarOp.FhirQuantity      => QuantityForms.fhirQuantity(a, cols.bind)
           case ScalarOp.AddQuantity(minus) => TemporalForms.addQuantity(a, b, minus, cols.bind)
           case ScalarOp.AddCalendar(unit, minus) =>
             TemporalForms.add(a, if (minus) Prefix("-", b) else b, unit, cols.bind)
@@ -273,9 +305,20 @@ object PlanEmit {
         * interval that is not null reads as an infinity when it is null: below every point for a low bound, above
         * for a high one (LANG-INTERVAL). A null interval gives null. */
       private def compared(o: ScalarOp, p: Option[Int], args: Seq[Scalar], a: => SqlExpr, b: => SqlExpr): SqlExpr = {
+        def plain(x: SqlExpr, y: SqlExpr): SqlExpr = o match {
+          case ScalarOp.Equal          => x === y
+          case ScalarOp.NotEqual       => x =!= y
+          case ScalarOp.Less           => x < y
+          case ScalarOp.Greater        => x > y
+          case ScalarOp.LessOrEqual    => x <= y
+          case ScalarOp.GreaterOrEqual => x >= y
+          case other                   => throw new IllegalArgumentException(s"$other is no comparison")
+        }
         val core =
           if (Planner.isTemporal(args(0).tpe) || Planner.isTemporal(args(1).tpe))
             TemporalForms.compare(outcome(o), a, known(args(0)), b, known(args(1)), p, cols.bind)
+          else if (args(0).tpe.isInstanceOf[QuantityType] || args(1).tpe.isInstanceOf[QuantityType])
+            QuantityForms.compare(plain, a, b, cols.bind)
           else o match {
             case ScalarOp.Equal          => a === b
             case ScalarOp.NotEqual       => a =!= b
@@ -311,18 +354,50 @@ object PlanEmit {
         case _ => TemporalForms.toStored(v, known(s), cols.bind)
       }
 
+      /** Reduction `r` as a relation to join to this frame's rows, and the columns it joins on. A reduction that reads
+        * none of the query binders here is one value per subject. One that reads this frame's own binder is one value
+        * per row of this frame: its relation is keyed by this frame's keys and this row's ordinal, the reduction
+        * groups by them, and it joins on them (decorrelation into joins). */
+      private def correlated(r: Reduce, name: String): (SqlRel, Seq[String]) = {
+        val free = r.rel.free ++ r.args.iterator.flatMap(_.free)
+        val reachable = scope.binders.toSet ++ own
+        if (!free.subsetOf(reachable))
+          throw new IllegalStateException(s"a reduction reads ${(free -- reachable).mkString(", ")}, which no row binds here")
+        if (free.isEmpty) (reduction(r, name, NoScope, None), Seq(Subject))
+        else own.filter(free.contains) match {
+          case Some(b) =>
+            val lift = SqlRel.Select(scope.columns ++ Seq(proj(Col(Ordinal), keyOf(b)), proj(Col(Value), valueOf(b))),
+              SqlRel.AliasRel(input, "__o"))
+            (reduction(r, name, Scope(scope.binders :+ b, Some(lift)), Some(keyOf(b))), scope.keys :+ Ordinal)
+          case None => (reduction(r, name, scope, None), scope.keys)
+        }
+      }
+
       /** The order of value `s`: a Date or DateTime by its instant (`TemporalForms.orderKey`). */
       def orderKey(s: Scalar): SqlExpr =
         if (Planner.isTemporal(s.tpe)) TemporalForms.orderKey(cols.bind(sql(s)), known(s)) else sql(s)
     }
 
-    /** The rows of `r`: `(__subject_id, __ordinal, __val)`. */
-    def relation(r: Rel): SqlRel = r match {
+    /** The rows of `r` in `scope`: its keys and carried values, then `__ordinal` and `__val`. Without a scope the keys
+      * are the subject (`(__subject_id, __ordinal, __val)`, DATA-LIST-ENCODING). A relation that reads none of the
+      * scope's binders is planned alone and joined to the scope's rows on the subject. */
+    def relation(r: Rel, scope: Scope = NoScope): SqlRel =
+      if (scope.binders.nonEmpty && (r.free & scope.binders.toSet).isEmpty) {
+        val plain = relation(r)
+        SqlRel.Select(scope.columns ++ Seq(ordinalCol, valueCol),
+          SqlRel.Join(SqlRel.AliasRel(scope.lift.get, "__s"), SqlRel.AliasRel(plain, "__p"), SqlRel.JoinKind.Inner,
+            using = Seq(Subject)))
+      } else rows(r, scope)
+
+    private def rows(r: Rel, scope: Scope): SqlRel = {
+      val keys = scope.columns
+      val partition = scope.keys.map(Col(_))
+      r match {
       case Rel.Scan(retrieve, _) => scan(retrieve)
       case Rel.Rows(define, _) =>
         SqlRel.Select(Seq(subjectCol, ordinalCol, valueCol), SqlRel.TableRef(SqlNames.rel(define, prefix)))
       case Rel.Unnest(list, elem) =>
-        val f = overBase
+        val f = scope.lift.fold(overBase)(l => over(l, None, scope))
         val array = f.sql(list)
         // EXEC-CANON-TYPE: a define's list of Date or DateTime values holds their text, so each is typed again.
         val v = list match {
@@ -333,45 +408,63 @@ object PlanEmit {
               "high" -> TemporalForms.fromStored(Field(Col("__v"), "high"), identity)))))
           case _                                             => Col("__v")
         }
-        SqlRel.Select(Seq(subjectCol, proj(Col("__o"), Ordinal), proj(v, Value)),
+        SqlRel.Select(keys ++ Seq(proj(Col("__o"), Ordinal), proj(v, Value)),
           SqlRel.LateralView(f.from, Call("posexplode", Seq(array)), "__u", Seq("__o", "__v")))
       // The predicate is the one value a generator gives, and the filter reads only that value. Spark does not push a
       // filter on a generated column below its generator, so the filter does not copy the bound columns it reads
       // into itself at each level below.
-      case Rel.Filter(in, _, pred) =>
-        val f = over(relation(in))
+      case Rel.Filter(in, a, pred) =>
+        val f = over(relation(in, scope), Some(a), scope)
         val p = f.sql(pred)
-        SqlRel.Select(Seq(subjectCol, ordinalCol, valueCol),
+        SqlRel.Select(keys ++ Seq(ordinalCol, valueCol),
           SqlRel.LateralView(f.from, Call("explode", Seq(Call("array", Seq(p)))), "__k", Seq("__keep")),
           where = Some(Col("__keep")))
-      case Rel.Map(in, _, value, _) =>
-        val f = over(relation(in))
+      case Rel.Map(in, a, value, _) =>
+        val f = over(relation(in, scope), Some(a), scope)
         val v = f.sql(value)
-        SqlRel.Select(Seq(subjectCol, ordinalCol, proj(v, Value)), f.from)
+        SqlRel.Select(keys ++ Seq(ordinalCol, proj(v, Value)), f.from)
       // HL7 CQL 1.5.3 Reference, Query Evaluation, Sort: a null sorts lowest. Ties keep the input order.
-      case Rel.Sort(in, _, keys) =>
-        val f = over(relation(in))
-        val ks = keys.map(k => SqlRel.SortKey(f.orderKey(k.key), k.ascending, Some(k.ascending))) :+
+      case Rel.Sort(in, a, sortKeys) =>
+        val f = over(relation(in, scope), Some(a), scope)
+        val ks = sortKeys.map(k => SqlRel.SortKey(f.orderKey(k.key), k.ascending, Some(k.ascending))) :+
           SqlRel.SortKey(Col(Ordinal))
-        SqlRel.Select(Seq(subjectCol, proj(Over(Call("row_number", Nil), Seq(Col(Subject)), ks), Ordinal), valueCol),
-          f.from)
-      // A Date or DateTime is distinct by its instant and precision (List Operators, Distinct: equality), and the first
-      // of equal values is kept.
-      case Rel.Distinct(in) if Planner.isTemporal(in.elem) =>
-        val v = Col(Value)
-        SqlRel.Select(Seq(subjectCol, proj(Call("min", Seq(Col(Ordinal))), Ordinal),
-          proj(Call("min_by", Seq(v, Col(Ordinal))), Value)), SqlRel.AliasRel(relation(in), "__i"),
-          groupBy = Seq(Col(Subject), TemporalForms.orderKey(v, TemporalForms.Unknown),
-            Call("least", Seq(Field(v, "p"), int(5)))))
+        SqlRel.Select(keys ++ Seq(proj(Over(Call("row_number", Nil), partition, ks), Ordinal), valueCol), f.from)
+      // A Date or DateTime is distinct by its instant and precision (List Operators, Distinct: equality), a resource
+      // by its identity, and the first of equal values is kept.
       case Rel.Distinct(in) =>
-        SqlRel.Select(Seq(subjectCol, proj(Call("min", Seq(Col(Ordinal))), Ordinal), valueCol),
-          SqlRel.AliasRel(relation(in), "__i"), groupBy = Seq(Col(Subject), Col(Value)))
+        val v = Col(Value)
+        val by =
+          if (Planner.isTemporal(in.elem)) Seq(TemporalForms.orderKey(v, TemporalForms.Unknown), Call("least", Seq(Field(v, "p"), int(5))))
+          else if (Planner.isResource(in.elem)) Seq(SqlSites.resourceIdOf(v))
+          else Seq(v)
+        val value = if (by == Seq(v)) valueCol else proj(Call("min_by", Seq(v, Col(Ordinal))), Value)
+        SqlRel.Select(keys ++ Seq(proj(Call("min", Seq(Col(Ordinal))), Ordinal), value),
+          SqlRel.AliasRel(relation(in, scope), "__i"), groupBy = partition ++ scope.carried.map(Col(_)) ++ by)
       case Rel.Concat(l, rr, t) =>
-        def arm(x: Rel, branch: Int) = SqlRel.Select(Seq(subjectCol, proj(int(branch), "__branch"), ordinalCol,
-          proj(Cast(Col(Value), sqlType(t)), Value)), SqlRel.AliasRel(relation(x), "__i"))
+        def arm(x: Rel, branch: Int) = SqlRel.Select(keys ++ Seq(proj(int(branch), "__branch"), ordinalCol,
+          proj(if (Planner.isResource(t)) Col(Value) else Cast(Col(Value), sqlType(t)), Value)),
+          SqlRel.AliasRel(relation(x, scope), "__i"))
         val order = Seq(SqlRel.SortKey(Col("__branch")), SqlRel.SortKey(Col(Ordinal)))
-        SqlRel.Select(Seq(subjectCol, proj(Over(Call("row_number", Nil), Seq(Col(Subject)), order), Ordinal), valueCol),
+        SqlRel.Select(keys ++ Seq(proj(Over(Call("row_number", Nil), partition, order), Ordinal), valueCol),
           SqlRel.AliasRel(SqlRel.UnionAll(Seq(arm(l, 0), arm(rr, 1))), "__c"))
+      case Rel.Except(l, rr) =>
+        def same(x: SqlExpr, y: SqlExpr): SqlExpr =
+          if (Planner.isResource(l.elem)) SqlSites.resourceIdOf(x) <=> SqlSites.resourceIdOf(y) else x <=> y
+        val on = scope.keys.map(k => Field(Col("__l"), k) === Field(Col("__r"), k)).reduce(_ && _) &&
+          same(Field(Col("__l"), Value), Field(Col("__r"), Value))
+        SqlRel.Select((scope.keys ++ scope.carried ++ Seq(Ordinal, Value)).map(c => proj(Field(Col("__l"), c), c)),
+          SqlRel.Join(SqlRel.AliasRel(relation(l, scope), "__l"), SqlRel.AliasRel(relation(rr, scope), "__r"),
+            SqlRel.JoinKind.LeftAnti, on = Some(on)))
+      case Rel.Flatten(in, _) =>
+        val order = Seq(SqlRel.SortKey(Col(Ordinal)), SqlRel.SortKey(Col("__fo")))
+        SqlRel.Select(keys ++ Seq(proj(Over(Call("row_number", Nil), partition, order), Ordinal), proj(Col("__fv"), Value)),
+          SqlRel.LateralView(SqlRel.AliasRel(relation(in, scope), "__i"), Call("posexplode", Seq(Col(Value))), "__f",
+            Seq("__fo", "__fv")))
+      case Rel.InValueSet(in, vsId) =>
+        SqlRel.Select(keys ++ Seq(ordinalCol, valueCol), SqlRel.Join(SqlRel.AliasRel(relation(in, scope), "__i"),
+          SqlRel.AliasRel(SqlSites.valueSetMount(vsId, lib, env), "__vs"), SqlRel.JoinKind.LeftSemi,
+          on = Some((Field(Col(Value), "system") === Field(Col("__vs"), "system")) && (Field(Col(Value), "code") === Field(Col("__vs"), "code")))))
+      }
     }
 
     /** DATA-RETRIEVER: the resources of retrieve `r`, from its mount (BIND-CALL-SITE), filtered by its codes and
@@ -414,13 +507,14 @@ object PlanEmit {
     /** One row per subject with rows in `r.rel`: the reduction as column `name`. HL7 CQL 1.5.3 Reference, List
       * Operators and Aggregate Functions: each ignores null values except First, Last, Singleton, the indexer and
       * In. */
-    def reduction(r: Reduce, name: String): SqlRel = {
-      val rows = relation(r.rel)
+    def reduction(r: Reduce, name: String, scope: Scope, rowKey: Option[String]): SqlRel = {
+      val rows = relation(r.rel, scope)
+      val partition = scope.keys.map(Col(_))
       // The indexer counts positions in order, so the rows are numbered from 0 first.
       val input = if (r.kind != Reduction.At) rows
-        else SqlRel.Select(Seq(SqlRel.Proj(Col("*")), proj(Over(Call("row_number", Nil), Seq(Col(Subject)),
+        else SqlRel.Select(Seq(SqlRel.Proj(Col("*")), proj(Over(Call("row_number", Nil), partition,
           Seq(SqlRel.SortKey(Col(Ordinal)))) - int(1), "__pos")), SqlRel.AliasRel(rows, "__n"))
-      val f = over(input)
+      val f = over(input, None, scope)
       val args = r.args.map(f.sql)
       val (v, o) = (Col(Value), Col(Ordinal))
       def first(at: SqlExpr): SqlExpr = Call("min_by", Seq(v, at))
@@ -445,7 +539,9 @@ object PlanEmit {
         case Reduction.AllTrue      => Call("bool_and", Seq(v))
         case Reduction.AnyTrue      => Call("bool_or", Seq(v))
       }
-      SqlRel.Select(Seq(subjectCol, proj(agg, name)), f.from, groupBy = Seq(Col(Subject)))
+      // A reduction per enclosing row names that row's key as the row's ordinal, the column it joins on.
+      val keys = scope.keys.map(k => if (rowKey.contains(k)) proj(Col(k), Ordinal) else SqlRel.Proj(Col(k)))
+      SqlRel.Select(keys :+ proj(agg, name), f.from, groupBy = partition)
     }
   }
 

@@ -65,6 +65,9 @@ sealed trait Rel extends Product {
     case Rel.Sort(in, a, keys)        => in.free ++ (keys.iterator.flatMap(_.key.free).toSet - a)
     case Rel.Distinct(in)             => in.free
     case Rel.Concat(l, r, _)          => l.free ++ r.free
+    case Rel.InValueSet(in, _)        => in.free
+    case Rel.Flatten(in, _)           => in.free
+    case Rel.Except(l, r)             => l.free ++ r.free
   }
 }
 
@@ -94,6 +97,17 @@ object Rel {
 
   /** The rows of `left`, then the rows of `right`. */
   final case class Concat(left: Rel, right: Rel, elem: CqlType) extends Rel
+
+  /** List Operators, Except: the rows of `left` whose value is in no row of `right`, nulls equal, a resource by its
+    * identity. */
+  final case class Except(left: Rel, right: Rel) extends Rel { def elem: CqlType = left.elem }
+
+  /** List Operators, Flatten: the elements of each row's list, in row order then list order. */
+  final case class Flatten(input: Rel, elem: CqlType) extends Rel
+
+  /** LANG-TERMINOLOGY: the rows of `input`, each a System.Code or FHIR Coding, whose system and code are in value set
+    * `vsId`. */
+  final case class InValueSet(input: Rel, vsId: String) extends Rel { def elem: CqlType = input.elem }
 }
 
 /** A sort key: `key`, ascending or descending. Nulls sort lowest (HL7 CQL 1.5.3 Reference, Query Evaluation). */
@@ -209,6 +223,14 @@ object ScalarOp {
   /** The low bound (or the high one, `high`) of an interval. Read by a comparison, a null bound of an interval that is
     * not null is an infinity, below or above every point. */
   final case class Bound(high: Boolean) extends ScalarOp
+  /** LANG-TERMINOLOGY: the codings of a FHIR CodeableConcept or Coding, or of a list of them (`list`), as one array of
+    * Codings. */
+  final case class Codings(concept: Boolean, list: Boolean) extends ScalarOp
+  /** LANG-TERMINOLOGY, Comparison Operators, Equivalent: a FHIR CodeableConcept equivalent to a concept of `codes`
+    * (system, code): one of its codings has a system and code of one of them. Never null. */
+  final case class ConceptHas(codes: Seq[(String, String)]) extends ScalarOp
+  /** String Operators, Split: the parts of a string at separator `separator`, a literal. */
+  final case class Split(separator: String) extends ScalarOp
   /** FHIRHelpers 4.0.1, ToQuantity: a FHIR Quantity as a System Quantity, `STRUCT<value, unit>`. */
   case object FhirQuantity extends ScalarOp
   /** A Date or DateTime moved by a Quantity whose unit is known only per row: back when `minus`. */
