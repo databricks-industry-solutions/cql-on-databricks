@@ -136,7 +136,7 @@ object SqlFrameLowering {
     //     context struct (`Patient`);
     //   - ungrouped (Unfiltered/Population) -> a single synthetic-subject row (ARCH-SET-EVAL), the
     //     degenerate one-subject case, seeded with no data (`SELECT '*' AS __subject_id FROM (SELECT 1)`).
-    val baseRel = SqlQueryLowering.contextRel(env, lib).getOrElse(
+    val baseRel = SqlSites.contextRel(env, lib).getOrElse(
       SqlRel.Select(Seq(SqlRel.Proj(str(SystemColumns.UnfilteredSubject), SubjectId)),
         from = SqlRel.AliasRel(SqlRel.OneRow, "__one")))
     stmts += SqlStmt.CreateView(baseView(env.config.objectPrefix), baseRel)
