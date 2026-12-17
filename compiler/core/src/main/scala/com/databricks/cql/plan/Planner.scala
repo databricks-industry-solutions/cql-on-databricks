@@ -44,9 +44,23 @@ object Planner {
     case _               => false
   }
 
+  /** A tuple whose elements are values: held as a struct of them (LANG-QUERY-MULTISOURCE). A list element is its
+    * array. */
+  private[plan] def isTuple(t: CqlType): Boolean = t match {
+    case TupleType(es) => es.forall { case (_, et) => isElementValue(et) }
+    case _             => false
+  }
+
+  private def isElementValue(t: CqlType): Boolean = t match {
+    case ListType(e) => isScalar(e) || isResource(e) || isTuple(e) || e == AnyType
+    case other       => isScalar(other) || isInterval(other) || isResource(other) || isTuple(other) || other == AnyType
+  }
+
   /** A type whose values hold a Date or DateTime, which a define publishes as text (`ScalarOp.Stored`). */
   private[plan] def holdsTemporal(t: CqlType): Boolean = t match {
     case IntervalType(p) => isTemporal(p)
+    case TupleType(es)   => es.exists { case (_, et) => holdsTemporal(et) }
+    case ListType(e)     => holdsTemporal(e)
     case other           => isTemporal(other)
   }
 
@@ -58,6 +72,7 @@ object Planner {
     case _: QuantityType => QuantityType()
     case ListType(e)     => ListType(canon(e))
     case IntervalType(p) => IntervalType(canon(p))
+    case TupleType(es)   => TupleType(es.map { case (n, et) => n -> canon(et) })
     case other           => other
   }
 
@@ -81,9 +96,9 @@ object Planner {
 
   /** A list of scalars or resources, or a scalar. */
   private[plan] def isValue(t: CqlType): Boolean = t match {
-    case ListType(e) => isScalar(e) || isInterval(e) || e == AnyType || isResource(e)
+    case ListType(e) => isScalar(e) || isInterval(e) || e == AnyType || isResource(e) || isTuple(e)
     // A value of no known type is a null. One resource is its struct, as a row of a list of them is.
-    case other       => isScalar(other) || isInterval(other) || isResource(other) || other == AnyType
+    case other       => isScalar(other) || isInterval(other) || isResource(other) || isTuple(other) || other == AnyType
   }
 
   /** FHIRHelpers' conversions of a FHIR primitive to its System value. */
@@ -134,12 +149,16 @@ final class Planner(lib: Library) {
     t match {
       case ListType(e) if isResource(e) => RowsDefine(d.name, rel(d.expression))
       // A define publishes its value in the result encoding (EXEC-CANON-TYPE): a Date or DateTime as its text.
-      case ListType(e) if holdsTemporal(e) =>
-        ValueDefine(d.name, Reduce(Reduction.Nest, Rel.Map(rel(d.expression), "$stored",
-          Op(ScalarOp.Stored, Seq(Element("$stored", e)), e), e), Nil, t))
-      case ListType(_)                  => ValueDefine(d.name, array(rel(d.expression)))
-      case _ if holdsTemporal(t)        => ValueDefine(d.name, Op(ScalarOp.Stored, Seq(coerce(scalar(d.expression), t, d.expression)), t))
-      case _                            => ValueDefine(d.name, coerce(scalar(d.expression), t, d.expression))
+      // A define is published by its planned type, which knows what a translator `Any` holds.
+      case ListType(_) =>
+        val r = rel(d.expression)
+        if (holdsTemporal(r.elem))
+          ValueDefine(d.name, Reduce(Reduction.Nest, Rel.Map(r, "$stored", Op(ScalarOp.Stored, Seq(Element("$stored", r.elem)),
+            r.elem), r.elem), Nil, ListType(r.elem)))
+        else ValueDefine(d.name, array(r))
+      case _ =>
+        val v = coerce(scalar(d.expression), t, d.expression)
+        if (holdsTemporal(v.tpe)) ValueDefine(d.name, Op(ScalarOp.Stored, Seq(v), v.tpe)) else ValueDefine(d.name, v)
     }
   }
 
@@ -168,7 +187,7 @@ final class Planner(lib: Library) {
 
   /** The element type of list `e`. */
   private def elementOf(e: Expr): CqlType = typeOf(e) match {
-    case ListType(t) if isScalar(t) || isInterval(t) || t == AnyType || isResource(t) => t
+    case ListType(t) if isScalar(t) || isInterval(t) || t == AnyType || isResource(t) || isTuple(t) => t
     case t => refuse(e, s"a list of type ${t.show}")
   }
 
@@ -237,7 +256,7 @@ final class Planner(lib: Library) {
       val one = Rel.Unnest(MakeList(Seq(coerce(scalar(a), t, a)), ListType(t)), t)
       Rel.Filter(one, "$toList", Op(ScalarOp.Not, Seq(Op(ScalarOp.IsNull, Seq(Element("$toList", t)), BooleanType)),
         BooleanType))
-    case q: Query if q.sources.size == 1 && isList(q.sources.head.expr) => queryRel(q)
+    case q: Query if q.sources.nonEmpty && q.sources.forall(s => isList(s.expr)) => queryRel(q)
     // HL7 CQL 1.5.3 Reference, List Operators, Except: the distinct elements of the first list that are not in the
     // second.
     case Except(a, b) if isList(e) && (isScalar(elementOf(e)) || isResource(elementOf(e))) =>
@@ -276,10 +295,19 @@ final class Planner(lib: Library) {
     * (LANG-QUERY-SORT). */
   private def queryRel(q: Query): Rel = {
     if (q.aggregate.isDefined) refuse(q, "a query with an aggregate clause")
-    val src = q.sources.head
-    val input = rel(src.expr)
-    val x = src.alias
-    within(x -> Element(x, input.elem)) {
+    // LANG-QUERY-MULTISOURCE: several sources are one relation of tuples of them, each alias an element of the tuple.
+    val (input, x, aliases) = q.sources match {
+      case Seq(src) =>
+        val r = rel(src.expr)
+        (r, src.alias, Seq(src.alias -> (Element(src.alias, r.elem): Scalar)))
+      case srcs =>
+        val rels = srcs.map(s => s.alias -> rel(s.expr))
+        val t = TupleType(rels.map { case (a, r) => a -> r.elem })
+        val row = "$from_" + srcs.map(_.alias).mkString("_")
+        (Rel.Product(rels, t): Rel, row, (row -> (Element(row, t): Scalar)) +:
+          rels.map { case (a, r) => a -> (Op(ScalarOp.Field(a), Seq(Element(row, t)), r.elem): Scalar) })
+    }
+    within(aliases: _*) {
       val lets = q.lets.foldLeft(Seq.empty[(String, Scalar)]) { (acc, l) =>
         acc :+ (l.identifier -> within(acc: _*)(scalar(l.expr)))
       }
@@ -319,6 +347,8 @@ final class Planner(lib: Library) {
             case SortItem(dir, None, None) => SortKey(self, dir == "asc")
             case SortItem(dir, Some(k), None) =>
               SortKey(within("$this" -> self)(coerceSortKey(scalar(k), k)), dir == "asc")
+            case SortItem(dir, None, Some(path)) =>
+              SortKey(coerceSortKey(property(q, self, path), q), dir == "asc")
             case SortItem(_, _, Some(path)) => refuse(q, s"a sort by the field $path")
           }
           Rel.Sort(returned, b, keys)
@@ -331,11 +361,21 @@ final class Planner(lib: Library) {
     if ((isScalar(k.tpe) && !k.tpe.isInstanceOf[QuantityType]) || k.tpe == AnyType) k
     else refuse(at, s"a sort key of type ${k.tpe.show}")
 
+  /** A value of type `a` is one of type `b`: equal, or a tuple whose elements are, an element of `b` typed `Any`
+    * taking `a`'s. */
+  private def compatible(a: CqlType, b: CqlType): Boolean = (a, b) match {
+    case (_, AnyType)                     => true
+    case (TupleType(xs), TupleType(ys))   => xs.size == ys.size && xs.zip(ys).forall { case ((n, x), (m, y)) => n == m && compatible(x, y) }
+    case (ListType(x), ListType(y))       => compatible(x, y)
+    case _                                => a == b || sameResource(a, b)
+  }
+
   /** `s` as a value of type `to`: a null takes the type, and a value of another type fails. */
   private def coerce(s: Scalar, to: CqlType, at: Expr): Scalar = (s, to) match {
     case (Const(SqlExpr.Null, _), _)            => Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(to, at)), to)
     case _ if s.tpe == to                       => s
     case _ if sameResource(s.tpe, to)           => s
+    case _ if compatible(s.tpe, to)             => s
     case (Const(SqlExpr.Cast(SqlExpr.Null, _), _), _) => Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(to, at)), to)
     case _ if s.tpe == AnyType && isScalar(to)  => s
     case _ => refuse(at, s"a ${s.tpe.show} where a ${to.show} is expected")
@@ -351,6 +391,8 @@ final class Planner(lib: Library) {
     case t if isTemporal(t) => TemporalForms.SqlType
     case _: QuantityType => QuantityForms.SqlType
     case IntervalType(p) if isScalar(p) || p.isInstanceOf[QuantityType] => s"STRUCT<low: ${sqlTypeOf(p, at)}, high: ${sqlTypeOf(p, at)}>"
+    case TupleType(es) if isTuple(t) => es.map { case (n, et) => s"$n: ${sqlTypeOf(et, at)}" }.mkString("STRUCT<", ", ", ">")
+    case ListType(e) => s"ARRAY<${sqlTypeOf(e, at)}>"
     case other       => refuse(at, s"a null of type ${other.show}")
   }
 
@@ -378,7 +420,23 @@ final class Planner(lib: Library) {
 
   /** TYPE-FHIR-MODEL: element `path` of `src`. A FHIR primitive is its value, so its `value` is itself. The element's
     * type is the translator's, else the FHIR model's for the source's type. */
-  private def property(e: Expr, src: Scalar, path: String): Scalar = src.tpe match {
+  private def property(e: Expr, src: Scalar, path: String): Scalar =
+    if (path.contains('.') && !src.tpe.isInstanceOf[TupleType]) {
+      // A dotted path is read one element at a time, so a choice on the way dispatches to its slot.
+      val segs = path.split('.')
+      property(e, segs.init.foldLeft(src)((s, seg) => step(e, s, seg)), segs.last)
+    } else element(e, src, path)
+
+  /** Element `seg` of `s` on the way along a dotted path, typed from the FHIR model. */
+  private def step(e: Expr, s: Scalar, seg: String): Scalar = s.tpe match {
+    case NamedType(n) if FhirModel.isModeled(n) && FhirModel.choiceSlots(n, seg).nonEmpty =>
+      Op(ScalarOp.Choice(FhirModel.localName(n), seg), Seq(s), ChoiceType(Nil))
+    case _ if isChoice(s) => element(e, s, seg)
+    case NamedType(n) => Op(ScalarOp.Field(seg), Seq(s), FhirModel.navType(n, seg).getOrElse(AnyType))
+    case other => refuse(e, s"the element $seg of a ${other.show}")
+  }
+
+  private def element(e: Expr, src: Scalar, path: String): Scalar = src.tpe match {
     // A System Quantity's value and unit.
     case _: QuantityType if path == "value" => Op(ScalarOp.Field("value"), Seq(src), DecimalType)
     case _: QuantityType if path == "unit"  => Op(ScalarOp.Field("unit"), Seq(src), StringType)
@@ -406,9 +464,15 @@ final class Planner(lib: Library) {
         case AnyType => modeled.getOrElse(AnyType)
         case known   => known
       }
+      // A tuple's element has the type the tuple gives it.
+      val elemType = t match {
+        case TupleType(es) => es.collectFirst { case (`path`, et) if et != AnyType => et }.getOrElse(tpe)
+        case _             => tpe
+      }
       // EXEC-CANON-TYPE: a FHIR date or dateTime is typed from its text where it is read.
-      if (isTemporal(tpe)) Op(ScalarOp.FromText, Seq(Op(ScalarOp.Field(path), Seq(src), StringType)), tpe)
-      else Op(ScalarOp.Field(path), Seq(src), tpe)
+      if (isTemporal(elemType) && !t.isInstanceOf[TupleType])
+        Op(ScalarOp.FromText, Seq(Op(ScalarOp.Field(path), Seq(src), StringType)), elemType)
+      else Op(ScalarOp.Field(path), Seq(src), elemType)
     case t => refuse(e, s"the property $path of a ${t.show}")
   }
 
@@ -439,7 +503,7 @@ final class Planner(lib: Library) {
   /** The branches of a conditional, each as a value of the conditional's type. */
   private def branch(e: Expr, b: Expr): Scalar = {
     val t = typeOf(e)
-    if (!isScalar(t) && !isInterval(t)) refuse(e, s"a conditional giving ${t.show}")
+    if (!isScalar(t) && !isInterval(t) && !isTuple(t) && !isResource(t)) refuse(e, s"a conditional giving ${t.show}")
     coerce(scalar(b), t, b)
   }
 
@@ -629,7 +693,7 @@ final class Planner(lib: Library) {
         q.aggregate.isEmpty && q.sort.isEmpty =>
       val src = q.sources.head
       val t = typeOf(e)
-      if (!isScalar(t) && !isInterval(t)) refuse(e, s"a query over one value giving ${t.show}")
+      if (!isScalar(t) && !isInterval(t) && !isTuple(t)) refuse(e, s"a query over one value giving ${t.show}")
       within(src.alias -> scalar(src.expr)) {
         val lets = q.lets.foldLeft(Seq.empty[(String, Scalar)]) { (acc, l) =>
           acc :+ (l.identifier -> within(acc: _*)(scalar(l.expr)))
@@ -642,6 +706,17 @@ final class Planner(lib: Library) {
         }
       }
 
+    // A tuple is a struct of its elements; a list element is its array.
+    case TupleExpr(els) =>
+      val values = els.map(el => if (isList(el.value)) array(rel(el.value)) else scalar(el.value))
+      values.zip(els).foreach { case (v, el) => if (!isElementValue(v.tpe)) refuse(e, s"a tuple element ${el.name} of type ${v.tpe.show}") }
+      Op(ScalarOp.MakeTuple(els.map(_.name)), values, TupleType(els.map(_.name).zip(values.map(_.tpe))))
+    // LANG-QUANTITY: a System.Quantity instance is its value and unit.
+    case InstanceExpr(ct, els) if CqlType.parse(ct).isInstanceOf[QuantityType] =>
+      val byName = els.map(el => el.name -> el.value).toMap
+      val value = byName.get("value").map(v => coerce(scalar(v), DecimalType, v)).getOrElse(Const(SqlExpr.Cast(SqlExpr.Null, "DECIMAL(28,8)"), DecimalType))
+      val unit = byName.get("unit").map(u => coerce(scalar(u), StringType, u)).getOrElse(Const(SqlExpr.str("1"), StringType))
+      Op(ScalarOp.MakeTuple(Seq("value", "unit")), Seq(Op(ScalarOp.Convert("{urn:hl7-org:elm-types:r1}Decimal"), Seq(value), DecimalType), unit), QuantityType())
     // LANG-QUANTITY: a quantity literal.
     case QuantityExpr(n, unit) => Const(QuantityForms.literal(n, unit.getOrElse("1")), QuantityType())
     // HL7 CQL 1.5.3 Reference, Types, Date and DateTime: a literal's precision is its last component.

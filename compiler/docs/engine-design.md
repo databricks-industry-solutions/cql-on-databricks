@@ -165,6 +165,10 @@ being built construct by construct. A construct it does not plan yet fails the c
   and `without` are an `exists` and a `not exists` per row. A code in a value set is its codings as rows,
   semi-joined to the expansion. `union`, `except` and `distinct` of resources compare them by identity, and
   `flatten` unnests each row's list in order.
+- A tuple is a struct of its elements, a list element its array. A query of several sources is an inner join of
+  them on the subject (and the enclosing rows' keys), one tuple of the aliases per row. A plan value with several
+  readers is one column below them in each statement that reads it, so its SQL is written once. A correlated
+  reduction reads its frame's input through a common table expression, so that input's SQL is written once.
 - A System Quantity is a struct of its value and unit. A comparison converts two known units by the UCUM table, scales
   a unit known per row to a literal's (a native map lookup), and compares two units known per row only when they are
   equal.

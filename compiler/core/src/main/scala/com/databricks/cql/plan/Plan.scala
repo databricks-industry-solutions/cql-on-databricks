@@ -68,6 +68,7 @@ sealed trait Rel extends Product {
     case Rel.InValueSet(in, _)        => in.free
     case Rel.Flatten(in, _)           => in.free
     case Rel.Except(l, r)             => l.free ++ r.free
+    case Rel.Product(srcs, _)         => srcs.iterator.flatMap(_._2.free).toSet
   }
 }
 
@@ -101,6 +102,10 @@ object Rel {
   /** List Operators, Except: the rows of `left` whose value is in no row of `right`, nulls equal, a resource by its
     * identity. */
   final case class Except(left: Rel, right: Rel) extends Rel { def elem: CqlType = left.elem }
+
+  /** LANG-QUERY-MULTISOURCE: every combination of one row of each source, as a tuple of the sources' aliases, ordered
+    * by the first source's order, then the second's, and so on. */
+  final case class Product(sources: Seq[(String, Rel)], elem: CqlType) extends Rel
 
   /** List Operators, Flatten: the elements of each row's list, in row order then list order. */
   final case class Flatten(input: Rel, elem: CqlType) extends Rel
@@ -218,6 +223,8 @@ object ScalarOp {
   /** LANG-CHOICE: a choice built by a conditional, `args` as for [[CaseWhen]], each value a member of the choice of its
     * own type. Like [[Choice]] it has no value of its own: `is` and `as` read each branch. */
   case object ChoiceCase extends ScalarOp
+  /** A tuple of `names`, one element per argument, held as a struct. */
+  final case class MakeTuple(names: Seq[String]) extends ScalarOp
   /** An interval of its two closed bounds, `args` low then high. A null bound is unbounded (LANG-INTERVAL). */
   case object MakeInterval extends ScalarOp
   /** The low bound (or the high one, `high`) of an interval. Read by a comparison, a null bound of an interval that is

@@ -211,6 +211,22 @@ class PlannerSpec extends AnyFunSuite {
     assert(sql.contains("WHERE __keep"), sql)
   }
 
+  test("a tuple is a struct of its elements, and a query of two sources joins them into tuples (LANG-QUERY-MULTISOURCE)") {
+    val tuple = TupleExpr(Seq(TupleElement("a", int("1")), TupleElement("b", text("x"))))
+    val Scalar.Op(ScalarOp.MakeTuple(Seq("a", "b")), _, TupleType(Seq("a" -> IntegerType, "b" -> StringType))) =
+      Planner.plan(lib(edef("T", tuple))).defines.head.value
+    val two = Query(Seq(QuerySource("A", ListExpr(Seq(int("1"), int("2")))), QuerySource("B", ListExpr(Seq(int("3"))))),
+      Some(Less(AliasRef("A"), AliasRef("B"))), None, false, Nil, None, Nil, Vector.empty)
+    val Scalar.Reduce(Reduction.Count, Rel.Filter(Rel.Product(Seq(("A", _), ("B", _)), _), _, _), Nil, _) =
+      Planner.plan(lib(edef("C", Count(two)))).defines.head.value
+  }
+
+  test("a value read twice in one statement is one column, so its SQL is written once (ARCH-PLAN-DAG)") {
+    val shared = Add(Multiply(int("6"), int("7")), int("1"))
+    val sql = sqlOf(lib(edef("S", If(Greater(shared, int("3")), shared, int("0")))))
+    assert(sql.split("\\(6 \\* 7\\)", -1).length == 2, sql)
+  }
+
   test("with and without are an exists and a not exists per row of the query (LANG-QUERY-WITH)") {
     val q = Query(Seq(QuerySource("E", retrieve("Encounter"))), None, None, false, Nil, None,
       Seq(RelationshipClause("C", retrieve("Condition"), Equal(Property(None, Some("C"), "id"), Property(None, Some("E"), "id")), negated = false),

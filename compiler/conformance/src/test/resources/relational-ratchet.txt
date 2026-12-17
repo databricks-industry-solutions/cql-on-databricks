@@ -33,10 +33,8 @@ differential:FhirCodingMembership
 differential:FhirConditional
 differential:FhirConditionalUnion
 differential:FhirConditionalUnionHet
-differential:FhirCorrelatedScalarQuery
 differential:FhirCrossLibraryUnionField
 differential:FhirDateTimeOffsetData
-differential:FhirDateTimePropertyPrecision
 differential:FhirDeepNavigation
 differential:FhirDisjunctiveTemporalExists
 differential:FhirEarliestDispenseEpisode
@@ -44,16 +42,13 @@ differential:FhirExpandPerDay
 differential:FhirFluentLetTimingPoint
 differential:FhirFluentOverloads
 differential:FhirFluentSingletonQuery
-differential:FhirFunctionArgumentCapture
 differential:FhirFunctionResultTiming
 differential:FhirHetUnionRelatedSource
 differential:FhirHetUnionValueX
 differential:FhirIncludedFunctionResults
 differential:FhirLetChainSize
 differential:FhirLetListReturnQuery
-differential:FhirListWholeListOp
 differential:FhirMessageNullBranch
-differential:FhirMultiSource
 differential:FhirNegationRationale
 differential:FhirNestedChoiceDose
 differential:FhirNestedChoiceValue
@@ -82,7 +77,6 @@ differential:FhirUnionMissingChoice
 differential:FhirUnionProfileElement
 differential:FhirUnionTupleListField
 differential:FhirValueQuantityMultiSource
-differential:FhirValueSetInCorrelatedValue
 differential:FhirValueSetInRelationship
 differential:FhirWithArrayList
 differential:FhirWithSingletonDefine
@@ -91,7 +85,6 @@ differential:MultiSource
 differential:Nullological
 differential:OlderAdultPreventiveCare
 differential:Quantities
-differential:QuantitySelectorUnit
 differential:QueryClauses
 differential:SingleValueQuery
 differential:StatinAfterCardiacEvent
