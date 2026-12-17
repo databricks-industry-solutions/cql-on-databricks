@@ -120,8 +120,10 @@ class SqlQueryLoweringRelationSpec extends AnyFunSuite {
 
   test("a pinned value set reads only that version's codes, and fails when the relation lacks it (LANG-VALUESET-VERSION)") {
     val out = membershipWith(Some("2025"))
-    assert(out.contains("filter(collect_list(named_struct('system', system, 'code', code, 'version', version)), " +
-      "x -> (x.version = '2025'))"), out)
+    // CONF-GATE-STRUCTURE: the version's codes are collected with no lambda.
+    assert(out.contains("collect_list(CASE WHEN (version = '2025') THEN named_struct('system', system, 'code', code) END)"),
+      out)
+    assert(!out.contains("filter(collect_list"), out)
     assert(out.contains("count_if((version = '2025'))"), out)
     assert(out.contains("has no version ''2025''"), out)
     assert(out.contains("raise_error("), out)

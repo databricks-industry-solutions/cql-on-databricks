@@ -286,7 +286,7 @@ final case class SqlEvalEnv(
     * whenever the membership is evaluated over rows; with no rows to test, the value set cannot change an answer.
     * The expansion is one row's array, as small as the broadcast side of the membership join it feeds. */
   private def versionedValueSet(vsId: String, pinned: Option[String], layers: Seq[RetrieveRelation]): SqlRel = {
-    import SqlExpr.{Call, Col, Field, Infix, Lambda, Struct, int, str}
+    import SqlExpr.{Call, Col, Field, Infix, Struct, int, str}
     val v = Col(valueSetVersionColumn)
     def fail(message: SqlExpr): SqlExpr = Call("raise_error", Seq(message))
     val held = Call("array_join", Seq(Call("array_sort", Seq(Call("collect_set",
@@ -294,16 +294,15 @@ final case class SqlEvalEnv(
     val absent = Infix("=", Call("count", Seq(Col("*"))), int(0)) ->
       fail(str(s"value set '$vsId' is in no terminology relation the run binds " +
         s"(${layers.map(_.table).mkString(", ")}) (LANG-VALUESET-VERSION)"))
-    val codeOf = (x: SqlExpr) => Struct(Seq("system" -> Field(x, "system"), "code" -> Field(x, "code")))
     val (wrongVersion, codes) = pinned match {
       case Some(p) =>
         (Infix("=", Call("count_if", Seq(Infix("=", v, str(p)))), int(0)) ->
           fail(Call("concat", Seq(str(s"value set '$vsId' has no version '$p': it holds "), held,
             str(" (LANG-VALUESET-VERSION)")))),
-         Call("transform", Seq(
-           Call("filter", Seq(Call("collect_list", Seq(Struct(Seq("system" -> Col("system"), "code" -> Col("code"),
-             valueSetVersionColumn -> v)))), Lambda(Seq("x"), Infix("=", Field(Col("x"), valueSetVersionColumn), str(p))))),
-           Lambda(Seq("x"), codeOf(Col("x"))))))
+         // CONF-GATE-STRUCTURE: the pinned version's codes, with no lambda. A row of another version, or of none, is
+         // a null, and `collect_list` skips nulls.
+         Call("collect_list", Seq(SqlExpr.Case(Seq(Infix("=", v, str(p)) ->
+           Struct(Seq("system" -> Col("system"), "code" -> Col("code")))), None))))
       case None =>
         (Infix(">", Call("size", Seq(Call("collect_set", Seq(Call("coalesce", Seq(v, str(""))))))), int(1)) ->
           fail(Call("concat", Seq(str(s"value set '$vsId' holds several versions, "), held,
