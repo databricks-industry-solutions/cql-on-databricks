@@ -30,8 +30,11 @@ final class MeasureScoreSpec extends AnyFunSuite {
       * same path the differential gate ([[SqlDifferentialSpec]]) verifies: [[SqlDifferential.engineResults]]
       * lowers under the shared [[Differential.evalConfig]] (grain-first + materialization cut-point),
       * mounts the measure's data, executes the SQL script, and collects per (subject, define). */
-    lazy val engine: Map[String, Map[String, ujson.Value]] =
-      SqlDifferential.engineResults(SparkConnect.session(), md.entry.mk())
+    lazy val engineRun: scala.util.Try[Map[String, Map[String, ujson.Value]]] =
+      scala.util.Try(SqlDifferential.engineResults(SparkConnect.session(), md.entry.mk()))
+    // CONF-RUN-TIME-LIMIT: a run that fails, or reaches the limit, is run once. Each test reports the same failure,
+    // since a lazy val that throws would run the measure again for the next test.
+    def engine: Map[String, Map[String, ujson.Value]] = engineRun.get
 
     val measure = md.library
 
