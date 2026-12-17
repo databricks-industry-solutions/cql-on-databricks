@@ -83,7 +83,6 @@ differential:FhirWithSingletonDefine
 differential:Flatten
 differential:MultiSource
 differential:Nullological
-differential:OlderAdultPreventiveCare
 differential:Quantities
 differential:QueryClauses
 differential:SingleValueQuery
@@ -110,11 +109,6 @@ measure:EmergencyTimeToGlucose/initial-population
 measure:EmergencyTimeToGlucose/measure-population
 measure:EmergencyTimeToGlucose/measure-population-exclusion
 measure:EmergencyTimeToGlucose/report
-measure:OlderAdultPreventiveCare/denominator
-measure:OlderAdultPreventiveCare/denominator-exclusion
-measure:OlderAdultPreventiveCare/initial-population
-measure:OlderAdultPreventiveCare/numerator
-measure:OlderAdultPreventiveCare/report
 measure:StatinAfterCardiacEvent/denominator
 measure:StatinAfterCardiacEvent/denominator-exception
 measure:StatinAfterCardiacEvent/denominator-exclusion

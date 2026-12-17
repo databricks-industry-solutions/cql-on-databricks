@@ -899,7 +899,7 @@ object SqlFrameLowering {
     *
     * Reason terms, in priority order: `population`, `valueset`, `date`, `profile`, `filter` (staged);
     * `passthru`, `pushdown`, `scalar` (view). The term is diagnostic only — the boolean is what emits. */
-  private def classify(name: String, expr: Expr, relDefs: Set[String]): (Boolean, String) =
+  private[cql] def classify(name: String, expr: Expr, relDefs: Set[String]): (Boolean, String) =
     if (isPopulation(name)) (true, "population")
     else filterReason(expr) match {
       case Some(term) => (true, term)

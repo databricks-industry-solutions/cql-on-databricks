@@ -221,6 +221,19 @@ class PlannerSpec extends AnyFunSuite {
       Planner.plan(lib(edef("C", Count(two)))).defines.head.value
   }
 
+  test("a define the policy stores is a table its readers and the result read by its stored name (DATA-MATERIALIZE-STORAGE)") {
+    import com.databricks.cql.env.Config
+    val config = Config.defaults.copy(materializeAs = Config.MaterializeAs.Table, materializeSchema = Some("s"),
+      materializeMode = Config.MaterializeMode.All)
+    val library = lib(edef("A", int("1")), edef("B", Add(ref("A"), int("1"))))
+    val lowered = PlanEmit.emit(Planner.plan(library), library, SqlEvalEnv(Context.Unfiltered, config), None)
+    assert(lowered.storedObjects == Map("A" -> "s.A", "B" -> "s.B"))
+    assert(lowered.materializedDefines == Set("A", "B"))
+    assert(lowered.script.target == "s.B")
+    val sql = SqlRender.render(lowered.script)
+    assert(sql.contains("FROM s.A"), sql)
+  }
+
   test("a value read twice in one statement is one column, so its SQL is written once (ARCH-PLAN-DAG)") {
     val shared = Add(Multiply(int("6"), int("7")), int("1"))
     val sql = sqlOf(lib(edef("S", If(Greater(shared, int("3")), shared, int("0")))))

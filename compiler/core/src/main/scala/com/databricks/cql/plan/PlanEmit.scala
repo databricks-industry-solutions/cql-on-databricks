@@ -1,14 +1,14 @@
 package com.databricks.cql.plan
 
 import com.databricks.cql.error.UnsupportedNode
-import com.databricks.cql.ir.{CodeRef, CqlType, Library, Retrieve, ToList, ValueSetRef}
+import com.databricks.cql.ir.{CodeRef, CqlType, ExpressionDef, Library, Retrieve, ToList, ValueSetRef}
 import com.databricks.cql.sema.FhirModel
 import com.databricks.cql.ir.CqlType._
 import com.databricks.cql.plan.Scalar._
 import com.databricks.cql.spark.SystemColumns
 import com.databricks.cql.transpiler.emit.{SqlExpr, SqlNames, SqlRel, SqlScript, SqlStmt}
 import com.databricks.cql.transpiler.emit.SqlExpr._
-import com.databricks.cql.transpiler.lower.{SqlEvalEnv, SqlScalarForms, SqlSites}
+import com.databricks.cql.transpiler.lower.{SqlEvalEnv, SqlMaterialization, SqlScalarForms, SqlSites}
 import com.databricks.cql.transpiler.lower.SqlFrameLowering.SqlLoweredLibrary
 import com.databricks.cql.transpiler.lower.SqlScalarForms._
 
@@ -32,21 +32,39 @@ object PlanEmit {
     val prefix = env.config.objectPrefix
     val base = SqlSites.baseView(prefix)
     val stmts = mutable.ArrayBuffer[SqlStmt](SqlStmt.CreateView(base, SqlSites.baseRel(env, lib)))
-    val emitter = new Emitter(prefix, base, lib, env, shared(plan))
-    plan.defines.foreach {
-      case ValueDefine(name, v) =>
-        val f = emitter.overBase
-        val value = f.sql(v)
-        stmts += SqlStmt.CreateView(SqlNames.obj(name, prefix),
-          SqlRel.Select(Seq(SqlRel.Proj(Col(Subject)), SqlRel.Proj(value, Some(Value))), f.from))
-      // A list of resources is stored as its rows, `(__subject_id, __ordinal, __val)`, as the array lowering stores it.
-      case RowsDefine(name, rows) =>
-        stmts += SqlStmt.CreateView(SqlNames.rel(name, prefix), emitter.relation(rows))
+    val decisions = mutable.ArrayBuffer(SqlMaterialization.Decision(base, "view", "base"))
+    // DATA-MATERIALIZE-POLICY: each define is a view or a stored barrier, as the policy decides for either lowering.
+    // DATA-MATERIALIZE-STORAGE: a define stored as a `table` is `<schema>.<object>`, the name its readers read, and the
+    // result reports it (`storedObjects`) so a consumer reads it there too.
+    val storedDefines = mutable.LinkedHashSet.empty[String]
+    val storedObjects = mutable.LinkedHashMap.empty[String, String]
+    val bodies = lib.statements.collect { case d: ExpressionDef => d.name -> d.expression }.toMap
+    val relDefs = plan.defines.collect { case RowsDefine(n, _) => n }.toSet
+    def ref(define: String, obj: String): String = storedObjects.getOrElse(obj, obj)
+    val emitter = new Emitter(prefix, base, lib, env, shared(plan), ref)
+    plan.defines.foreach { d =>
+      val (obj, rel) = d match {
+        case ValueDefine(name, v) =>
+          val f = emitter.overBase
+          val value = f.sql(v)
+          SqlNames.obj(name, prefix) -> SqlRel.Select(Seq(SqlRel.Proj(Col(Subject)), SqlRel.Proj(value, Some(Value))), f.from)
+        // A list of resources is stored as its rows, `(__subject_id, __ordinal, __val)`, as the array lowering stores it.
+        case RowsDefine(name, rows) => SqlNames.rel(name, prefix) -> emitter.relation(rows)
+      }
+      val (materialize, reason) =
+        bodies.get(d.name).fold((false, "scalar"))(SqlMaterialization.decide(d.name, _, relDefs, env))
+      val (out, kind) = SqlMaterialization.stored(obj, rel, materialize, env)
+      stmts ++= out
+      decisions += SqlMaterialization.Decision(obj, kind, reason)
+      if (materialize) storedDefines += d.name
+      out.collect { case SqlStmt.Table(n, _) if env.qualifiesTables => storedObjects(obj) = n }
     }
-    val tgt = target.orElse(plan.defines.lastOption.map(_.name)).map(SqlNames.obj(_, prefix)).getOrElse(base)
-    val rowsDefines = plan.defines.collect { case RowsDefine(n, _) => n }.toSet
-    SqlLoweredLibrary(SqlScript(stmts.toSeq, tgt), plan.defines.map(_.name), relationDefines = rowsDefines,
-      listDefines = rowsDefines.map(_ -> false).toMap, objectPrefix = prefix,
+    val tgtObj = target.orElse(plan.defines.lastOption.map(_.name))
+      .map(n => if (relDefs.contains(n)) SqlNames.rel(n, prefix) else SqlNames.obj(n, prefix)).getOrElse(base)
+    val rowsDefines = relDefs
+    SqlLoweredLibrary(SqlScript(stmts.toSeq, storedObjects.getOrElse(tgtObj, tgtObj)), plan.defines.map(_.name),
+      relationDefines = rowsDefines, listDefines = rowsDefines.map(_ -> false).toMap, objectPrefix = prefix,
+      decisions = decisions.toSeq, materializedDefines = storedDefines.toSet, storedObjects = storedObjects.toMap,
       // A rows define's value type is its element's (`SqlLoweredLibrary.valueTypes`).
       valueTypes = plan.defines.map {
         case RowsDefine(n, rows) => n -> rows.elem
@@ -219,7 +237,9 @@ object PlanEmit {
   }
   private val NoScope = Scope(Nil, None)
 
-  private final class Emitter(prefix: String, base: String, lib: Library, env: SqlEvalEnv, shared: Set[Scalar]) {
+  /** `ref(define, object)` is the name a reader reads define `define`'s object by. */
+  private final class Emitter(prefix: String, base: String, lib: Library, env: SqlEvalEnv, shared: Set[Scalar],
+                              ref: (String, String) => String) {
     private var ctes = 0
 
     def overBase: Frame = new Frame(SqlRel.TableRef(base), onBase = true, None, NoScope)
@@ -262,7 +282,7 @@ object PlanEmit {
         case Element(a, _) => throw new IllegalStateException(s"the query binder $a is not bound where it is read")
         case DefineValue(n, _) =>
           joins.getOrElseUpdate("__j_" + SqlNames.sanitize(n), (SqlRel.Select(Seq(subjectCol, proj(Col(Value), column(n))),
-            SqlRel.TableRef(SqlNames.obj(n, prefix))), Seq(Subject)))
+            SqlRel.TableRef(ref(n, SqlNames.obj(n, prefix)))), Seq(Subject)))
           // EXEC-CANON-TYPE: a define publishes a Date or DateTime as its text, so a reader types it again.
           s.tpe match {
             case ListType(_) => Col(column(n))
@@ -483,7 +503,7 @@ object PlanEmit {
       r match {
       case Rel.Scan(retrieve, _) => scan(retrieve)
       case Rel.Rows(define, _) =>
-        SqlRel.Select(Seq(subjectCol, ordinalCol, valueCol), SqlRel.TableRef(SqlNames.rel(define, prefix)))
+        SqlRel.Select(Seq(subjectCol, ordinalCol, valueCol), SqlRel.TableRef(ref(define, SqlNames.rel(define, prefix))))
       case Rel.Unnest(list, elem) =>
         val f = scope.lift.fold(overBase)(l => over(l, None, scope))
         val array = f.sql(list)

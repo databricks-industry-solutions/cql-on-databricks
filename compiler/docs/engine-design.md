@@ -169,6 +169,10 @@ being built construct by construct. A construct it does not plan yet fails the c
   them on the subject (and the enclosing rows' keys), one tuple of the aliases per row. A plan value with several
   readers is one column below them in each statement that reads it, so its SQL is written once. A correlated
   reduction reads its frame's input through a common table expression, so that input's SQL is written once.
+- Each define is a view or a stored barrier by the materialize policy both lowerings share
+  (`SqlMaterialization.decide`: populations and defines that filter under `costly`, every define under `all`). A
+  define stored as a `table` is `<schema>.<object>`: its readers read that name, and the result reports it in
+  `storedObjects`, which consumers read through.
 - A System Quantity is a struct of its value and unit. A comparison converts two known units by the UCUM table, scales
   a unit known per row to a literal's (a native map lookup), and compares two units known per row only when they are
   equal.
