@@ -176,7 +176,10 @@ object Differential {
   def onlyFilter(library: String): Unit =
     sys.props.get("cqldatabricks.only").map(_.trim.stripSuffix(".cql").stripSuffix(".CQL"))
       .filter(_.nonEmpty).foreach { kw =>
-        assume(library.toLowerCase.contains(kw.toLowerCase), s"[$library] skipped: != '$kw'")
+        // CONF-RUN-TIME-LIMIT: `!kw` runs every library that does not contain `kw`, so a suite splits into runs that
+        // each fit the limit.
+        if (kw.startsWith("!")) assume(!library.toLowerCase.contains(kw.drop(1).toLowerCase), s"[$library] skipped: '$kw'")
+        else assume(library.toLowerCase.contains(kw.toLowerCase), s"[$library] skipped: != '$kw'")
       }
 
   /** The default evaluation config for a fixture (PROC-DRY): grain-first, materialization policy (every

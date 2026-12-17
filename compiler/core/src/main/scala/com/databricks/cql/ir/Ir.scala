@@ -15,7 +15,17 @@ package com.databricks.cql.ir
   * produces a plausible-but-wrong plan. Modeling more nodes is the work of Phases 1-4
   * (each arrives as an ADT node + desugaring rule + tests, ARCH-SEAMS).
   */
-sealed trait IrNode extends TreeNode[IrNode]
+sealed trait IrNode extends TreeNode[IrNode] {
+  /** This node with new children, from [[rebuildChildren]]. ARCH-TYPE-DIRECTED-LOWER: an expression rebuilt this way
+    * keeps the translator's result type, whichever pass rebuilds it. */
+  final def withNewChildren(newChildren: Seq[IrNode]): IrNode = (this, rebuildChildren(newChildren)) match {
+    case (from: Expr, to: Expr) if to.elmResultType.isEmpty && !(to eq from) => to.elmResultType = from.elmResultType; to
+    case (_, rebuilt) => rebuilt
+  }
+
+  /** This node's own rebuild with new children of the same arity and order. */
+  protected def rebuildChildren(newChildren: Seq[IrNode]): IrNode
+}
 
 object Expr {
   /** Children of an expression are always expressions; transforms preserve type.
@@ -32,12 +42,17 @@ object Expr {
   * discriminator, used by Load/Emit and for diagnostics. */
 sealed trait Expr extends IrNode {
   def elmType: String
+
+  /** ARCH-TYPE-DIRECTED-LOWER: the result type the CQL translator gave this node (ELM `resultTypeSpecifier`, else
+    * `resultTypeName`), set at Load. It is an attribute beside the node's fields, so it takes no part in equality, and
+    * a rebuild with new children keeps it (`carryTo`). A node a pass builds has none. */
+  @transient var elmResultType: Option[TypeSpecifier] = None
 }
 
 /** Leaf expression: no children. */
 sealed trait LeafExpr extends Expr {
   final def children: Seq[IrNode] = Nil
-  final def withNewChildren(newChildren: Seq[IrNode]): IrNode = this
+  final protected def rebuildChildren(newChildren: Seq[IrNode]): IrNode = this
 }
 
 /** Binary operator shape; the ELM type string discriminates the operator. */
@@ -46,7 +61,7 @@ sealed abstract class BinaryExpr extends Expr {
   def right: Expr
   protected def rebuild(l: Expr, r: Expr): BinaryExpr
   final def children: Seq[IrNode] = Seq(left, right)
-  final def withNewChildren(n: Seq[IrNode]): IrNode =
+  final protected def rebuildChildren(n: Seq[IrNode]): IrNode =
     rebuild(Expr.coerce(n(0)), Expr.coerce(n(1)))
 }
 
@@ -55,7 +70,7 @@ sealed abstract class UnaryExpr extends Expr {
   def operand: Expr
   protected def rebuild(o: Expr): UnaryExpr
   final def children: Seq[IrNode] = Seq(operand)
-  final def withNewChildren(n: Seq[IrNode]): IrNode = rebuild(Expr.coerce(n(0)))
+  final protected def rebuildChildren(n: Seq[IrNode]): IrNode = rebuild(Expr.coerce(n(0)))
 }
 
 /** N-ary operator shape (variadic operands). */
@@ -63,7 +78,7 @@ sealed abstract class NaryExpr extends Expr {
   def operands: Seq[Expr]
   protected def rebuild(os: Seq[Expr]): NaryExpr
   final def children: Seq[IrNode] = operands
-  final def withNewChildren(n: Seq[IrNode]): IrNode = rebuild(n.map(Expr.coerce))
+  final protected def rebuildChildren(n: Seq[IrNode]): IrNode = rebuild(n.map(Expr.coerce))
 }
 
 // ---------------------------------------------------------------------------
@@ -122,7 +137,7 @@ final case class Precision(operand: Expr) extends UnaryExpr {
 final case class RatioExpr(numerator: Expr, denominator: Expr) extends Expr {
   val elmType = "Ratio"
   def children: Seq[IrNode] = Seq(numerator, denominator)
-  def withNewChildren(n: Seq[IrNode]): IrNode = RatioExpr(Expr.coerce(n(0)), Expr.coerce(n(1)))
+  protected def rebuildChildren(n: Seq[IrNode]): IrNode = RatioExpr(Expr.coerce(n(0)), Expr.coerce(n(1)))
 }
 
 /** ELM `LowBoundary` / `HighBoundary` — the least/greatest value at a given precision consistent
@@ -330,7 +345,7 @@ final case class IntervalExpr(low: Option[Expr], high: Option[Expr],
                               lowClosed: Boolean, highClosed: Boolean) extends Expr {
   val elmType = "Interval"
   def children: Seq[IrNode] = low.toSeq ++ high.toSeq
-  def withNewChildren(n: Seq[IrNode]): IrNode = {
+  protected def rebuildChildren(n: Seq[IrNode]): IrNode = {
     var i = 0
     val nl = if (low.isDefined)  { val v = Some(Expr.coerce(n(i))); i += 1; v } else None
     val nh = if (high.isDefined) { val v = Some(Expr.coerce(n(i))); i += 1; v } else None
@@ -627,7 +642,7 @@ final case class Except(left: Expr, right: Expr) extends BinaryExpr {
 final case class If(condition: Expr, thenExpr: Expr, elseExpr: Expr) extends Expr {
   val elmType = "If"
   def children: Seq[IrNode] = Seq(condition, thenExpr, elseExpr)
-  def withNewChildren(n: Seq[IrNode]): IrNode =
+  protected def rebuildChildren(n: Seq[IrNode]): IrNode =
     If(Expr.coerce(n(0)), Expr.coerce(n(1)), Expr.coerce(n(2)))
 }
 
@@ -636,7 +651,7 @@ final case class Case(comparand: Option[Expr], items: Seq[CaseItem], elseExpr: E
   val elmType = "Case"
   def children: Seq[IrNode] =
     comparand.toSeq ++ items.flatMap(i => Seq(i.when, i.thenExpr)) ++ Seq(elseExpr)
-  def withNewChildren(n: Seq[IrNode]): IrNode = {
+  protected def rebuildChildren(n: Seq[IrNode]): IrNode = {
     var i = 0
     val nc = if (comparand.isDefined) { val v = Some(Expr.coerce(n(i))); i += 1; v } else None
     val nItems = items.map { _ =>
@@ -705,7 +720,7 @@ final case class Query(
     sources.map(_.expr) ++ lets.map(_.expr) ++ where.toSeq ++ returnExpr.toSeq ++
       sort.flatMap(_.expr) ++ aggregate.toSeq.flatMap(a => Seq(a.starting, a.body)) ++
       relationships.flatMap(r => Seq(r.expr, r.suchThat))
-  def withNewChildren(n: Seq[IrNode]): IrNode = {
+  protected def rebuildChildren(n: Seq[IrNode]): IrNode = {
     var i = 0
     val newSources = sources.map { s => val v = Expr.coerce(n(i)); i += 1; s.copy(expr = v) }
     val newLets = lets.map { l => val v = Expr.coerce(n(i)); i += 1; l.copy(expr = v) }
@@ -808,7 +823,7 @@ final case class ConvertQuantity(operand: Expr, toUnit: String) extends UnaryExp
 final case class Property(source: Option[Expr], scope: Option[String], path: String) extends Expr {
   val elmType = "Property"
   def children: Seq[IrNode] = source.toSeq
-  def withNewChildren(n: Seq[IrNode]): IrNode =
+  protected def rebuildChildren(n: Seq[IrNode]): IrNode =
     Property(if (source.isDefined) Some(Expr.coerce(n(0))) else None, scope, path)
 }
 
@@ -822,7 +837,7 @@ final case class Property(source: Option[Expr], scope: Option[String], path: Str
 final case class InValueSet(code: Expr, valueset: Expr, anyOf: Boolean = false) extends Expr {
   val elmType = "InValueSet"
   def children: Seq[IrNode] = Seq(code, valueset)
-  def withNewChildren(n: Seq[IrNode]): IrNode =
+  protected def rebuildChildren(n: Seq[IrNode]): IrNode =
     InValueSet(Expr.coerce(n(0)), Expr.coerce(n(1)), anyOf)
 }
 
@@ -876,7 +891,7 @@ final case class Retrieve(dataType: String,
   }
 
   def children: Seq[IrNode] = codes.toSeq ++ dateRange.toSeq
-  def withNewChildren(n: Seq[IrNode]): IrNode = {
+  protected def rebuildChildren(n: Seq[IrNode]): IrNode = {
     var i = 0
     val nc = if (codes.isDefined)     { val v = Some(Expr.coerce(n(i))); i += 1; v } else None
     val nd = if (dateRange.isDefined) { val v = Some(Expr.coerce(n(i))); i += 1; v } else None
@@ -906,42 +921,42 @@ sealed trait Statement extends Definition
 final case class UsingDef(localIdentifier: Option[String], uri: String, version: Option[String])
     extends Definition {
   def children: Seq[IrNode] = Nil
-  def withNewChildren(n: Seq[IrNode]): IrNode = this
+  protected def rebuildChildren(n: Seq[IrNode]): IrNode = this
 }
 final case class IncludeDef(localIdentifier: String, path: String, version: Option[String])
     extends Definition {
   def children: Seq[IrNode] = Nil
-  def withNewChildren(n: Seq[IrNode]): IrNode = this
+  protected def rebuildChildren(n: Seq[IrNode]): IrNode = this
 }
 final case class ParameterDef(name: String, parameterTypeName: Option[String],
                               default: Option[Expr]) extends Definition {
   def children: Seq[IrNode] = default.toSeq
-  def withNewChildren(n: Seq[IrNode]): IrNode =
+  protected def rebuildChildren(n: Seq[IrNode]): IrNode =
     ParameterDef(name, parameterTypeName, if (default.isDefined) Some(Expr.coerce(n(0))) else None)
 }
 final case class CodeSystemDef(name: String, id: String, version: Option[String])
     extends Definition {
   def children: Seq[IrNode] = Nil
-  def withNewChildren(n: Seq[IrNode]): IrNode = this
+  protected def rebuildChildren(n: Seq[IrNode]): IrNode = this
 }
 final case class ValueSetDef(name: String, id: String, version: Option[String])
     extends Definition {
   def children: Seq[IrNode] = Nil
-  def withNewChildren(n: Seq[IrNode]): IrNode = this
+  protected def rebuildChildren(n: Seq[IrNode]): IrNode = this
 }
 final case class CodeDef(name: String, id: String, codeSystem: Option[String], display: Option[String] = None)
     extends Definition {
   def children: Seq[IrNode] = Nil
-  def withNewChildren(n: Seq[IrNode]): IrNode = this
+  protected def rebuildChildren(n: Seq[IrNode]): IrNode = this
 }
 final case class ConceptDef(name: String, codeNames: Seq[String], display: Option[String])
     extends Definition {
   def children: Seq[IrNode] = Nil
-  def withNewChildren(n: Seq[IrNode]): IrNode = this
+  protected def rebuildChildren(n: Seq[IrNode]): IrNode = this
 }
 final case class ContextDef(name: String) extends Definition {
   def children: Seq[IrNode] = Nil
-  def withNewChildren(n: Seq[IrNode]): IrNode = this
+  protected def rebuildChildren(n: Seq[IrNode]): IrNode = this
 }
 
 /** A named CQL expression (`define`). The unit of the dependency DAG; each lowers to
@@ -949,7 +964,7 @@ final case class ContextDef(name: String) extends Definition {
 final case class ExpressionDef(name: String, context: Option[String], expression: Expr)
     extends Statement {
   def children: Seq[IrNode] = Seq(expression)
-  def withNewChildren(n: Seq[IrNode]): IrNode =
+  protected def rebuildChildren(n: Seq[IrNode]): IrNode =
     ExpressionDef(name, context, Expr.coerce(n(0)))
 }
 
@@ -961,7 +976,7 @@ final case class OperandDef(name: String, operandType: Option[TypeSpecifier])
 final case class FunctionDef(name: String, context: Option[String], operands: Seq[OperandDef],
                              body: Expr, fluent: Boolean, external: Boolean) extends Statement {
   def children: Seq[IrNode] = Seq(body)
-  def withNewChildren(n: Seq[IrNode]): IrNode =
+  protected def rebuildChildren(n: Seq[IrNode]): IrNode =
     FunctionDef(name, context, operands, Expr.coerce(n(0)), fluent, external)
 }
 
@@ -969,7 +984,7 @@ final case class FunctionDef(name: String, context: Option[String], operands: Se
 final case class UnknownStatement(elmType: String, name: Option[String], rawJson: String)
     extends Statement {
   def children: Seq[IrNode] = Nil
-  def withNewChildren(n: Seq[IrNode]): IrNode = this
+  protected def rebuildChildren(n: Seq[IrNode]): IrNode = this
 }
 
 /** EMIT-ROOT-INDEPENDENT — the library that declares a statement or parameter, and its name there. A linked
@@ -999,7 +1014,7 @@ final case class Library(id: String,
   /** EMIT-ROOT-INDEPENDENT — the library that declares `name`, and its name there. */
   def ownerOf(name: String): StatementOwner = owners.getOrElse(name, StatementOwner(id, version.getOrElse(""), name))
 
-  def withNewChildren(n: Seq[IrNode]): IrNode = Library(
+  protected def rebuildChildren(n: Seq[IrNode]): IrNode = Library(
     id, version,
     usings      = n.collect { case x: UsingDef      => x },
     includes    = n.collect { case x: IncludeDef    => x },

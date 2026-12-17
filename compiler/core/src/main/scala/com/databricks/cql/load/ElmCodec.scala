@@ -209,7 +209,18 @@ object ElmCodec {
     "ToDecimal" -> "Decimal", "ToString" -> "String", "ToQuantity" -> "Quantity"
   )
 
+  /** ARCH-TYPE-DIRECTED-LOWER: an ELM expression and the result type the translator gave it. */
   def loadExpr(v: ujson.Value): Expr = {
+    val e = loadExprNode(v)
+    // An incomplete specifier is the marker this codec's own emit writes (an interval with no point type), not a
+    // translator type, so it gives none.
+    if (e.elmResultType.isEmpty) e.elmResultType = field(v, "resultTypeSpecifier")
+      .flatMap(sp => scala.util.Try(loadTypeSpecifier(sp)).toOption)
+      .orElse(str(v, "resultTypeName").map(TypeSpecifier.Named(_)))
+    e
+  }
+
+  private def loadExprNode(v: ujson.Value): Expr = {
     val t = str(v, "type").getOrElse(
       throw ElmLoadError(s"expression node missing 'type': ${ujson.write(v)}"))
 

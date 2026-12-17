@@ -114,6 +114,15 @@ object CqlType {
   /** Parse a CQL/ELM type name into a `CqlType`. Accepts the qualified ELM forms
     * (`{urn:hl7-org:elm-types:r1}Integer`, `System.Integer`, `FHIR.Condition`) and bare
     * names. Unknown names become a [[NamedType]] (never silently dropped). */
+  /** ARCH-TYPE-DIRECTED-LOWER: the `CqlType` of an ELM type specifier. */
+  def of(spec: TypeSpecifier): CqlType = spec match {
+    case TypeSpecifier.Named(n)      => parse(n)
+    case TypeSpecifier.ListOf(e)     => ListType(of(e))
+    case TypeSpecifier.IntervalOf(p) => IntervalType(of(p))
+    case TypeSpecifier.ChoiceOf(ms)  => ChoiceType(ms.map(of))
+    case TypeSpecifier.TupleOf(es)   => TupleType(es.map { case (n, t) => n -> of(t) })
+  }
+
   def parse(typeName: String): CqlType = {
     val t = typeName.trim
     // Composite specifiers render as `Interval<point>` / `List<element>` (ElmCodec.typeSpecName);
