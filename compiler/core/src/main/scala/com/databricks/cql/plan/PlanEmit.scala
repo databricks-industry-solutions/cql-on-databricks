@@ -124,6 +124,7 @@ object PlanEmit {
     case TupleType(es)   => es.forall { case (_, et) => typed(et) }
     case ListType(e)     => typed(e)
     case IntervalType(p) => typed(p)
+    case t if Planner.isCode(t) => true
     case NamedType(_) | AnyType => false
     case _               => true
   }
@@ -142,6 +143,7 @@ object PlanEmit {
     case IntervalType(p) => s"STRUCT<low: ${sqlType(p)}, high: ${sqlType(p)}>"
     case TupleType(es)   => es.map { case (n, et) => s"$n: ${sqlType(et)}" }.mkString("STRUCT<", ", ", ">")
     case _: QuantityType => QuantityForms.SqlType
+    case t if Planner.isCode(t) => SqlScalarForms.codeSparkType
     case _           => "STRING" // a value of unknown type is null
   }
 
@@ -408,6 +410,7 @@ object PlanEmit {
           case ScalarOp.Stored            => stored(args(0), a)
           case ScalarOp.DateFrom          => TemporalForms.dateFrom(a, cols.bind)
           case ScalarOp.Component(rank)   => TemporalForms.component(cols.bind(a), rank)
+          case ScalarOp.CodeOfCoding => SqlScalarForms.codeOfCoding(a)
           case ScalarOp.Codings(concept, list) =>
             if (concept) { val c = Field(a, "coding"); if (list) Call("flatten", Seq(c)) else c }
             else if (list) a else Call("array", Seq(a))
@@ -504,6 +507,12 @@ object PlanEmit {
             TemporalForms.compare(outcome(o), a, known(args(0)), b, known(args(1)), p, offset, cols.bind)
           else if (args(0).tpe.isInstanceOf[QuantityType] || args(1).tpe.isInstanceOf[QuantityType])
             QuantityForms.compare(plain, a, b, cols.bind)
+          // LANG-TERMINOLOGY: two System.Codes are equal by their code, system, version and display.
+          else if (Planner.isCode(args(0).tpe) || Planner.isCode(args(1).tpe)) o match {
+            case ScalarOp.Equal    => SqlScalarForms.codeEq(a, b)
+            case ScalarOp.NotEqual => !SqlScalarForms.codeEq(a, b)
+            case other             => throw new IllegalArgumentException(s"$other of System.Code values")
+          }
           else o match {
             case ScalarOp.Equal          => a === b
             case ScalarOp.NotEqual       => a =!= b
@@ -805,6 +814,9 @@ object PlanEmit {
         // A resource is in a list of resources when it is one of them.
         case Reduction.Contains if Planner.isResource(r.rel.elem) =>
           Call("bool_or", Seq(SqlSites.resourceIdOf(v) <=> SqlSites.resourceIdOf(args(0))))
+        // List Operators, In: a System.Code is in a list when it equals an element, nulls equal.
+        case Reduction.Contains if Planner.isCode(r.rel.elem) =>
+          Call("bool_or", Seq((v.isNull && args(0).isNull) || Call("coalesce", Seq(SqlScalarForms.codeEq(v, args(0)), bool(false)))))
         case Reduction.Contains     => Call("bool_or", Seq(v <=> args(0)))
         case Reduction.FirstNotNull => first(SqlExpr.Case(Seq(v.isNotNull -> o), None))
         case Reduction.Nest if !typed(r.rel.elem) =>

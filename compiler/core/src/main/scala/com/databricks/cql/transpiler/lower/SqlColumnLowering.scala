@@ -1029,10 +1029,7 @@ object SqlColumnLowering {
 
       // LANG-TERMINOLOGY: a declared code as a value, the System.Code struct the reference returns (its code, its
       // code system's url and version, its display).
-      case CodeValue(system, code, display, version) =>
-        def opt(s: Option[String]): SqlExpr = s.map(str).getOrElse(Cast(Null, "STRING"))
-        Struct(Seq("system" -> str(system), "version" -> opt(version), "code" -> str(code), "display" -> opt(display),
-          "userSelected" -> Cast(Null, "BOOLEAN")))
+      case CodeValue(system, code, display, version) => codeValue(system, code, display, version)
 
       // --- Choice / FHIR value[x] / As-Is (order mirrors ColumnLowering). ---
       case As(o, _, _, cts) if cts.nonEmpty =>
@@ -1929,34 +1926,6 @@ object SqlColumnLowering {
   private def precRank(name: String): Int =
     CqlType.DateTimePrecision.ordered.find(_.toString == name).map(_.rank).getOrElse(
       throw UnsupportedNode("SameAs", s"unsupported temporal precision '$name'"))
-
-  /** The fields of a System.Code struct, in the order [[CodeValue]] and FHIRHelpers.ToCode build them. */
-  private val codeFields: Seq[(String, String)] =
-    Seq("system" -> "string", "version" -> "string", "code" -> "string", "display" -> "string", "userSelected" -> "boolean")
-  private val codeSparkType: String = codeFields.map { case (n, t) => s"$n:$t" }.mkString("struct<", ",", ">")
-
-  /** The System.Code of a FHIR Coding `c`, the struct a declared code lowers to ([[CodeValue]]), and null for a null
-    * Coding (LANG-TERMINOLOGY). FHIRHelpers 4.0.1, ToCode keeps the code, system, version and display, so
-    * `userSelected` is null, as the Java CQF reference returns it. */
-  private def codeOfCoding(c: SqlExpr): SqlExpr =
-    ifc(c.isNull, Null, Struct(codeFields.map {
-      case ("userSelected", t) => "userSelected" -> Cast(Null, t.toUpperCase)
-      case (n, _)              => n -> c.getField(n)
-    }))
-
-  /** CQL equality of two System.Code structs (LANG-TERMINOLOGY). HL7 CQL 1.5.3 Reference, Comparison Operators, Equal:
-    * null if either argument is null, else true when "the values for all elements that have values, by name, are
-    * equal". The code, system, version and display are compared. An element null on both sides is equal. An element
-    * null on one side only makes the result null, as the Java CQF reference answers, even when another element
-    * differs. */
-  private def codeEq(a: SqlExpr, b: SqlExpr): SqlExpr = {
-    val fields = Seq("code", "system", "version", "display")
-    val oneSidedNull = fields.map { f =>
-      val (x, y) = (a.getField(f), b.getField(f))
-      (x.isNull && y.isNotNull) || (x.isNotNull && y.isNull)
-    }.reduce(_ || _)
-    ifc(a.isNull || b.isNull || oneSidedNull, Null, fields.map(f => a.getField(f) <=> b.getField(f)).reduce(_ && _))
-  }
 
   /** True when some element of `list` satisfies `test`, false for a null or empty list (List Operators, In). `test`
     * must not answer null. */

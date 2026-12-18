@@ -22,6 +22,9 @@ import com.databricks.cql.transpiler.lower.{SqlScalarForms, SqlSites}
 object Planner {
   def plan(lib: Library): LibraryPlan = new Planner(lib).library
 
+  /** A System.Code, held as its struct (`SqlScalarForms.codeFields`, LANG-TERMINOLOGY). */
+  private[plan] def isCode(t: CqlType): Boolean = t == NamedType("Code")
+
   /** The scalar types the plan reads and writes so far. */
   private[plan] def isScalar(t: CqlType): Boolean = isPlain(t) || isTemporal(t) || t.isInstanceOf[QuantityType]
 
@@ -52,8 +55,9 @@ object Planner {
   }
 
   private def isElementValue(t: CqlType): Boolean = t match {
-    case ListType(e) => isScalar(e) || isResource(e) || isTuple(e) || e == AnyType
-    case other       => isScalar(other) || isInterval(other) || isResource(other) || isTuple(other) || other == AnyType
+    case ListType(e) => isScalar(e) || isResource(e) || isTuple(e) || isCode(e) || e == AnyType
+    case other       => isScalar(other) || isInterval(other) || isResource(other) || isTuple(other) || isCode(other) ||
+      other == AnyType
   }
 
   /** A type whose values hold a Date or DateTime, which a define publishes as text (`ScalarOp.Stored`). */
@@ -92,7 +96,7 @@ object Planner {
     * resource, or a tuple of values none of which is a list. */
   private[plan] def distinctable(t: CqlType): Boolean = t match {
     case TupleType(es) => isTuple(t) && es.forall { case (_, et) => !et.isInstanceOf[ListType] }
-    case other         => isScalar(other) || isResource(other)
+    case other         => isScalar(other) || isResource(other) || isCode(other)
   }
 
   /** A value held as a struct: a FHIR type, in the compiler's model or not, or a tuple. */
@@ -103,9 +107,10 @@ object Planner {
 
   /** A list of scalars or resources, or a scalar. */
   private[plan] def isValue(t: CqlType): Boolean = t match {
-    case ListType(e) => isScalar(e) || isInterval(e) || e == AnyType || isResource(e) || isTuple(e)
+    case ListType(e) => isScalar(e) || isInterval(e) || e == AnyType || isResource(e) || isTuple(e) || isCode(e)
     // A value of no known type is a null. One resource is its struct, as a row of a list of them is.
-    case other       => isScalar(other) || isInterval(other) || isResource(other) || isTuple(other) || other == AnyType
+    case other       => isScalar(other) || isInterval(other) || isResource(other) || isTuple(other) || isCode(other) ||
+      other == AnyType
   }
 
   /** FHIRHelpers' conversions of a FHIR primitive to its System value. */
@@ -210,7 +215,7 @@ final class Planner(lib: Library) {
 
   /** The element type of list `e`. */
   private def elementOf(e: Expr): CqlType = typeOf(e) match {
-    case ListType(t) if isScalar(t) || isInterval(t) || t == AnyType || isResource(t) || isTuple(t) => t
+    case ListType(t) if isScalar(t) || isInterval(t) || t == AnyType || isResource(t) || isTuple(t) || isCode(t) => t
     case t => refuse(e, s"a list of type ${t.show}")
   }
 
@@ -289,7 +294,7 @@ final class Planner(lib: Library) {
     case Flatten(q: Query, _) if q.sources.size == 1 && isList(q.sources.head.expr) =>
       val r = queryRel(q)
       r.elem match {
-        case ListType(t) if isScalar(t) || isResource(t) || t == AnyType => Rel.Flatten(r, t)
+        case ListType(t) if isScalar(t) || isResource(t) || isCode(t) || t == AnyType => Rel.Flatten(r, t)
         case other => refuse(e, s"flatten of a list of ${other.show}")
       }
     // EVAL-COLLAPSE-ISLANDS: intervals of Integer, Date or DateTime points. A `per` is one unit: a DateTime one from
@@ -313,6 +318,12 @@ final class Planner(lib: Library) {
     case Split(str, Literal(_, Some(sep))) =>
       Rel.Unnest(Op(ScalarOp.Split(sep), Seq(coerce(scalar(str), StringType, str)), ListType(StringType)), StringType)
     // TYPE-FHIR-MODEL: a list element of one FHIR value is its array.
+    // LANG-TERMINOLOGY: the codes of a FHIR CodeableConcept (FHIRHelpers' ToConcept keeps its codings), each Coding
+    // as the System.Code FHIRHelpers' ToCode makes, one row per coding.
+    case p @ Property(_, _, "codes") if conceptBase(p).isDefined =>
+      val coding = NamedType("{http://hl7.org/fhir}Coding")
+      val codings = Rel.Unnest(Op(ScalarOp.Field("coding"), Seq(conceptBase(p).get), ListType(coding)), coding)
+      Rel.Map(codings, "$coding", Op(ScalarOp.CodeOfCoding, Seq(Element("$coding", coding)), NamedType("Code")), NamedType("Code"))
     case p: Property => Rel.Unnest(scalar(p), elementOf(p))
     case other => refuse(other, "a list not yet planned")
   }
@@ -469,6 +480,7 @@ final class Planner(lib: Library) {
     case t if isTemporal(t) => TemporalForms.SqlType
     case _: QuantityType => QuantityForms.SqlType
     case IntervalType(p) if isScalar(p) || p.isInstanceOf[QuantityType] => s"STRUCT<low: ${sqlTypeOf(p, at)}, high: ${sqlTypeOf(p, at)}>"
+    case t if isCode(t) => SqlScalarForms.codeSparkType
     case TupleType(es) if isTuple(t) => es.map { case (n, et) => s"$n: ${sqlTypeOf(et, at)}" }.mkString("STRUCT<", ", ", ">")
     case ListType(e) => s"ARRAY<${sqlTypeOf(e, at)}>"
     case other       => refuse(at, s"a null of type ${other.show}")
@@ -480,7 +492,8 @@ final class Planner(lib: Library) {
   private def compare(o: ScalarOp, e: Expr, a: Expr, b: Expr): Scalar = {
     val (sa, sb) = (scalar(a), scalar(b))
     val t = if (sa.tpe == AnyType) sb.tpe else sa.tpe
-    if (!isScalar(t) && t != AnyType) refuse(e, s"a comparison of ${t.show} values")
+    if (!isScalar(t) && t != AnyType && !(isCode(t) && Set[ScalarOp](ScalarOp.Equal, ScalarOp.NotEqual, ScalarOp.Equivalent)(o)))
+      refuse(e, s"a comparison of ${t.show} values")
     if (t.isInstanceOf[QuantityType] && o == ScalarOp.Equivalent) refuse(e, "equivalence of quantities")
     Op(o, Seq(coerce(sa, t, a), coerce(sb, t, b)), BooleanType)
   }
@@ -593,7 +606,7 @@ final class Planner(lib: Library) {
   /** The branches of a conditional, each as a value of the conditional's type. */
   private def branch(e: Expr, b: Expr): Scalar = {
     val t = typeOf(e)
-    if (!isScalar(t) && !isInterval(t) && !isTuple(t) && !isResource(t)) refuse(e, s"a conditional giving ${t.show}")
+    if (!isScalar(t) && !isInterval(t) && !isTuple(t) && !isResource(t) && !isCode(t)) refuse(e, s"a conditional giving ${t.show}")
     coerce(scalar(b), t, b)
   }
 
@@ -737,7 +750,7 @@ final class Planner(lib: Library) {
     case As(a, _, _, Nil) if typeOf(e).isInstanceOf[QuantityType] && isFhirQuantity(scalar(a).tpe) =>
       Op(ScalarOp.FhirQuantity, Seq(scalar(a)), QuantityType())
     // An `As` to a scalar or interval type keeps a value of that type and types a null.
-    case As(a, _, _, Nil) if isScalar(typeOf(e)) || isInterval(typeOf(e)) => coerce(scalar(a), typeOf(e), a)
+    case As(a, _, _, Nil) if isScalar(typeOf(e)) || isInterval(typeOf(e)) || isCode(typeOf(e)) => coerce(scalar(a), typeOf(e), a)
 
     case ExpressionRef(name, None) if defineNames.contains(name) && !isList(e) => DefineValue(name, typeOf(e))
     case ExpressionRef(name, None) if contextNames.contains(name) => Context(name, typeOf(e))
@@ -809,6 +822,16 @@ final class Planner(lib: Library) {
       val values = els.map(el => if (isList(el.value)) array(rel(el.value)) else scalar(el.value))
       values.zip(els).foreach { case (v, el) => if (!isElementValue(v.tpe)) refuse(e, s"a tuple element ${el.name} of type ${v.tpe.show}") }
       Op(ScalarOp.MakeTuple(els.map(_.name)), values, TupleType(els.map(_.name).zip(values.map(_.tpe))))
+    // LANG-TERMINOLOGY: a declared code as a value, and a System.Code instance, its absent elements null.
+    case CodeValue(system, code, display, version) =>
+      Const(SqlScalarForms.codeValue(system, code, display, version), NamedType("Code"))
+    case InstanceExpr(ct, els) if isCode(CqlType.parse(ct)) =>
+      val byName = els.map(el => el.name -> el.value).toMap
+      val values = SqlScalarForms.codeFields.map { case (n, ddl) =>
+        val t = if (ddl == "boolean") BooleanType else StringType
+        byName.get(n).map(v => coerce(scalar(v), t, v)).getOrElse(Const(SqlExpr.Cast(SqlExpr.Null, ddl.toUpperCase), t))
+      }
+      Op(ScalarOp.MakeTuple(SqlScalarForms.codeFields.map(_._1)), values, NamedType("Code"))
     // LANG-QUANTITY: a System.Quantity instance is its value and unit.
     case InstanceExpr(ct, els) if CqlType.parse(ct).isInstanceOf[QuantityType] =>
       val byName = els.map(el => el.name -> el.value).toMap
@@ -944,6 +967,8 @@ final class Planner(lib: Library) {
     def kind(t: CqlType): Option[Boolean] = t match {
       case NamedType(n) if FhirModel.localName(n) == "CodeableConcept" => Some(true)
       case NamedType(n) if FhirModel.localName(n) == "Coding"          => Some(false)
+      // A System.Code has the system and code of a Coding.
+      case t if isCode(t)                                              => Some(false)
       case _                                                           => None
     }
     val (concept, list) = s.tpe match {
@@ -954,6 +979,19 @@ final class Planner(lib: Library) {
   }
 
   private def and(a: Scalar, b: Scalar): Scalar = Op(ScalarOp.And, Seq(a, b), BooleanType)
+
+  /** The FHIR CodeableConcept property `p` reads `codes` of, through FHIRHelpers' ToConcept. */
+  private def conceptBase(p: Property): Option[Scalar] = {
+    val src = p match {
+      case Property(Some(s), _, _)    => Some(scalar(s))
+      case Property(None, Some(a), _) => scope.get(a)
+      case _                          => None
+    }
+    src.filter(s => s.tpe match {
+      case NamedType(n) => FhirModel.localName(n) == "CodeableConcept"
+      case _            => false
+    })
+  }
 
   /** A FHIR CodeableConcept or Coding. */
   private def isCoded(t: CqlType): Boolean = t match {

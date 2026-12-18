@@ -245,6 +245,17 @@ class PlannerSpec extends AnyFunSuite {
       Planner.plan(lib(edef("C", Count(two)))).defines.head.value
   }
 
+  test("a System.Code is its struct, equal by its elements, and in a list by that equality with nulls equal (LANG-TERMINOLOGY)") {
+    val a = CodeValue("http://example.org/cs", "a", Some("A"), None)
+    val b = CodeValue("http://example.org/cs", "b", None, None)
+    val Scalar.Reduce(Reduction.Contains, Rel.Unnest(_, NamedType("Code")), Seq(Scalar.Const(_, NamedType("Code"))), _) =
+      Planner.plan(lib(edef("In", In(a, ListExpr(Seq(a, b)))))).defines.head.value
+    val sql = sqlOf(lib(edef("Eq", Equal(a, b)), edef("In", In(a, ListExpr(Seq(a, b))))))
+    // Equal is null when an element has a value on one side only, so `=` of the structs is not used.
+    assert(sql.contains("version IS NULL"), sql)
+    assert(sql.contains("'userSelected', CAST(NULL AS BOOLEAN)"), sql)
+  }
+
   test("a union of lists of tuples is distinct by each element, a date by its instant and precision (LANG-LIST)") {
     def tuple(d: Int) = TupleExpr(Seq(TupleElement("kind", text("stay")), TupleElement("at", date(2026, 3, d))))
     val u = Union(ListExpr(Seq(tuple(1), tuple(2))), ListExpr(Seq(tuple(2))))

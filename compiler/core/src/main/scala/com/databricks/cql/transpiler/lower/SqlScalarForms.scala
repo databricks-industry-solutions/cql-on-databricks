@@ -35,6 +35,43 @@ object SqlScalarForms {
     def substr(pos: SqlExpr, len: SqlExpr): SqlExpr = Call("substr", Seq(e, pos, len))
   }
 
+  /** LANG-TERMINOLOGY: the fields of a System.Code struct, in the order a declared code and FHIRHelpers.ToCode build
+    * them. */
+  private[cql] val codeFields: Seq[(String, String)] =
+    Seq("system" -> "string", "version" -> "string", "code" -> "string", "display" -> "string", "userSelected" -> "boolean")
+  private[cql] val codeSparkType: String = codeFields.map { case (n, t) => s"$n:$t" }.mkString("struct<", ",", ">")
+
+  /** LANG-TERMINOLOGY: a declared code as a value, the System.Code struct the reference returns (its code, its code
+    * system's url and version, its display). */
+  private[cql] def codeValue(system: String, code: String, display: Option[String], version: Option[String]): SqlExpr = {
+    def opt(s: Option[String]): SqlExpr = s.map(str).getOrElse(Cast(Null, "STRING"))
+    Struct(Seq("system" -> str(system), "version" -> opt(version), "code" -> str(code), "display" -> opt(display),
+      "userSelected" -> Cast(Null, "BOOLEAN")))
+  }
+
+  /** The System.Code of a FHIR Coding `c`, the struct a declared code lowers to, and null for a null Coding
+    * (LANG-TERMINOLOGY). FHIRHelpers 4.0.1, ToCode keeps the code, system, version and display, so `userSelected` is
+    * null, as the Java CQF reference returns it. */
+  private[cql] def codeOfCoding(c: SqlExpr): SqlExpr =
+    SqlExpr.Case(Seq(c.isNull -> Null), Some(Struct(codeFields.map {
+      case ("userSelected", t) => "userSelected" -> Cast(Null, t.toUpperCase)
+      case (n, _)              => n -> c.getField(n)
+    })))
+
+  /** CQL equality of two System.Code structs (LANG-TERMINOLOGY). HL7 CQL 1.5.3 Reference, Comparison Operators, Equal:
+    * null if either argument is null, else true when "the values for all elements that have values, by name, are
+    * equal". The code, system, version and display are compared. An element null on both sides is equal. An element
+    * null on one side only makes the result null, as the Java CQF reference answers, even when another element
+    * differs. */
+  private[cql] def codeEq(a: SqlExpr, b: SqlExpr): SqlExpr = {
+    val fields = Seq("code", "system", "version", "display")
+    val oneSidedNull = fields.map { f =>
+      val (x, y) = (a.getField(f), b.getField(f))
+      (x.isNull && y.isNotNull) || (x.isNotNull && y.isNull)
+    }.reduce(_ || _)
+    SqlExpr.Case(Seq((a.isNull || b.isNull || oneSidedNull) -> Null), Some(fields.map(f => a.getField(f) <=> b.getField(f)).reduce(_ && _)))
+  }
+
   /** The Spark SQL type name of a short type name (`int`, `long`, `decimal(28,8)`, a struct type kept as written). */
   private[cql] def sqlType(ddl: String): String = ddl.trim.toLowerCase match {
     case "int"           => "INT"

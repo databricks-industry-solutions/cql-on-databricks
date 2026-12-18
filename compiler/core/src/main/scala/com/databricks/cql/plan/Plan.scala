@@ -257,6 +257,8 @@ object ScalarOp {
   /** LANG-TERMINOLOGY: the codings of a FHIR CodeableConcept or Coding, or of a list of them (`list`), as one array of
     * Codings. */
   final case class Codings(concept: Boolean, list: Boolean) extends ScalarOp
+  /** LANG-TERMINOLOGY: the System.Code of a FHIR Coding, as FHIRHelpers' ToCode makes it. */
+  case object CodeOfCoding extends ScalarOp
   /** LANG-TERMINOLOGY, Comparison Operators, Equivalent: a FHIR CodeableConcept equivalent to a concept of `codes`
     * (system, code): one of its codings has a system and code of one of them. Never null. */
   final case class ConceptHas(codes: Seq[(String, String)]) extends ScalarOp

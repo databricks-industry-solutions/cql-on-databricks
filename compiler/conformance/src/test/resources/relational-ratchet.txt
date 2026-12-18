@@ -6,7 +6,6 @@
 differential:AggregateFold
 differential:AggregateFunctions
 differential:ChoiceTypes
-differential:CodeEquality
 differential:ConvertQuantity
 differential:DecimalStep
 differential:FhirAnyInValueSet
@@ -23,10 +22,8 @@ differential:FhirChoiceUnionLabsMeds
 differential:FhirChoiceUnionNav
 differential:FhirChoiceUnionResources
 differential:FhirClaimForStay
-differential:FhirCodeAsValue
 differential:FhirCodeConceptTilde
 differential:FhirCodingInValueSet
-differential:FhirCodingMembership
 differential:FhirConditional
 differential:FhirConditionalUnion
 differential:FhirConditionalUnionHet
@@ -52,7 +49,6 @@ differential:FhirRaceEthnicity
 differential:FhirReferenceFollow
 differential:FhirRelatedSourceOuterAlias
 differential:FhirRelationClauses
-differential:FhirSingletonUnionCode
 differential:FhirSubjectReferenceFields
 differential:FhirSubsetShape
 differential:FhirTimingBounds
