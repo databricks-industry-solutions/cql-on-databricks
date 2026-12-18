@@ -510,6 +510,16 @@ class PlannerSpec extends AnyFunSuite {
       Scalar.Const(_, _), _), _, _) = Planner.plan(lib(edef("S", First(q)))).defines.head.value
   }
 
+  test("a reduction of the elements of an array value is an array function of it, with no rows joined back (ARCH-PLAN-DAG)") {
+    val values = ListExpr(Seq(int("1"), NullExpr(), int("3")))
+    values.elmResultType = Some(TypeSpecifier.ListOf(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Integer")))
+    val defs = Seq(edef("C", Count(values)), edef("E", Exists(values)), edef("F", First(values)), edef("L", Last(values)),
+      edef("I", Indexer(values, int("5"))), edef("S", SingletonFrom(values)), edef("N", In(NullExpr(), values)))
+    val sql = sqlOf(lib(defs: _*))
+    assert(!sql.contains("posexplode") && !sql.contains("JOIN"), sql)
+    assert(sql.contains("size(array_compact(") && sql.contains("get(") && sql.contains("array_contains("), sql)
+  }
+
   test("a sort by a path takes the element's type, a FHIR primitive as its value (LANG-QUERY-SORT)") {
     val q = Query(Seq(QuerySource("O", retrieve("Observation"))), None, None, false,
       Seq(SortItem("asc", None, Some("id"))), None, Nil, Vector.empty)

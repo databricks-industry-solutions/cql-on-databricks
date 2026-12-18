@@ -401,6 +401,9 @@ object PlanEmit {
           Col(c)
         case MakeList(Nil, t)  => Cast(Call("array", Nil), sqlType(t))
         case MakeList(es, _)   => Call("array", es.map(sql))
+        // ARCH-PLAN-DAG: a reduction of the elements of an array this frame can read is an array function of it, with
+        // no rows to unnest, group and join back.
+        case r @ Reduce(_, Rel.Unnest(list, elem), _, _) if onArray(r.kind, elem) => reduced(r, overArray(r, list, elem))
         case r: Reduce         =>
           val name = reductions.getOrElseUpdate(r, {
             val n = s"__r$tag${reductions.size}"
@@ -534,6 +537,55 @@ object PlanEmit {
           case ScalarOp.Concatenate     => concatenate(args.map(go))
           case ScalarOp.Convert(to)     => SqlScalarForms.castScalar(a, to)
           case ScalarOp.Field(path)     => SqlSites.navPath(a, path)
+        }
+      }
+
+      /** A column, or a field of one. */
+      private def isPath(e: SqlExpr): Boolean = e match {
+        case _: Col | _: Lit   => true
+        case Field(base, _)    => isPath(base)
+        case _                 => false
+      }
+
+      /** Whether a reduction of kind `k` over an array of `elem` values has a native array form. `In` compares by the
+        * array's own equality, which is the Reference's only for a plain value. */
+      private def onArray(k: Reduction, elem: CqlType): Boolean = k match {
+        case Reduction.Exists | Reduction.Count | Reduction.First | Reduction.Last | Reduction.At | Reduction.Singleton => true
+        case Reduction.Contains => Planner.isPlain(elem)
+        case _                  => false
+      }
+
+      /** Reduction `r` over the elements of array `list`. HL7 CQL 1.5.3 Reference, List Operators: `exists` and `Count`
+        * ignore null elements, `First`, `Last`, the indexer and `singleton from` do not, an index out of range gives
+        * null, and `In` of a null is true when an element is null. A null list has no elements. Several elements give
+        * `singleton from` null, as its rows form does (LANG-RUNTIME-COND). */
+      private def overArray(r: Reduce, list: Scalar, elem: CqlType): SqlExpr = {
+        // ARCH-PLAN-DAG: a value a form reads twice is a column one level below it, unless it is a column or a field of
+        // one. A form that reads it once writes it in place, so it adds no level.
+        val twice = r.kind match {
+          case Reduction.Count | Reduction.Last | Reduction.Singleton | Reduction.Contains => true
+          case _                                                                              => false
+        }
+        def read(e: SqlExpr): SqlExpr = if (twice && !isPath(e)) cols.bind(e) else e
+        val a = read(sql(list))
+        val present = Call("array_compact", Seq(a))
+        // EXEC-CANON-TYPE: a define's list of Date or DateTime values holds their text, so an element is typed again.
+        def element(i: SqlExpr): SqlExpr = list match {
+          case DefineValue(_, _) => fromStored(elem, Call("get", Seq(a, i)), cols.bind)
+          case _                 => Call("get", Seq(a, i))
+        }
+        r.kind match {
+          case Reduction.Exists    => Call("size", Seq(present)) > int(0)
+          case Reduction.Count     => SqlExpr.Case(Seq(a.isNull -> int(0)), Some(Call("size", Seq(present))))
+          case Reduction.First     => element(int(0))
+          case Reduction.Last      => element(Call("size", Seq(a)) - int(1))
+          case Reduction.At        => element(sql(r.args(0)))
+          case Reduction.Singleton => SqlExpr.Case(Seq((Call("size", Seq(a)) > int(1)) -> Null), Some(element(int(0))))
+          case Reduction.Contains  =>
+            val v = read(sql(r.args(0)))
+            SqlExpr.Case(Seq(a.isNull -> bool(false), v.isNull -> (Call("size", Seq(a)) =!= Call("size", Seq(present)))),
+              Some(Call("coalesce", Seq(Call("array_contains", Seq(a, v)), bool(false)))))
+          case other => throw new IllegalStateException(s"$other has no form over an array")
         }
       }
 
