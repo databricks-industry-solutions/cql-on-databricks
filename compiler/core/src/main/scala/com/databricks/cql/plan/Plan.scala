@@ -70,6 +70,7 @@ sealed trait Rel extends Product {
     case Rel.Collapse(in, _)          => in.free
     case Rel.Follow(_, ref)           => ref.free
     case Rel.Except(l, r)             => l.free ++ r.free
+    case Rel.Intersect(l, r)          => l.free ++ r.free
     case Rel.Product(srcs, _)         => srcs.iterator.flatMap(_._2.free).toSet
   }
 }
@@ -104,6 +105,10 @@ object Rel {
   /** List Operators, Except: the rows of `left` whose value is in no row of `right`, nulls equal, a resource by its
     * identity. */
   final case class Except(left: Rel, right: Rel) extends Rel { def elem: CqlType = left.elem }
+
+  /** List Operators, Intersect: the rows of `left` whose value is in a row of `right`, as [[Except]] tells values
+    * apart. */
+  final case class Intersect(left: Rel, right: Rel) extends Rel { def elem: CqlType = left.elem }
 
   /** LANG-QUERY-MULTISOURCE: every combination of one row of each source, as a tuple of the sources' aliases, ordered
     * by the first source's order, then the second's, and so on. */

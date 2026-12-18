@@ -508,6 +508,10 @@ final class Planner(lib: Library) {
       }
     // HL7 CQL 1.5.3 Reference, List Operators, Except: the distinct elements of the first list that are not in the
     // second.
+    // List Operators, Intersect: the distinct elements of the first list that are in the second.
+    case Intersect(a, b) if isList(e) && distinctable(elementOf(e)) =>
+      val t = elementOf(e)
+      Rel.Distinct(Rel.Intersect(coerceRel(rel(a), t, a), coerceRel(rel(b), t, b)))
     case Except(a, b) if isList(e) && distinctable(elementOf(e)) =>
       val t = elementOf(e)
       Rel.Distinct(Rel.Except(coerceRel(rel(a), t, a), coerceRel(rel(b), t, b)))
@@ -1198,6 +1202,29 @@ final class Planner(lib: Library) {
         refuse(e, s"${op.elmType} giving ${t.show}")
       reduce(kind, e, a, t)
 
+    // LANG-QUERY-AGGREGATE, HL7 CQL 1.5.3 Reference, Query Evaluation, Aggregate: `aggregate R starting s: R + e` folds
+    // the rows in order, each step adding `e`. Addition of Integers, Longs and Decimals is exact and order does not
+    // change it, so the fold is `s` plus the sum of `e` over the rows: `s` with no rows, and null when any `e` is null
+    // (`R + null` is null, and stays null). Any other fold has no form without a lambda.
+    case q @ Query(Seq(src), _, None, _, Nil, Some(AggregateClause(acc, start, body, distinct)), _, lets) if isList(src.expr) =>
+      if (distinct) refuse(e, "an aggregate distinct")
+      if (lets.nonEmpty) refuse(e, "an aggregate over a query with lets")
+      def readsAcc(x: Expr): Boolean = x.exists { case QueryLetRef(`acc`) => true; case _ => false }
+      val step = body match {
+        case Add(QueryLetRef(`acc`), x) if !readsAcc(x) => x
+        case Add(x, QueryLetRef(`acc`)) if !readsAcc(x) => x
+        case _ => refuse(e, "a fold other than a running sum")
+      }
+      val t = typeOf(e)
+      if (!isNumeric(t)) refuse(e, s"a running sum of ${t.show}")
+      val rows = rel(q.copy(aggregate = None))
+      val each = Rel.Map(rows, src.alias, within(src.alias -> Element(src.alias, rows.elem))(coerce(scalar(step), t, step)), t)
+      val anyNull = Reduce(Reduction.Exists, Rel.Map(Rel.Filter(each, "$fold", Op(ScalarOp.IsNull, Seq(Element("$fold", t)),
+        BooleanType)), "$fold", Const(SqlExpr.bool(true), BooleanType), BooleanType), Nil, BooleanType)
+      val zero = Const(if (t == DecimalType) SqlExpr.Cast(SqlExpr.int(0), "DECIMAL(28,8)") else SqlExpr.int(0), t)
+      val total = Op(ScalarOp.Add, Seq(coerce(scalar(start), t, start),
+        Op(ScalarOp.Coalesce, Seq(Reduce(Reduction.Sum, each, Nil, t), zero), t)), t)
+      Op(ScalarOp.CaseWhen, Seq(anyNull, typedNull(t, e), total), t)
     // LANG-QUERY: a query over one value is that value, null when the value is null or `where` drops it.
     // LANG-QUERY-WITH: a `with` keeps it when a row of the related list meets `such that`, a `without` when none does.
     case q: Query if q.sources.size == 1 && !isList(q.sources.head.expr) && q.aggregate.isEmpty && q.sort.isEmpty =>

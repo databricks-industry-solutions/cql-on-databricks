@@ -119,6 +119,7 @@ object PlanEmit {
       case Rel.Collapse(in, _)       => rel(in)
       case Rel.Follow(_, ref)        => child(ref)
       case Rel.Except(l, x)          => rel(l); rel(x)
+      case Rel.Intersect(l, x)       => rel(l); rel(x)
       case Rel.Product(srcs, _)      => srcs.foreach { case (_, x) => rel(x) }
       case _: Rel.Scan | _: Rel.Rows => ()
     }
@@ -751,6 +752,18 @@ object PlanEmit {
             using = Seq(Subject)))
       } else rows(r, scope)
 
+    /** List Operators, Except and Intersect: the rows of `l` whose value is in no row of `rr` (`LeftAnti`) or in one
+      * (`LeftSemi`), nulls equal, a resource by its identity. */
+    private def membership(l: Rel, rr: Rel, kind: SqlRel.JoinKind, scope: Scope): SqlRel = {
+      def same(x: SqlExpr, y: SqlExpr): SqlExpr =
+        sameness(x, l.elem).zip(sameness(y, l.elem)).map { case (a, b) => a <=> b }.reduce(_ && _)
+      val on = scope.keys.map(k => Field(Col("__l"), k) === Field(Col("__r"), k)).reduce(_ && _) &&
+        same(Field(Col("__l"), Value), Field(Col("__r"), Value))
+      SqlRel.Select((scope.keys ++ scope.carried ++ Seq(Ordinal, Value)).map(c => proj(Field(Col("__l"), c), c)),
+        SqlRel.Join(SqlRel.AliasRel(relation(l, scope), "__l"), SqlRel.AliasRel(relation(rr, scope), "__r"),
+          kind, on = Some(on)))
+    }
+
     /** HL7 CQL 1.5.3 Reference, List Operators, Distinct, Union and Except: what makes two elements one, with nulls
       * equal. A Date or DateTime is its instant and precision, a resource its identity, and an interval or a tuple
       * each of its parts so. */
@@ -853,14 +866,8 @@ object PlanEmit {
         val order = srcs.indices.map(i => SqlRel.SortKey(Col(s"__po$i")))
         SqlRel.Select(keys ++ Seq(proj(Over(Call("row_number", Nil), partition, order), Ordinal),
           proj(Struct(srcs.zipWithIndex.map { case ((a, _), i) => a -> Col(s"__pv$i") }), Value)), joined)
-      case Rel.Except(l, rr) =>
-        def same(x: SqlExpr, y: SqlExpr): SqlExpr =
-          sameness(x, l.elem).zip(sameness(y, l.elem)).map { case (a, b) => a <=> b }.reduce(_ && _)
-        val on = scope.keys.map(k => Field(Col("__l"), k) === Field(Col("__r"), k)).reduce(_ && _) &&
-          same(Field(Col("__l"), Value), Field(Col("__r"), Value))
-        SqlRel.Select((scope.keys ++ scope.carried ++ Seq(Ordinal, Value)).map(c => proj(Field(Col("__l"), c), c)),
-          SqlRel.Join(SqlRel.AliasRel(relation(l, scope), "__l"), SqlRel.AliasRel(relation(rr, scope), "__r"),
-            SqlRel.JoinKind.LeftAnti, on = Some(on)))
+      case Rel.Except(l, rr)    => membership(l, rr, SqlRel.JoinKind.LeftAnti, scope)
+      case Rel.Intersect(l, rr) => membership(l, rr, SqlRel.JoinKind.LeftSemi, scope)
       case Rel.Flatten(in, _) =>
         val order = Seq(SqlRel.SortKey(Col(Ordinal)), SqlRel.SortKey(Col("__fo")))
         SqlRel.Select(keys ++ Seq(proj(Over(Call("row_number", Nil), partition, order), Ordinal), proj(Col("__fv"), Value)),

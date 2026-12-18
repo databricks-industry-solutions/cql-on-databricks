@@ -557,6 +557,28 @@ class PlannerSpec extends AnyFunSuite {
     assert(members == Seq(NamedType("Condition"), NamedType("Encounter")))
   }
 
+  test("a running-sum aggregate is its start plus the sum of its step, null when a step is null, and any other fold fails (LANG-QUERY-AGGREGATE)") {
+    val items = ListExpr(Seq(int("1"), int("2")))
+    def fold(body: Expr) = Query(Seq(QuerySource("N", items)), None, None, false, Nil,
+      Some(AggregateClause("R", int("0"), body)), Nil, Vector.empty)
+    val sum = fold(Add(QueryLetRef("R"), AliasRef("N")))
+    sum.elmResultType = Some(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Integer"))
+    val Scalar.Op(ScalarOp.CaseWhen, Seq(Scalar.Reduce(Reduction.Exists, _, _, _), _,
+      Scalar.Op(ScalarOp.Add, Seq(_, Scalar.Op(ScalarOp.Coalesce, Seq(Scalar.Reduce(Reduction.Sum, _, _, _), _), _)), _)), _) =
+      Planner.plan(lib(edef("S", sum))).defines.head.value
+    val product = fold(Multiply(QueryLetRef("R"), AliasRef("N")))
+    product.elmResultType = Some(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Integer"))
+    val e = intercept[UnsupportedNode](Planner.plan(lib(edef("P", product))))
+    assert(e.getMessage.contains("a fold other than a running sum"), e.getMessage)
+  }
+
+  test("intersect is the distinct elements of the first list that are in the second, a semi join (LANG-LIST)") {
+    val both = Intersect(ListExpr(Seq(int("1"), int("2"))), ListExpr(Seq(int("2"), int("3"))))
+    both.elmResultType = Some(TypeSpecifier.ListOf(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Integer")))
+    val sql = sqlOf(lib(edef("I", both)))
+    assert(sql.contains("LEFT SEMI JOIN"), sql)
+  }
+
   test("a sort by a path takes the element's type, a FHIR primitive as its value (LANG-QUERY-SORT)") {
     val q = Query(Seq(QuerySource("O", retrieve("Observation"))), None, None, false,
       Seq(SortItem("asc", None, Some("id"))), None, Nil, Vector.empty)

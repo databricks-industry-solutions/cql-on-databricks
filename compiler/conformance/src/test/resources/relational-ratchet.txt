@@ -4,7 +4,6 @@
 # Keys: differential:<library>, operator:<file>/<group>.<name>, measure:<measure>/<population code or report>,
 # included:<measure>/<case>, pipeline:<measure>.
 differential:AggregateEdges
-differential:AggregateFold
 differential:DecimalStep
 differential:FhirChoiceArgumentWide
 differential:FhirChoiceIntervalBounds
@@ -22,7 +21,6 @@ differential:FhirNestedChoiceValue
 differential:FhirNonRelationRelatedSource
 differential:FhirPeriodOpenBound
 differential:FhirReferenceFollow
-differential:FhirRelationClauses
 differential:FhirSubsetShape
 differential:FhirTimingBounds
 differential:FhirTupleChoiceUnion
@@ -31,7 +29,6 @@ differential:FhirUnionTupleListField
 differential:FhirValueQuantityMultiSource
 differential:FhirWithSingletonDefine
 differential:Nullological
-differential:QueryClauses
 differential:StressPatterns
 included:StressPatterns/no-root-name
 included:StressPatterns/owner-names
