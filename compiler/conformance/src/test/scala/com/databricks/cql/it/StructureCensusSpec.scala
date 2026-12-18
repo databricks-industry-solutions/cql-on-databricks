@@ -29,6 +29,15 @@ final class StructureCensusSpec extends AnyFunSuite {
       SqlStmt.Table("s.A", sel("__val", "s.A_in_1a2b3c4d")), SqlStmt.Table("s.B", sel("__val", "s.B_in_9f8e7d6c")),
       SqlStmt.Table("s.C", sel("__val", "other")))
     assert(StructureCensus.duplicates(stmts) == Seq(Seq("A_in_1a2b3c4d", "B_in_9f8e7d6c"), Seq("A", "B")))
+    // Each statement names two columns and reads one. Reading the other is another statement, and the same read
+    // under other numbers is the same statement.
+    def reads(read: String, first: String, second: String): SqlRel =
+      SqlRel.Select(Seq(SqlRel.Proj(SqlExpr.Col(read))), SqlRel.AliasRel(SqlRel.Select(Seq(
+        SqlRel.Proj(SqlExpr.Col("a"), first), SqlRel.Proj(SqlExpr.Col("b"), second)), SqlRel.TableRef("base")), "__l1"))
+    assert(StructureCensus.duplicates(Seq(SqlStmt.Table("s.X", reads("__c1", "__c0", "__c1")),
+      SqlStmt.Table("s.Y", reads("__c0", "__c0", "__c1")))).isEmpty)
+    assert(StructureCensus.duplicates(Seq(SqlStmt.Table("s.X", reads("__c1", "__c0", "__c1")),
+      SqlStmt.Table("s.Z", reads("__c6", "__c5", "__c6")))) == Seq(Seq("X", "Z")))
   }
 
   Corpus.all.foreach { e =>
@@ -106,10 +115,15 @@ object StructureCensus {
         val n = m.group(1)
         java.util.regex.Matcher.quoteReplacement(sameAs.get(n).map("S." + _).getOrElse(
           if (stored.exists(s => bare(s._1) == n)) "S." + n else m.matched))
-      }).replaceAll("""\b(__[a-z_]*?[a-z])_?[0-9a-f]*\d[0-9a-f]*\b""", "$1N")
-      first.get(folded) match {
+      })
+      // A numbered name is renamed by the order it first appears in, so two statements match only when each reads
+      // the same columns in the same places, whatever their numbers.
+      val order = scala.collection.mutable.LinkedHashMap[String, String]()
+      val canonical = """\b(__[a-z_]*?[a-z])_?[0-9a-f]*\d[0-9a-f]*\b""".r.replaceAllIn(folded, m =>
+        order.getOrElseUpdate(m.matched, s"${m.group(1)}N${order.size}"))
+      first.get(canonical) match {
         case Some(f) => sameAs(bare(name)) = f; groups(f) = groups.getOrElse(f, Seq(f)) :+ bare(name)
-        case None    => first(folded) = bare(name)
+        case None    => first(canonical) = bare(name)
       }
     }
     groups.values.toSeq

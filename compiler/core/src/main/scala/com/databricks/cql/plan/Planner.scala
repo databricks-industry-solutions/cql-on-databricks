@@ -889,6 +889,23 @@ final class Planner(lib: Library) {
       Op(ScalarOp.Choice(FhirModel.localName(n), path), Seq(src), ChoiceType(Nil))
     // LANG-CHOICE-MODEL: a sub-field of a choice is that field of the one slot whose type has it (`onset.low` is
     // `onsetRange.low`).
+    // HL7 CQL 1.5.3 Reference, Interval Operators: `low` and `high` of a choice that may be a Range or a Period read
+    // as an interval are the Range's quantities or the Period's start and end. Typed a choice, the read is a choice
+    // built per slot, which `as` narrows.
+    case _ if isChoice(src) && (path == "low" || path == "high") && (typed && typeOf(e).isInstanceOf[ChoiceType]) &&
+        bounded(src).size > 1 =>
+      val Op(ScalarOp.Choice(_, _), Seq(res), _) = src
+      val arms = bounded(src).flatMap { case (slot, ft) =>
+        val present = Op(ScalarOp.Not, Seq(Op(ScalarOp.IsNull, Seq(Op(ScalarOp.Field(slot), Seq(res), AnyType)), BooleanType)),
+          BooleanType)
+        val value: Scalar = ft match {
+          case "Range" => Op(ScalarOp.FhirQuantity, Seq(Op(ScalarOp.Field(s"$slot.$path"), Seq(res), AnyType)), QuantityType())
+          case _ => Op(ScalarOp.FromText, Seq(Op(ScalarOp.Field(s"$slot.${if (path == "low") "start" else "end"}"), Seq(res),
+            StringType)), DateTimeType())
+        }
+        Seq(present, value)
+      }
+      Op(ScalarOp.ChoiceCase, arms :+ Const(SqlExpr.Null, AnyType), ChoiceType(Nil))
     case _ if isChoice(src) =>
       val Op(ScalarOp.Choice(t, base), Seq(res), _) = src
       val slot = FhirModel.choiceSlotForSubfield(t, base, path).getOrElse(refuse(e, s"the field $path of the choice $t.$base"))
@@ -1520,6 +1537,9 @@ final class Planner(lib: Library) {
   }
 
   /** The raw value of slot `slot` of choice `c`. */
+  /** The slots of choice `c` that are a Range or a Period, each with its FHIR type. */
+  private def bounded(c: Scalar): Seq[(String, String)] = choiceSlots(c).filter { case (_, ft) => ft == "Range" || ft == "Period" }
+
   private def slotValue(c: Scalar, slot: String): Scalar = c match {
     case Op(_: ScalarOp.Choice, Seq(src), _) => Op(ScalarOp.Field(slot), Seq(src), AnyType)
     case other                               => other

@@ -579,6 +579,19 @@ class PlannerSpec extends AnyFunSuite {
     assert(sql.contains("LEFT SEMI JOIN"), sql)
   }
 
+  test("low of a choice that may be a Range or a Period is the Range's low or the Period's start, which as narrows (LANG-CHOICE-MODEL)") {
+    val low = Property(Some(Property(None, Some("C"), "abatement")), None, "low")
+    low.elmResultType = Some(TypeSpecifier.ChoiceOf(Seq(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Quantity"),
+      TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}DateTime"))))
+    val asDate = As(low, "{urn:hl7-org:elm-types:r1}DateTime", false, Nil)
+    asDate.elmResultType = Some(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}DateTime"))
+    val q = Query(Seq(QuerySource("C", retrieve("Condition"))), None, Some(asDate), false, Nil, None, Nil, Vector.empty)
+    val plan = Planner.plan(lib(edef("L", First(q)))).defines.head.value.toString
+    // As a DateTime it is the Period's start, and null when the abatement is a Range.
+    assert(plan.contains("abatementPeriod.start") && plan.contains("Field(abatementRange)") &&
+      !plan.contains("abatementRange.low"), plan)
+  }
+
   test("a sort by a path takes the element's type, a FHIR primitive as its value (LANG-QUERY-SORT)") {
     val q = Query(Seq(QuerySource("O", retrieve("Observation"))), None, None, false,
       Seq(SortItem("asc", None, Some("id"))), None, Nil, Vector.empty)
