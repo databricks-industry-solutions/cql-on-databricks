@@ -216,6 +216,8 @@ final class Planner(lib: Library) {
     * null, where its rows alone would give an empty list. */
   private def nullSource(e: Expr): Option[Scalar] = e match {
     case Collapse(a, _, _) => rel(a) match { case Rel.Unnest(list, _) => Some(list); case _ => None }
+    // List Operators, Flatten: a null list gives null.
+    case Flatten(a, _) => rel(a) match { case Rel.Unnest(list, _) => Some(list); case _ => None }
     // HL7 CQL 1.5.3 Reference, Conditional Operators: a conditional over lists is null when the branch it takes is.
     case _: If | _: CqlCase if isList(e) =>
       val arms = conditionalArms(e)
@@ -273,10 +275,24 @@ final class Planner(lib: Library) {
   }
 
   /** The element type of list `e`. */
-  private def elementOf(e: Expr): CqlType = typeOf(e) match {
+  private def elementOf(e: Expr): CqlType = listTypeOf(e) match {
     case ListType(t) if isScalar(t) || isInterval(t) || t == AnyType || isResource(t) || isTuple(t) || isCode(t) ||
         isConcept(t) || isResourceChoice(t) => t
+    // A list of lists (List Operators, Flatten): each element is an array.
+    case ListType(t @ ListType(_)) if isElementValue(t) => t
     case t => refuse(e, s"a list of type ${t.show}")
+  }
+
+  /** A FHIR Coding. */
+  private def isCoding(t: CqlType): Boolean = t match {
+    case NamedType(n) => FhirModel.localName(n) == "Coding"
+    case _            => false
+  }
+
+  /** The type of one element of list `e`. A list the translator types `List<Any>` has its rows' type. */
+  private def rowType(e: Expr): CqlType = elementOf(e) match {
+    case AnyType => rel(e).elem
+    case t       => t
   }
 
   /** A list's value as an array: the array a relation unnests, or its rows nested. */
@@ -293,7 +309,31 @@ final class Planner(lib: Library) {
     Reduce(kind, r, args, tpe)
   }
 
-  private def isList(e: Expr): Boolean = typeOf(e).isInstanceOf[ListType]
+  private def isList(e: Expr): Boolean = listTypeOf(e).isInstanceOf[ListType]
+
+  /** ARCH-TYPE-DIRECTED-LOWER: the type of `e` where it may be a list. The translator leaves some lists untyped: an
+    * element of a query binder whose type it does not carry (`C.bodySite` over a union) and a `let` or alias read in
+    * its query. Such a node has the type its plan gives it, from the FHIR model or the value bound to the name. */
+  private def listTypeOf(e: Expr): CqlType = typeOf(e) match {
+    case AnyType => e match {
+      case QueryLetRef(n) => scope.get(n).map(s => canon(s.tpe)).getOrElse(AnyType)
+      case AliasRef(n)    => scope.get(n).map(s => canon(s.tpe)).getOrElse(AnyType)
+      case _: Property =>
+        try scalar(e).tpe match {
+          case l: ListType => canon(l)
+          case _           => AnyType
+        } catch { case _: UnsupportedNode => AnyType }
+      case _ => AnyType
+    }
+    case t => t
+  }
+
+  /** LANG-QUERY-LET: each `let` of `lets` bound in turn, each in the scope of those before it. A list is bound as its
+    * array, which a read of the `let` as a list unnests. */
+  private def bindLets(lets: Seq[LetClause]): Seq[(String, Scalar)] =
+    lets.foldLeft(Seq.empty[(String, Scalar)]) { (acc, l) =>
+      acc :+ (l.identifier -> within(acc: _*)(if (isList(l.expr)) array(rel(l.expr)) else scalar(l.expr)))
+    }
 
   /** ARCH-PLAN-DAG: a relation that reads an enclosing query's binders is planned per row of that query (decorrelation
     * into joins, plan section 3.4). Each binder it reads must be a query's row: a value bound by substitution has no
@@ -307,7 +347,7 @@ final class Planner(lib: Library) {
   private def relOnce(e: Expr): Rel = e match {
     case ListExpr(elems) =>
       val t = elementOf(e)
-      Rel.Unnest(MakeList(elems.map(x => coerce(scalar(x), t, x)), ListType(t)), t)
+      Rel.Unnest(MakeList(elems.map(x => if (isList(x)) array(rel(x)) else coerce(scalar(x), t, x)), ListType(t)), t)
     case ExpressionRef(name, None) if rowsDefines.contains(name) => Rel.Rows(name, elementOf(e))
     case ExpressionRef(name, None) if defineNames.contains(name) => Rel.Unnest(DefineValue(name, typeOf(e)), elementOf(e))
     // DATA-RETRIEVER: a retrieve is a scan of its type, filtered by its codes (LANG-TERMINOLOGY) and profile
@@ -352,16 +392,36 @@ final class Planner(lib: Library) {
       Rel.Filter(one, "$toList", Op(ScalarOp.Not, Seq(Op(ScalarOp.IsNull, Seq(Element("$toList", t)), BooleanType)),
         BooleanType))
     case q: Query if q.sources.nonEmpty && q.sources.forall(s => isList(s.expr)) => queryRel(q)
+    // LANG-QUERY: a query over one value that returns a list is that list, its `let`s bound over the value (the body
+    // of a fluent function on a query row). A null value gives a null list and a `where` that drops the value does
+    // too, which rows cannot hold, so the value must be a row of resources and there is no `where` or `with`.
+    case q: Query if q.sources.size == 1 && q.aggregate.isEmpty && q.sort.isEmpty && q.returnExpr.isDefined &&
+        isList(e) =>
+      val src = q.sources.head
+      val value = scalar(src.expr)
+      value match {
+        case Element(_, t) if isResource(t) => ()
+        case _ => refuse(e, s"a query over one value of type ${value.tpe.show} that returns a list")
+      }
+      if (q.where.isDefined || q.relationships.nonEmpty) refuse(e, "a query over one value with a where, returning a list")
+      within(src.alias -> value)(within(bindLets(q.lets): _*)(rel(q.returnExpr.get)))
+    // LANG-QUERY-LET: a `let` of a list is the rows of its array.
+    case QueryLetRef(_) | AliasRef(_) if isList(e) =>
+      scalar(e) match {
+        case Reduce(Reduction.Nest, r, Nil, _) => r
+        case s                                 => Rel.Unnest(s, elementOf(e))
+      }
     // HL7 CQL 1.5.3 Reference, List Operators, Except: the distinct elements of the first list that are not in the
     // second.
     case Except(a, b) if isList(e) && distinctable(elementOf(e)) =>
       val t = elementOf(e)
       Rel.Distinct(Rel.Except(coerceRel(rel(a), t, a), coerceRel(rel(b), t, b)))
-    // List Operators, Flatten: a query that returns a list per row, each row's list in turn.
-    case Flatten(q: Query, _) if q.sources.size == 1 && isList(q.sources.head.expr) =>
-      val r = queryRel(q)
+    // List Operators, Flatten: a list of lists (a query that returns a list per row, a flatten of one), each row's
+    // list in turn.
+    case Flatten(a, _) if isList(a) =>
+      val r = rel(a)
       r.elem match {
-        case ListType(t) if isScalar(t) || isResource(t) || isCode(t) || t == AnyType => Rel.Flatten(r, t)
+        case ListType(t) if isElementValue(t) => Rel.Flatten(r, t)
         case other => refuse(e, s"flatten of a list of ${other.show}")
       }
     // EVAL-COLLAPSE-ISLANDS: intervals of Integer, Date or DateTime points. A `per` is one unit: a DateTime one from
@@ -406,6 +466,8 @@ final class Planner(lib: Library) {
       if (choiceMembers(r.elem) == members && isResourceChoice(r.elem)) r
       else Rel.Map(r, "$choice", Op(ScalarOp.ToChoice(members), Seq(Element("$choice", r.elem)), t), t)
     }
+    else if (isCode(t) && isCoding(r.elem))
+      Rel.Map(r, "$code", Op(ScalarOp.CodeOfCoding, Seq(Element("$code", r.elem)), t), t)
     else refuse(at, s"a list of ${r.elem.show} where a list of ${t.show} is expected")
 
   /** `body` planned with `binds` in scope. */
@@ -478,9 +540,7 @@ final class Planner(lib: Library) {
           rels.map { case (a, r) => a -> (Op(ScalarOp.Field(a), Seq(Element(row, t)), r.elem): Scalar) })
     }
     within(aliases: _*) {
-      val lets = q.lets.foldLeft(Seq.empty[(String, Scalar)]) { (acc, l) =>
-        acc :+ (l.identifier -> within(acc: _*)(scalar(l.expr)))
-      }
+      val lets = bindLets(q.lets)
       within(lets: _*) {
         // LANG-QUERY-WITH: each `with` and `without` is an exists per row ([[related]]).
         val conditions = q.relationships.map(related) ++ q.where.map(w => coerce(scalar(w), BooleanType, w))
@@ -548,6 +608,8 @@ final class Planner(lib: Library) {
     case _ if compatible(s.tpe, to)             => s
     case (Const(SqlExpr.Cast(SqlExpr.Null, _), _), _) => Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(to, at)), to)
     case _ if s.tpe == AnyType && isScalar(to)  => s
+    // LANG-TERMINOLOGY: a FHIR Coding as a System Code is the Code FHIRHelpers' ToCode makes of it.
+    case _ if isCode(to) && isCoding(s.tpe)     => Op(ScalarOp.CodeOfCoding, Seq(s), to)
     case _ => refuse(at, s"a ${s.tpe.show} where a ${to.show} is expected")
   }
 
@@ -656,7 +718,12 @@ final class Planner(lib: Library) {
     case NamedType(n) if FhirModel.isModeled(n) && FhirModel.choiceSlots(n, seg).nonEmpty =>
       Op(ScalarOp.Choice(FhirModel.localName(n), seg), Seq(s), ChoiceType(Nil))
     case _ if isChoice(s) => element(e, s, seg)
-    case NamedType(n) => Op(ScalarOp.Field(seg), Seq(s), FhirModel.navType(n, seg).getOrElse(AnyType))
+    // A typed slot (`valueDateTime`) has its slot's type. EXEC-CANON-TYPE: a FHIR date or dateTime is typed from its
+    // text where it is read.
+    case NamedType(n) =>
+      val t = FhirModel.navType(n, seg).orElse(FhirModel.slotType(n, seg)).getOrElse(AnyType)
+      if (isTemporal(t)) Op(ScalarOp.FromText, Seq(Op(ScalarOp.Field(seg), Seq(s), StringType)), t)
+      else Op(ScalarOp.Field(seg), Seq(s), t)
     case other => refuse(e, s"the element $seg of a ${other.show}")
   }
 
@@ -682,7 +749,7 @@ final class Planner(lib: Library) {
     case t if isStruct(t) =>
       val modeled = t match {
         case NamedType(n) => path.split('.').foldLeft(Option(NamedType(n): CqlType)) {
-          case (Some(NamedType(m)), seg) => FhirModel.navType(m, seg)
+          case (Some(NamedType(m)), seg) => FhirModel.navType(m, seg).orElse(FhirModel.slotType(m, seg))
           case _                         => None
         }
         case _ => None
@@ -727,9 +794,26 @@ final class Planner(lib: Library) {
     Op(o, Seq(coerce(scalar(a), t, a)), t)
   }
 
+  /** The type of conditional `e`. One the translator types `Any` (a coalesce of an extension's `value[x]` slots) has
+    * the type its branches agree on, nulls aside. */
+  private def conditionalType(e: Expr): CqlType = typeOf(e) match {
+    case AnyType =>
+      val branches = e match {
+        case If(_, t, f)            => Seq(t, f)
+        case CqlCase(_, items, els) => items.map(_.thenExpr) :+ els
+        case Coalesce(args)         => args
+        case _                      => Nil
+      }
+      branches.map(b => canon(scalar(b).tpe)).filter(_ != AnyType).distinct match {
+        case Seq(t) => t
+        case _      => AnyType
+      }
+    case t => t
+  }
+
   /** The branches of a conditional, each as a value of the conditional's type. */
   private def branch(e: Expr, b: Expr): Scalar = {
-    val t = typeOf(e)
+    val t = conditionalType(e)
     if (!isScalar(t) && !isInterval(t) && !isTuple(t) && !isResource(t) && !isCode(t)) refuse(e, s"a conditional giving ${t.show}")
     coerce(scalar(b), t, b)
   }
@@ -820,19 +904,19 @@ final class Planner(lib: Library) {
     case CqlCase(None, items, els) if typeOf(e).isInstanceOf[ChoiceType] =>
       choiceCase(items.map(i => i.when -> i.thenExpr), els)
     case If(c, t, f) if typeOf(e).isInstanceOf[ChoiceType] => choiceCase(Seq(c -> t), f)
-    case If(c, t, f) => Op(ScalarOp.CaseWhen, Seq(scalar(c), branch(e, t), branch(e, f)), typeOf(e))
+    case If(c, t, f) => Op(ScalarOp.CaseWhen, Seq(scalar(c), branch(e, t), branch(e, f)), conditionalType(e))
     case CqlCase(None, items, els) =>
-      Op(ScalarOp.CaseWhen, items.flatMap(i => Seq(scalar(i.when), branch(e, i.thenExpr))) :+ branch(e, els), typeOf(e))
+      Op(ScalarOp.CaseWhen, items.flatMap(i => Seq(scalar(i.when), branch(e, i.thenExpr))) :+ branch(e, els), conditionalType(e))
     // HL7 CQL 1.5.3 Reference, Conditional Operators, Case: with a comparand, an item matches when its value equals
     // the comparand.
     case CqlCase(Some(comparand), items, els) =>
       Op(ScalarOp.CaseWhen,
         items.flatMap(i => Seq(compare(ScalarOp.Equal, e, comparand, i.when), branch(e, i.thenExpr))) :+ branch(e, els),
-        typeOf(e))
+        conditionalType(e))
     // HL7 CQL 1.5.3 Reference, Nullological Operators, Coalesce: one list operand gives its first value that is not
     // null.
     case Coalesce(Seq(a)) if isList(a) => reduce(Reduction.FirstNotNull, e, a, elementOf(a))
-    case Coalesce(args) => Op(ScalarOp.Coalesce, args.map(a => branch(e, a)), typeOf(e))
+    case Coalesce(args) => Op(ScalarOp.Coalesce, args.map(a => branch(e, a)), conditionalType(e))
 
     // LANG-TERMINOLOGY: a code is in a value set when one of its codings is in the set's expansion: the codings as
     // rows, semi-joined to the expansion, then `exists` per row.
@@ -910,6 +994,11 @@ final class Planner(lib: Library) {
     // to a System type reads it as it is.
     case FunctionRef(fn, Some("FHIRHelpers"), Seq(a), _) if FhirPrimitiveConversions.contains(fn) && isScalar(scalar(a).tpe) =>
       scalar(a)
+    // An argument the FHIR model does not type (`Extension.url`, an attribute) is the FHIR primitive the function's
+    // signature names.
+    case FunctionRef(fn, Some("FHIRHelpers"), Seq(a), Seq(TypeSpecifier.Named(n))) if FhirPrimitiveConversions.contains(fn) &&
+        scalar(a).tpe == AnyType && FhirModel.primitiveType(n).exists(isScalar) =>
+      asSystem(coerceAny(scalar(a), NamedType(n)))
     case FunctionRef("ToDateTime" | "ToDate", Some("FHIRHelpers"), Seq(a), _) if isTemporal(scalar(a).tpe) =>
       coerce(scalar(a), typeOf(e), a)
     case Property(Some(src), _, path) => property(e, scalar(src), path)
@@ -921,10 +1010,10 @@ final class Planner(lib: Library) {
     // LANG-LIST: list operators that give one value. HL7 CQL 1.5.3 Reference, List Operators.
     case Exists(a)       => reduce(Reduction.Exists, e, a, BooleanType)
     case Count(a)        => reduce(Reduction.Count, e, a, IntegerType)
-    case First(a)        => reduce(Reduction.First, e, a, elementOf(a))
-    case Last(a)         => reduce(Reduction.Last, e, a, elementOf(a))
-    case SingletonFrom(a) => reduce(Reduction.Singleton, e, a, elementOf(a))
-    case Indexer(a, i) if isList(a) => reduce(Reduction.At, e, a, elementOf(a), coerce(scalar(i), IntegerType, i))
+    case First(a)        => reduce(Reduction.First, e, a, rowType(a))
+    case Last(a)         => reduce(Reduction.Last, e, a, rowType(a))
+    case SingletonFrom(a) => reduce(Reduction.Singleton, e, a, rowType(a))
+    case Indexer(a, i) if isList(a) => reduce(Reduction.At, e, a, rowType(a), coerce(scalar(i), IntegerType, i))
     case In(x, a) if isList(a) =>
       if (holdsTemporal(elementOf(a)) || elementOf(a).isInstanceOf[QuantityType] || isResourceChoice(elementOf(a)))
         refuse(e, s"In over a list of ${elementOf(a).show}")
@@ -955,21 +1044,27 @@ final class Planner(lib: Library) {
         refuse(e, s"${op.elmType} giving ${t.show}")
       reduce(kind, e, a, t)
 
-    // LANG-QUERY: a query over one value is that value, null when `where` drops it. LANG-QUERY-WITH: a `with` keeps it
-    // when a row of the related list meets `such that`, a `without` when none does.
+    // LANG-QUERY: a query over one value is that value, null when the value is null or `where` drops it.
+    // LANG-QUERY-WITH: a `with` keeps it when a row of the related list meets `such that`, a `without` when none does.
     case q: Query if q.sources.size == 1 && !isList(q.sources.head.expr) && q.aggregate.isEmpty && q.sort.isEmpty =>
       val src = q.sources.head
       val t = typeOf(e)
-      if (!isScalar(t) && !isInterval(t) && !isTuple(t)) refuse(e, s"a query over one value giving ${t.show}")
-      within(src.alias -> scalar(src.expr)) {
-        val lets = q.lets.foldLeft(Seq.empty[(String, Scalar)]) { (acc, l) =>
-          acc :+ (l.identifier -> within(acc: _*)(scalar(l.expr)))
-        }
+      if (!isScalar(t) && !isInterval(t) && !isTuple(t) && !isResource(t)) refuse(e, s"a query over one value giving ${t.show}")
+      val source = scalar(src.expr)
+      // A row of a list of resources is never null, nor is a literal.
+      val present = source match {
+        case Element(_, rt) if isResource(rt) => None
+        case Const(c, _) if c != SqlExpr.Null && !c.isInstanceOf[SqlExpr.Cast] => None
+        case _ => Some(Op(ScalarOp.Not, Seq(Op(ScalarOp.IsNull, Seq(source), BooleanType)), BooleanType): Scalar)
+      }
+      within(src.alias -> source) {
+        val lets = bindLets(q.lets)
         within(lets: _*) {
           val value = coerce(scalar(q.returnExpr.getOrElse(AliasRef(src.alias))), t, e)
-          val conditions = q.relationships.map(related) ++ q.where.map(w => coerce(scalar(w), BooleanType, w))
+          val conditions = present.toSeq ++ q.relationships.map(related) ++
+            q.where.map(w => coerce(scalar(w), BooleanType, w))
           conditions.reduceOption(and).fold(value) { c =>
-            Op(ScalarOp.CaseWhen, Seq(c, value, Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(t, e)), t)), t)
+            Op(ScalarOp.CaseWhen, Seq(c, value, typedNull(t, e)), t)
           }
         }
       }
@@ -1222,6 +1317,8 @@ final class Planner(lib: Library) {
     case DecimalType                    => Set("decimal")
     case _: QuantityType                => Set("Quantity", "Age", "Duration", "Distance", "Count", "SimpleQuantity")
     case IntervalType(_: QuantityType)  => Set("Range")
+    // A System.Concept is the CodeableConcept FHIRHelpers' ToConcept reads.
+    case t if isConcept(t)              => Set("CodeableConcept")
     case NamedType(n)                   => Set(FhirModel.localName(n))
     case _                              => Set.empty
   }

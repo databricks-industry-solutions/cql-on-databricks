@@ -356,7 +356,9 @@ class PlannerSpec extends AnyFunSuite {
     val one = Query(Seq(QuerySource("F", First(retrieve("Encounter")))), None, Some(Property(None, Some("F"), "id")), false,
       Nil, None, Seq(RelationshipClause("C", retrieve("Condition"),
         Equal(Property(None, Some("C"), "id"), Property(None, Some("F"), "id")), negated = false)), Vector.empty)
-    val Scalar.Op(ScalarOp.CaseWhen, Seq(Scalar.Reduce(Reduction.Exists, Rel.Filter(_, "C", _), _, _), _, _), _) =
+    // The first encounter may be null, which gives null too.
+    val Scalar.Op(ScalarOp.CaseWhen, Seq(Scalar.Op(ScalarOp.And, Seq(Scalar.Op(ScalarOp.Not, _, _),
+      Scalar.Reduce(Reduction.Exists, Rel.Filter(_, "C", _), _, _)), _), _, _), _) =
       Planner.plan(lib(edef("W", one))).defines.head.value
   }
 
@@ -400,6 +402,39 @@ class PlannerSpec extends AnyFunSuite {
       Scalar.Reduce(Reduction.Nest, Rel.Concat(Rel.Filter(_, "$branch", Scalar.Op(ScalarOp.IsTrue, _, _)),
         Rel.Filter(_, "$branch", Scalar.Op(ScalarOp.Not, _, _)), IntegerType), _, _)), _) = byName("C").value
     val Scalar.Op(ScalarOp.IsNull, Seq(Scalar.DefineValue("C", _)), BooleanType) = byName("N").value
+  }
+
+  test("a query over one row that returns a list is that list, a list let is its rows, and an untyped list property takes the FHIR model's type (LANG-QUERY, LANG-QUERY-LET)") {
+    // `E V let A: V.diagnosis return A`, the body of a fluent function on a row. The translator types no part of it.
+    val body = Query(Seq(QuerySource("V", AliasRef("E"))), None, Some(QueryLetRef("A")), false, Nil, None, Nil,
+      Vector(LetClause("A", Property(None, Some("V"), "diagnosis"))))
+    body.elmResultType = Some(TypeSpecifier.ListOf(TypeSpecifier.Named("{http://hl7.org/fhir}Encounter.Diagnosis")))
+    val q = Query(Seq(QuerySource("E", retrieve("Encounter"))), Some(Exists(body)), None, false, Nil, None, Nil, Vector.empty)
+    val Scalar.Reduce(Reduction.Exists, Rel.Filter(_, "E", Scalar.Reduce(Reduction.Exists, rows, Nil, _)), _, _) =
+      Planner.plan(lib(edef("D", Exists(q)))).defines.head.value
+    val Rel.Unnest(Scalar.Op(ScalarOp.Field("diagnosis"), Seq(Scalar.Element("E", _)), ListType(_)), _) = rows
+  }
+
+  test("a choice as a Concept reads its CodeableConcept slot (LANG-CHOICE-MODEL, LANG-TERMINOLOGY)") {
+    val concept = As(Property(None, Some("O"), "value"), "{urn:hl7-org:elm-types:r1}Concept", false, Nil)
+    concept.elmResultType = Some(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Concept"))
+    val q = Query(Seq(QuerySource("O", retrieve("Observation"))), Some(Not(IsNull(concept))), None, false, Nil, None,
+      Nil, Vector.empty)
+    val plan = Planner.plan(lib(edef("D", Exists(q)))).defines.head.value.toString
+    assert(plan.contains("valueCodeableConcept"), plan)
+  }
+
+  test("flatten of a null list, and a query over a null value, give null (List Operators, Flatten; LANG-QUERY)") {
+    val noLists = As(NullExpr(), "", false, Nil)
+    noLists.elmResultType = Some(TypeSpecifier.ListOf(TypeSpecifier.ListOf(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Integer"))))
+    val flat = Flatten(noLists)
+    flat.elmResultType = Some(TypeSpecifier.ListOf(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Integer")))
+    val one = Query(Seq(QuerySource("X", If(bool(true), int("1"), NullExpr()))), None, Some(Add(AliasRef("X"), int("1"))),
+      false, Nil, None, Nil, Vector.empty)
+    val byName = Planner.plan(lib(edef("F", flat), edef("Q", one))).defines.map(d => d.name -> d.value).toMap
+    val Scalar.Op(ScalarOp.CaseWhen, Seq(Scalar.Op(ScalarOp.IsNull, _, _), _, _), _) = byName("F")
+    val Scalar.Op(ScalarOp.CaseWhen, Seq(Scalar.Op(ScalarOp.Not, Seq(Scalar.Op(ScalarOp.IsNull, _, _)), _), _, _), _) =
+      byName("Q")
   }
 
   test("a sort by a path takes the element's type, a FHIR primitive as its value (LANG-QUERY-SORT)") {

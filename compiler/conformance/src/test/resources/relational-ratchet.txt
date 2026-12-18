@@ -15,7 +15,6 @@ differential:FhirChoiceParamProfiles
 differential:FhirChoiceResourcePrimitive
 differential:FhirChoiceTupleUnion
 differential:FhirChoiceUnionLabsMeds
-differential:FhirClaimForStay
 differential:FhirCodeConceptTilde
 differential:FhirCodingInValueSet
 differential:FhirConditionalUnionHet
@@ -24,16 +23,12 @@ differential:FhirDeepNavigation
 differential:FhirExpandPerDay
 differential:FhirFluentOverloads
 differential:FhirLetChainSize
-differential:FhirLetListReturnQuery
 differential:FhirMessageNullBranch
-differential:FhirNegationRationale
 differential:FhirNestedChoiceValue
 differential:FhirNonRelationRelatedSource
 differential:FhirPeriodOpenBound
 differential:FhirProfileElementInFluent
-differential:FhirRaceEthnicity
 differential:FhirReferenceFollow
-differential:FhirRelatedSourceOuterAlias
 differential:FhirRelationClauses
 differential:FhirSubsetShape
 differential:FhirTimingBounds
@@ -42,10 +37,7 @@ differential:FhirUnionListProperty
 differential:FhirUnionProfileElement
 differential:FhirUnionTupleListField
 differential:FhirValueQuantityMultiSource
-differential:FhirValueSetInRelationship
-differential:FhirWithArrayList
 differential:FhirWithSingletonDefine
-differential:Flatten
 differential:Nullological
 differential:QueryClauses
 differential:StressPatterns
@@ -149,7 +141,4 @@ operator:CqlComparisonOperatorsTest/Unit Comparison.TestYearEquivalentDays
 operator:CqlComparisonOperatorsTest/Unit Comparison.TestYearEquivalentMonths
 operator:CqlNullologicalOperatorsTest/Coalesce.CoalesceFirstList
 operator:CqlNullologicalOperatorsTest/Coalesce.CoalesceLastList
-operator:CqlNullologicalOperatorsTest/Coalesce.CoalesceNullA
-operator:CqlNullologicalOperatorsTest/Coalesce.DateTimeCoalesce
-operator:CqlNullologicalOperatorsTest/Coalesce.TimeCoalesce
 pipeline:StressPatterns
