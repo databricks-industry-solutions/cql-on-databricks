@@ -16,7 +16,6 @@ differential:FhirExpandNestedList
 differential:FhirFluentOverloads
 differential:FhirLetChainSize
 differential:FhirMessageNullBranch
-differential:FhirNestedChoiceValue
 differential:FhirNonRelationRelatedSource
 differential:FhirPeriodOpenBound
 differential:FhirReferenceFollow
@@ -27,7 +26,6 @@ differential:FhirUnionListProperty
 differential:FhirUnionTupleListField
 differential:FhirValueQuantityMultiSource
 differential:FhirWithSingletonDefine
-differential:Nullological
 differential:StressPatterns
 included:StressPatterns/no-root-name
 included:StressPatterns/owner-names

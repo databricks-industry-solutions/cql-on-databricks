@@ -1083,6 +1083,8 @@ final class Planner(lib: Library) {
     // HL7 CQL 1.5.3 Reference, Nullological Operators, Coalesce: one list operand gives its first value that is not
     // null.
     case Coalesce(Seq(a)) if isList(a) => reduce(Reduction.FirstNotNull, e, a, elementOf(a))
+    // Nullological Operators, Coalesce: with no argument that may be a value, the result is null.
+    case Coalesce(args) if args.forall(a => scalar(a) == Const(SqlExpr.Null, AnyType)) => Const(SqlExpr.Null, AnyType)
     case Coalesce(args) => Op(ScalarOp.Coalesce, args.map(a => branch(e, a)), conditionalType(e))
 
     // LANG-TERMINOLOGY: a code is in a value set when one of its codings is in the set's expansion: the codings as
@@ -1157,6 +1159,8 @@ final class Planner(lib: Library) {
     // FHIRHelpers 4.0.1, ToQuantity of a FHIR Quantity, and an `As` to Quantity of one.
     case FunctionRef("ToQuantity", Some("FHIRHelpers"), Seq(a), _) if isFhirQuantity(scalar(a).tpe) =>
       Op(ScalarOp.FhirQuantity, Seq(scalar(a)), QuantityType())
+    // FHIRHelpers 4.0.1, ToQuantity of a value already read as a System Quantity (a choice `as FHIR.Quantity`) is it.
+    case FunctionRef("ToQuantity", Some("FHIRHelpers"), Seq(a), _) if scalar(a).tpe.isInstanceOf[QuantityType] => scalar(a)
     case As(a, _, _, Nil) if typeOf(e).isInstanceOf[QuantityType] && isFhirQuantity(scalar(a).tpe) =>
       Op(ScalarOp.FhirQuantity, Seq(scalar(a)), QuantityType())
     // An `As` to a scalar or interval type keeps a value of that type and types a null.

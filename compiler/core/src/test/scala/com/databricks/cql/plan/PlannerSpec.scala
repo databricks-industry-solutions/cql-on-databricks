@@ -592,6 +592,18 @@ class PlannerSpec extends AnyFunSuite {
       !plan.contains("abatementRange.low"), plan)
   }
 
+  test("coalesce of nulls only is null, and ToQuantity of a value already a System Quantity is that value (LANG-3VL, LANG-QUANTITY)") {
+    val Scalar.Const(nul, AnyType) = Planner.plan(lib(edef("N", Coalesce(Seq(NullExpr(), NullExpr()))))).defines.head.value
+    assert(SqlRender.expr(nul).contains("NULL"), nul)
+    val asQuantity = As(Property(None, Some("O"), "value"), "{http://hl7.org/fhir}Quantity", false, Nil)
+    asQuantity.elmResultType = Some(TypeSpecifier.Named("{http://hl7.org/fhir}Quantity"))
+    val toQuantity = FunctionRef("ToQuantity", Some("FHIRHelpers"), Seq(asQuantity))
+    toQuantity.elmResultType = Some(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Quantity"))
+    val q = Query(Seq(QuerySource("O", retrieve("Observation"))), None, Some(toQuantity), false, Nil, None, Nil, Vector.empty)
+    val plan = Planner.plan(lib(edef("Q", First(q)))).defines.head.value.toString
+    assert("FhirQuantity".r.findAllMatchIn(plan).size == 1, plan)
+  }
+
   test("a sort by a path takes the element's type, a FHIR primitive as its value (LANG-QUERY-SORT)") {
     val q = Query(Seq(QuerySource("O", retrieve("Observation"))), None, None, false,
       Seq(SortItem("asc", None, Some("id"))), None, Nil, Vector.empty)
