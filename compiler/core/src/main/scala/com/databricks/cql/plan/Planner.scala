@@ -25,6 +25,10 @@ object Planner {
   /** A System.Code, held as its struct (`SqlScalarForms.codeFields`, LANG-TERMINOLOGY). */
   private[plan] def isCode(t: CqlType): Boolean = t == NamedType("Code")
 
+  /** A System.Concept, held as the FHIR CodeableConcept it came from: FHIRHelpers' ToConcept keeps its codings, and
+    * its display is the concept's text (LANG-TERMINOLOGY). */
+  private[plan] def isConcept(t: CqlType): Boolean = t == NamedType("Concept")
+
   /** The scalar types the plan reads and writes so far. */
   private[plan] def isScalar(t: CqlType): Boolean = isPlain(t) || isTemporal(t) || t.isInstanceOf[QuantityType]
 
@@ -55,9 +59,9 @@ object Planner {
   }
 
   private def isElementValue(t: CqlType): Boolean = t match {
-    case ListType(e) => isScalar(e) || isResource(e) || isTuple(e) || isCode(e) || e == AnyType
+    case ListType(e) => isScalar(e) || isResource(e) || isTuple(e) || isCode(e) || isConcept(e) || e == AnyType
     case other       => isScalar(other) || isInterval(other) || isResource(other) || isTuple(other) || isCode(other) ||
-      other == AnyType
+      isConcept(other) || other == AnyType
   }
 
   /** A type whose values hold a Date or DateTime, which a define publishes as text (`ScalarOp.Stored`). */
@@ -107,10 +111,11 @@ object Planner {
 
   /** A list of scalars or resources, or a scalar. */
   private[plan] def isValue(t: CqlType): Boolean = t match {
-    case ListType(e) => isScalar(e) || isInterval(e) || e == AnyType || isResource(e) || isTuple(e) || isCode(e)
+    case ListType(e) => isScalar(e) || isInterval(e) || e == AnyType || isResource(e) || isTuple(e) || isCode(e) ||
+      isConcept(e)
     // A value of no known type is a null. One resource is its struct, as a row of a list of them is.
     case other       => isScalar(other) || isInterval(other) || isResource(other) || isTuple(other) || isCode(other) ||
-      other == AnyType
+      isConcept(other) || other == AnyType
   }
 
   /** FHIRHelpers' conversions of a FHIR primitive to its System value. */
@@ -215,7 +220,8 @@ final class Planner(lib: Library) {
 
   /** The element type of list `e`. */
   private def elementOf(e: Expr): CqlType = typeOf(e) match {
-    case ListType(t) if isScalar(t) || isInterval(t) || t == AnyType || isResource(t) || isTuple(t) || isCode(t) => t
+    case ListType(t) if isScalar(t) || isInterval(t) || t == AnyType || isResource(t) || isTuple(t) || isCode(t) ||
+        isConcept(t) => t
     case t => refuse(e, s"a list of type ${t.show}")
   }
 
@@ -456,6 +462,8 @@ final class Planner(lib: Library) {
     case (_, AnyType)                     => true
     case (TupleType(xs), TupleType(ys))   => xs.size == ys.size && xs.zip(ys).forall { case ((n, x), (m, y)) => n == m && compatible(x, y) }
     case (ListType(x), ListType(y))       => compatible(x, y)
+    // A FHIR CodeableConcept is the System.Concept FHIRHelpers' ToConcept makes of it.
+    case (NamedType(n), c) if isConcept(c) => a == b || FhirModel.localName(n) == "CodeableConcept"
     case _                                => a == b || sameResource(a, b)
   }
 
@@ -540,6 +548,9 @@ final class Planner(lib: Library) {
   }
 
   private def element(e: Expr, src: Scalar, path: String, typed: Boolean = true): Scalar = src.tpe match {
+    // FHIRHelpers 4.0.1, ToConcept: a Concept's display is its CodeableConcept's text.
+    case t if isConcept(t) && path == "display" => Op(ScalarOp.Field("text"), Seq(src), StringType)
+    case t if isConcept(t) => refuse(e, s"the element $path of a Concept")
     // A System Quantity's value and unit.
     case _: QuantityType if path == "value" => Op(ScalarOp.Field("value"), Seq(src), DecimalType)
     case _: QuantityType if path == "unit"  => Op(ScalarOp.Field("unit"), Seq(src), StringType)
@@ -950,7 +961,7 @@ final class Planner(lib: Library) {
   private def conceptHas(e: Expr, a: Expr, codes: Seq[(String, String)]): Scalar = {
     val s = scalar(a)
     s.tpe match {
-      case NamedType(n) if FhirModel.localName(n) == "CodeableConcept" && codes.nonEmpty =>
+      case t if isCodeableConcept(t) && codes.nonEmpty =>
         Op(ScalarOp.ConceptHas(codes), Seq(s), BooleanType)
       case other => refuse(e, s"equivalence of a ${other.show} and a concept")
     }
@@ -965,7 +976,7 @@ final class Planner(lib: Library) {
     }
     val s = scalar(inner)
     def kind(t: CqlType): Option[Boolean] = t match {
-      case NamedType(n) if FhirModel.localName(n) == "CodeableConcept" => Some(true)
+      case t if isCodeableConcept(t)                                   => Some(true)
       case NamedType(n) if FhirModel.localName(n) == "Coding"          => Some(false)
       // A System.Code has the system and code of a Coding.
       case t if isCode(t)                                              => Some(false)
@@ -987,11 +998,14 @@ final class Planner(lib: Library) {
       case Property(None, Some(a), _) => scope.get(a)
       case _                          => None
     }
-    src.filter(s => s.tpe match {
-      case NamedType(n) => FhirModel.localName(n) == "CodeableConcept"
-      case _            => false
-    })
+    src.filter(s => isCodeableConcept(s.tpe))
   }
+
+  /** A FHIR CodeableConcept, or the System.Concept that holds one. */
+  private def isCodeableConcept(t: CqlType): Boolean = isConcept(t) || (t match {
+    case NamedType(n) => FhirModel.localName(n) == "CodeableConcept"
+    case _            => false
+  })
 
   /** A FHIR CodeableConcept or Coding. */
   private def isCoded(t: CqlType): Boolean = t match {

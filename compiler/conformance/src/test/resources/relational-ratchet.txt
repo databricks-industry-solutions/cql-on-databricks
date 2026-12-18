@@ -8,7 +8,6 @@ differential:AggregateFunctions
 differential:ChoiceTypes
 differential:ConvertQuantity
 differential:DecimalStep
-differential:FhirAnyInValueSet
 differential:FhirChoiceArgumentWide
 differential:FhirChoiceConditionalResources
 differential:FhirChoiceGate
@@ -49,7 +48,6 @@ differential:FhirRaceEthnicity
 differential:FhirReferenceFollow
 differential:FhirRelatedSourceOuterAlias
 differential:FhirRelationClauses
-differential:FhirSubjectReferenceFields
 differential:FhirSubsetShape
 differential:FhirTimingBounds
 differential:FhirTupleChoiceUnion
