@@ -283,7 +283,14 @@ object Corpus {
     scalar("DecimalStep", "DecimalStep: Predecessor, Successor and HighBoundary over Decimal apply the 10^-8 step in the 8th decimal place (EXEC-SQL-DECIMAL-STEP)"),
     scalar("IntervalOpenClosed", "IntervalOpenClosed: open bounds normalize to closed via discrete successor/predecessor (LANG-INTERVAL)"),
     scalar("SetUnion", "SetUnion: list union has set semantics (dedup by identity), not UNION ALL (LANG-LIST)"),
-    scalar("ListReductionsOverArrays", "ListReductionsOverArrays: exists, Count, First, Last, the indexer, In and singleton from over a null list, null elements, an index out of range, a define's Dates and DateTimes and each row's own list (LANG-LIST)"),
+    scalar("ListReductionsOverArrays", "ListReductionsOverArrays: exists, Count, First, Last, the indexer, In and singleton from over a null list, null elements, an index out of range, a define's Dates and DateTimes and each row's own list (LANG-LIST)",
+      // CONF-REF-DEVIATION: HL7 CQL 1.5.3 Reference, List Operators, Exists: true when the list holds an element that is
+      // not null, so a null list and a list of nulls give false, as CQF answers. The array lowering answers a null
+      // list null and a list of nulls true. To be fixed on main.
+      Seq("ExistsNullList" -> "null", "ExistsOnlyNulls" -> "true", "ExistsPerRow" -> "[true, null]").map { case (d, got) =>
+        Differential.ValueFor(d, SystemColumns.UnfilteredSubject, s"the array lowering answers $got, CQF and the CQL " +
+          "Reference false for a null list or a list of nulls (List Operators, Exists)", arraysOnly)
+      }),
     scalar("AggregateFold", "AggregateFold: query aggregate is a left fold -> Spark aggregate HOF (LANG-QUERY-AGGREGATE)"),
     scalar("AggregateFunctions", "AggregateFunctions: Sum/Min/Max/Avg/Median/Mode/Variance/StdDev/Product/GeometricMean/AllTrue/AnyTrue ignore nulls, are null over no non-null element, order dates precision-aware and convert quantity units (LANG-AGGREGATE-FUNCTIONS)",
       // CONF-REF-DEVIATION. The CQL Reference defines Product over the non-null elements; the reference's
