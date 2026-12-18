@@ -87,4 +87,15 @@ class SqlRenderSpec extends AnyFunSuite {
     val e = Over(call("row_number"), Seq(col("__subject_id")), Seq(SortKey(col("__ordinal"), ascending = true)))
     assert(SqlRender.expr(e) == "row_number() OVER (PARTITION BY __subject_id ORDER BY __ordinal ASC)")
   }
+  test("a date-time pattern with a quoted literal fails to render; a space put back by replace renders (EMIT-SQL-EXECUTE)") {
+    val ts = col("ts")
+    for (fn <- Seq("date_format", "to_timestamp", "TO_DATE")) {
+      val e = intercept[IllegalStateException](SqlRender.expr(Call(fn, Seq(ts, str("yyyy-MM-dd'T'HH:mm:ss.SSS")))))
+      assert(e.getMessage.contains("quoted literal"), e.getMessage)
+    }
+    val spaced = Call("replace", Seq(Call("date_format", Seq(ts, str("yyyy-MM-dd HH:mm:ss.SSS"))), str(" "), str("T")))
+    assert(SqlRender.expr(spaced) == "replace(date_format(ts, 'yyyy-MM-dd HH:mm:ss.SSS'), ' ', 'T')")
+    // A quote outside the pattern argument is a value, not a pattern.
+    assert(SqlRender.expr(Call("concat", Seq(str("a'b"), str("c")))) == "concat('a''b', 'c')")
+  }
 }

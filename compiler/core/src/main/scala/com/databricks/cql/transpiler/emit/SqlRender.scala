@@ -118,12 +118,28 @@ object SqlRender {
 
   // ---------------------------------------------------------------- expressions
 
+  /** The functions whose second argument is a date-time pattern. */
+  private val PatternFunctions =
+    Set("date_format", "to_date", "to_timestamp", "to_timestamp_ntz", "to_timestamp_ltz", "try_to_timestamp",
+      "unix_timestamp", "to_unix_timestamp", "from_unixtime")
+
+  /** EMIT-SQL-EXECUTE: a date-time pattern holds no quoted literal (`'T'`). Its SQL literal doubles the quotes, and
+    * Spark drops them when it re-reads a stored statement's text, so the pattern is invalid on a warehouse (local
+    * Spark accepts it). A literal character goes in by `replace` after the format. */
+  private def checkPattern(fn: String, args: Seq[SqlExpr]): Unit =
+    if (PatternFunctions(fn.toLowerCase)) args.lift(1).foreach {
+      case SqlExpr.Lit(token) if token.length > 2 && token.startsWith("'") && token.drop(1).dropRight(1).contains("'") =>
+        throw new IllegalStateException(s"$fn pattern $token holds a quoted literal (EMIT-SQL-EXECUTE)")
+      case _ => ()
+    }
+
   def expr(e: SqlExpr): String = e match {
     case SqlExpr.Col("*")          => "*"
     case SqlExpr.Col(name)         => quoteIdent(name)
     case SqlExpr.Field(base, name) => s"${expr(base)}.${quoteIdent(name)}"
     case SqlExpr.Lit(token)        => token
     case SqlExpr.Call(fn, args)    =>
+      checkPattern(fn, args)
       val qfn = SqlNames.qualifyUdf(_udfSchema.value, fn)
       s"$qfn(${args.map(expr).mkString(", ")})"
     case SqlExpr.Infix(op, l, r)   => s"(${expr(l)} $op ${expr(r)})"

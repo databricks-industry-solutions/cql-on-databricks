@@ -1857,12 +1857,15 @@ object SqlColumnLowering {
     *
     * The expression is small on purpose. The array lowering copies a read into every reader, so its size multiplies:
     * a first version that cut the prefix out with patterns grew the measures' SQL by 6 to 64 percent. In a session
-    * time zone with daylight saving time, the format uses the offset in force at the value's date. */
+    * time zone with daylight saving time, the format uses the offset in force at the value's date.
+    *
+    * The mask has a space where the text has `T`, which `replace` puts back, as in [[fmtTrunc]]: a quoted `'T'` in
+    * the mask does not survive Spark re-reading a stored statement's text (EMIT-SQL-EXECUTE). */
   private def toEvaluationOffset(s: SqlExpr): SqlExpr = {
     val width = ifc(Infix("=", Call("substr", Seq(s, int(20), int(1))), str(".")), int(23), int(19))
     ifc(Infix("<=", Call("length", Seq(s)), int(10)), s,
-      Call("substr", Seq(Call("date_format", Seq(TryCast(s, "TIMESTAMP"), str("yyyy-MM-dd'T'HH:mm:ss.SSS"))),
-        int(1), width)))
+      Call("substr", Seq(Call("replace", Seq(Call("date_format", Seq(TryCast(s, "TIMESTAMP"),
+        str("yyyy-MM-dd HH:mm:ss.SSS"))), str(" "), str("T"))), int(1), width)))
   }
 
 
