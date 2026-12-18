@@ -292,6 +292,33 @@ object PlanEmit {
     private val cutNames = mutable.HashMap[SqlRel, SqlRel]()
     /** Each frame input written as a common table expression, by name, in the order they were named. */
     private val cteInputs = mutable.LinkedHashMap[String, SqlRel]()
+    /** The columns of each table a frame can read by name: the base, and each cut, by the name its readers read. */
+    private val tableColumns = mutable.HashMap[String, Seq[String]]()
+    tableColumns(base) = columnsOf(SqlSites.baseRel(env, lib))
+
+    /** The columns relation `rel` gives, by name, with `local` the common table expressions in scope. Every relation
+      * the plan writes names its columns, so a level of bound columns lists them, never `*`: Spark's analyzer resolves
+      * a `*` of a nested select in an iteration of its own, and a level per bound value reaches its bound. */
+    private def columnsOf(rel: SqlRel, local: Map[String, SqlRel] = Map.empty): Seq[String] = rel match {
+      case SqlRel.Select(projs, from, _, _, _, _, _, _) => projs.flatMap {
+        case SqlRel.Proj(Col("*"), None)      => columnsOf(from, local)
+        case SqlRel.Proj(_, Some(n))          => Seq(n)
+        case SqlRel.Proj(Col(n), None)        => Seq(n)
+        case SqlRel.Proj(Field(_, n), None)   => Seq(n)
+        case p => throw new IllegalStateException(s"a projection whose column name is not known: $p")
+      }
+      case SqlRel.AliasRel(r, _) => columnsOf(r, local)
+      case SqlRel.Join(l, r, kind, _, using) => kind match {
+        case SqlRel.JoinKind.LeftSemi | SqlRel.JoinKind.LeftAnti => columnsOf(l, local)
+        case _ => (columnsOf(l, local) ++ columnsOf(r, local)).distinct
+      }
+      case SqlRel.LateralView(in, _, _, cols, _) => columnsOf(in, local) ++ cols
+      case SqlRel.With(ctes, body)               => columnsOf(body, local ++ ctes)
+      case SqlRel.UnionAll(parts)                => columnsOf(parts.head, local)
+      case SqlRel.OneRow                         => Nil
+      case SqlRel.TableRef(n) => local.get(n).orElse(cteInputs.get(n)).map(columnsOf(_, local))
+        .orElse(tableColumns.get(n)).getOrElse(throw new IllegalStateException(s"a table whose columns are not known: $n"))
+    }
 
     /** The first 4 bytes of the SHA-256 of `rel`'s text, in hex. */
     private def contentHash(rel: SqlRel): String =
@@ -320,7 +347,9 @@ object PlanEmit {
       val published = env.datasetNameCtx.filter(_ => env.cutSiblings.isDefined)
         .map(ctx => SqlNames.datasetName(define, ctx) + s"__${kind}_$hash")
       cutsMade += SqlFrameLowering.Cut(name, published, define)
-      SqlRel.TableRef(published.getOrElse(if (env.qualifiesTables) env.storedName(name) else name))
+      val readAs = published.getOrElse(if (env.qualifiesTables) env.storedName(name) else name)
+      tableColumns(readAs) = columnsOf(rel)
+      SqlRel.TableRef(readAs)
     })
 
     /** The statements cut since the last call, in dependency order. */
@@ -350,12 +379,14 @@ object PlanEmit {
           SqlRel.Join(acc, SqlRel.AliasRel(r, alias), SqlRel.JoinKind.LeftOuter, using = using)
         }
         val levels = cols.levels
+        // Each level lists the columns below it by name and adds its own.
         val leveled =
           if (levels.isEmpty) joined
-          else SqlRel.AliasRel(levels.zipWithIndex.foldLeft(joined) { case (rel, (level, k)) =>
+          else SqlRel.AliasRel(levels.zipWithIndex.foldLeft((joined, columnsOf(joined))) { case ((rel, below), (level, k)) =>
             val in = if (k == 0) rel else SqlRel.AliasRel(rel, s"__l$k")
-            SqlRel.Select(SqlRel.Proj(Col("*")) +: level.map { case (n, e) => proj(e, n) }, in)
-          }, s"__l${levels.size}")
+            (SqlRel.Select(below.map(c => SqlRel.Proj(Col(c))) ++ level.map { case (n, e) => proj(e, n) }, in),
+              below ++ level.map(_._1))
+          }._1, s"__l${levels.size}")
         named.fold(leveled)(n => SqlRel.AliasRel(SqlRel.With(Seq(n -> input), SqlRel.Select(Seq(SqlRel.Proj(Col("*"))), leveled)), "__w"))
       }
 

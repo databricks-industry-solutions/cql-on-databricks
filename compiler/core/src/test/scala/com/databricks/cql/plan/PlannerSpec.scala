@@ -520,6 +520,19 @@ class PlannerSpec extends AnyFunSuite {
     assert(sql.contains("size(array_compact(") && sql.contains("get(") && sql.contains("array_contains("), sql)
   }
 
+  test("a level of bound values lists the columns below it by name, never *, so each level costs the analyzer no star of its own (ARCH-PLAN-DAG)") {
+    // Each let reads the one before it twice, so each is a bound column one level above the last.
+    val lets = (1 to 3).map { k =>
+      val prev: Expr = if (k == 1) AliasRef("X") else QueryLetRef(s"L${k - 1}")
+      LetClause(s"L$k", If(Greater(prev, int("100")), Subtract(prev, int("100")), Add(prev, int("1"))))
+    }
+    val q = Query(Seq(QuerySource("X", ListExpr(Seq(int("1"), int("2"))))), Some(Greater(QueryLetRef("L3"), int("3"))),
+      None, false, Nil, None, Nil, lets.toVector)
+    val sql = sqlOf(lib(edef("R", Count(q)))).replaceAll("\\s+", " ")
+    assert(!sql.contains("SELECT *, CASE"), sql)
+    assert(sql.contains("SELECT __subject_id, __ordinal, __val, __c0, CASE"), sql)
+  }
+
   test("a sort by a path takes the element's type, a FHIR primitive as its value (LANG-QUERY-SORT)") {
     val q = Query(Seq(QuerySource("O", retrieve("Observation"))), None, None, false,
       Seq(SortItem("asc", None, Some("id"))), None, Nil, Vector.empty)
