@@ -787,7 +787,6 @@ final class Planner(lib: Library) {
     val t = if (sa.tpe == AnyType) sb.tpe else sa.tpe
     if (!isScalar(t) && t != AnyType && !(isCode(t) && Set[ScalarOp](ScalarOp.Equal, ScalarOp.NotEqual, ScalarOp.Equivalent)(o)))
       refuse(e, s"a comparison of ${t.show} values")
-    if (t.isInstanceOf[QuantityType] && o == ScalarOp.Equivalent) refuse(e, "equivalence of quantities")
     Op(o, Seq(coerce(sa, t, a), coerce(sb, t, b)), BooleanType)
   }
 

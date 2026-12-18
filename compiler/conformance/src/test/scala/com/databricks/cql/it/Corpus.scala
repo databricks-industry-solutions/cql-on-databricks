@@ -335,6 +335,8 @@ object Corpus {
     scalar("DateTimeOffsetReturned", "DateTimeOffsetReturned: a date-time computed from an offset-less parameter is returned with the evaluation offset (LANG-DATETIME-OFFSET)"),
     scalar("QuantitySelectorUnit", "QuantitySelectorUnit: date-time arithmetic with a selector-built quantity of a literal unit inside a query diff clean (LANG-QUANTITY)"),
     scalar("ConvertQuantity", "ConvertQuantity: convert of a quantity to a commensurable unit, null for a null quantity, diff clean (LANG-QUANTITY)"),
+    scalar("QuantityEquivalence", "QuantityEquivalence: equivalence of quantities in a common unit, never null, and time-valued units by the CQL rules for durations, with units known statically and per row, diff clean (LANG-QUANTITY/LANG-EQUIV)"),
+    scalar("DurationOrdering", "DurationOrdering: an ordering of quantities in time-valued units of one magnitude compares them by count, diff clean (LANG-QUANTITY)"),
     scalar("IntervalIntersect", "IntervalIntersect: the overlap of two intervals, null when apart or null, diff clean (LANG-INTERVAL)"),
     scalar("StringConcatenate", "StringConcatenate: `+` and `&` on strings, null operands included, diff clean (LANG-STRING)"),
     scalar("DurationBetween", "DurationBetween: whole-unit duration between dates and date-times, and of an interval, diff clean (LANG-INTERVAL)"),

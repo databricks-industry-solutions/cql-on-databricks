@@ -701,6 +701,23 @@ class PlannerSpec extends AnyFunSuite {
     assert(e.getMessage.contains("do not convert"), e.getMessage)
   }
 
+  test("quantities in time-valued units compare by the duration rules, and quantity equivalence is never null (LANG-QUANTITY, LANG-EQUIV)") {
+    def q(v: Int, u: String) = QuantityExpr(BigDecimal(v), Some(u))
+    // A precise duration converts by its milliseconds: a day is 86400000.
+    val day = sqlOf(lib(edef("D", Equal(q(1, "day"), q(24, "hours"))))).replaceAll("\\s+", " ")
+    assert(day.contains("86400000") && day.contains("3600000"), day)
+    // A calendar year and the UCUM year do not compare under `=`.
+    val year = sqlOf(lib(edef("Y", Equal(q(1, "year"), q(1, "a"))))).replaceAll("\\s+", " ")
+    assert(year.contains("CAST(NULL AS BOOLEAN)"), year)
+    // Under `~` they are the nominal 365 days, and a year is 12 months.
+    val months = sqlOf(lib(edef("M", Equivalent(q(1, "year"), q(12, "months"))))).replaceAll("\\s+", " ")
+    assert(months.contains("* 12") && months.contains("<=>"), months)
+    val e = intercept[UnsupportedNode](sqlOf(lib(edef("X", Less(q(1, "year"), q(13, "months"))))))
+    assert(e.getMessage.contains("do not convert"), e.getMessage)
+    val f = intercept[UnsupportedNode](sqlOf(lib(edef("Z", Equivalent(q(1, "g"), q(1, "m"))))))
+    assert(f.getMessage.contains("do not convert"), f.getMessage)
+  }
+
   test("a duration is a count between two values, with the end of its uncertainty interval (LANG-INTERVAL-UNCERTAINTY)") {
     val Scalar.Op(ScalarOp.Between(false, "DAY", 2, Some(true)), Seq(_, _), IntegerType) =
       Planner.plan(lib(edef("D", UncertainEnd(DurationBetween(date(2024), date(2024, 3, 1), "Day"), Some(true)))))

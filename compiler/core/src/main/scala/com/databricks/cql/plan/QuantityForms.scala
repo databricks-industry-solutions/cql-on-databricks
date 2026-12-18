@@ -27,9 +27,20 @@ object QuantityForms {
     * known units convert by the UCUM table, and units that do not convert fail the compile. A unit known only per
     * row is scaled to the other's known unit, null when the two do not convert. With neither known, the values
     * compare when the units are equal, else null. `bind` makes an expression read several times one column. */
-  def compare(op: (SqlExpr, SqlExpr) => SqlExpr, a0: SqlExpr, b0: SqlExpr, bind: SqlExpr => SqlExpr): SqlExpr = {
+  def compare(o: ScalarOp, op: (SqlExpr, SqlExpr) => SqlExpr, a0: SqlExpr, b0: SqlExpr, bind: SqlExpr => SqlExpr): SqlExpr = {
     def value(q: SqlExpr) = Field(q, "value")
     (staticUnit(a0), staticUnit(b0)) match {
+      case (Some(ua), Some(ub)) if ua != ub && Ucum.isDurationUnit(ua) && Ucum.isDurationUnit(ub) &&
+          (o == ScalarOp.Equal || o == ScalarOp.NotEqual || sameDuration(ua, ub)) =>
+        // Comparing Quantities with Time-Valued Units: a precise duration converts by its milliseconds. A year or a
+        // month compares by count only with a unit of its own field and kind (`years` and `year`), and under `=` and
+        // `!=` with any other duration unit (`1 year = 1 'a'`) the result is null. An ordering across magnitudes
+        // (`1 day < 25 hours`) takes the UCUM table below.
+        (Ucum.durationPreciseMs(ua), Ucum.durationPreciseMs(ub)) match {
+          case (Some(ma), Some(mb)) => op(value(a0) * decimal(ma), value(b0) * decimal(mb))
+          case _ if sameDuration(ua, ub) => op(value(a0), value(b0))
+          case _                         => Cast(Null, "BOOLEAN")
+        }
       case (Some(ua), Some(ub)) =>
         if (ua == ub) op(value(a0), value(b0))
         else Ucum.conversion(ua, ub) match {
@@ -43,6 +54,58 @@ object QuantityForms {
         SqlExpr.Case(Seq((Field(a, "unit") === Field(b, "unit")) -> op(value(a), value(b))), Some(Null))
     }
   }
+
+  /** HL7 CQL 1.5.3 Reference, Comparison Operators, Equivalent, over quantities: the values are equivalent in a
+    * common unit, and the result is never null (two nulls are equivalent, a null and a value are not). Two known
+    * units convert by the UCUM table, and a year or a month by the nominal relations of Comparing Quantities with
+    * Time-Valued Units (`1 year ~ 12 months ~ 365 days`, `1 month ~ 30 days`, `1 year ~ 1 'a'`). A unit known only
+    * per row is scaled to the other's known unit, and is not equivalent when the two do not convert. Known units
+    * that do not convert, and two units both known only per row, fail the compile. `bind` is as for [[compare]]. */
+  def equivalent(a0: SqlExpr, b0: SqlExpr, bind: SqlExpr => SqlExpr): SqlExpr = {
+    def value(q: SqlExpr) = Field(q, "value")
+    val dayMs = BigDecimal(86400000)
+    /** A duration unit's milliseconds, a year's nominal 365 days or a month's 30 days, and its field. */
+    def nominal(u: String): Option[(String, BigDecimal)] =
+      Ucum.durationPreciseMs(u).map("precise" -> _).orElse(Ucum.durationImprecise(u).map {
+        case ("year", _) => "year" -> BigDecimal(365) * dayMs
+        case (f, _)      => f -> BigDecimal(30) * dayMs
+      })
+    (staticUnit(a0), staticUnit(b0)) match {
+      case (Some(ua), Some(ub)) if ua == ub => value(a0) <=> value(b0)
+      case (Some(ua), Some(ub)) if Ucum.isDurationUnit(ua) && Ucum.isDurationUnit(ub) =>
+        (nominal(ua).get, nominal(ub).get) match {
+          case ((fa, _), (fb, _)) if fa == fb && fa != "precise" => value(a0) <=> value(b0)
+          case (("year", _), ("month", _))                       => (value(a0) * int(12)) <=> value(b0)
+          case (("month", _), ("year", _))                       => value(a0) <=> (value(b0) * int(12))
+          case ((_, ma), (_, mb))                                => (value(a0) * decimal(ma)) <=> (value(b0) * decimal(mb))
+        }
+      case (Some(ua), Some(ub)) =>
+        Ucum.conversion(ua, ub) match {
+          case Some(f) => (value(a0) * decimal(f)) <=> value(b0)
+          case None    => throw UnsupportedNode("Quantity", s"an equivalence of quantities in '$ua' and '$ub', which do not convert")
+        }
+      case _ if isNull(a0) || isNull(b0)                      => a0.isNull && b0.isNull
+      case (None, Some(ub)) if Ucum.baseFactors(ub).isDefined => unknownTo(bind(a0), b0, ub)
+      case (Some(ua), None) if Ucum.baseFactors(ua).isDefined => unknownTo(bind(b0), a0, ua)
+      case _ => throw UnsupportedNode("Quantity", "an equivalence of quantities whose units are not known")
+    }
+  }
+
+  /** Do duration units `ua` and `ub` name one magnitude (`day`, `days` and `d`, or `years` and `year`)? */
+  private def sameDuration(ua: String, ub: String): Boolean =
+    Ucum.durationPreciseMs(ua).exists(Ucum.durationPreciseMs(ub).contains) ||
+      Ucum.durationImprecise(ua).exists(Ucum.durationImprecise(ub).contains)
+
+  /** Is `q` a null literal, typed or not? */
+  private def isNull(q: SqlExpr): Boolean = q match {
+    case Null | Cast(Null, _) => true
+    case _                    => false
+  }
+
+  /** `q`, whose unit is known only per row, equivalent to `k` in its known unit `u`: never null. */
+  private def unknownTo(q: SqlExpr, k: SqlExpr, u: String): SqlExpr =
+    SqlExpr.Case(Seq((q.isNull || k.isNull) -> (q.isNull && k.isNull)),
+      Some(Call("coalesce", Seq(scaledTo(q, u) === Field(k, "value"), bool(false)))))
 
   /** HL7 CQL 1.5.3 Reference, Quantity Operators, ConvertQuantity: `q` in unit `target`, its value times its unit's
     * factor over the target's (`Ucum.baseFactors`). A null quantity gives null, and so does a unit known only per row

@@ -484,6 +484,7 @@ object PlanEmit {
           case ScalarOp.Equal | ScalarOp.NotEqual | ScalarOp.Less | ScalarOp.Greater | ScalarOp.LessOrEqual |
                ScalarOp.GreaterOrEqual => compared(op, None, args, a, b)
           case ScalarOp.Equivalent if temporal => TemporalForms.equivalent(a, known(args(0)), b, known(args(1)), offset, cols.bind)
+          case ScalarOp.Equivalent if args.exists(_.tpe.isInstanceOf[QuantityType]) => QuantityForms.equivalent(a, b, cols.bind)
           case ScalarOp.AtPrecision(o, p) => compared(o, p, args, a, b)
           case ScalarOp.MakeInterval      => Struct(Seq("low" -> a, "high" -> b))
           case ScalarOp.MakeTuple(names)  => Struct(names.zip(args.map(go)))
@@ -674,7 +675,7 @@ object PlanEmit {
           if (Planner.isTemporal(args(0).tpe) || Planner.isTemporal(args(1).tpe))
             TemporalForms.compare(outcome(o), a, known(args(0)), b, known(args(1)), p, offset, cols.bind)
           else if (args(0).tpe.isInstanceOf[QuantityType] || args(1).tpe.isInstanceOf[QuantityType])
-            QuantityForms.compare(plain, a, b, cols.bind)
+            QuantityForms.compare(o, plain, a, b, cols.bind)
           // LANG-TERMINOLOGY: two System.Codes are equal by their code, system, version and display.
           else if (Planner.isCode(args(0).tpe) || Planner.isCode(args(1).tpe)) o match {
             case ScalarOp.Equal    => SqlScalarForms.codeEq(a, b)
