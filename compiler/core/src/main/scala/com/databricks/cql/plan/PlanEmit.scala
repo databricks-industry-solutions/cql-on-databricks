@@ -330,7 +330,14 @@ object PlanEmit {
 
     /** ARCH-STMT-CUT: `rel` as a stored statement of its own, named by its define and its content, and the relation its
       * reader reads it by. Equal relations are one statement. */
-    private def cut(kind: String, rel0: SqlRel): SqlRel = cutNames.getOrElseUpdate(rel0, {
+    private def cut(kind: String, original: SqlRel): SqlRel = {
+      // A relation is stored under binder columns named by its content, so equal relations under other binder names
+      // are one statement, and each reader reads it back under its own names.
+      val (rel0, renamed) = BinderColumns.canonical(original)
+      BinderColumns.readBack(storedCut(kind, rel0), columnsOf(original), renamed)
+    }
+
+    private def storedCut(kind: String, rel0: SqlRel): SqlRel = cutNames.getOrElseUpdate(rel0, {
       // A cut statement holds the common table expressions it reads, so it stands alone.
       def closure(names: Set[String]): Set[String] = {
         val next = names ++ names.flatMap(n => cteInputs.get(n).toSeq.flatMap(com.databricks.cql.transpiler.emit.SqlRender.tableRefs))
@@ -374,8 +381,12 @@ object PlanEmit {
       private var named: Option[String] = None
       /** ARCH-STMT-CUT: the input as a stored statement, once a reduction cut below this frame reads it. */
       private var storedInput: Option[SqlRel] = None
-      private def inputRef(needed: Option[Set[String]]): SqlRel = storedInput.orElse(named.map(SqlRel.TableRef(_)))
+      private def inputRef(needed: Option[Set[String]]): SqlRel = storedInput
+        .orElse(named.map(n => BinderColumns.readBack(SqlRel.TableRef(n),
+          needed.fold(columnsOf(fullInput))(k => columnsOf(fullInput).filter(k)), namedRenamed, all = needed.isEmpty)))
         .getOrElse(deferred.fold(input)(_(needed)))
+      /** The renaming of the input's binder columns in its common table expression ([[BinderColumns]]). */
+      private var namedRenamed: Map[String, String] = Map.empty
       private val reductions = mutable.LinkedHashMap[Reduce, String]()
       private val cols = new Columns(tag)
 
@@ -404,7 +415,7 @@ object PlanEmit {
             (SqlRel.Select(passed.map(c => SqlRel.Proj(Col(c))) ++ level.map { case (n, e) => proj(e, n) }, in),
               passed ++ level.map(_._1))
           }._1, s"__l${levels.size}")
-        named.fold(leveled)(n => SqlRel.AliasRel(SqlRel.With(Seq(n -> fullInput), SqlRel.Select(Seq(SqlRel.Proj(Col("*"))), leveled)), "__w"))
+        named.fold(leveled)(n => SqlRel.AliasRel(SqlRel.With(Seq(n -> cteInputs(n)), SqlRel.Select(Seq(SqlRel.Proj(Col("*"))), leveled)), "__w"))
       }
 
       /** ARCH-PLAN-DAG: the SQL of each plan node this frame has written, by node. A plan is a DAG whose tree can be far
@@ -716,8 +727,9 @@ object PlanEmit {
             else if (named.isEmpty) {
               // An input is named by its content, so equal inputs are one name in any statement and a cut that reads
               // one is the same text below every define that reads it.
-              val n = s"__q_${contentHash(fullInput)}"
-              named = Some(n); cteInputs(n) = fullInput
+              val (body, renamed) = BinderColumns.canonical(fullInput)
+              val n = s"__q_${contentHash(body)}"
+              named = Some(n); namedRenamed = renamed; cteInputs(n) = body
             }
             val lift = SqlRel.Select(scope.columns ++ Seq(proj(Col(Ordinal), keyOf(b)), proj(Col(Value), valueOf(b))),
               SqlRel.AliasRel(inputRef(None), "__o"))

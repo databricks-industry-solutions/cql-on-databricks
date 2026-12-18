@@ -38,6 +38,15 @@ final class StructureCensusSpec extends AnyFunSuite {
       SqlStmt.Table("s.Y", reads("__c0", "__c0", "__c1")))).isEmpty)
     assert(StructureCensus.duplicates(Seq(SqlStmt.Table("s.X", reads("__c1", "__c0", "__c1")),
       SqlStmt.Table("s.Z", reads("__c6", "__c5", "__c6")))) == Seq(Seq("X", "Z")))
+    // A column named after a query binder folds whatever its case and number: an inlined function binds `Controller`
+    // and `Controller_2`, or `MR` and `MR_2`.
+    assert(StructureCensus.duplicates(Seq(SqlStmt.Table("s.P", reads("__k_Controller_2", "__k_Controller_2", "__v_Controller_2")),
+      SqlStmt.Table("s.Q", reads("__k_Controller_5", "__k_Controller_5", "__v_Controller_5")))) == Seq(Seq("P", "Q")))
+    assert(StructureCensus.duplicates(Seq(SqlStmt.Table("s.P", reads("__k_MR", "__k_MR", "__v_MR")),
+      SqlStmt.Table("s.Q", reads("__k_MR_2", "__k_MR_2", "__v_MR_2")))) == Seq(Seq("P", "Q")))
+    // Two binders' columns read in other places are other statements.
+    assert(StructureCensus.duplicates(Seq(SqlStmt.Table("s.P", reads("__k_MR", "__k_MR", "__v_MR")),
+      SqlStmt.Table("s.Q", reads("__v_MR_2", "__k_MR_2", "__v_MR_2")))).isEmpty)
   }
 
   Corpus.all.foreach { e =>
@@ -97,8 +106,9 @@ object StructureCensus {
   }
 
   /** The stored statements of `statements` that compute the same relation, as groups of names. Two are the same when
-    * their SQL is equal once the names the emitter numbers (`__c3`, `__r0`, `__q_…`) and the schema are folded, and
-    * each statement they read is read by the name of the first statement equal to it. */
+    * their SQL is equal once the names the emitter numbers (`__c3`, `__r0`, `__q_…`, in any case), the columns it
+    * names after query binders (`__k_Controller_2`, `__v_MR`) and the schema are folded, and each statement they read
+    * is read by the name of the first statement equal to it. */
   def duplicates(statements: Seq[SqlStmt]): Seq[Seq[String]] = {
     val stored = statements.collect {
       case t: SqlStmt.Table     => t.name -> t.rel
@@ -116,11 +126,11 @@ object StructureCensus {
         java.util.regex.Matcher.quoteReplacement(sameAs.get(n).map("S." + _).getOrElse(
           if (stored.exists(s => bare(s._1) == n)) "S." + n else m.matched))
       })
-      // A numbered name is renamed by the order it first appears in, so two statements match only when each reads
-      // the same columns in the same places, whatever their numbers.
+      // A numbered name, and a column named after a query binder, is renamed by the order it first appears in, so two
+      // statements match only when each reads the same columns in the same places, whatever their numbers and binders.
       val order = scala.collection.mutable.LinkedHashMap[String, String]()
-      val canonical = """\b(__[a-z_]*?[a-z])_?[0-9a-f]*\d[0-9a-f]*\b""".r.replaceAllIn(folded, m =>
-        order.getOrElseUpdate(m.matched, s"${m.group(1)}N${order.size}"))
+      val canonical = """(?i)\b(__[kv])_[a-z0-9_]+\b|\b(__[a-z_]*?[a-z])_?[0-9a-f]*\d[0-9a-f]*\b""".r.replaceAllIn(folded,
+        m => order.getOrElseUpdate(m.matched, s"${Option(m.group(1)).getOrElse(m.group(2))}N${order.size}"))
       first.get(canonical) match {
         case Some(f) => sameAs(bare(name)) = f; groups(f) = groups.getOrElse(f, Seq(f)) :+ bare(name)
         case None    => first(canonical) = bare(name)
