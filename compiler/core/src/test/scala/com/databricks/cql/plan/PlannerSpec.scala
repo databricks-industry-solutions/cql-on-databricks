@@ -360,6 +360,36 @@ class PlannerSpec extends AnyFunSuite {
       Planner.plan(lib(edef("W", one))).defines.head.value
   }
 
+  test("a union of two resource types is one relation of a tagged struct, read per member (LANG-CHOICE-RESOURCE)") {
+    val choice = TypeSpecifier.ChoiceOf(Seq(TypeSpecifier.Named("{http://hl7.org/fhir}Encounter"),
+      TypeSpecifier.Named("{http://hl7.org/fhir}Condition")))
+    def asChoice(e: Expr): Expr = {
+      val a = As(e, "", false, Nil)
+      a.elmResultType = Some(TypeSpecifier.ListOf(choice))
+      a
+    }
+    val union = Union(asChoice(retrieve("Encounter")), asChoice(retrieve("Condition")))
+    union.elmResultType = Some(TypeSpecifier.ListOf(choice))
+    val isEncounter = Is(AliasRef("X"), "{http://hl7.org/fhir}Encounter")
+    val ids = Query(Seq(QuerySource("X", ref("Both"))), None, Some(Property(None, Some("X"), "id")), false, Nil, None,
+      Nil, Vector.empty)
+    val library = lib(edef("Both", union), edef("Ids", ids),
+      edef("Encounters", Count(Query(Seq(QuerySource("X", ref("Both"))), Some(isEncounter), None, false, Nil, None, Nil,
+        Vector.empty))))
+    val plan = Planner.plan(library)
+    val byName = plan.defines.map(d => d.name -> d).toMap
+    val RowsDefine(_, Rel.Distinct(Rel.Concat(Rel.Map(_, _, Scalar.Op(ScalarOp.ToChoice(members), _, _), _), _, _))) =
+      byName("Both")
+    assert(members == Seq("Condition", "Encounter"))
+    // `X.id` reads each member's id where the value is that member, and `X is Encounter` reads the tag.
+    val Scalar.Reduce(Reduction.Nest, Rel.Map(Rel.Rows("Both", _), "X", Scalar.Op(ScalarOp.CaseWhen, Seq(
+      Scalar.Op(ScalarOp.Equal, Seq(Scalar.Op(ScalarOp.Field("__choice"), _, _), Scalar.Const(SqlExpr.Lit("'FHIR.Condition'"), _)), _),
+      _, _, _, _), StringType), _), _, _) = byName("Ids").value
+    val Scalar.Reduce(Reduction.Count, Rel.Filter(_, "X", Scalar.Op(ScalarOp.Coalesce, Seq(
+      Scalar.Op(ScalarOp.Equal, Seq(_, Scalar.Const(SqlExpr.Lit("'FHIR.Encounter'"), _)), _), _), _)), _, _) =
+      byName("Encounters").value
+  }
+
   test("a sort by a path takes the element's type, a FHIR primitive as its value (LANG-QUERY-SORT)") {
     val q = Query(Seq(QuerySource("O", retrieve("Observation"))), None, None, false,
       Seq(SortItem("asc", None, Some("id"))), None, Nil, Vector.empty)

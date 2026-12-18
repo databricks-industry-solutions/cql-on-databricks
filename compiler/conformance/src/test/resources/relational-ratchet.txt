@@ -13,13 +13,10 @@ differential:FhirChoiceConditionalResources
 differential:FhirChoiceGate
 differential:FhirChoiceIntervalBounds
 differential:FhirChoiceIsInFluent
-differential:FhirChoiceIsNarrow
 differential:FhirChoiceParamProfiles
 differential:FhirChoiceResourcePrimitive
 differential:FhirChoiceTupleUnion
 differential:FhirChoiceUnionLabsMeds
-differential:FhirChoiceUnionNav
-differential:FhirChoiceUnionResources
 differential:FhirClaimForStay
 differential:FhirCodeConceptTilde
 differential:FhirCodingInValueSet
@@ -28,11 +25,8 @@ differential:FhirConditionalUnion
 differential:FhirConditionalUnionHet
 differential:FhirCrossLibraryUnionField
 differential:FhirDeepNavigation
-differential:FhirDisjunctiveTemporalExists
 differential:FhirExpandPerDay
 differential:FhirFluentOverloads
-differential:FhirHetUnionRelatedSource
-differential:FhirHetUnionValueX
 differential:FhirLetChainSize
 differential:FhirLetListReturnQuery
 differential:FhirMessageNullBranch
@@ -41,7 +35,6 @@ differential:FhirNestedChoiceValue
 differential:FhirNonRelationRelatedSource
 differential:FhirNullableList
 differential:FhirPeriodOpenBound
-differential:FhirPlainToChoiceParam
 differential:FhirProfileElementInFluent
 differential:FhirQuantityQuotient
 differential:FhirRaceEthnicity
@@ -52,7 +45,6 @@ differential:FhirSubsetShape
 differential:FhirTimingBounds
 differential:FhirTupleChoiceUnion
 differential:FhirUnionListProperty
-differential:FhirUnionMissingChoice
 differential:FhirUnionProfileElement
 differential:FhirUnionTupleListField
 differential:FhirValueQuantityMultiSource

@@ -35,6 +35,13 @@ object SqlScalarForms {
     def substr(pos: SqlExpr, len: SqlExpr): SqlExpr = Call("substr", Seq(e, pos, len))
   }
 
+  /** LANG-CHOICE-RESOURCE: the tag of FHIR type `localName` as a member of a choice (`FHIR.Encounter`), the value of a
+    * choice struct's `__choice` field. */
+  private[cql] def resourceTag(localName: String): String = "FHIR." + localName
+
+  /** LANG-CHOICE-RESOURCE: the field of a choice struct that holds its member of tag `tag` (`asFHIR_Encounter`). */
+  private[cql] def choiceSlotOf(tag: String): String = "as" + tag.replaceAll("[^A-Za-z0-9]", "_")
+
   /** LANG-TERMINOLOGY: the fields of a System.Code struct, in the order a declared code and FHIRHelpers.ToCode build
     * them. */
   private[cql] val codeFields: Seq[(String, String)] =

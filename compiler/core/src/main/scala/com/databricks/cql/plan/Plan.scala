@@ -247,6 +247,10 @@ object ScalarOp {
   /** LANG-CHOICE: a choice built by a conditional, `args` as for [[CaseWhen]], each value a member of the choice of its
     * own type. Like [[Choice]] it has no value of its own: `is` and `as` read each branch. */
   case object ChoiceCase extends ScalarOp
+  /** LANG-CHOICE-RESOURCE: a resource, or a choice of resources, as a value of the choice of the FHIR resource types
+    * `members` (local names, in tag order): a struct of the member's tag (`__choice`) and one field per member, each
+    * null but the one the value is. */
+  final case class ToChoice(members: Seq[String]) extends ScalarOp
   /** A tuple of `names`, one element per argument, held as a struct. */
   final case class MakeTuple(names: Seq[String]) extends ScalarOp
   /** An interval of its two closed bounds, `args` low then high. A null bound is unbounded (LANG-INTERVAL). */

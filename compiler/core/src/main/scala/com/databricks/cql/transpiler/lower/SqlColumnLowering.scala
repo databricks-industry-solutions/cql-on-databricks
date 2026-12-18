@@ -1578,13 +1578,13 @@ object SqlColumnLowering {
     // define-build side (union arms typed by their `{url}Type` retrieve) and the consume side (a Choice
     // member typed by the short name) agree on the discriminated slot — a het-union navigation dispatches
     // to `asFHIR_Encounter` regardless of which type-name form each side carries (LANG-CHOICE-RESOURCE).
-    case NamedType(n)    => "FHIR." + FhirModel.localName(n)
+    case NamedType(n)    => SqlScalarForms.resourceTag(FhirModel.localName(n))
     // A tuple member is tagged by its element names: the arm that builds it types its elements from their values,
     // and the choice that reads it from the cast's tuple type, which may type an element more precisely.
     case TupleType(es)   => es.map(_._1).mkString("Tuple<", ",", ">")
     case other           => other.show
   }
-  private[lower] def choiceSlot(t: CqlType): String = "as" + choiceTag(t).replaceAll("[^A-Za-z0-9]", "_")
+  private[lower] def choiceSlot(t: CqlType): String = SqlScalarForms.choiceSlotOf(choiceTag(t))
 
   /** Collapse a DEGENERATE `Choice` whose members all share ONE [[choiceTag]] to its representative member
     * (LANG-CHOICE-RESOURCE). This is the `Choice<Condition, Condition>` case: a union of two
