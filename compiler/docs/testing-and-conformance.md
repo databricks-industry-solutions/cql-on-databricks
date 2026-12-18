@@ -77,7 +77,7 @@ Condition profiles (`FhirUnionProfileElement`, `FhirProfileElementInFluent`), ch
 to choice parameters (`FhirChoiceSortKey`, `FhirPlainToChoiceParam`), a property of a union of lists
 (`FhirUnionListProperty`), uncertain durations and ages (`FhirUncertaintySingleValue`, `FhirAgeInMonths`), Task
 (`FhirTaskRejected`), overloads across a linked library (`FhirOverloadPrune`), `Sum` of Decimals (`FhirSumDecimal`),
-`expand` (`FhirExpandPerDay`), an episode from the earliest dispense and supply from quantity and dosage
+`expand` (`FhirExpandPerDay`, `FhirExpandNestedList`), an episode from the earliest dispense and supply from quantity and dosage
 (`FhirEarliestDispenseEpisode`), Claim (`FhirClaimForStay`), function results in timing phrases and hour arithmetic
 (`FhirFunctionResultTiming`, `FhirIncludedFunctionResults`, `FhirLetChainSize`), choices in fluent functions
 (`FhirChoiceIsInFluent`, `FhirChoiceParamProfiles`), list fields of unions and of an included define

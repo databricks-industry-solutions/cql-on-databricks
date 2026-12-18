@@ -568,6 +568,7 @@ object Corpus {
         "an uncertain age returned is null here (DEC-UNCERTAIN-INTEGER); the reference returns its uncertainty interval"))),
     construct("FhirSumDecimal", "FhirSumDecimal: Sum over a list of Decimals diff clean (LANG-AGGREGATE-FUNCTIONS)"),
     construct("FhirExpandPerDay", "FhirExpandPerDay: expand of a list of date and date-time intervals per day diff clean (LANG-INTERVAL)"),
+    construct("FhirExpandNestedList", "FhirExpandNestedList: expand of one interval per row of a query, a list of lists of dates, diff clean (LANG-INTERVAL)"),
     construct("FhirEarliestDispenseEpisode", "FhirEarliestDispenseEpisode: an episode at the earliest dispense in a window, a diagnosis and visit near it, and days supplied from quantity and dosage diff clean (LANG-QUERY-LET/LANG-QUERY-SORT/LANG-INTERVAL)",
       // CONF-REF-DEVIATION: ep3 has no index date, so its window has two null closed bounds. The CQL Reference makes
       // a closed null bound the point type's minimum or maximum (Interval Operators, Start and End), so every supply

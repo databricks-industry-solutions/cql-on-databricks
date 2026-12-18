@@ -442,6 +442,15 @@ object PlanEmit {
           case ScalarOp.DateFrom          => TemporalForms.dateFrom(a, cols.bind)
           case ScalarOp.Component(rank)   => TemporalForms.component(cols.bind(a), rank)
           case ScalarOp.CodeOfCoding => SqlScalarForms.codeOfCoding(a)
+          case ScalarOp.ExpandPoints(date) =>
+            val iv = cols.bind(a)
+            val (lo, hi) = if (date) (Cast(Field(Field(iv, "low"), "ts"), "DATE"), Cast(Field(Field(iv, "high"), "ts"), "DATE"))
+              else (Field(iv, "low"), Field(iv, "high"))
+            val unbounded = Call("raise_error", Seq(str("expand of an interval with a null bound: it has no end to expand to")))
+            val points = if (date) Call("sequence", Seq(lo, hi, Call("make_interval", Seq(int(0), int(0), int(0), int(1), int(0), int(0), int(0))))) else Call("sequence", Seq(lo, hi))
+            SqlExpr.Case(Seq(iv.isNull -> Null, (Field(iv, "low").isNull || Field(iv, "high").isNull) -> unbounded,
+              (lo > hi) -> Cast(Call("array", Nil), if (date) "ARRAY<DATE>" else "ARRAY<INT>")), Some(points))
+          case ScalarOp.DayValue => TemporalForms.value(Cast(a, "TIMESTAMP_NTZ"), int(2), Cast(Null, "INT"))
           case ScalarOp.Codings(concept, list) =>
             if (concept) { val c = Field(a, "coding"); if (list) Call("flatten", Seq(c)) else c }
             else if (list) a else Call("array", Seq(a))

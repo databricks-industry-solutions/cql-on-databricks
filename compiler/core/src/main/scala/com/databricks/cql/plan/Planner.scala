@@ -224,6 +224,12 @@ final class Planner(lib: Library) {
         case Rel.Unnest(list, _)        => Some(list)
         case _                          => nullSource(src)
       }
+    // Interval Operators, Expand: a null list or interval gives null.
+    case Expand(src, _, _) => if (isList(src)) rel(src) match {
+        case Rel.Unnest(_: MakeList, _) => None
+        case Rel.Unnest(list, _)        => Some(list)
+        case _                          => nullSource(src)
+      } else Some(scalar(src))
     // List Operators, Flatten: a null list gives null.
     case Flatten(a, _) => rel(a) match { case Rel.Unnest(list, _) => Some(list); case _ => None }
     // HL7 CQL 1.5.3 Reference, Conditional Operators: a conditional over lists is null when the branch it takes is.
@@ -440,6 +446,48 @@ final class Planner(lib: Library) {
       r.elem match {
         case ListType(t) if isElementValue(t) => Rel.Flatten(r, t)
         case other => refuse(e, s"flatten of a list of ${other.show}")
+      }
+    // HL7 CQL 1.5.3 Reference, Interval Operators, Expand: the points of one interval, or the unit intervals `[p, p]`
+    // of the points of a list's intervals, once each and in order, a null interval dropped. Only the cases where the
+    // CQL Reference and the CQF reference agree are planned, as under the array lowering: a Date interval with no
+    // `per` or `per 1 day`, and an Integer interval with no `per` or `per 1`.
+    case Expand(src, per, _) =>
+      val (overList, point) = listTypeOf(src) match {
+        case ListType(IntervalType(p)) => (true, canon(p))
+        case IntervalType(p)           => (false, canon(p))
+        case other                     => refuse(e, s"expand of a ${other.show}")
+      }
+      val date = point match {
+        case IntegerType => per match {
+          case NullExpr() => false
+          case QuantityExpr(n, None | Some("1")) if n == 1 => false
+          case _ => refuse(e, "expand of Integer intervals by a per other than 1")
+        }
+        case _: DateType => per match {
+          case NullExpr() => true
+          case QuantityExpr(n, Some("day" | "days")) if n == 1 => true
+          case _ => refuse(e, "expand of Date intervals by a per other than 1 day")
+        }
+        case other => refuse(e, s"expand of intervals of ${other.show}")
+      }
+      val it = IntervalType(point)
+      def points(iv: Scalar): Rel = {
+        val raw = Op(ScalarOp.ExpandPoints(date), Seq(iv), ListType(if (date) AnyType else IntegerType))
+        if (!date) Rel.Unnest(raw, IntegerType)
+        else Rel.Map(Rel.Unnest(raw, AnyType), "$day", Op(ScalarOp.DayValue, Seq(Element("$day", AnyType)), point), point)
+      }
+      if (!overList) points(coerce(scalar(src), it, src))
+      else {
+        val r = coerceRel(rel(src), it, src)
+        val kept = Rel.Filter(r, "$iv", Op(ScalarOp.Not, Seq(Op(ScalarOp.IsNull, Seq(Element("$iv", it)), BooleanType)),
+          BooleanType))
+        val raw = Rel.Flatten(Rel.Map(kept, "$iv", Op(ScalarOp.ExpandPoints(date), Seq(Element("$iv", it)),
+          ListType(if (date) AnyType else IntegerType)), ListType(if (date) AnyType else IntegerType)),
+          if (date) AnyType else IntegerType)
+        val pts = if (!date) raw
+          else Rel.Map(raw, "$day", Op(ScalarOp.DayValue, Seq(Element("$day", AnyType)), point), point)
+        val sorted = Rel.Sort(Rel.Distinct(pts), "$point", Seq(SortKey(Element("$point", point), ascending = true)))
+        Rel.Map(sorted, "$point", Op(ScalarOp.MakeInterval, Seq(Element("$point", point), Element("$point", point)), it), it)
       }
     // EVAL-COLLAPSE-ISLANDS: intervals of Integer, Date or DateTime points. A `per` is one unit: a DateTime one from
     // year to second, a Date one day. Any other `per` is refused, as under the array lowering.

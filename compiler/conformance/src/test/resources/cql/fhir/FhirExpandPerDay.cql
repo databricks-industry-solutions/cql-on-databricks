@@ -8,7 +8,6 @@ library FhirExpandPerDay version '1.0.0'
 //   ex2: one stay 2026-04-10T22:00 to 2026-04-11T02:00
 //   Hospital Days:            ex1 5   ex2 2
 //   Days Per Stay:            ex1 {4, 3}   ex2 {2}
-//   Stay Points:              ex1 {2026-03-01, 2026-03-02, 2026-03-03, 2026-03-04} for the first stay
 //   Integer Units, Integer Points: {[1, 1], [2, 2], [3, 3]} and {1, 2, 3}
 using QICore version '6.0.0'
 
@@ -28,9 +27,6 @@ define "Days Per Stay":
 
 define "Expanded Dates":
   expand "Stay Dates" per day
-
-define "Stay Points":
-  "Stay Dates" S return expand S per day
 
 define "Integer Units":
   expand { Interval[1, 3], Interval[2, 3], null } per 1

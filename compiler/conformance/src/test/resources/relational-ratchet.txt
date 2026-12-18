@@ -19,7 +19,7 @@ differential:FhirCodeConceptTilde
 differential:FhirConditionalUnionHet
 differential:FhirCrossLibraryUnionField
 differential:FhirDeepNavigation
-differential:FhirExpandPerDay
+differential:FhirExpandNestedList
 differential:FhirFluentOverloads
 differential:FhirLetChainSize
 differential:FhirMessageNullBranch

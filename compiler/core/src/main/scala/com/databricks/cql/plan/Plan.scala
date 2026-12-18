@@ -263,6 +263,12 @@ object ScalarOp {
   final case class Codings(concept: Boolean, list: Boolean) extends ScalarOp
   /** LANG-TERMINOLOGY: the System.Code of a FHIR Coding, as FHIRHelpers' ToCode makes it. */
   case object CodeOfCoding extends ScalarOp
+  /** HL7 CQL 1.5.3 Reference, Interval Operators, Expand: the points of an interval of Integers, or the days of an
+    * interval of Dates as SQL dates (`date`), one unit apart from the low to the high. Null for a null interval. A
+    * null bound has no end to expand to, so it raises an error, as the CQF reference does. */
+  final case class ExpandPoints(date: Boolean) extends ScalarOp
+  /** A SQL date as a Date value of day precision. */
+  case object DayValue extends ScalarOp
   /** LANG-TERMINOLOGY, Comparison Operators, Equivalent: a FHIR CodeableConcept equivalent to a concept of `codes`
     * (system, code): one of its codings has a system and code of one of them. Never null. */
   final case class ConceptHas(codes: Seq[(String, String)]) extends ScalarOp

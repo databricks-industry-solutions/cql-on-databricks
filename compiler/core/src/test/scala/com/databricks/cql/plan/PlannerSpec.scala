@@ -457,6 +457,17 @@ class PlannerSpec extends AnyFunSuite {
       Planner.plan(lib(edef("T", TupleExpr(Seq(TupleElement("xs", q)))))).defines.head.value
   }
 
+  test("expand of a list of Integer intervals is the unit intervals of their points, once each and in order (LANG-INTERVAL)") {
+    val ivs = ListExpr(Seq(interval(int("1"), int("3")), interval(int("2"), int("3"))))
+    val library = lib(edef("U", Expand(ivs, NullExpr())))
+    val Scalar.Reduce(Reduction.Nest, Rel.Map(Rel.Sort(Rel.Distinct(Rel.Flatten(_, IntegerType)), _, _), _, _,
+      IntervalType(IntegerType)), _, _) = Planner.plan(library).defines.head.value
+    val sql = sqlOf(library)
+    assert(sql.contains("sequence(") && sql.contains("raise_error("), sql)
+    val e = intercept[UnsupportedNode](Planner.plan(lib(edef("P", Expand(ivs, QuantityExpr(BigDecimal(2), None))))))
+    assert(e.getMessage.contains("per other than 1"), e.getMessage)
+  }
+
   test("a sort by a path takes the element's type, a FHIR primitive as its value (LANG-QUERY-SORT)") {
     val q = Query(Seq(QuerySource("O", retrieve("Observation"))), None, None, false,
       Seq(SortItem("asc", None, Some("id"))), None, Nil, Vector.empty)
