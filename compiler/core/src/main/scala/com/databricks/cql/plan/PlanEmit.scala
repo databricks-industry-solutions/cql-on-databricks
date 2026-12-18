@@ -454,6 +454,7 @@ object PlanEmit {
           // A separator is matched as text, not as a pattern.
           case ScalarOp.Split(sep)        => Call("split", Seq(a, str(java.util.regex.Pattern.quote(sep))))
           case ScalarOp.FhirQuantity      => QuantityForms.fhirQuantity(a, cols.bind)
+          case ScalarOp.ConvertUnit(unit) => QuantityForms.convert(a, unit, cols.bind)
           case ScalarOp.AddQuantity(minus) => TemporalForms.addQuantity(a, b, minus, cols.bind)
           case ScalarOp.AddCalendar(unit, minus) =>
             TemporalForms.add(a, if (minus) Prefix("-", b) else b, unit, cols.bind)
@@ -469,6 +470,10 @@ object PlanEmit {
           case ScalarOp.IsNull          => a.isNull
           // LANG-EQUIV: String case and whitespace insensitive, Decimal to 2 places, never null.
           case ScalarOp.Equivalent      => equivAt(equivalenceType(args(0).tpe, args(1).tpe))(a, b)
+          case ScalarOp.Add | ScalarOp.Subtract | ScalarOp.Multiply | ScalarOp.Divide if s.tpe.isInstanceOf[QuantityType] =>
+            QuantityForms.arithmetic(op match {
+              case ScalarOp.Add => "+"; case ScalarOp.Subtract => "-"; case ScalarOp.Multiply => "*"; case _ => "/"
+            }, a, b, cols.bind)
           case ScalarOp.Add             => a + b
           case ScalarOp.Subtract        => a - b
           case ScalarOp.Multiply        => a * b
@@ -837,6 +842,10 @@ object PlanEmit {
       val (v, o) = (Col(Value), Col(Ordinal))
       def first(at: SqlExpr): SqlExpr = Call("min_by", Seq(v, at))
       val agg = r.kind match {
+        // LANG-AGGREGATE-FUNCTIONS: an aggregate of quantities.
+        case k if r.rel.elem.isInstanceOf[QuantityType] && r.tpe.isInstanceOf[QuantityType] && k != Reduction.First &&
+            k != Reduction.Last && k != Reduction.Singleton && k != Reduction.At && k != Reduction.FirstNotNull =>
+          QuantityForms.aggregate(k.toString, v)
         case Reduction.Exists       => Call("count", Seq(v)) > int(0)
         case Reduction.Count        => Cast(Call("count", Seq(v)), "INT")
         case Reduction.First        => first(o)
@@ -876,12 +885,24 @@ object PlanEmit {
           val order = if (Planner.isTemporal(r.tpe)) TemporalForms.orderKey(v, TemporalForms.Unknown, offset) else v
           Call("min_by", Seq(v, Struct(Seq("n" -> Prefix("-", Col("__cnt")), "v" -> order))))
         case Reduction.Variance           => Cast(Call("var_samp", Seq(v)), sqlType(r.tpe))
-        case Reduction.StdDev             => Cast(Call("stddev_samp", Seq(v)), sqlType(r.tpe))
+        // The root of the variance at the type's 8 places, as the reference takes it.
+        case Reduction.StdDev             => Cast(Call("sqrt", Seq(Call("round", Seq(Call("var_samp", Seq(v)), int(8))))), sqlType(r.tpe))
         case Reduction.PopulationVariance => Cast(Call("var_pop", Seq(v)), sqlType(r.tpe))
-        case Reduction.PopulationStdDev   => Cast(Call("stddev_pop", Seq(v)), sqlType(r.tpe))
-        case Reduction.Product            => Cast(Call("product", Seq(v)), sqlType(r.tpe))
+        case Reduction.PopulationStdDev   => Cast(Call("sqrt", Seq(Call("round", Seq(Call("var_pop", Seq(v)), int(8))))), sqlType(r.tpe))
+        // Spark SQL has no product aggregate, so the product is the sign of the negative values' count times the
+        // exponent of the sum of the logarithms, rounded to the type's places: exact while it fits a DOUBLE.
+        case Reduction.Product            =>
+          val negatives = Call("sum", Seq(SqlExpr.Case(Seq((v < int(0)) -> int(1)), Some(int(0)))))
+          val sign = SqlExpr.Case(Seq((Infix("%", negatives, int(2)) === int(1)) -> int(-1)), Some(int(1)))
+          val magnitude = Call("exp", Seq(Call("sum", Seq(Call("ln", Seq(Call("abs", Seq(Cast(v, "DOUBLE")))))))))
+          val places = if (r.tpe == IntegerType || r.tpe == LongType) 0 else 8
+          Cast(SqlExpr.Case(Seq((Call("count", Seq(v)) === int(0)) -> Null,
+            Call("bool_or", Seq(v === int(0))) -> int(0)), Some(Call("round", Seq(sign * magnitude, int(places))))),
+            sqlType(r.tpe))
+        // The product to the power of one over the count: the exponent of the mean logarithm.
         case Reduction.GeometricMean      =>
-          Cast(Call("power", Seq(Call("product", Seq(v)), Call("try_divide", Seq(decimal(BigDecimal(1)), Call("count", Seq(v)))))), sqlType(r.tpe))
+          Cast(Call("round", Seq(Call("exp", Seq(Call("avg", Seq(Call("ln", Seq(Cast(v, "DOUBLE"))))))), int(8))),
+            sqlType(r.tpe))
       }
       // A reduction per enclosing row names that row's key as the row's ordinal, the column it joins on.
       val keys = scope.keys.map(k => if (rowKey.contains(k)) proj(Col(k), Ordinal) else SqlRel.Proj(Col(k)))

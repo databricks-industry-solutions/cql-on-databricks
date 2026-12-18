@@ -270,6 +270,8 @@ object ScalarOp {
   final case class Split(separator: String) extends ScalarOp
   /** FHIRHelpers 4.0.1, ToQuantity: a FHIR Quantity as a System Quantity, `STRUCT<value, unit>`. */
   case object FhirQuantity extends ScalarOp
+  /** HL7 CQL 1.5.3 Reference, Quantity Operators, ConvertQuantity: a Quantity in unit `unit`. */
+  final case class ConvertUnit(unit: String) extends ScalarOp
   /** A Date or DateTime moved by a Quantity whose unit is known only per row: back when `minus`. */
   final case class AddQuantity(minus: Boolean) extends ScalarOp
   /** A Date or DateTime moved by an Integer count of calendar unit `unit` (`month`, `d`): back when `minus`. */

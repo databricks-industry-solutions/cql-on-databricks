@@ -407,7 +407,24 @@ class PlannerSpec extends AnyFunSuite {
     assert(kinds.toSet == Set(Reduction.Median, Reduction.Mode, Reduction.Variance, Reduction.StdDev,
       Reduction.PopulationVariance, Reduction.PopulationStdDev, Reduction.Product, Reduction.GeometricMean))
     val sql = sqlOf(library)
-    assert(sql.contains("array_sort(collect_list(") && sql.contains("var_samp(") && sql.contains("product("), sql)
+    // Spark SQL has no `product` aggregate: the product is a sum of logarithms.
+    assert(sql.contains("array_sort(collect_list(") && sql.contains("var_samp(") && sql.contains("exp(sum(ln(abs("), sql)
+    assert(!sql.contains("product(") && !sql.contains("->"), sql)
+  }
+
+  test("quantities add in the coarser unit, convert by the UCUM table and aggregate in the coarsest unit (LANG-QUANTITY, LANG-AGGREGATE-FUNCTIONS)") {
+    def qty(v: String, u: String): QuantityExpr = QuantityExpr(BigDecimal(v), Some(u))
+    val library = lib(edef("Add", Add(qty("1", "kg"), qty("500", "g"))), edef("Days", ConvertQuantity(qty("36", "h"), "d")),
+      edef("Sum", AggregateFunction(AggregateOp.Sum, ListExpr(Seq(qty("1", "g"), qty("500", "mg"))))),
+      edef("Max", AggregateFunction(AggregateOp.Max, ListExpr(Seq(qty("2000", "mg"), qty("1", "g"))))))
+    library.statements.collect { case d: ExpressionDef => d.expression }.foreach { e =>
+      e.elmResultType = Some(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Quantity"))
+    }
+    val sql = sqlOf(library)
+    assert(sql.contains("'unit', 'kg'"), sql)
+    assert(sql.contains("'unit', 'd'"), sql)
+    assert(sql.contains("max_by(__val.unit"), sql)
+    assert(sql.contains("max_by(__val, "), sql)
     assert(!sql.contains("->"), sql)
   }
 

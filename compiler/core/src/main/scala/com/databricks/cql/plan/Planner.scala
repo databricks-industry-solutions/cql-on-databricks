@@ -546,6 +546,10 @@ final class Planner(lib: Library) {
 
   private def arithmetic(o: ScalarOp, e: Expr, args: Expr*): Scalar = {
     val t = typeOf(e)
+    // LANG-QUANTITY: `+`, `-`, `*` and `/` of two quantities.
+    if (t.isInstanceOf[QuantityType] && args.size == 2 &&
+        Set[ScalarOp](ScalarOp.Add, ScalarOp.Subtract, ScalarOp.Multiply, ScalarOp.Divide)(o))
+      return Op(o, args.map(a => coerce(scalar(a), t, a)), t)
     if (!isNumeric(t)) refuse(e, s"arithmetic giving ${t.show}")
     Op(o, args.map(a => coerce(scalar(a), t, a)), t)
   }
@@ -852,6 +856,9 @@ final class Planner(lib: Library) {
     // LANG-TERMINOLOGY: FHIRHelpers' ToConcept and ToCode keep a FHIR value's codings, which is all a null test, a
     // membership or an equivalence with a concept literal reads. A Concept or Code define is not planned yet.
     case FunctionRef("ToConcept" | "ToCode", Some("FHIRHelpers"), Seq(a), _) if isCoded(scalar(a).tpe) => scalar(a)
+    // HL7 CQL 1.5.3 Reference, Quantity Operators, ConvertQuantity (LANG-QUANTITY).
+    case ConvertQuantity(a, unit) =>
+      Op(ScalarOp.ConvertUnit(unit), Seq(coerce(scalar(a), QuantityType(), a)), QuantityType())
     // FHIRHelpers 4.0.1, ToQuantity of a FHIR Quantity, and an `As` to Quantity of one.
     case FunctionRef("ToQuantity", Some("FHIRHelpers"), Seq(a), _) if isFhirQuantity(scalar(a).tpe) =>
       Op(ScalarOp.FhirQuantity, Seq(scalar(a)), QuantityType())
@@ -903,7 +910,11 @@ final class Planner(lib: Library) {
         case AggregateOp.GeometricMean => Reduction.GeometricMean
       }
       val t = typeOf(e)
-      if (!isScalar(t) || t.isInstanceOf[QuantityType] || elementOf(a).isInstanceOf[QuantityType])
+      // LANG-AGGREGATE-FUNCTIONS: the aggregates of quantities that give a quantity.
+      val ofQuantities = elementOf(a).isInstanceOf[QuantityType] && t.isInstanceOf[QuantityType] &&
+        Set[Reduction](Reduction.Sum, Reduction.Min, Reduction.Max, Reduction.Avg, Reduction.Median, Reduction.Variance,
+          Reduction.StdDev, Reduction.PopulationVariance, Reduction.PopulationStdDev)(kind)
+      if (!ofQuantities && (!isScalar(t) || t.isInstanceOf[QuantityType] || elementOf(a).isInstanceOf[QuantityType]))
         refuse(e, s"${op.elmType} giving ${t.show}")
       reduce(kind, e, a, t)
 

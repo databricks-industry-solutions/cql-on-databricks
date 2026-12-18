@@ -4,9 +4,7 @@
 # Keys: differential:<library>, operator:<file>/<group>.<name>, measure:<measure>/<population code or report>,
 # included:<measure>/<case>, pipeline:<measure>.
 differential:AggregateFold
-differential:AggregateFunctions
 differential:ChoiceTypes
-differential:ConvertQuantity
 differential:DecimalStep
 differential:FhirChoiceArgumentWide
 differential:FhirChoiceConditionalResources
@@ -36,7 +34,6 @@ differential:FhirNonRelationRelatedSource
 differential:FhirNullableList
 differential:FhirPeriodOpenBound
 differential:FhirProfileElementInFluent
-differential:FhirQuantityQuotient
 differential:FhirRaceEthnicity
 differential:FhirReferenceFollow
 differential:FhirRelatedSourceOuterAlias
@@ -53,7 +50,6 @@ differential:FhirWithArrayList
 differential:FhirWithSingletonDefine
 differential:Flatten
 differential:Nullological
-differential:Quantities
 differential:QueryClauses
 differential:StressPatterns
 included:StressPatterns/no-root-name
@@ -63,15 +59,9 @@ measure:StressPatterns/initial-population
 measure:StressPatterns/measure-population
 measure:StressPatterns/measure-population-exclusion
 measure:StressPatterns/report
-operator:CqlAggregateFunctionsTest/PopulationStdDev.PopulationStdDevIsNull
-operator:CqlAggregateFunctionsTest/PopulationVariance.PopVarianceIsNull
-operator:CqlAggregateFunctionsTest/StdDev.StdDevIsNull
-operator:CqlAggregateFunctionsTest/Sum.SumTestQuantity
 operator:CqlArithmeticFunctionsTest/Abs.Abs1cm
-operator:CqlArithmeticFunctionsTest/Add.Add1Q1Q
 operator:CqlArithmeticFunctionsTest/Divide.Divide10Q5I
 operator:CqlArithmeticFunctionsTest/Divide.Divide1Q1
-operator:CqlArithmeticFunctionsTest/Divide.Divide1Q1Q
 operator:CqlArithmeticFunctionsTest/HighBoundary.HighBoundaryDateMonth
 operator:CqlArithmeticFunctionsTest/HighBoundary.HighBoundaryDateTimeMillisecond
 operator:CqlArithmeticFunctionsTest/HighBoundary.HighBoundaryDecimal
@@ -93,7 +83,6 @@ operator:CqlArithmeticFunctionsTest/MinValue.TimeMinValue
 operator:CqlArithmeticFunctionsTest/Modulo.Modulo10By0Quantity
 operator:CqlArithmeticFunctionsTest/Modulo.Modulo10By3Quantity
 operator:CqlArithmeticFunctionsTest/Modulo.ModuloQuantity
-operator:CqlArithmeticFunctionsTest/Multiply.Multiply1CMBy2CM
 operator:CqlArithmeticFunctionsTest/Negate.Negate1CM
 operator:CqlArithmeticFunctionsTest/Precision.PrecisionDateTimeMilliseconds
 operator:CqlArithmeticFunctionsTest/Precision.PrecisionTimeMilliseconds

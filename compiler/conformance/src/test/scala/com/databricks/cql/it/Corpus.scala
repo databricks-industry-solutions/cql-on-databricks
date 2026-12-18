@@ -292,7 +292,13 @@ object Corpus {
       // The reference squares a quantity's unit through UCUM, which normalizes to SI base units (`0.0001 'm2'`);
       // the engine keeps the operands' unit (`1.0 'cm2'`), as its quantity Multiply does (`Multiply1CMBy2CM`).
       Seq(Differential.ValueFor("VarianceQuantity", SystemColumns.UnfilteredSubject,
-        "CQF reference normalizes the squared unit to SI base (m2); the engine keeps cm2, as quantity Multiply does"))),
+        "CQF reference normalizes the squared unit to SI base (m2); the engine keeps cm2, as quantity Multiply does")) ++
+      // The CQL Reference (Aggregate Functions, Min and Max) does not say which value wins when two cannot be ordered
+      // (`@2012` against `@2012-05-01`). CQF folds the list and keeps the running value; the relational lowering
+      // orders by instant, with no fold.
+      Seq("MaxMixedPrecisionUncertain", "MinMixedPrecisionUncertain").map(d => Differential.ValueFor(d,
+        SystemColumns.UnfilteredSubject, "Min and Max of values whose order is uncertain: CQF keeps its fold's running "
+          + "value, the relational lowering orders by instant (Aggregate Functions does not decide)", relationalOnly))),
     scalar("Quantities", "Quantities: UCUM cross-unit comparison + arithmetic diff clean (LANG-QUANTITY)"),
     scalar("Temporal", "Temporal: precision-aware date comparison + Measurement-Period math diff clean (LANG-INTERVAL)"),
     scalar("TemporalPartialPrecision", "TemporalPartialPrecision: partial-precision DateTime comparison truth table vs a static bound — coarse prefix-equal -> NULL (alignment-moot), equal-precision decided (LANG-INTERVAL)"),
