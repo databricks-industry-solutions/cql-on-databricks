@@ -520,7 +520,7 @@ class PlannerSpec extends AnyFunSuite {
     assert(sql.contains("size(array_compact(") && sql.contains("get(") && sql.contains("array_contains("), sql)
   }
 
-  test("a level of bound values lists the columns below it by name, never *, so each level costs the analyzer no star of its own (ARCH-PLAN-DAG)") {
+  test("a level of bound values lists by name only the columns still read above it, never *, so its text is what it passes on (ARCH-PLAN-DAG)") {
     // Each let reads the one before it twice, so each is a bound column one level above the last.
     val lets = (1 to 3).map { k =>
       val prev: Expr = if (k == 1) AliasRef("X") else QueryLetRef(s"L${k - 1}")
@@ -530,7 +530,8 @@ class PlannerSpec extends AnyFunSuite {
       None, false, Nil, None, Nil, lets.toVector)
     val sql = sqlOf(lib(edef("R", Count(q)))).replaceAll("\\s+", " ")
     assert(!sql.contains("SELECT *, CASE"), sql)
-    assert(sql.contains("SELECT __subject_id, __ordinal, __val, __c0, CASE"), sql)
+    // The level that computes L2 reads L1 below it and passes on only the row's columns.
+    assert(sql.contains("SELECT __subject_id, __ordinal, __val, CASE WHEN (__c0 > 100)"), sql)
   }
 
   test("Product fails outside the exact range of its DOUBLE form, and Min and Max of dates fail on an uncertain order (LANG-AGGREGATE-FUNCTIONS)") {

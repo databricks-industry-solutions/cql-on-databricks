@@ -44,7 +44,8 @@ final class GrowthSpec extends AnyFunSuite {
       lines.foreach(info(_))
       report(lines)
       if (gate) {
-        assert(stop.isEmpty, s"${family.name} stopped at N=${stop.get._1}: ${stop.get._2}")
+        // The message reads the stop only when there is one: an assert's message is built even when it holds.
+        stop.foreach { case (n, why) => fail(s"${family.name} stopped at N=$n: $why") }
         rows.toSeq.sliding(2).foreach {
           case Seq(a: Row, b: Row) =>
             assert(b.statements <= 2.5 * a.statements && b.bytes <= 2.5 * a.bytes,

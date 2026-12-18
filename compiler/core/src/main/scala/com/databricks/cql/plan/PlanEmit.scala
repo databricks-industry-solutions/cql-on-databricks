@@ -58,7 +58,8 @@ object PlanEmit {
         case ValueDefine(name, v) =>
           val f = emitter.overBase
           val value = f.sql(v)
-          SqlNames.obj(name, prefix) -> SqlRel.Select(Seq(SqlRel.Proj(Col(Subject)), SqlRel.Proj(value, Some(Value))), f.from)
+          SqlNames.obj(name, prefix) -> SqlRel.Select(Seq(SqlRel.Proj(Col(Subject)), SqlRel.Proj(value, Some(Value))),
+            f.fromFor(Some(Set(Subject) ++ value.colRefs)))
         // A list of resources is stored as its rows, `(__subject_id, __ordinal, __val)`, as the array lowering stores it.
         case RowsDefine(name, rows) => SqlNames.rel(name, prefix) -> emitter.relation(rows)
       }
@@ -362,32 +363,47 @@ object PlanEmit {
     /** Values computed per row of `input`, which has the columns of `scope` and, for a relation, an ordinal and a
       * value. `own` is the query binder a row's value is bound to. Call [[sql]] for each value, then [[from]].
       * `onBase` is true when the input is the base view, which holds the context resource. */
-    final class Frame(input: SqlRel, onBase: Boolean, own: Option[String], scope: Scope, tag: String = "") {
+    final class Frame(input: SqlRel, onBase: Boolean, own: Option[String], scope: Scope, tag: String = "",
+                      deferred: Option[Option[Set[String]] => SqlRel] = None) {
+      /** The input with every column it has. A frame over another frame's kept rows reads them by the columns it needs
+        * ([[keptWhere]]). */
+      private lazy val fullInput: SqlRel = deferred.fold(input)(_(None))
       private val joins = mutable.LinkedHashMap[String, (SqlRel, Seq[String])]()
       /** The input as a common table expression, once a correlated reduction reads it too, so its SQL is written once. */
       private var named: Option[String] = None
       /** ARCH-STMT-CUT: the input as a stored statement, once a reduction cut below this frame reads it. */
       private var storedInput: Option[SqlRel] = None
-      private def inputRef: SqlRel = storedInput.orElse(named.map(SqlRel.TableRef(_))).getOrElse(input)
+      private def inputRef(needed: Option[Set[String]]): SqlRel = storedInput.orElse(named.map(SqlRel.TableRef(_)))
+        .getOrElse(deferred.fold(input)(_(needed)))
       private val reductions = mutable.LinkedHashMap[Reduce, String]()
       private val cols = new Columns(tag)
 
       /** The input joined to what the values read, with the bound levels: a relation to select from. */
-      def from: SqlRel = {
-        val start: SqlRel = SqlRel.AliasRel(inputRef, if (onBase) "__b" else "__i")
+      def from: SqlRel = fromFor(None)
+
+      /** The relation to select from, giving at least the columns `needed` (every column when `None`). Each level lists
+        * by name only the columns below it that a level above it or the reader still reads, and adds its own, so a
+        * level's text is the size of what it passes on, not of everything below it. */
+      def fromFor(needed: Option[Set[String]]): SqlRel = {
+        val levels = cols.levels
+        // What each level gives, from the top level down: the reader's columns, then what each level reads.
+        val gives = levels.reverse.scanLeft(needed) { case (above, level) =>
+          above.map(a => (a -- level.map(_._1)) ++ level.flatMap(_._2.colRefs))
+        }.reverse
+        val joinKeys = joins.values.flatMap(_._2).toSet
+        val start: SqlRel = SqlRel.AliasRel(inputRef(gives.head.map(_ ++ joinKeys)), if (onBase) "__b" else "__i")
         val joined = joins.foldLeft(start) { case (acc, (alias, (r, using))) =>
           SqlRel.Join(acc, SqlRel.AliasRel(r, alias), SqlRel.JoinKind.LeftOuter, using = using)
         }
-        val levels = cols.levels
-        // Each level lists the columns below it by name and adds its own.
         val leveled =
           if (levels.isEmpty) joined
           else SqlRel.AliasRel(levels.zipWithIndex.foldLeft((joined, columnsOf(joined))) { case ((rel, below), (level, k)) =>
             val in = if (k == 0) rel else SqlRel.AliasRel(rel, s"__l$k")
-            (SqlRel.Select(below.map(c => SqlRel.Proj(Col(c))) ++ level.map { case (n, e) => proj(e, n) }, in),
-              below ++ level.map(_._1))
+            val passed = gives(k + 1).fold(below)(g => below.filter(g.contains))
+            (SqlRel.Select(passed.map(c => SqlRel.Proj(Col(c))) ++ level.map { case (n, e) => proj(e, n) }, in),
+              passed ++ level.map(_._1))
           }._1, s"__l${levels.size}")
-        named.fold(leveled)(n => SqlRel.AliasRel(SqlRel.With(Seq(n -> input), SqlRel.Select(Seq(SqlRel.Proj(Col("*"))), leveled)), "__w"))
+        named.fold(leveled)(n => SqlRel.AliasRel(SqlRel.With(Seq(n -> fullInput), SqlRel.Select(Seq(SqlRel.Proj(Col("*"))), leveled)), "__w"))
       }
 
       /** ARCH-PLAN-DAG: the SQL of each plan node this frame has written, by node. A plan is a DAG whose tree can be far
@@ -398,8 +414,13 @@ object PlanEmit {
         * A value both frames read is one column, written here once. A reduction the new frame reads is computed over
         * the kept rows only, so a correlated reduction in a `return` runs for the rows its `where` keeps. */
       def keptWhere(p: SqlExpr): Frame = {
-        val rows = SqlRel.Select(Seq(SqlRel.Proj(Col("*"))), kept(from, p), where = Some(Col("__keep")))
-        val next = new Frame(rows, onBase = false, own, scope, tag + "k")
+        // The kept rows are written when the new frame is, with only the columns it reads.
+        val rows = (needed: Option[Set[String]]) => {
+          val full = fromFor(needed.map(_ ++ p.colRefs))
+          val listed = needed.fold(Seq(SqlRel.Proj(Col("*"))))(n => columnsOf(full).filter(n.contains).map(c => SqlRel.Proj(Col(c))))
+          SqlRel.Select(listed, kept(full, p), where = Some(Col("__keep")))
+        }
+        val next = new Frame(SqlRel.OneRow, onBase = false, own, scope, tag + "k", deferred = Some(rows))
         next.written.putAll(written)
         next.cols.inherit(cols)
         next
@@ -689,15 +710,15 @@ object PlanEmit {
           case Some(b) =>
             // ARCH-STMT-CUT: in a frame already keyed by an enclosing row this is a second key change, so the reduction
             // and the input it reads are each a statement of their own. Otherwise the input is a common table expression.
-            if (secondKeyChange) { if (storedInput.isEmpty) storedInput = Some(cut("in", input)) }
+            if (secondKeyChange) { if (storedInput.isEmpty) storedInput = Some(cut("in", fullInput)) }
             else if (named.isEmpty) {
               // An input is named by its content, so equal inputs are one name in any statement and a cut that reads
               // one is the same text below every define that reads it.
-              val n = s"__q_${contentHash(input)}"
-              named = Some(n); cteInputs(n) = input
+              val n = s"__q_${contentHash(fullInput)}"
+              named = Some(n); cteInputs(n) = fullInput
             }
             val lift = SqlRel.Select(scope.columns ++ Seq(proj(Col(Ordinal), keyOf(b)), proj(Col(Value), valueOf(b))),
-              SqlRel.AliasRel(inputRef, "__o"))
+              SqlRel.AliasRel(inputRef(None), "__o"))
             val inner = Scope(scope.binders :+ b, Some(lift))
             (cutIf(name, n => reduction(r, n, inner, Some(keyOf(b))), scope.keys :+ Ordinal), scope.keys :+ Ordinal)
           case None => (cutIf(name, n => reduction(r, n, scope, None), scope.keys), scope.keys)
@@ -748,6 +769,8 @@ object PlanEmit {
 
     private def rows(r: Rel, scope: Scope): SqlRel = {
       val keys = scope.columns
+      // The columns each row carries: its keys and the enclosing rows' values.
+      val rowKeys = (scope.keys ++ scope.carried).toSet
       val partition = scope.keys.map(Col(_))
       r match {
       case Rel.Scan(retrieve, _) =>
@@ -759,7 +782,8 @@ object PlanEmit {
       // follows, joined to the resources by id. The join reads two input columns, so Spark copies no expression into it.
       case Rel.Follow(s, ref) =>
         val f = scope.lift.fold(overBase)(l => over(l, None, scope))
-        val refs = SqlRel.Select(scope.columns :+ proj(f.sql(ref), "__ref"), f.from)
+        val read = f.sql(ref)
+        val refs = SqlRel.Select(scope.columns :+ proj(read, "__ref"), f.fromFor(Some(rowKeys ++ read.colRefs)))
         val target = SqlRel.Select(Seq(proj(SqlSites.resourceIdOf(Col(Value)), "__rid"), ordinalCol, valueCol),
           SqlRel.AliasRel(scan(s.retrieve), "__t"))
         SqlRel.Select((scope.keys ++ scope.carried).map(c => proj(Field(Col("__f"), c), c)) ++
@@ -777,7 +801,7 @@ object PlanEmit {
           case _                 => Col("__v")
         }
         SqlRel.Select(keys ++ Seq(proj(Col("__o"), Ordinal), proj(v, Value)),
-          SqlRel.LateralView(f.from, Call("posexplode", Seq(array)), "__u", Seq("__o", "__v")))
+          SqlRel.LateralView(f.fromFor(Some(rowKeys ++ array.colRefs)), Call("posexplode", Seq(array)), "__u", Seq("__o", "__v")))
       // The predicate is the one value a generator gives, and the filter reads only that value. Spark does not push a
       // filter on a generated column below its generator, so the filter does not copy the bound columns it reads
       // into itself at each level below.
@@ -785,23 +809,25 @@ object PlanEmit {
         val f = over(relation(in, scope), Some(a), scope)
         val p = f.sql(pred)
         SqlRel.Select(keys ++ Seq(ordinalCol, valueCol),
-          kept(f.from, p), where = Some(Col("__keep")))
+          kept(f.fromFor(Some(rowKeys + Ordinal + Value ++ p.colRefs)), p), where = Some(Col("__keep")))
       // ARCH-STMT-CUT, fusion: a return over a where of the same binder is one frame, so a value both read (a call
       // of one function on the row in each) is one bound column, computed once per row.
       case Rel.Map(Rel.Filter(in, fa, pred), a, value, _) if fa == a =>
         val f = over(relation(in, scope), Some(a), scope)
         val rows = f.keptWhere(f.sql(pred))
-        SqlRel.Select(keys ++ Seq(ordinalCol, proj(rows.sql(value), Value)), rows.from)
+        val v = rows.sql(value)
+        SqlRel.Select(keys ++ Seq(ordinalCol, proj(v, Value)), rows.fromFor(Some(rowKeys + Ordinal ++ v.colRefs)))
       case Rel.Map(in, a, value, _) =>
         val f = over(relation(in, scope), Some(a), scope)
         val v = f.sql(value)
-        SqlRel.Select(keys ++ Seq(ordinalCol, proj(v, Value)), f.from)
+        SqlRel.Select(keys ++ Seq(ordinalCol, proj(v, Value)), f.fromFor(Some(rowKeys + Ordinal ++ v.colRefs)))
       // HL7 CQL 1.5.3 Reference, Query Evaluation, Sort: a null sorts lowest. Ties keep the input order.
       case Rel.Sort(in, a, sortKeys) =>
         val f = over(relation(in, scope), Some(a), scope)
         val ks = sortKeys.map(k => SqlRel.SortKey(f.orderKey(k.key), k.ascending, Some(k.ascending))) :+
           SqlRel.SortKey(Col(Ordinal))
-        SqlRel.Select(keys ++ Seq(proj(Over(Call("row_number", Nil), partition, ks), Ordinal), valueCol), f.from)
+        SqlRel.Select(keys ++ Seq(proj(Over(Call("row_number", Nil), partition, ks), Ordinal), valueCol),
+          f.fromFor(Some(rowKeys + Ordinal + Value ++ ks.flatMap(_.expr.colRefs))))
       // The first of equal values is kept.
       case Rel.Distinct(in) =>
         val v = Col(Value)
@@ -1060,7 +1086,7 @@ object PlanEmit {
       }
       // A reduction per enclosing row names that row's key as the row's ordinal, the column it joins on.
       val keys = scope.keys.map(k => if (rowKey.contains(k)) proj(Col(k), Ordinal) else SqlRel.Proj(Col(k)))
-      SqlRel.Select(keys :+ proj(agg, name), f.from, groupBy = partition)
+      SqlRel.Select(keys :+ proj(agg, name), f.fromFor(Some(scope.keys.toSet ++ agg.colRefs)), groupBy = partition)
     }
   }
 
