@@ -383,7 +383,7 @@ class PlannerSpec extends AnyFunSuite {
     val byName = plan.defines.map(d => d.name -> d).toMap
     val RowsDefine(_, Rel.Distinct(Rel.Concat(Rel.Map(_, _, Scalar.Op(ScalarOp.ToChoice(members), _, _), _), _, _))) =
       byName("Both")
-    assert(members == Seq("Condition", "Encounter"))
+    assert(members == Seq(NamedType("Condition"), NamedType("Encounter")))
     // `X.id` reads each member's id where the value is that member, and `X is Encounter` reads the tag.
     val Scalar.Reduce(Reduction.Nest, Rel.Map(Rel.Rows("Both", _), "X", Scalar.Op(ScalarOp.CaseWhen, Seq(
       Scalar.Op(ScalarOp.Equal, Seq(Scalar.Op(ScalarOp.Field("__choice"), _, _), Scalar.Const(SqlExpr.Lit("'FHIR.Condition'"), _)), _),
@@ -467,6 +467,47 @@ class PlannerSpec extends AnyFunSuite {
     assert(sql.contains("sequence(") && sql.contains("raise_error("), sql)
     val e = intercept[UnsupportedNode](Planner.plan(lib(edef("P", Expand(ivs, QuantityExpr(BigDecimal(2), None))))))
     assert(e.getMessage.contains("per other than 1"), e.getMessage)
+  }
+
+  test("a choice of plain values is a tagged struct, read by is and as, and a conditional that builds one publishes it (EMIT-SQL-FLAT-CHOICE)") {
+    val choice = TypeSpecifier.ChoiceOf(Seq(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Integer"),
+      TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}String")))
+    val mixed = ListExpr(Seq(int("1"), text("a")))
+    mixed.elmResultType = Some(TypeSpecifier.ListOf(choice))
+    val isInt = Is(AliasRef("M"), "{urn:hl7-org:elm-types:r1}Integer")
+    val asInt = As(AliasRef("M"), "{urn:hl7-org:elm-types:r1}Integer", false, Nil)
+    asInt.elmResultType = Some(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Integer"))
+    val ints = Query(Seq(QuerySource("M", mixed)), Some(isInt), Some(asInt), false, Nil, None, Nil, Vector.empty)
+    val het = If(bool(true), int("1"), text("x"))
+    het.elmResultType = Some(choice)
+    val sql = sqlOf(lib(edef("Ints", ints), edef("Het", het)))
+    assert(sql.contains("named_struct('__choice', 'Integer', 'asInteger', 1, 'asString', CAST(NULL AS STRING))"), sql)
+    assert(sql.contains("__choice = 'Integer'"), sql)
+    assert(sql.contains(".asInteger"), sql)
+    assert(sql.contains("ELSE 'String'") && !sql.contains("END.asInteger"), sql)
+  }
+
+  test("a list the translator types List<Any> whose elements are of two plain types is a list of their choice, which its readers read (LANG-CHOICE)") {
+    val mixed = ListExpr(Seq(int("1"), text("a")))
+    mixed.elmResultType = Some(TypeSpecifier.ListOf(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Any")))
+    val read = ref("Mixed")
+    read.elmResultType = mixed.elmResultType
+    val q = Query(Seq(QuerySource("M", read)), Some(Is(AliasRef("M"), "{urn:hl7-org:elm-types:r1}Integer")), None, false,
+      Nil, None, Nil, Vector.empty)
+    val byName = Planner.plan(lib(edef("Mixed", mixed), edef("Ints", Count(q)))).defines.map(d => d.name -> d.value).toMap
+    val Scalar.MakeList(Seq(Scalar.Op(ScalarOp.ToChoice(_), _, _), _), ListType(ChoiceType(_))) = byName("Mixed")
+    val Scalar.Reduce(Reduction.Count, Rel.Filter(Rel.Unnest(Scalar.DefineValue("Mixed", ListType(ChoiceType(_))), _), "M",
+      Scalar.Op(ScalarOp.Coalesce, _, _)), _, _) = byName("Ints")
+  }
+
+  test("is a FHIR type that binds a primitive to a value set is false, and as it is null (TYPE-FHIR-MODEL)") {
+    val status = Property(None, Some("E"), "status")
+    val asStatus = As(status, "{http://hl7.org/fhir}EncounterStatus", false, Nil)
+    asStatus.elmResultType = Some(TypeSpecifier.Named("{http://hl7.org/fhir}EncounterStatus"))
+    val q = Query(Seq(QuerySource("E", retrieve("Encounter"))), Some(Is(status, "{http://hl7.org/fhir}EncounterStatus")),
+      Some(asStatus), false, Nil, None, Nil, Vector.empty)
+    val Scalar.Reduce(_, Rel.Map(Rel.Filter(_, "E", Scalar.Const(SqlExpr.Lit("false"), BooleanType)), "E",
+      Scalar.Const(_, _), _), _, _) = Planner.plan(lib(edef("S", First(q)))).defines.head.value
   }
 
   test("a sort by a path takes the element's type, a FHIR primitive as its value (LANG-QUERY-SORT)") {

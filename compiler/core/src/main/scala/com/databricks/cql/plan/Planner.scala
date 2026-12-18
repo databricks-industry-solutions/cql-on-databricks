@@ -62,22 +62,45 @@ object Planner {
   private def isElementValue(t: CqlType): Boolean = t match {
     case ListType(e) => isScalar(e) || isResource(e) || isTuple(e) || isCode(e) || isConcept(e) || e == AnyType
     case other       => isScalar(other) || isInterval(other) || isResource(other) || isTuple(other) || isCode(other) ||
-      isConcept(other) || other == AnyType || isResourceChoice(other)
+      isConcept(other) || other == AnyType || isTaggedChoice(other)
   }
 
-  /** LANG-CHOICE-RESOURCE: a choice of two or more FHIR resource types (`[Encounter] union [Condition]`), held as a
-    * struct of its member's tag and one field per member type ([[ScalarOp.ToChoice]]). */
-  private[plan] def isResourceChoice(t: CqlType): Boolean = t match {
-    case ChoiceType(ms) => ms.nonEmpty && ms.forall(isResource) && choiceMembers(t).size > 1
+  /** EMIT-SQL-FLAT-CHOICE, LANG-CHOICE-RESOURCE: a choice held as a tagged struct ([[ScalarOp.ToChoice]]), its member's
+    * tag and one field per member type. Its members are FHIR resource types (`[Encounter] union [Condition]`) or plain
+    * System types (`{ 1, 'a' }`), two or more tags. */
+  private[plan] def isTaggedChoice(t: CqlType): Boolean = t match {
+    case ChoiceType(ms) => ms.nonEmpty && ms.forall(m => isResource(m) || isPlain(m)) && choiceTags(t).size > 1
     case _              => false
   }
 
-  /** The member resource types of a choice of resources, by local name, in tag order. */
-  private[plan] def choiceMembers(t: CqlType): Seq[String] = t match {
-    case ChoiceType(ms) => ms.collect { case NamedType(n) => FhirModel.localName(n) }.distinct.sortBy(SqlScalarForms.resourceTag)
-    case NamedType(n)   => Seq(FhirModel.localName(n))
-    case _              => Nil
+  /** LANG-CHOICE-RESOURCE: a tagged choice of FHIR resource types only. */
+  private[plan] def isResourceChoice(t: CqlType): Boolean = isTaggedChoice(t) && (t match {
+    case ChoiceType(ms) => ms.forall(isResource)
+    case _              => false
+  })
+
+  /** The tag of member type `t`, as the array lowering tags it: `FHIR.<Type>` for a resource, the System type's name
+    * otherwise. */
+  private[plan] def tagOf(t: CqlType): String = t match {
+    case NamedType(n) if isResource(t) => SqlScalarForms.resourceTag(FhirModel.localName(n))
+    case other                         => other.show
   }
+
+  /** The member types of a tagged choice, one per tag, in tag order, a resource by its local name. A type that is no
+    * choice is its own one member. */
+  private[plan] def choiceMemberTypes(t: CqlType): Seq[CqlType] = (t match {
+    case ChoiceType(ms) => ms
+    case other          => Seq(other)
+  }).map {
+    case m @ NamedType(n) if isResource(m) => NamedType(FhirModel.localName(n))
+    case m                                 => m
+  }.groupBy(tagOf).map(_._2.head).toSeq.sortBy(tagOf)
+
+  /** The tags of a tagged choice's members, in order. */
+  private[plan] def choiceTags(t: CqlType): Seq[String] = choiceMemberTypes(t).map(tagOf)
+
+  /** The member resource types of a choice of resources, by local name, in tag order. */
+  private[plan] def choiceMembers(t: CqlType): Seq[String] = choiceMemberTypes(t).collect { case NamedType(n) => n }
 
   /** A type whose values hold a Date or DateTime, which a define publishes as text (`ScalarOp.Stored`). */
   private[plan] def holdsTemporal(t: CqlType): Boolean = t match {
@@ -115,7 +138,7 @@ object Planner {
     * resource, or a tuple of values none of which is a list. */
   private[plan] def distinctable(t: CqlType): Boolean = t match {
     case TupleType(es) => isTuple(t) && es.forall { case (_, et) => !et.isInstanceOf[ListType] }
-    case other         => isScalar(other) || isResource(other) || isCode(other) || isResourceChoice(other)
+    case other         => isScalar(other) || isResource(other) || isCode(other) || isTaggedChoice(other)
   }
 
   /** A value held as a struct: a FHIR type, in the compiler's model or not, or a tuple. */
@@ -127,10 +150,10 @@ object Planner {
   /** A list of scalars or resources, or a scalar. */
   private[plan] def isValue(t: CqlType): Boolean = t match {
     case ListType(e) => isScalar(e) || isInterval(e) || e == AnyType || isResource(e) || isTuple(e) || isCode(e) ||
-      isConcept(e) || isResourceChoice(e)
+      isConcept(e) || isTaggedChoice(e)
     // A value of no known type is a null. One resource is its struct, as a row of a list of them is.
     case other       => isScalar(other) || isInterval(other) || isResource(other) || isTuple(other) || isCode(other) ||
-      isConcept(other) || other == AnyType || isResourceChoice(other)
+      isConcept(other) || other == AnyType || isTaggedChoice(other)
   }
 
   /** The FHIR resource types of the model. */
@@ -182,6 +205,12 @@ final class Planner(lib: Library) {
     case _                                                     => name
   }
 
+  /** ARCH-TYPE-DIRECTED-LOWER: the type define `name`'s plan gives it, for a reader the translator types `Any`. */
+  private def plannedType(name: String): CqlType = defines.find(_.name == name).map(define(_) match {
+    case ValueDefine(_, v) => v.tpe
+    case RowsDefine(_, r)  => ListType(r.elem)
+  }).getOrElse(AnyType)
+
   lazy val library: LibraryPlan = LibraryPlan(defines.map(define))
 
   /** Each define's plan, or the construct that refused it. Every define is planned, so a refusal in one does not stop
@@ -193,8 +222,9 @@ final class Planner(lib: Library) {
     // A choice the translator types from names the compiler's FHIR model does not hold (a code's value set,
     // `MedicationRequestStatus`) is typed by its plan, as an `Any` is.
     val t = typeOf(d.expression) match {
-      case ListType(c: ChoiceType) if !isResourceChoice(c) && isList(d.expression) => ListType(rel(d.expression).elem)
-      case c: ChoiceType if !isResourceChoice(c) => scalar(d.expression).tpe
+      case ListType(c: ChoiceType) if !isTaggedChoice(c) && isList(d.expression) => ListType(rel(d.expression).elem)
+      // A conditional that builds a choice of plain values is published as its tagged struct.
+      case c: ChoiceType if !isTaggedChoice(c) => tagged(scalar(d.expression)).fold(scalar(d.expression).tpe)(_.tpe)
       case other => other
     }
     if (!isValue(t))
@@ -299,7 +329,7 @@ final class Planner(lib: Library) {
   /** The element type of list `e`. */
   private def elementOf(e: Expr): CqlType = listTypeOf(e) match {
     case ListType(t) if isScalar(t) || isInterval(t) || t == AnyType || isResource(t) || isTuple(t) || isCode(t) ||
-        isConcept(t) || isResourceChoice(t) => t
+        isConcept(t) || isTaggedChoice(t) => t
     // A list of lists (List Operators, Flatten): each element is an array.
     case ListType(t @ ListType(_)) if isElementValue(t) => t
     case t => refuse(e, s"a list of type ${t.show}")
@@ -376,10 +406,25 @@ final class Planner(lib: Library) {
   /** The relation of list `e`. */
   private def relOnce(e: Expr): Rel = e match {
     case ListExpr(elems) =>
-      val t = elementOf(e)
+      // LANG-CHOICE: a list the translator types `List<Any>` whose elements are values of two or more plain types
+      // (`{ 1, 'a' }`) is a list of the choice of those types. Elements of one type are a list of that type.
+      val t = elementOf(e) match {
+        case AnyType if elems.nonEmpty && !elems.exists(isList) =>
+          elems.map(x => canon(scalar(x).tpe)).filter(_ != AnyType).distinct match {
+            case Seq(one)                                    => one
+            case many if isTaggedChoice(ChoiceType(many))     => ChoiceType(many)
+            case _                                           => AnyType
+          }
+        case known => known
+      }
       Rel.Unnest(MakeList(elems.map(x => if (isList(x)) listValue(x) else coerce(scalar(x), t, x)), ListType(t)), t)
     case ExpressionRef(name, None) if rowsDefines.contains(name) => Rel.Rows(rowsSource(name), elementOf(e))
-    case ExpressionRef(name, None) if defineNames.contains(name) => Rel.Unnest(DefineValue(name, typeOf(e)), elementOf(e))
+    case ExpressionRef(name, None) if defineNames.contains(name) =>
+      val t = elementOf(e) match {
+        case AnyType => plannedType(name) match { case ListType(x) => x; case _ => AnyType }
+        case known   => known
+      }
+      Rel.Unnest(DefineValue(name, ListType(t)), t)
     // DATA-RETRIEVER: a retrieve is a scan of its type, filtered by its codes (LANG-TERMINOLOGY) and profile
     // (LANG-RETRIEVE-PROFILE). ARCH-PUSHDOWN: a date range folded into it is the `in` it came from, over the scan's
     // rows. A Period pre-filter adds nothing to the `during` the query keeps, so the scan does not read it.
@@ -403,7 +448,7 @@ final class Planner(lib: Library) {
       Rel.Unnest(Const(SqlExpr.Cast(SqlExpr.Null, s"ARRAY<${sqlTypeOf(t, e)}>"), ListType(t)), t)
     case As(a, _, _, Nil) if isList(a) && elementOf(a) == elementOf(e) => rel(a)
     // LANG-CHOICE-RESOURCE: a list of resources as a list of a choice of resources (a union's arm).
-    case As(a, _, _, _) if isList(a) && isList(e) && isResourceChoice(elementOf(e)) => coerceRel(rel(a), elementOf(e), a)
+    case As(a, _, _, _) if isList(a) && isList(e) && isTaggedChoice(elementOf(e)) => coerceRel(rel(a), elementOf(e), a)
     case Distinct(a) if distinctable(elementOf(a)) => Rel.Distinct(rel(a))
     // ARCH-COND-UNION: a conditional over lists is its branches' rows, each kept where it is the branch taken.
     case _: If | _: CqlCase if !typeOf(e).isInstanceOf[ChoiceType] =>
@@ -532,12 +577,12 @@ final class Planner(lib: Library) {
   private def coerceRel(r: Rel, t: CqlType, at: Expr): Rel =
     if (r.elem == t || r.elem == AnyType) r
     else if (isResource(r.elem) && isResource(t) && sameResource(r.elem, t)) r
-    // LANG-CHOICE-RESOURCE: a list of resources, or of a choice of some of the members, as a list of the choice.
-    else if (isResourceChoice(t) && (isResource(r.elem) || isResourceChoice(r.elem)) &&
-        choiceMembers(r.elem).forall(choiceMembers(t).contains)) {
-      val members = choiceMembers(t)
-      if (choiceMembers(r.elem) == members && isResourceChoice(r.elem)) r
-      else Rel.Map(r, "$choice", Op(ScalarOp.ToChoice(members), Seq(Element("$choice", r.elem)), t), t)
+    // LANG-CHOICE-RESOURCE, LANG-CHOICE: a list of members, or of a choice of some of the members, as a list of the
+    // choice.
+    else if (isTaggedChoice(t) && (isResource(r.elem) || isPlain(r.elem) || isTaggedChoice(r.elem)) &&
+        choiceTags(r.elem).forall(choiceTags(t).contains)) {
+      if (choiceTags(r.elem) == choiceTags(t) && isTaggedChoice(r.elem)) r
+      else Rel.Map(r, "$choice", Op(ScalarOp.ToChoice(choiceMemberTypes(t)), Seq(Element("$choice", r.elem)), t), t)
     }
     else if (isCode(t) && isCoding(r.elem))
       Rel.Map(r, "$code", Op(ScalarOp.CodeOfCoding, Seq(Element("$code", r.elem)), t), t)
@@ -626,7 +671,7 @@ final class Planner(lib: Library) {
               (ListType(inner), listValue(r))
             case _ =>
               val t = typeOf(q) match {
-                case ListType(c: ChoiceType) if !isResourceChoice(c) => scalar(r).tpe
+                case ListType(c: ChoiceType) if !isTaggedChoice(c) => scalar(r).tpe
                 case _ => elementOf(q) match {
                   case AnyType => scalar(r).tpe
                   case known   => known
@@ -666,8 +711,8 @@ final class Planner(lib: Library) {
     case (_, AnyType)                     => true
     case (TupleType(xs), TupleType(ys))   => xs.size == ys.size && xs.zip(ys).forall { case ((n, x), (m, y)) => n == m && compatible(x, y) }
     case (ListType(x), ListType(y))       => compatible(x, y)
-    // LANG-CHOICE-RESOURCE: a choice of resources is its members, in any order.
-    case _ if isResourceChoice(a) && isResourceChoice(b) => choiceMembers(a) == choiceMembers(b)
+    // LANG-CHOICE-RESOURCE: a tagged choice is its members, in any order.
+    case _ if isTaggedChoice(a) && isTaggedChoice(b) => choiceTags(a) == choiceTags(b)
     // A FHIR CodeableConcept is the System.Concept FHIRHelpers' ToConcept makes of it.
     case (NamedType(n), c) if isConcept(c) => a == b || FhirModel.localName(n) == "CodeableConcept"
     case _                                => a == b || sameResource(a, b)
@@ -681,6 +726,15 @@ final class Planner(lib: Library) {
     case _ if compatible(s.tpe, to)             => s
     case (Const(SqlExpr.Cast(SqlExpr.Null, _), _), _) => Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(to, at)), to)
     case _ if s.tpe == AnyType && isScalar(to)  => s
+    // LANG-CHOICE: a member, a tagged choice of some of the members, or a conditional that builds one, as a value of
+    // the tagged choice `to`.
+    case _ if isTaggedChoice(to) && isChoice(s) && tagged(s).exists(x => choiceTags(x.tpe) == choiceTags(to)) =>
+      tagged(s).get
+    case _ if isTaggedChoice(to) && isChoice(s) && tagged(s).exists(x => choiceTags(x.tpe).forall(choiceTags(to).contains)) =>
+      Op(ScalarOp.ToChoice(choiceMemberTypes(to)), Seq(tagged(s).get), to)
+    case _ if isTaggedChoice(to) && (isResource(s.tpe) || isPlain(s.tpe) || isTaggedChoice(s.tpe)) &&
+        choiceTags(s.tpe).forall(choiceTags(to).contains) =>
+      Op(ScalarOp.ToChoice(choiceMemberTypes(to)), Seq(s), to)
     // LANG-TERMINOLOGY: a FHIR Coding as a System Code is the Code FHIRHelpers' ToCode makes of it.
     case _ if isCode(to) && isCoding(s.tpe)     => Op(ScalarOp.CodeOfCoding, Seq(s), to)
     case _ => refuse(at, s"a ${s.tpe.show} where a ${to.show} is expected")
@@ -751,14 +805,14 @@ final class Planner(lib: Library) {
     case _ => k
   }
 
-  /** LANG-CHOICE-RESOURCE: whether `c`, a value of a choice of resources, is a `member`. */
-  private def isMember(c: Scalar, member: String): Scalar =
+  /** LANG-CHOICE-RESOURCE: whether `c`, a value of a tagged choice, is a value of member type `m`. */
+  private def isMember(c: Scalar, m: CqlType): Scalar =
     Op(ScalarOp.Equal, Seq(Op(ScalarOp.Field(SystemColumns.Choice), Seq(c), StringType),
-      Const(SqlExpr.str(SqlScalarForms.resourceTag(member)), StringType)), BooleanType)
+      Const(SqlExpr.str(tagOf(m)), StringType)), BooleanType)
 
-  /** LANG-CHOICE-RESOURCE: `c`, a value of a choice of resources, as its `member`: null when it is another. */
-  private def memberValue(c: Scalar, member: String): Scalar =
-    Op(ScalarOp.Field(SqlScalarForms.choiceSlotOf(SqlScalarForms.resourceTag(member))), Seq(c), NamedType(member))
+  /** LANG-CHOICE-RESOURCE: `c`, a value of a tagged choice, as a value of member type `m`: null when it is another. */
+  private def memberValue(c: Scalar, m: CqlType): Scalar =
+    Op(ScalarOp.Field(SqlScalarForms.choiceSlotOf(tagOf(m))), Seq(c), m)
 
   /** LANG-CHOICE-RESOURCE: element `path` of `src`, a value of a choice of resources, read from the member `src` is.
     * A member with no such element gives null. When the members' elements have one type, the element is a value of
@@ -767,7 +821,7 @@ final class Planner(lib: Library) {
     val head = path.takeWhile(_ != '.')
     val reads = choiceMembers(src.tpe).collect {
       case m if FhirModel.navType(m, head).isDefined || FhirModel.choiceSlots(m, head).nonEmpty =>
-        isMember(src, m) -> asSystem(property(e, memberValue(src, m), path, typed = false))
+        isMember(src, NamedType(m)) -> asSystem(property(e, memberValue(src, NamedType(m)), path, typed = false))
     }
     if (reads.isEmpty) refuse(e, s"the element $path, which no member of ${src.tpe.show} has")
     val expected = if (typed) typeOf(e) else AnyType
@@ -920,7 +974,7 @@ final class Planner(lib: Library) {
         .reduce(and)
     case IsNull(a)      =>
       val t = scalar(a).tpe
-      if (!isScalar(t) && !isInterval(t) && !isStruct(t) && t != AnyType && !isResourceChoice(t))
+      if (!isScalar(t) && !isInterval(t) && !isStruct(t) && t != AnyType && !isTaggedChoice(t))
         refuse(e, s"a null test of a ${t.show}")
       op(ScalarOp.IsNull, e, a)
 
@@ -1023,18 +1077,25 @@ final class Planner(lib: Library) {
     case FunctionRef("ToValue", Some("FHIRHelpers"), Seq(a), _) if isChoice(scalar(a)) => scalar(a)
     case Is(a, t) if isChoice(scalar(a)) => choiceIs(e, scalar(a), CqlType.parse(t))
     case As(a, _, _, ms) if isChoice(scalar(a)) => if (ms.nonEmpty) scalar(a) else choiceAs(e, scalar(a), typeOf(e))
-    // HL7 CQL 1.5.3 Reference, Type Operators, Is and As, over a choice of resources (LANG-CHOICE-RESOURCE): its tag
-    // names the member it is. A null is of no type.
-    case Is(a, t) if isResourceChoice(scalar(a).tpe) =>
+    // HL7 CQL 1.5.3 Reference, Type Operators, Is and As, over a tagged choice (LANG-CHOICE-RESOURCE): its tag names
+    // the member it is. A null is of no type, and `as` a type that is no member is null.
+    case Is(a, t) if isTaggedChoice(scalar(a).tpe) =>
       val c = scalar(a)
-      choiceMembers(CqlType.parse(t)).headOption.filter(choiceMembers(c.tpe).contains) match {
+      choiceMemberTypes(canon(CqlType.parse(t))).headOption.filter(m => choiceTags(c.tpe).contains(tagOf(m))) match {
         case Some(m) => Op(ScalarOp.Coalesce, Seq(isMember(c, m), Const(SqlExpr.bool(false), BooleanType)), BooleanType)
         case None    => Const(SqlExpr.bool(false), BooleanType)
       }
-    case As(a, _, _, Nil) if isResourceChoice(scalar(a).tpe) && isResource(typeOf(e)) =>
+    case As(a, _, _, Nil) if isTaggedChoice(scalar(a).tpe) && (isResource(typeOf(e)) || isPlain(typeOf(e))) =>
       val c = scalar(a)
-      choiceMembers(typeOf(e)).headOption.filter(choiceMembers(c.tpe).contains).map(memberValue(c, _))
-        .getOrElse(refuse(e, s"a ${c.tpe.show} as a ${typeOf(e).show}, which is not a member"))
+      choiceMemberTypes(typeOf(e)).headOption.filter(m => choiceTags(c.tpe).contains(tagOf(m))).map(memberValue(c, _))
+        .getOrElse(typedNull(typeOf(e), e))
+    // HL7 CQL 1.5.3 Reference, Type Operators, Is and As, at a FHIR type that binds a primitive to a value set
+    // (`E.status is FHIR.EncounterStatus`): data holds the base primitive (`code`), so no value is of the type, as the
+    // CQF reference and the array lowering read it.
+    case Is(a, t) if FhirModel.isBindingType(t) && !isChoice(scalar(a)) && !isTaggedChoice(scalar(a).tpe) =>
+      Const(SqlExpr.bool(false), BooleanType)
+    case As(a, t, _, Nil) if FhirModel.isBindingType(t) && !isChoice(scalar(a)) && !isTaggedChoice(scalar(a).tpe) =>
+      typedNull(typeOf(e), e)
     // Type Operators, Is, over a value whose type is known when it is planned: a value of the type that is not null.
     case Is(a, t) if staticType(scalar(a).tpe) && staticType(canon(CqlType.parse(t))) =>
       val (s, to) = (scalar(a), canon(CqlType.parse(t)))
@@ -1061,7 +1122,8 @@ final class Planner(lib: Library) {
     // An `As` to a scalar or interval type keeps a value of that type and types a null.
     case As(a, _, _, Nil) if isScalar(typeOf(e)) || isInterval(typeOf(e)) || isCode(typeOf(e)) => coerce(scalar(a), typeOf(e), a)
 
-    case ExpressionRef(name, None) if defineNames.contains(name) && !isList(e) => DefineValue(name, typeOf(e))
+    case ExpressionRef(name, None) if defineNames.contains(name) && !isList(e) =>
+      DefineValue(name, typeOf(e) match { case AnyType => plannedType(name); case known => known })
     case ExpressionRef(name, None) if contextNames.contains(name) => Context(name, typeOf(e))
     // TYPE-FHIR-MODEL: a FHIR primitive is its value, so its `value` is itself, and FHIRHelpers' conversion of one
     // to a System type reads it as it is.
@@ -1088,7 +1150,7 @@ final class Planner(lib: Library) {
     case SingletonFrom(a) => reduce(Reduction.Singleton, e, a, rowType(a))
     case Indexer(a, i) if isList(a) => reduce(Reduction.At, e, a, rowType(a), coerce(scalar(i), IntegerType, i))
     case In(x, a) if isList(a) =>
-      if (holdsTemporal(elementOf(a)) || elementOf(a).isInstanceOf[QuantityType] || isResourceChoice(elementOf(a)))
+      if (holdsTemporal(elementOf(a)) || elementOf(a).isInstanceOf[QuantityType] || isTaggedChoice(elementOf(a)))
         refuse(e, s"In over a list of ${elementOf(a).show}")
       reduce(Reduction.Contains, e, a, BooleanType, coerce(scalar(x), elementOf(a), x))
     case AggregateFunction(op, a) =>
@@ -1366,6 +1428,34 @@ final class Planner(lib: Library) {
   private def choiceCase(arms: Seq[(Expr, Expr)], els: Expr): Scalar =
     Op(ScalarOp.ChoiceCase, arms.flatMap { case (w, v) => Seq(coerce(scalar(w), BooleanType, w), scalar(v)) } :+ scalar(els),
       ChoiceType(Nil))
+
+  /** EMIT-SQL-FLAT-CHOICE, LANG-CHOICE: `c`, a conditional that builds a choice of plain values or resources
+    * ([[ScalarOp.ChoiceCase]]), as its tagged struct: the tag of the branch taken and one field per member type, each
+    * null but the branch's own. Null when the branch taken is null. */
+  private def tagged(c: Scalar): Option[Scalar] = c match {
+    case Op(ScalarOp.ChoiceCase, parts, _) =>
+      def isNull(v: Scalar) = v match {
+        case Const(SqlExpr.Null, _) | Const(SqlExpr.Cast(SqlExpr.Null, _), _) => true
+        case _                                                              => false
+      }
+      val values = (parts.init.grouped(2).map(_(1)) ++ Iterator(parts.last)).filterNot(isNull).toSeq
+      if (values.exists(v => isChoice(v) || !(isResource(v.tpe) || isPlain(canon(v.tpe))))) None
+      else {
+        val t = ChoiceType(values.map(v => canon(v.tpe)))
+        if (!isTaggedChoice(t)) None
+        else {
+          val members = choiceMemberTypes(t)
+          val tag = eachMember(c, StringType)(v =>
+            if (isNull(v)) Const(SqlExpr.Cast(SqlExpr.Null, "STRING"), StringType) else Const(SqlExpr.str(tagOf(canon(v.tpe))), StringType))
+          val slots = members.map(m => eachMember(c, m)(v => if (!isNull(v) && tagOf(canon(v.tpe)) == tagOf(m)) v
+            else m match { case NamedType(_) => Const(SqlExpr.Null, m); case _ => Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(m, null)), m) }))
+          val struct = Op(ScalarOp.MakeTuple(SystemColumns.Choice +: members.map(m => SqlScalarForms.choiceSlotOf(tagOf(m)))),
+            tag +: slots, t)
+          Some(Op(ScalarOp.CaseWhen, Seq(Op(ScalarOp.IsNull, Seq(tag), BooleanType), Const(SqlExpr.Null, t), struct), t))
+        }
+      }
+    case _ => None
+  }
 
   /** `c`, a [[ScalarOp.ChoiceCase]], with `f` applied to each branch's member, as a conditional of type `t`. */
   private def eachMember(c: Scalar, t: CqlType)(f: Scalar => Scalar): Scalar = {

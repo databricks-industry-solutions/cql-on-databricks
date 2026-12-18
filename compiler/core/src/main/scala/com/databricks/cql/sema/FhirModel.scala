@@ -69,6 +69,11 @@ object FhirModel {
   def primitiveBase(typeName: String): Option[String] =
     types.get(localName(typeName)).filter(_.isPrimitive).map(_.primitiveBase.getOrElse("string"))
 
+  /** TYPE-FHIR-MODEL: whether (localized) FHIR type `typeName` binds a FHIR primitive to a value set
+    * (`EncounterStatus`, whose base is `code`). Data holds its base primitive, so no value read is of it. */
+  def isBindingType(typeName: String): Boolean =
+    types.get(localName(typeName)).exists(t => t.isPrimitive && t.primitiveBase.exists(_ != t.name))
+
   /** The CQL type the compiler reads FHIR primitive `typeName` as (`dateTime` a DateTime, `id` a String), or `None`
     * when it is not a modeled primitive (TYPE-FHIR-MODEL). */
   def primitiveType(typeName: String): Option[CqlType] =

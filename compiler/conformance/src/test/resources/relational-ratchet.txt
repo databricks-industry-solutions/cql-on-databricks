@@ -4,11 +4,9 @@
 # Keys: differential:<library>, operator:<file>/<group>.<name>, measure:<measure>/<population code or report>,
 # included:<measure>/<case>, pipeline:<measure>.
 differential:AggregateFold
-differential:ChoiceTypes
 differential:DecimalStep
 differential:FhirChoiceArgumentWide
 differential:FhirChoiceConditionalResources
-differential:FhirChoiceGate
 differential:FhirChoiceIntervalBounds
 differential:FhirChoiceIsInFluent
 differential:FhirChoiceParamProfiles
