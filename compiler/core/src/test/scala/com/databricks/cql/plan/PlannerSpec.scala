@@ -328,6 +328,22 @@ class PlannerSpec extends AnyFunSuite {
       Planner.plan(lib(edef("W", Exists(q)))).defines.head.value
   }
 
+  test("a query over one value with a with clause is the value when the exists holds, else null (LANG-QUERY-WITH)") {
+    val one = Query(Seq(QuerySource("F", First(retrieve("Encounter")))), None, Some(Property(None, Some("F"), "id")), false,
+      Nil, None, Seq(RelationshipClause("C", retrieve("Condition"),
+        Equal(Property(None, Some("C"), "id"), Property(None, Some("F"), "id")), negated = false)), Vector.empty)
+    val Scalar.Op(ScalarOp.CaseWhen, Seq(Scalar.Reduce(Reduction.Exists, Rel.Filter(_, "C", _), _, _), _, _), _) =
+      Planner.plan(lib(edef("W", one))).defines.head.value
+  }
+
+  test("a sort by a path takes the element's type, a FHIR primitive as its value (LANG-QUERY-SORT)") {
+    val q = Query(Seq(QuerySource("O", retrieve("Observation"))), None, None, false,
+      Seq(SortItem("asc", None, Some("id"))), None, Nil, Vector.empty)
+    val Scalar.Reduce(_, Rel.Sort(_, "O", Seq(SortKey(key, true))), _, _) =
+      Planner.plan(lib(edef("F", First(q)))).defines.head.value
+    assert(key.tpe == StringType, key)
+  }
+
   test("Median, Mode, the variances, Product and GeometricMean reduce with native aggregates and no lambda (LANG-AGGREGATE-FUNCTIONS)") {
     val values = ListExpr(Seq(int("3"), int("1"), int("2")))
     val ops = Seq(AggregateOp.Median, AggregateOp.Mode, AggregateOp.Variance, AggregateOp.StdDev,

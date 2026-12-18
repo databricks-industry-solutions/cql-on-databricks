@@ -52,7 +52,6 @@ differential:FhirRaceEthnicity
 differential:FhirReferenceFollow
 differential:FhirRelatedSourceOuterAlias
 differential:FhirRelationClauses
-differential:FhirSingleValueSource
 differential:FhirSingletonUnionCode
 differential:FhirSubjectReferenceFields
 differential:FhirSubsetShape

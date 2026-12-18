@@ -330,6 +330,15 @@ final class Planner(lib: Library) {
     try body finally scope = saved
   }
 
+  /** LANG-QUERY-WITH: `with` keeps a row when a row of the related list meets `such that`, `without` when none does: a
+    * semi-join and an anti-join, as an `exists` per row. */
+  private def related(r: RelationshipClause): Scalar = {
+    val inner = rel(r.expr)
+    val meets = within(r.alias -> Element(r.alias, inner.elem))(coerce(scalar(r.suchThat), BooleanType, r.suchThat))
+    val exists: Scalar = Reduce(Reduction.Exists, filter(inner, r.alias, meets), Nil, BooleanType)
+    if (r.negated) Op(ScalarOp.Not, Seq(exists), BooleanType) else exists
+  }
+
   /** The rows of `in` where `pred` holds, `a` bound to each. LANG-REFERENCE-FOLLOW: over a retrieve of a type outside
     * the patient compartment, one conjunct must read the resource's id as a value that does not read `a`, and the
     * rows are found by it ([[Rel.Follow]]). Any other read of such a retrieve is refused: it has no subject to join
@@ -388,15 +397,8 @@ final class Planner(lib: Library) {
         acc :+ (l.identifier -> within(acc: _*)(scalar(l.expr)))
       }
       within(lets: _*) {
-        // LANG-QUERY-WITH: `with` keeps a row when a row of the related list meets `such that`, `without` when none
-        // does: a semi-join and an anti-join, as an `exists` per row.
-        val related = q.relationships.map { r =>
-          val inner = rel(r.expr)
-          val meets = within(r.alias -> Element(r.alias, inner.elem))(coerce(scalar(r.suchThat), BooleanType, r.suchThat))
-          val exists: Scalar = Reduce(Reduction.Exists, filter(inner, r.alias, meets), Nil, BooleanType)
-          if (r.negated) Op(ScalarOp.Not, Seq(exists), BooleanType) else exists
-        }
-        val conditions = related ++ q.where.map(w => coerce(scalar(w), BooleanType, w))
+        // LANG-QUERY-WITH: each `with` and `without` is an exists per row ([[related]]).
+        val conditions = q.relationships.map(related) ++ q.where.map(w => coerce(scalar(w), BooleanType, w))
         val filtered = conditions.reduceOption(and).fold(input)(c => filter(input, x, c))
         val returned = q.returnExpr.fold(filtered) { r =>
           // The query's type is the list of what it returns. A return the translator types `Any` has its own type.
@@ -424,7 +426,7 @@ final class Planner(lib: Library) {
             case SortItem(dir, Some(k), None) =>
               SortKey(within("$this" -> self)(coerceSortKey(scalar(k), k)), dir == "asc")
             case SortItem(dir, None, Some(path)) =>
-              SortKey(coerceSortKey(property(q, self, path), q), dir == "asc")
+              SortKey(coerceSortKey(sortPath(q, self, path), q), dir == "asc")
             case SortItem(_, _, Some(path)) => refuse(q, s"a sort by the field $path")
           }
           Rel.Sort(returned, b, keys)
@@ -496,12 +498,24 @@ final class Planner(lib: Library) {
 
   /** TYPE-FHIR-MODEL: element `path` of `src`. A FHIR primitive is its value, so its `value` is itself. The element's
     * type is the translator's, else the FHIR model's for the source's type. */
-  private def property(e: Expr, src: Scalar, path: String): Scalar =
+  private def property(e: Expr, src: Scalar, path: String, typed: Boolean = true): Scalar =
     if (path.contains('.') && !src.tpe.isInstanceOf[TupleType]) {
       // A dotted path is read one element at a time, so a choice on the way dispatches to its slot.
       val segs = path.split('.')
-      property(e, segs.init.foldLeft(src)((s, seg) => step(e, s, seg)), segs.last)
-    } else element(e, src, path)
+      property(e, segs.init.foldLeft(src)((s, seg) => step(e, s, seg)), segs.last, typed)
+    } else element(e, src, path, typed)
+
+  /** LANG-QUERY-SORT: the sort key `sort by <path>` reads off each element `self`. Its type is the element's, from the
+    * FHIR model or the tuple, never the query's, and a FHIR primitive is read as its value. */
+  private def sortPath(q: Query, self: Scalar, path: String): Scalar = {
+    val k = property(q, self, path, typed = false)
+    k.tpe match {
+      case NamedType(n) if FhirModel.primitiveType(n).exists(isScalar) =>
+        val t = FhirModel.primitiveType(n).get
+        if (isTemporal(t)) Op(ScalarOp.FromText, Seq(coerceAny(k, StringType)), t) else coerceAny(k, t)
+      case _ => k
+    }
+  }
 
   /** Element `seg` of `s` on the way along a dotted path, typed from the FHIR model. */
   private def step(e: Expr, s: Scalar, seg: String): Scalar = s.tpe match {
@@ -512,7 +526,7 @@ final class Planner(lib: Library) {
     case other => refuse(e, s"the element $seg of a ${other.show}")
   }
 
-  private def element(e: Expr, src: Scalar, path: String): Scalar = src.tpe match {
+  private def element(e: Expr, src: Scalar, path: String, typed: Boolean = true): Scalar = src.tpe match {
     // A System Quantity's value and unit.
     case _: QuantityType if path == "value" => Op(ScalarOp.Field("value"), Seq(src), DecimalType)
     case _: QuantityType if path == "unit"  => Op(ScalarOp.Field("unit"), Seq(src), StringType)
@@ -536,7 +550,7 @@ final class Planner(lib: Library) {
         }
         case _ => None
       }
-      val tpe = typeOf(e) match {
+      val tpe = (if (typed) typeOf(e) else AnyType) match {
         case AnyType => modeled.getOrElse(AnyType)
         case known   => known
       }
@@ -771,9 +785,9 @@ final class Planner(lib: Library) {
         refuse(e, s"${op.elmType} giving ${t.show}")
       reduce(kind, e, a, t)
 
-    // LANG-QUERY: a query over one value is that value, null when `where` drops it.
-    case q: Query if q.sources.size == 1 && !isList(q.sources.head.expr) && q.relationships.isEmpty &&
-        q.aggregate.isEmpty && q.sort.isEmpty =>
+    // LANG-QUERY: a query over one value is that value, null when `where` drops it. LANG-QUERY-WITH: a `with` keeps it
+    // when a row of the related list meets `such that`, a `without` when none does.
+    case q: Query if q.sources.size == 1 && !isList(q.sources.head.expr) && q.aggregate.isEmpty && q.sort.isEmpty =>
       val src = q.sources.head
       val t = typeOf(e)
       if (!isScalar(t) && !isInterval(t) && !isTuple(t)) refuse(e, s"a query over one value giving ${t.show}")
@@ -783,8 +797,9 @@ final class Planner(lib: Library) {
         }
         within(lets: _*) {
           val value = coerce(scalar(q.returnExpr.getOrElse(AliasRef(src.alias))), t, e)
-          q.where.fold(value) { w =>
-            Op(ScalarOp.CaseWhen, Seq(coerce(scalar(w), BooleanType, w), value, Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(t, e)), t)), t)
+          val conditions = q.relationships.map(related) ++ q.where.map(w => coerce(scalar(w), BooleanType, w))
+          conditions.reduceOption(and).fold(value) { c =>
+            Op(ScalarOp.CaseWhen, Seq(c, value, Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(t, e)), t)), t)
           }
         }
       }
