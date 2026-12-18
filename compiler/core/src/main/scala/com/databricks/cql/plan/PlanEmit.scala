@@ -958,6 +958,13 @@ object PlanEmit {
         case Reduction.Mode =>
           SqlRel.Select(scope.keys.map(k => SqlRel.Proj(Col(k))) ++ Seq(valueCol, proj(Call("count", Seq(int(1))), "__cnt")),
             kept(SqlRel.AliasRel(rows, "__m"), Col(Value).isNotNull), where = Some(Col("__keep")), groupBy = partition :+ Col(Value))
+        // Aggregate Functions, Min and Max, of Dates and DateTimes: the least or greatest by instant, beside every
+        // value, so each value's order with it can be tested.
+        case Reduction.Min | Reduction.Max if Planner.isTemporal(r.tpe) =>
+          val pick = if (r.kind == Reduction.Min) "min_by" else "max_by"
+          SqlRel.Select(Seq(SqlRel.Proj(Col("*")), proj(Over(Call(pick, Seq(Col(Value),
+            TemporalForms.orderKey(Col(Value), TemporalForms.Unknown, offset))), partition, Nil), "__mm")),
+            SqlRel.AliasRel(rows, "__n"))
         case _ => rows
       }
       val f = over(input, None, scope)
@@ -988,9 +995,17 @@ object PlanEmit {
           Field(Call("sort_array", Seq(Call("collect_list", Seq(SqlExpr.Case(Seq(o.isNotNull -> Struct(Seq("o" -> o, "v" -> v))), None))))), "v")
         case Reduction.Nest         => Field(Call("sort_array", Seq(Call("collect_list", Seq(Struct(Seq("o" -> o, "v" -> v)))))), "v")
         case Reduction.Sum          => Cast(Call("sum", Seq(v)), sqlType(r.tpe))
-        // A Date or DateTime orders by its instant (`TemporalForms.orderKey`).
-        case Reduction.Min if Planner.isTemporal(r.tpe) => Call("min_by", Seq(v, TemporalForms.orderKey(v, TemporalForms.Unknown, offset)))
-        case Reduction.Max if Planner.isTemporal(r.tpe) => Call("max_by", Seq(v, TemporalForms.orderKey(v, TemporalForms.Unknown, offset)))
+        // A Date or DateTime orders by its instant (`TemporalForms.orderKey`). HL7 CQL 1.5.3 Reference, Aggregate
+        // Functions, Min and Max: the CQF reference folds the list and keeps its running value when an order is
+        // uncertain, which no aggregate without a lambda can do. The least or greatest by instant is that value when
+        // no other value's order with it is uncertain (`@2012` against `@2012-05-01`), and an uncertain one fails.
+        case Reduction.Min | Reduction.Max if Planner.isTemporal(r.tpe) =>
+          val uncertain = TemporalForms.compare(outcome(ScalarOp.Greater), v, TemporalForms.Unknown, Col("__mm"),
+            TemporalForms.Unknown, None, offset, identity).isNull && v.isNotNull
+          SqlExpr.Case(Seq(Call("bool_or", Seq(uncertain)) -> Call("raise_error", Seq(str(
+            s"${r.kind} of dates or date-times whose order is uncertain has no form without a lambda")))),
+            Some(Call(if (r.kind == Reduction.Min) "min_by" else "max_by",
+              Seq(v, TemporalForms.orderKey(v, TemporalForms.Unknown, offset)))))
         case Reduction.Min          => Call("min", Seq(v))
         case Reduction.Max          => Call("max", Seq(v))
         case Reduction.Avg          => Cast(Call("avg", Seq(v)), sqlType(r.tpe))
@@ -1013,14 +1028,31 @@ object PlanEmit {
         case Reduction.PopulationVariance => Cast(Call("var_pop", Seq(v)), sqlType(r.tpe))
         case Reduction.PopulationStdDev   => Cast(Call("sqrt", Seq(Call("round", Seq(Call("var_pop", Seq(v)), int(8))))), sqlType(r.tpe))
         // Spark SQL has no product aggregate, so the product is the sign of the negative values' count times the
-        // exponent of the sum of the logarithms, rounded to the type's places: exact while it fits a DOUBLE.
+        // exponent of the sum of the logarithms, rounded to the type's places. That is exact only where the true
+        // product lies on the type's grid (its operands' places sum to at most the type's) and the DOUBLE error bound
+        // is under half a unit in the last place: each logarithm is within one unit in the last place of its value,
+        // the sum of n of them within (n+1)^2 of the largest, and the exponent within one more. Any other product
+        // fails loudly (HL7 CQL 1.5.3 Reference, Aggregate Functions, Product: the exact product).
         case Reduction.Product            =>
           val negatives = Call("sum", Seq(SqlExpr.Case(Seq((v < int(0)) -> int(1)), Some(int(0)))))
           val sign = SqlExpr.Case(Seq((Infix("%", negatives, int(2)) === int(1)) -> int(-1)), Some(int(1)))
           val magnitude = Call("exp", Seq(Call("sum", Seq(Call("ln", Seq(Call("abs", Seq(Cast(v, "DOUBLE")))))))))
           val places = if (r.tpe == IntegerType || r.tpe == LongType) 0 else 8
-          Cast(SqlExpr.Case(Seq((Call("count", Seq(v)) === int(0)) -> Null,
-            Call("bool_or", Seq(v === int(0))) -> int(0)), Some(Call("round", Seq(sign * magnitude, int(places))))),
+          val n = Call("count", Seq(v))
+          val largestLog = Call("coalesce", Seq(Call("max", Seq(Call("abs", Seq(Call("ln", Seq(Call("abs",
+            Seq(Cast(v, "DOUBLE"))))))))), Lit("0D")))
+          val bound = Lit("2D") * magnitude * Lit("2.220446049250313E-16") * (Lit("1D") + (n + int(1)) * (n + int(1)) * largestLog)
+          // The places of a Decimal: 8 less its scaled value's trailing zeros.
+          val operandPlaces = if (places == 0) int(0) else {
+            val scaled = Cast(Call("abs", Seq(v)) * Lit("100000000"), "DECIMAL(38,0)")
+            Call("sum", Seq(SqlExpr.Case((0 to 7).map(k => (Infix("%", scaled, Lit("1" + "0" * (8 - k))) === int(0)) -> int(k)),
+              Some(int(8)))))
+          }
+          val exact = (operandPlaces <= int(places)) && (bound < Lit(s"0.5E-${places}D"))
+          Cast(SqlExpr.Case(Seq((n === int(0)) -> Null,
+            Call("bool_or", Seq(v === int(0))) -> int(0),
+            Prefix("NOT", exact) -> Call("raise_error", Seq(str("Product of these values is beyond the exact range " +
+              "of its DOUBLE form")))), Some(Call("round", Seq(sign * magnitude, int(places))))),
             sqlType(r.tpe))
         // The product to the power of one over the count: the exponent of the mean logarithm.
         case Reduction.GeometricMean      =>

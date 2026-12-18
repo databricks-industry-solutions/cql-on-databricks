@@ -28,9 +28,7 @@ define "MaxDates": Max({ @2020-01-15, @2021-03-01, null })                      
 define "MinDateTimes": Min({ @2020-01-15T10:00:00, @2020-01-15T09:30:00 })          // @2020-01-15T09:30:00
 define "MaxTimes": Max({ @T10:00, @T23:15 })                                        // @T23:15
 define "MaxEmpty": Max(List<Date>{})                                                // null
-// Mixed precision: @2012 vs @2012-05-01 is uncertain, so the running value stays; @2013-05-01 is decided later.
-define "MaxMixedPrecisionUncertain": Max({ @2012, @2012-05-01 })                    // @2012
-define "MinMixedPrecisionUncertain": Min({ @2012-05-01, @2012 })                    // @2012-05-01
+// Mixed precision decided: @2012 is before @2013-05-01. An uncertain order is in AggregateEdges.
 define "MaxMixedPrecisionDecided": Max({ @2012, @2013-05-01 })                      // @2013-05-01
 // A quantity Min/Max returns the element itself, in its own unit.
 define "MaxQuantityMixedUnits": Max({ 2000 'mg', 1 'g' })                           // 2000 'mg'

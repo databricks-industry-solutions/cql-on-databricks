@@ -533,6 +533,19 @@ class PlannerSpec extends AnyFunSuite {
     assert(sql.contains("SELECT __subject_id, __ordinal, __val, __c0, CASE"), sql)
   }
 
+  test("Product fails outside the exact range of its DOUBLE form, and Min and Max of dates fail on an uncertain order (LANG-AGGREGATE-FUNCTIONS)") {
+    val decimals = ListExpr(Seq(Literal("{urn:hl7-org:elm-types:r1}Decimal", Some("1.5")), Literal("{urn:hl7-org:elm-types:r1}Decimal", Some("2.0"))))
+    val dates = ListExpr(Seq(date(2012), date(2012, 5, 1)))
+    val product = AggregateFunction(AggregateOp.Product, decimals)
+    product.elmResultType = Some(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Decimal"))
+    val sql = sqlOf(lib(edef("P", product), edef("M", AggregateFunction(AggregateOp.Max, dates))))
+    // The operands' places and the error bound decide whether the product is exact.
+    assert(sql.contains("raise_error('Product of these values is beyond the exact range"), sql)
+    assert(sql.contains("DECIMAL(38,0)") && sql.contains("2.220446049250313E-16"), sql)
+    // Max of dates reads the greatest by instant beside each value, and fails when an order with it is uncertain.
+    assert(sql.contains("AS __mm") && sql.contains("raise_error('Max of dates or date-times whose order is uncertain"), sql)
+  }
+
   test("a sort by a path takes the element's type, a FHIR primitive as its value (LANG-QUERY-SORT)") {
     val q = Query(Seq(QuerySource("O", retrieve("Observation"))), None, None, false,
       Seq(SortItem("asc", None, Some("id"))), None, Nil, Vector.empty)
