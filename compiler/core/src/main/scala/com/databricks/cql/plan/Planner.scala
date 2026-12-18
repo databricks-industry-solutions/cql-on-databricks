@@ -88,6 +88,13 @@ object Planner {
     case _            => false
   }
 
+  /** An element type whose values the relational lowering tells apart (`Distinct`, `Union`, `Except`): a scalar, a
+    * resource, or a tuple of values none of which is a list. */
+  private[plan] def distinctable(t: CqlType): Boolean = t match {
+    case TupleType(es) => isTuple(t) && es.forall { case (_, et) => !et.isInstanceOf[ListType] }
+    case other         => isScalar(other) || isResource(other)
+  }
+
   /** A value held as a struct: a FHIR type, in the compiler's model or not, or a tuple. */
   private[plan] def isStruct(t: CqlType): Boolean = t match {
     case _: NamedType | _: TupleType => true
@@ -260,10 +267,10 @@ final class Planner(lib: Library) {
       val t = elementOf(e)
       Rel.Unnest(Const(SqlExpr.Cast(SqlExpr.Null, s"ARRAY<${sqlTypeOf(t, e)}>"), ListType(t)), t)
     case As(a, _, _, Nil) if isList(a) && elementOf(a) == elementOf(e) => rel(a)
-    case Distinct(a) if isScalar(elementOf(a)) || isResource(elementOf(a)) => Rel.Distinct(rel(a))
+    case Distinct(a) if distinctable(elementOf(a)) => Rel.Distinct(rel(a))
     // HL7 CQL 1.5.3 Reference, List Operators, Union: the distinct elements of both, a null list read as empty. Two
-    // resources are equal when they are one resource.
-    case Union(a, b) if isScalar(elementOf(e)) || isResource(elementOf(e)) =>
+    // resources are equal when they are one resource, and two tuples when each element is equal.
+    case Union(a, b) if distinctable(elementOf(e)) =>
       val t = elementOf(e)
       Rel.Distinct(Rel.Concat(coerceRel(rel(a), t, a), coerceRel(rel(b), t, b), t))
     // HL7 CQL 1.5.3 Reference, Type Operators, ToList: a null gives an empty list, a value a list of it.
@@ -275,7 +282,7 @@ final class Planner(lib: Library) {
     case q: Query if q.sources.nonEmpty && q.sources.forall(s => isList(s.expr)) => queryRel(q)
     // HL7 CQL 1.5.3 Reference, List Operators, Except: the distinct elements of the first list that are not in the
     // second.
-    case Except(a, b) if isList(e) && (isScalar(elementOf(e)) || isResource(elementOf(e))) =>
+    case Except(a, b) if isList(e) && distinctable(elementOf(e)) =>
       val t = elementOf(e)
       Rel.Distinct(Rel.Except(coerceRel(rel(a), t, a), coerceRel(rel(b), t, b)))
     // List Operators, Flatten: a query that returns a list per row, each row's list in turn.
@@ -323,6 +330,42 @@ final class Planner(lib: Library) {
     try body finally scope = saved
   }
 
+  /** The rows of `in` where `pred` holds, `a` bound to each. LANG-REFERENCE-FOLLOW: over a retrieve of a type outside
+    * the patient compartment, one conjunct must read the resource's id as a value that does not read `a`, and the
+    * rows are found by it ([[Rel.Follow]]). Any other read of such a retrieve is refused: it has no subject to join
+    * on. */
+  private def filter(in: Rel, a: String, pred: Scalar): Rel = in match {
+    case s: Rel.Scan if contextLess(s) =>
+      def conjuncts(p: Scalar): Seq[Scalar] = p match {
+        case Op(ScalarOp.And, Seq(l, r), _) => conjuncts(l) ++ conjuncts(r)
+        case other                          => Seq(other)
+      }
+      def isId(x: Scalar): Boolean = x match {
+        case Op(ScalarOp.Field("id"), Seq(Element(`a`, _)), _) => true
+        case Op(ScalarOp.Field("value"), Seq(inner), _)        => isId(inner)
+        case _                                                 => false
+      }
+      val cs = conjuncts(pred)
+      val byId = cs.collectFirst {
+        case c @ Op(ScalarOp.Equal, Seq(l, r), _) if isId(l) && !r.free.contains(a) => (c, r)
+        case c @ Op(ScalarOp.Equal, Seq(l, r), _) if isId(r) && !l.free.contains(a) => (c, l)
+      }
+      byId match {
+        case Some((c, ref)) =>
+          val followed = Rel.Follow(s, ref)
+          cs.filterNot(_ eq c).reduceOption(and).fold(followed: Rel)(rest => Rel.Filter(followed, a, rest))
+        case None => refuse(s.retrieve, s"a retrieve of ${FhirModel.localName(s.retrieve.dataType)}, which belongs to no " +
+          "patient, read other than by its id")
+      }
+    case _ => Rel.Filter(in, a, pred)
+  }
+
+  /** A retrieve of a modeled type outside the patient compartment. */
+  private def contextLess(s: Rel.Scan): Boolean = {
+    val rt = FhirModel.localName(s.retrieve.dataType)
+    FhirModel.isModeled(rt) && !FhirModel.isPatientContext(rt)
+  }
+
   /** LANG-QUERY: a query over one list. `where` filters (LANG-QUERY-WHERE), `let` binds values in the alias's scope
     * (LANG-QUERY-LET), `return` maps and, unless `return all`, keeps distinct values, and `sort` orders
     * (LANG-QUERY-SORT). */
@@ -350,11 +393,11 @@ final class Planner(lib: Library) {
         val related = q.relationships.map { r =>
           val inner = rel(r.expr)
           val meets = within(r.alias -> Element(r.alias, inner.elem))(coerce(scalar(r.suchThat), BooleanType, r.suchThat))
-          val exists: Scalar = Reduce(Reduction.Exists, Rel.Filter(inner, r.alias, meets), Nil, BooleanType)
+          val exists: Scalar = Reduce(Reduction.Exists, filter(inner, r.alias, meets), Nil, BooleanType)
           if (r.negated) Op(ScalarOp.Not, Seq(exists), BooleanType) else exists
         }
         val conditions = related ++ q.where.map(w => coerce(scalar(w), BooleanType, w))
-        val filtered = conditions.reduceOption(and).fold(input)(c => Rel.Filter(input, x, c))
+        val filtered = conditions.reduceOption(and).fold(input)(c => filter(input, x, c))
         val returned = q.returnExpr.fold(filtered) { r =>
           // The query's type is the list of what it returns. A return the translator types `Any` has its own type.
           val (t, value) = typeOf(q) match {

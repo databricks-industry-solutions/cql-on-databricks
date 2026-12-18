@@ -204,7 +204,8 @@
         "sac-11",
         "sac-16"
       ],
-      "reason": "no index event, so the window's closed low is null; it is returned as null, not the minimum Date (LANG-INTERVAL)"
+      "reason": "no index event, so the window's closed low is null; the array lowering returns it as null, not the minimum Date (LANG-INTERVAL)",
+      "lowering": "arrays"
     },
     {
       "define": "Statin Proportion Of Days Covered",
@@ -214,7 +215,8 @@
         "sac-11",
         "sac-16"
       ],
-      "reason": "days between a null window start and its end is null, where the reference counts from the minimum Date (LANG-INTERVAL)"
+      "reason": "under the array lowering days between a null window start and its end is null, where the reference counts from the minimum Date (LANG-INTERVAL)",
+      "lowering": "arrays"
     },
     {
       "define": "Adherent To Statin",
@@ -224,7 +226,8 @@
         "sac-11",
         "sac-16"
       ],
-      "reason": "follows from the null proportion of days covered: the comparison is null, where the reference answers false (LANG-INTERVAL)"
+      "reason": "follows from the null proportion of days covered under the array lowering: the comparison is null, where the reference answers false (LANG-INTERVAL)",
+      "lowering": "arrays"
     }
   ]
 }

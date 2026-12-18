@@ -127,6 +127,15 @@ class PlannerSpec extends AnyFunSuite {
     val ValueDefine("Any", Scalar.Reduce(Reduction.Exists, Rel.Rows("Encounters", _), Nil, BooleanType)) = byName("Any")
   }
 
+  test("a retrieve of a type outside the patient compartment is found by id, and any other read of it fails (LANG-REFERENCE-FOLLOW)") {
+    val byId = Query(Seq(QuerySource("L", retrieve("Location"))), Some(Equal(Property(None, Some("L"), "id"), text("ward-1"))),
+      None, false, Nil, None, Nil, Vector.empty)
+    val Scalar.Reduce(Reduction.Exists, Rel.Follow(Rel.Scan(_, _), _), Nil, BooleanType) =
+      Planner.plan(lib(edef("Ward", Exists(byId)))).defines.head.value
+    val e = intercept[UnsupportedNode](sqlOf(lib(edef("All", Exists(retrieve("Location"))))))
+    assert(e.getMessage.contains("belongs to no patient"), e.getMessage)
+  }
+
   private def dateTime(parts: Int*): DateTimeExpr = DateTimeExpr(parts.map(p => int(p.toString)))
   private def date(parts: Int*): DateExpr = DateExpr(parts.map(p => int(p.toString)))
   private def interval(lo: Expr, hi: Expr, lowClosed: Boolean = true, highClosed: Boolean = true): IntervalExpr =
@@ -234,6 +243,19 @@ class PlannerSpec extends AnyFunSuite {
       Some(Less(AliasRef("A"), AliasRef("B"))), None, false, Nil, None, Nil, Vector.empty)
     val Scalar.Reduce(Reduction.Count, Rel.Filter(Rel.Product(Seq(("A", _), ("B", _)), _), _, _), Nil, _) =
       Planner.plan(lib(edef("C", Count(two)))).defines.head.value
+  }
+
+  test("a union of lists of tuples is distinct by each element, a date by its instant and precision (LANG-LIST)") {
+    def tuple(d: Int) = TupleExpr(Seq(TupleElement("kind", text("stay")), TupleElement("at", date(2026, 3, d))))
+    val u = Union(ListExpr(Seq(tuple(1), tuple(2))), ListExpr(Seq(tuple(2))))
+    val Scalar.Reduce(_, Rel.Distinct(Rel.Concat(_, _, TupleType(Seq("kind" -> StringType, "at" -> _)))), _, _) =
+      Planner.plan(lib(edef("U", Count(u)))).defines.head.value
+    val sql = sqlOf(lib(edef("U", u)))
+    // The group key is each element, the date as its instant and precision, and the first of equal tuples is kept.
+    assert(sql.contains("GROUP BY"), sql)
+    assert(sql.contains("__val.kind"), sql)
+    assert(sql.contains("least(__val.at.p, 5)"), sql)
+    assert(sql.contains("min_by(__val, __ordinal)"), sql)
   }
 
   test("a define the policy stores is a table its readers and the result read by its stored name (DATA-MATERIALIZE-STORAGE)") {

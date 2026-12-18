@@ -91,8 +91,9 @@ object Corpus {
   /** The ownCalendar deviations belong to the array lowering: the relational one reads each value in its own offset
     * (EXEC-CANON-TYPE). */
   private val arraysOnly = Some(Config.Lowering.Arrays)
-  /** Deviations of the relational lowering alone: it reads a closed null bound as the point type's minimum or maximum
-    * (HL7 CQL 1.5.3 Reference, Interval Operators, Start and End), where the array lowering reads it as null. */
+  /** Deviations of the relational lowering alone, where it follows the HL7 CQL 1.5.3 Reference and the reference
+    * engine does not: it reads a closed null bound as the point type's minimum or maximum (Interval Operators, Start and
+    * End), and it compares seconds and milliseconds as one precision (Comparison Operators, Equal). */
   private val relationalOnly = Some(Config.Lowering.Relational)
 
   private val atUtcOnly = "the array lowering moves a date-time with an offset to the session time zone's offset and " +
@@ -430,6 +431,12 @@ object Corpus {
     fhir("FhirDateTimeOffsetNoMillis", withTerminology = false, "FhirDateTimeOffsetNoMillis: a FHIR dateTime with an offset and no milliseconds reads at its own precision, diff clean (LANG-INTERVAL)"),
     fhir("FhirDateTimeOffsetData", withTerminology = false, "FhirDateTimeOffsetData: FHIR dateTime values with non-UTC offsets compare by instant, diff clean (LANG-DATETIME-OFFSET)",
       deviations = Seq(
+        // CONF-REF-DEVIATION: HL7 CQL 1.5.3 Reference, Comparison Operators, Equal: seconds and milliseconds are one
+        // precision, compared as a decimal. The reference answers null for a value to the second against one to the
+        // millisecond with equal seconds. The relational lowering answers true, as the Reference says.
+        Differential.ValueFor("Starts At 04:30 UTC", "p9", "seconds and milliseconds compare as one precision (HL7 CQL "
+          + "1.5.3 Reference, Comparison Operators, Equal), so a start at 04:30:00 equals 04:30:00.000",
+          relationalOnly),
         Differential.ValueFor("Start Dates", "p9", "a date-time read from data is normalized to the evaluation offset "
           + "(LANG-DATETIME-OFFSET), so `date from` reads the normalized date. The reference reads the value's own "
           + "calendar date. Each differs only for a value whose offset moves it across midnight.", arraysOnly),
@@ -595,6 +602,7 @@ object Corpus {
     construct("FhirChoiceTupleUnion", "FhirChoiceTupleUnion: is DateTime inside a fluent function on a tuple element filled from two resources' choice elements in a union of tuple queries diff clean (LANG-CHOICE/LANG-LIST)"),
     construct("FhirChoiceIsNarrow", "FhirChoiceIsNarrow: an element read off a choice-typed fluent parameter in the branch whose is test picks the type that has it, over a union and over one type, diff clean (LANG-CHOICE-MODEL/LANG-FUNCTION)"),
     construct("FhirTupleChoiceUnion", "FhirTupleChoiceUnion: a union of tuple lists of different shapes, and of strings with tuples, read for an element, diff clean (LANG-LIST/LANG-CHOICE)"),
+    construct("FhirTupleUnionScalar", "FhirTupleUnionScalar: a union of two lists of tuples of scalars and dates whose arms overlap, a read of one element and the first sorted by two elements, diff clean (LANG-LIST/LANG-QUERY-SORT)"),
     construct("FhirUnionMissingChoice", "FhirUnionMissingChoice: a choice element read through a union of two resource types where one lacks it, and medication[x] read as a Reference through a union, diff clean (LANG-CHOICE-MODEL)"),
     construct("FhirTimingBounds", "FhirTimingBounds: Timing.repeat.bounds[x] read whole, turned into intervals by a choice helper and collapsed, diff clean (LANG-CHOICE-MODEL/LANG-INTERVAL)"),
     construct("FhirExceptSource", "FhirExceptSource: except of a union of defines and a define as a query source diff clean (LANG-QUERY/LANG-LIST)"),

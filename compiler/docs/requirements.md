@@ -43,7 +43,7 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 | `LANG-QUERY-WHERE` | `where` routes through 3VL; a null predicate excludes the row. | `language-semantics.md` |
 | `LANG-QUERY-DEFREF` | A query clause may reference a sibling per-subject scalar define via LEFT-JOIN keyed by `__subject_id`. | `language-semantics.md` |
 | `LANG-QUERY-WITH` | `with`/`without` over a relation are semi-/anti-joins with a 3VL `such that`, never row UDFs. A related source that is no relation (one value, or a list held in a row) is tested per row as `exists` of the related query, and a union of queries that filter on the enclosing alias is joined arm by arm with each filter in the `such that`. | `language-semantics.md` |
-| `LANG-REFERENCE-FOLLOW` | A `with`/`without` over a context-less resource correlates on reference equality alone. | `language-semantics.md` |
+| `LANG-REFERENCE-FOLLOW` | A retrieve of a context-less resource (a type outside the patient compartment, such as `Location` or `Medication`) correlates on reference equality alone: a `with`/`without`, or a query whose `where` tests the resource's id against a value, finds the resources by id, never by subject. Under the relational lowering any other read of such a retrieve fails the compile. | `language-semantics.md` |
 | `LANG-REFERENCE-FOLLOW-VALUE` | A reference-follow used for its value lowers to a correlated LEFT OUTER JOIN projecting the followed resource per outer row. | `language-semantics.md` |
 | `LANG-QUERY-RETURN` | `return`/`distinct` shape results; distinct dedupes using EQUALITY semantics. | `language-semantics.md` |
 | `LANG-QUERY-SORT` | `sort` authoritatively rewrites `__ordinal`; sort keys honor CQL ordering semantics. | `language-semantics.md` |

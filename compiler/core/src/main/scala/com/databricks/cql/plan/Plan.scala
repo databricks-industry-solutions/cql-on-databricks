@@ -68,6 +68,7 @@ sealed trait Rel extends Product {
     case Rel.InValueSet(in, _)        => in.free
     case Rel.Flatten(in, _)           => in.free
     case Rel.Collapse(in, _)          => in.free
+    case Rel.Follow(_, ref)           => ref.free
     case Rel.Except(l, r)             => l.free ++ r.free
     case Rel.Product(srcs, _)         => srcs.iterator.flatMap(_._2.free).toSet
   }
@@ -116,6 +117,10 @@ object Rel {
     * earlier's end: at the point's own unit, or one `per` unit (`year` to `second`, a `CqlType.DateTimePrecision`
     * rank) when the query names one. */
   final case class Collapse(input: Rel, per: Option[Int]) extends Rel { def elem: CqlType = input.elem }
+
+  /** LANG-REFERENCE-FOLLOW: the rows of `scan`, a retrieve of a type outside the patient compartment (`Location`,
+    * `Medication`), whose resource id is `ref`. Such a resource belongs to no subject, so it is found by id. */
+  final case class Follow(scan: Scan, ref: Scalar) extends Rel { def elem: CqlType = scan.elem }
 
   /** LANG-TERMINOLOGY: the rows of `input`, each a System.Code or FHIR Coding, whose system and code are in value set
     * `vsId`. */

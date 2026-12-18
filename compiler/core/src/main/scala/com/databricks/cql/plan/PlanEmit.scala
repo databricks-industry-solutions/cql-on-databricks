@@ -107,6 +107,7 @@ object PlanEmit {
       case Rel.InValueSet(in, _)     => rel(in)
       case Rel.Flatten(in, _)        => rel(in)
       case Rel.Collapse(in, _)       => rel(in)
+      case Rel.Follow(_, ref)        => child(ref)
       case Rel.Except(l, x)          => rel(l); rel(x)
       case Rel.Product(srcs, _)      => srcs.foreach { case (_, x) => rel(x) }
       case _: Rel.Scan | _: Rel.Rows => ()
@@ -563,11 +564,38 @@ object PlanEmit {
             using = Seq(Subject)))
       } else rows(r, scope)
 
+    /** HL7 CQL 1.5.3 Reference, List Operators, Distinct, Union and Except: what makes two elements one, with nulls
+      * equal. A Date or DateTime is its instant and precision, a resource its identity, and an interval or a tuple
+      * each of its parts so. */
+    private def sameness(x: SqlExpr, t: CqlType): Seq[SqlExpr] = t match {
+      case _ if Planner.isTemporal(t) =>
+        Seq(TemporalForms.orderKey(x, TemporalForms.Unknown, offset), Call("least", Seq(Field(x, "p"), int(5))))
+      case _ if Planner.isResource(t) => Seq(SqlSites.resourceIdOf(x))
+      case IntervalType(p) if Planner.isTemporal(p) => Seq(x.isNull) ++ sameness(Field(x, "low"), p) ++ sameness(Field(x, "high"), p)
+      case TupleType(es)              => Seq(x.isNull) ++ es.flatMap { case (n, et) => sameness(Field(x, n), et) }
+      case _                          => Seq(x)
+    }
+
     private def rows(r: Rel, scope: Scope): SqlRel = {
       val keys = scope.columns
       val partition = scope.keys.map(Col(_))
       r match {
-      case Rel.Scan(retrieve, _) => scan(retrieve)
+      case Rel.Scan(retrieve, _) =>
+        val rt = FhirModel.localName(retrieve.dataType)
+        if (FhirModel.isModeled(rt) && !FhirModel.isPatientContext(rt))
+          throw UnsupportedNode("Retrieve", s"a retrieve of $rt, which belongs to no patient, read other than by its id")
+        scan(retrieve)
+      // LANG-REFERENCE-FOLLOW: each row of the scope (each subject, or each row of the enclosing queries) with the id it
+      // follows, joined to the resources by id. The join reads two input columns, so Spark copies no expression into it.
+      case Rel.Follow(s, ref) =>
+        val f = scope.lift.fold(overBase)(l => over(l, None, scope))
+        val refs = SqlRel.Select(scope.columns :+ proj(f.sql(ref), "__ref"), f.from)
+        val target = SqlRel.Select(Seq(proj(SqlSites.resourceIdOf(Col(Value)), "__rid"), ordinalCol, valueCol),
+          SqlRel.AliasRel(scan(s.retrieve), "__t"))
+        SqlRel.Select((scope.keys ++ scope.carried).map(c => proj(Field(Col("__f"), c), c)) ++
+          Seq(proj(Field(Col("__t"), Ordinal), Ordinal), proj(Field(Col("__t"), Value), Value)),
+          SqlRel.Join(SqlRel.AliasRel(refs, "__f"), SqlRel.AliasRel(target, "__t"), SqlRel.JoinKind.Inner,
+            on = Some(Field(Col("__f"), "__ref") === Field(Col("__t"), "__rid"))))
       case Rel.Rows(define, _) =>
         SqlRel.Select(Seq(subjectCol, ordinalCol, valueCol), SqlRel.TableRef(ref(define, SqlNames.rel(define, prefix))))
       case Rel.Unnest(list, elem) =>
@@ -606,14 +634,10 @@ object PlanEmit {
         val ks = sortKeys.map(k => SqlRel.SortKey(f.orderKey(k.key), k.ascending, Some(k.ascending))) :+
           SqlRel.SortKey(Col(Ordinal))
         SqlRel.Select(keys ++ Seq(proj(Over(Call("row_number", Nil), partition, ks), Ordinal), valueCol), f.from)
-      // A Date or DateTime is distinct by its instant and precision (List Operators, Distinct: equality), a resource
-      // by its identity, and the first of equal values is kept.
+      // The first of equal values is kept.
       case Rel.Distinct(in) =>
         val v = Col(Value)
-        val by =
-          if (Planner.isTemporal(in.elem)) Seq(TemporalForms.orderKey(v, TemporalForms.Unknown, offset), Call("least", Seq(Field(v, "p"), int(5))))
-          else if (Planner.isResource(in.elem)) Seq(SqlSites.resourceIdOf(v))
-          else Seq(v)
+        val by = sameness(v, in.elem)
         val value = if (by == Seq(v)) valueCol else proj(Call("min_by", Seq(v, Col(Ordinal))), Value)
         SqlRel.Select(keys ++ Seq(proj(Call("min", Seq(Col(Ordinal))), Ordinal), value),
           SqlRel.AliasRel(relation(in, scope), "__i"), groupBy = partition ++ scope.carried.map(Col(_)) ++ by)
@@ -636,7 +660,7 @@ object PlanEmit {
           proj(Struct(srcs.zipWithIndex.map { case ((a, _), i) => a -> Col(s"__pv$i") }), Value)), joined)
       case Rel.Except(l, rr) =>
         def same(x: SqlExpr, y: SqlExpr): SqlExpr =
-          if (Planner.isResource(l.elem)) SqlSites.resourceIdOf(x) <=> SqlSites.resourceIdOf(y) else x <=> y
+          sameness(x, l.elem).zip(sameness(y, l.elem)).map { case (a, b) => a <=> b }.reduce(_ && _)
         val on = scope.keys.map(k => Field(Col("__l"), k) === Field(Col("__r"), k)).reduce(_ && _) &&
           same(Field(Col("__l"), Value), Field(Col("__r"), Value))
         SqlRel.Select((scope.keys ++ scope.carried ++ Seq(Ordinal, Value)).map(c => proj(Field(Col("__l"), c), c)),

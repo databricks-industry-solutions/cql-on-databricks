@@ -31,7 +31,6 @@ differential:FhirConditional
 differential:FhirConditionalUnion
 differential:FhirConditionalUnionHet
 differential:FhirCrossLibraryUnionField
-differential:FhirDateTimeOffsetData
 differential:FhirDeepNavigation
 differential:FhirDisjunctiveTemporalExists
 differential:FhirExpandPerDay
@@ -51,7 +50,6 @@ differential:FhirProfileElementInFluent
 differential:FhirQuantityQuotient
 differential:FhirRaceEthnicity
 differential:FhirReferenceFollow
-differential:FhirRelatedElementFluentCall
 differential:FhirRelatedSourceOuterAlias
 differential:FhirRelationClauses
 differential:FhirSingleValueSource
@@ -72,20 +70,10 @@ differential:Flatten
 differential:Nullological
 differential:Quantities
 differential:QueryClauses
-differential:StatinAfterCardiacEvent
 differential:StressPatterns
-included:StatinAfterCardiacEvent/no-root-name
-included:StatinAfterCardiacEvent/owner-names
-included:StatinAfterCardiacEvent/same-recipe
 included:StressPatterns/no-root-name
 included:StressPatterns/owner-names
 included:StressPatterns/same-recipe
-measure:StatinAfterCardiacEvent/denominator
-measure:StatinAfterCardiacEvent/denominator-exception
-measure:StatinAfterCardiacEvent/denominator-exclusion
-measure:StatinAfterCardiacEvent/initial-population
-measure:StatinAfterCardiacEvent/numerator
-measure:StatinAfterCardiacEvent/report
 measure:StressPatterns/initial-population
 measure:StressPatterns/measure-population
 measure:StressPatterns/measure-population-exclusion
@@ -193,5 +181,4 @@ operator:CqlNullologicalOperatorsTest/Coalesce.CoalesceLastList
 operator:CqlNullologicalOperatorsTest/Coalesce.CoalesceNullA
 operator:CqlNullologicalOperatorsTest/Coalesce.DateTimeCoalesce
 operator:CqlNullologicalOperatorsTest/Coalesce.TimeCoalesce
-pipeline:StatinAfterCardiacEvent
 pipeline:StressPatterns
