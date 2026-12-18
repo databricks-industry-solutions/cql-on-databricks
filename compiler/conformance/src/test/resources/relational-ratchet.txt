@@ -9,8 +9,6 @@ differential:ChoiceTypes
 differential:CodeEquality
 differential:ConvertQuantity
 differential:DecimalStep
-differential:DiabetesKidneyProtection
-differential:EmergencyTimeToGlucose
 differential:FhirAnyInValueSet
 differential:FhirChoiceArgumentWide
 differential:FhirChoiceConditionalResources
@@ -36,7 +34,6 @@ differential:FhirCrossLibraryUnionField
 differential:FhirDateTimeOffsetData
 differential:FhirDeepNavigation
 differential:FhirDisjunctiveTemporalExists
-differential:FhirEarliestDispenseEpisode
 differential:FhirExpandPerDay
 differential:FhirFluentOverloads
 differential:FhirHetUnionRelatedSource
@@ -83,16 +80,6 @@ included:StatinAfterCardiacEvent/same-recipe
 included:StressPatterns/no-root-name
 included:StressPatterns/owner-names
 included:StressPatterns/same-recipe
-measure:DiabetesKidneyProtection/denominator
-measure:DiabetesKidneyProtection/denominator-exception
-measure:DiabetesKidneyProtection/denominator-exclusion
-measure:DiabetesKidneyProtection/initial-population
-measure:DiabetesKidneyProtection/numerator
-measure:DiabetesKidneyProtection/report
-measure:EmergencyTimeToGlucose/initial-population
-measure:EmergencyTimeToGlucose/measure-population
-measure:EmergencyTimeToGlucose/measure-population-exclusion
-measure:EmergencyTimeToGlucose/report
 measure:StatinAfterCardiacEvent/denominator
 measure:StatinAfterCardiacEvent/denominator-exception
 measure:StatinAfterCardiacEvent/denominator-exclusion

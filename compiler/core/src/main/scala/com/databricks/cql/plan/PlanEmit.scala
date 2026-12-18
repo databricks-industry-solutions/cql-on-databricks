@@ -146,6 +146,12 @@ object PlanEmit {
 
   private def proj(e: SqlExpr, as: String): SqlRel.Proj = SqlRel.Proj(e, Some(as))
 
+  /** ARCH-STMT-CUT, rule 3: `from` with the predicate `p` as column `__keep`, read through a generator. A `WHERE __keep`
+    * over it is not pushed down: Spark pushes a predicate through projections by copying each column's expression
+    * into it, so a predicate on a value made in the statement grows with the statement. */
+  private def kept(from: SqlRel, p: SqlExpr): SqlRel =
+    SqlRel.LateralView(from, Call("explode", Seq(Call("array", Seq(p)))), "__k", Seq("__keep"))
+
   /** The Spark SQL type of a value of CQL type `t` in the result encoding: a Date or DateTime as its text. */
   private def storedType(t: CqlType): String = t match {
     case _ if Planner.isTemporal(t) => "STRING"
@@ -581,8 +587,15 @@ object PlanEmit {
         val f = over(relation(in, scope), Some(a), scope)
         val p = f.sql(pred)
         SqlRel.Select(keys ++ Seq(ordinalCol, valueCol),
-          SqlRel.LateralView(f.from, Call("explode", Seq(Call("array", Seq(p)))), "__k", Seq("__keep")),
-          where = Some(Col("__keep")))
+          kept(f.from, p), where = Some(Col("__keep")))
+      // ARCH-STMT-CUT, fusion: a return over a where of the same binder is one frame, so a value both read (a call
+      // of one function on the row in each) is one bound column, computed once per row.
+      case Rel.Map(Rel.Filter(in, fa, pred), a, value, _) if fa == a =>
+        val f = over(relation(in, scope), Some(a), scope)
+        val p = f.sql(pred)
+        val v = f.sql(value)
+        SqlRel.Select(keys ++ Seq(ordinalCol, proj(v, Value)),
+          kept(f.from, p), where = Some(Col("__keep")))
       case Rel.Map(in, a, value, _) =>
         val f = over(relation(in, scope), Some(a), scope)
         val v = f.sql(value)
@@ -644,20 +657,22 @@ object PlanEmit {
         val temporal = Planner.isTemporal(point)
         val (lo, hi) = (Col("__lo"), Col("__hi"))
         def key(v: SqlExpr): SqlExpr = if (temporal) TemporalForms.orderKey(v, TemporalForms.Unknown, offset) else v
+        // The input is read once: an interval with an unknown bound is in a window partition of its own (`__unk`),
+        // where each row starts an island.
+        val unk = Col("__unk")
         val rows = SqlRel.Select(keys ++ Seq(ordinalCol, proj(Field(Col(Value), "low"), "__lo"),
-          proj(Field(Col(Value), "high"), "__hi")), SqlRel.AliasRel(relation(in, scope), "__i"),
-          where = Some(Col(Value).isNotNull))
-        val bounded = SqlRel.Select(Seq(SqlRel.Proj(Col("*"))), SqlRel.AliasRel(rows, "__k"),
-          where = Some(lo.isNotNull && hi.isNotNull))
-        val unknown = SqlRel.Select(keys ++ Seq(SqlRel.Proj(lo), SqlRel.Proj(hi)), SqlRel.AliasRel(rows, "__u"),
-          where = Some(lo.isNull || hi.isNull))
+          proj(Field(Col(Value), "high"), "__hi")), kept(SqlRel.AliasRel(relation(in, scope), "__i"), Col(Value).isNotNull),
+          where = Some(Col("__keep")))
+        val bounded = SqlRel.Select(Seq(SqlRel.Proj(Col("*")), proj(lo.isNull || hi.isNull, "__unk")),
+          SqlRel.AliasRel(rows, "__k"))
+        val within = partition :+ unk
         // The order is unique, so each window below runs over the rows up to and including the current one.
         val order = Seq(SqlRel.SortKey(key(lo)), SqlRel.SortKey(Col(Ordinal)))
         // The latest end so far, by instant.
         val latest = Struct(Seq("at" -> key(hi), "v" -> hi))
-        val running = SqlRel.Select(Seq(SqlRel.Proj(Col("*")), proj(Over(Call("max", Seq(latest)), partition, order), "__run"),
-          proj(Over(Call("row_number", Nil), partition, order), "__rn")), SqlRel.AliasRel(bounded, "__b"))
-        val before = SqlRel.Select(Seq(SqlRel.Proj(Col("*")), proj(Over(Call("lag", Seq(Col("__run"), int(1))), partition, order), "__prev")),
+        val running = SqlRel.Select(Seq(SqlRel.Proj(Col("*")), proj(Over(Call("max", Seq(latest)), within, order), "__run"),
+          proj(Over(Call("row_number", Nil), within, order), "__rn")), SqlRel.AliasRel(bounded, "__b"))
+        val before = SqlRel.Select(Seq(SqlRel.Proj(Col("*")), proj(Over(Call("lag", Seq(Col("__run"), int(1))), within, order), "__prev")),
           SqlRel.AliasRel(running, "__r"))
         val pe = Field(Col("__prev"), "v")
         val reaches: SqlExpr = (point, per) match {
@@ -670,17 +685,17 @@ object PlanEmit {
             TemporalForms.withinOneUnit(lo, pe, Seq("year", "month", "day", "hour", "minute", "second")(rank), offset,
               identity)
         }
-        val starts = (Col("__rn") === int(1)) || !Call("coalesce", Seq(reaches, bool(false)))
+        val starts = unk || (Col("__rn") === int(1)) || !Call("coalesce", Seq(reaches, bool(false)))
         val numbered = SqlRel.Select(Seq(SqlRel.Proj(Col("*")),
-          proj(Over(Call("sum", Seq(Cast(starts, "INT"))), partition, order), "__isl")), SqlRel.AliasRel(before, "__p"))
+          proj(Over(Call("sum", Seq(Cast(starts, "INT"))), within, order), "__isl")), SqlRel.AliasRel(before, "__p"))
         val low = Field(Call("min", Seq(Struct(Seq("at" -> key(lo), "v" -> lo)))), "v")
         val high = Field(Call("max", Seq(latest)), "v")
         val islands = SqlRel.Select(keys ++ Seq(proj(low, "__lo"), proj(high, "__hi")), SqlRel.AliasRel(numbered, "__n"),
-          groupBy = partition ++ scope.carried.map(Col(_)) :+ Col("__isl"))
+          groupBy = partition ++ scope.carried.map(Col(_)) :+ unk :+ Col("__isl"))
         val ordinal = Over(Call("row_number", Nil), partition,
           Seq(SqlRel.SortKey(lo.isNotNull), SqlRel.SortKey(key(lo)), SqlRel.SortKey(key(hi))))
         SqlRel.Select(keys ++ Seq(proj(ordinal, Ordinal), proj(Struct(Seq("low" -> lo, "high" -> hi)), Value)),
-          SqlRel.AliasRel(SqlRel.UnionAll(Seq(islands, unknown)), "__m"))
+          SqlRel.AliasRel(islands, "__m"))
       case Rel.InValueSet(in, vsId) =>
         SqlRel.Select(keys ++ Seq(ordinalCol, valueCol), SqlRel.Join(SqlRel.AliasRel(relation(in, scope), "__i"),
           SqlRel.AliasRel(SqlSites.valueSetMount(vsId, lib, env), "__vs"), SqlRel.JoinKind.LeftSemi,
@@ -748,7 +763,7 @@ object PlanEmit {
         // Aggregate Functions, Mode: each value that is not null once, with how often it occurs.
         case Reduction.Mode =>
           SqlRel.Select(scope.keys.map(k => SqlRel.Proj(Col(k))) ++ Seq(valueCol, proj(Call("count", Seq(int(1))), "__cnt")),
-            SqlRel.AliasRel(rows, "__m"), where = Some(Col(Value).isNotNull), groupBy = partition :+ Col(Value))
+            kept(SqlRel.AliasRel(rows, "__m"), Col(Value).isNotNull), where = Some(Col("__keep")), groupBy = partition :+ Col(Value))
         case _ => rows
       }
       val f = over(input, None, scope)

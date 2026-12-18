@@ -266,6 +266,15 @@ class PlannerSpec extends AnyFunSuite {
     assert(sql.contains("AS __l59") && !sql.contains("__l60"), sql)
   }
 
+  test("a return over a where of the same binder is one frame, so a value both read is written once (ARCH-STMT-CUT)") {
+    // Two IR nodes of one value, as two calls of one function on the row give.
+    def times7 = Multiply(AliasRef("X"), int("7"))
+    val q = Query(Seq(QuerySource("X", ListExpr(Seq(int("1"), int("2"))))), where = Some(Greater(times7, int("5"))),
+      returnExpr = Some(times7))
+    val sql = sqlOf(lib(edef("Q", q)))
+    assert("""\* 7\)""".r.findAllMatchIn(sql).size == 1, sql)
+  }
+
   test("collapse is gaps and islands over a window ordered by start, with no lambda (EVAL-COLLAPSE-ISLANDS)") {
     val list = ListExpr(Seq(interval(int("1"), int("5")), interval(int("3"), int("8")), interval(int("10"), int("12"))))
     val sql = sqlOf(lib(edef("C", Collapse(list, NullExpr()))))
@@ -274,6 +283,17 @@ class PlannerSpec extends AnyFunSuite {
     assert(sql.contains("lag(__run, 1) OVER"), sql)
     assert(sql.contains("AS __isl"), sql)
     assert(sql.contains("GROUP BY"), sql)
+  }
+
+  test("collapse reads its input once, and filters a value it makes through a generator (EVAL-COLLAPSE-ISLANDS, ARCH-STMT-CUT)") {
+    val list = ListExpr(Seq(interval(int("1"), int("5")), interval(int("3"), int("8"))))
+    val sql = sqlOf(lib(edef("C", Collapse(list, NullExpr()))))
+    // An interval with an unknown bound is in a window partition of its own, so no second read is unioned in.
+    assert(!sql.contains("UNION ALL"), sql)
+    assert(sql.contains("AS __unk"), sql)
+    // Spark pushes a WHERE on a made value down through the projections that make it, copying their expressions.
+    assert(!sql.contains("WHERE __val IS NOT NULL"), sql)
+    assert(!sql.contains("WHERE (__lo IS NOT NULL"), sql)
   }
 
   test("with and without are an exists and a not exists per row of the query (LANG-QUERY-WITH)") {

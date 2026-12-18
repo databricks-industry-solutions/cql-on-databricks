@@ -188,7 +188,8 @@ being built construct by construct. A construct it does not plan yet fails the c
 - A System Quantity is a struct of its value and unit. A comparison converts two known units by the UCUM table, scales
   a unit known per row to a literal's (a native map lookup), and compares two units known per row only when they are
   equal.
-- A filter reads its predicate as the one value of a generator (`LATERAL VIEW explode(array(<predicate>))`). Spark does
+- Every filter the relational lowering writes, the null filters of `collapse` and `Mode` too, reads its predicate as
+  the one value of a generator (`LATERAL VIEW explode(array(<predicate>))`). Spark does
   not push a filter on a generated column below its generator, so the filter does not copy into itself the bound
   columns its predicate reads at each level below. Without it, a predicate over a deep chain of bound columns grew
   the optimized plan past the time limit.
@@ -197,7 +198,8 @@ being built construct by construct. A construct it does not plan yet fails the c
   starts after the successor of that end, or with `per 1 <unit>` after that end plus one unit, both cut to the unit (a
   second cut drops the milliseconds). A running count of the starts numbers the islands, and each island is one
   interval from its least start to its greatest end. An interval with an unknown bound stays as it is, since whether
-  it overlaps another is unknown. A null list gives null.
+  it overlaps another is unknown: it is in a window partition of its own, where each row starts an island, so the
+  input is read once. A null list gives null.
 - Both lowerings share the SQL forms of scalar operators (`SqlScalarForms`) and the data and value-set sites
   (`SqlSites`), so each operator has one form.
 
