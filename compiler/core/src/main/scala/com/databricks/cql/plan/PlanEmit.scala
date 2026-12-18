@@ -475,13 +475,13 @@ object PlanEmit {
             val tag = if (choice) Field(a, SystemColumns.Choice) else str(from.head)
             // A plain member's null is typed, so the arms of a list or a `UNION ALL` have one struct type.
             val fields = members.map { m =>
-              slot(m) -> (if (!from.contains(Planner.tagOf(m))) { if (Planner.isPlain(m)) Cast(Null, sqlType(m)) else Null }
+              slot(m) -> (if (!from.contains(Planner.tagOf(m))) { if (typed(m)) Cast(Null, sqlType(m)) else Null }
                 else if (choice) Field(a, slot(m)) else a)
             }
             val struct = Struct((SystemColumns.Choice -> tag) +: fields)
             // A plain value may be null, and a null is of no member type. A row of resources is never null.
             val neverNull = args(0) match { case Const(c, _) => c != Null; case _ => false }
-            if (choice || neverNull || !Planner.isPlain(args(0).tpe)) struct else SqlExpr.Case(Seq(a.isNull -> Null), Some(struct))
+            if (choice || neverNull || Planner.isResource(args(0).tpe)) struct else SqlExpr.Case(Seq(a.isNull -> Null), Some(struct))
           case ScalarOp.ChoiceCase        =>
             throw UnsupportedNode("Choice", "a choice read as a value, which the relational lowering does not lower")
           case ScalarOp.Choice(t, base)   =>
@@ -738,9 +738,8 @@ object PlanEmit {
         Seq(TemporalForms.orderKey(x, TemporalForms.Unknown, offset), Call("least", Seq(Field(x, "p"), int(5))))
       case _ if Planner.isResource(t) => Seq(SqlSites.resourceIdOf(x))
       // LANG-CHOICE-RESOURCE: a value of a tagged choice is its member's tag and that member's identity or value.
-      case _ if Planner.isTaggedChoice(t) => Field(x, SystemColumns.Choice) +: Planner.choiceMemberTypes(t).map { m =>
-        val f = Field(x, SqlScalarForms.choiceSlotOf(Planner.tagOf(m)))
-        if (Planner.isResource(m)) SqlSites.resourceIdOf(f) else f
+      case _ if Planner.isTaggedChoice(t) => (Field(x, SystemColumns.Choice): SqlExpr) +: Planner.choiceMemberTypes(t).flatMap { m =>
+        sameness(Field(x, SqlScalarForms.choiceSlotOf(Planner.tagOf(m))), m)
       }
       case IntervalType(p) if Planner.isTemporal(p) => Seq(x.isNull) ++ sameness(Field(x, "low"), p) ++ sameness(Field(x, "high"), p)
       case TupleType(es)              => Seq(x.isNull) ++ es.flatMap { case (n, et) => sameness(Field(x, n), et) }

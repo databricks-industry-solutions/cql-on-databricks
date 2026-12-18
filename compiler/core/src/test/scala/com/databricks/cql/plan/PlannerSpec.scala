@@ -546,6 +546,16 @@ class PlannerSpec extends AnyFunSuite {
     assert(sql.contains("AS __mm") && sql.contains("raise_error('Max of dates or date-times whose order is uncertain"), sql)
   }
 
+  test("a conditional that gives a list of one type or of another is a list of the choice of their elements (LANG-CHOICE)") {
+    val het = If(bool(true), retrieve("Encounter"), retrieve("Condition"))
+    het.elmResultType = Some(TypeSpecifier.ChoiceOf(Seq(
+      TypeSpecifier.ListOf(TypeSpecifier.Named("{http://hl7.org/fhir}Encounter")),
+      TypeSpecifier.ListOf(TypeSpecifier.Named("{http://hl7.org/fhir}Condition")))))
+    val RowsDefine(_, Rel.Concat(Rel.Filter(Rel.Map(_, _, Scalar.Op(ScalarOp.ToChoice(members), _, _), _), "$branch", _), _, _)) =
+      Planner.plan(lib(edef("H", het))).defines.head
+    assert(members == Seq(NamedType("Condition"), NamedType("Encounter")))
+  }
+
   test("a sort by a path takes the element's type, a FHIR primitive as its value (LANG-QUERY-SORT)") {
     val q = Query(Seq(QuerySource("O", retrieve("Observation"))), None, None, false,
       Seq(SortItem("asc", None, Some("id"))), None, Nil, Vector.empty)

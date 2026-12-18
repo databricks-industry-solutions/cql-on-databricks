@@ -69,9 +69,15 @@ object Planner {
     * tag and one field per member type. Its members are FHIR resource types (`[Encounter] union [Condition]`) or plain
     * System types (`{ 1, 'a' }`), two or more tags. */
   private[plan] def isTaggedChoice(t: CqlType): Boolean = t match {
-    case ChoiceType(ms) => ms.nonEmpty && ms.forall(m => isResource(m) || isPlain(m)) && choiceTags(t).size > 1
+    case ChoiceType(ms) => ms.nonEmpty && ms.forall(isMemberType) && choiceTags(t).size > 1
     case _              => false
   }
+
+  /** A type a tagged choice holds as a member: a FHIR resource, a plain System value, or a tuple of plain values. */
+  private[plan] def isMemberType(t: CqlType): Boolean = isResource(t) || isPlain(t) || (t match {
+    case TupleType(es) => es.nonEmpty && es.forall { case (_, et) => isPlain(et) }
+    case _             => false
+  })
 
   /** LANG-CHOICE-RESOURCE: a tagged choice of FHIR resource types only. */
   private[plan] def isResourceChoice(t: CqlType): Boolean = isTaggedChoice(t) && (t match {
@@ -83,6 +89,8 @@ object Planner {
     * otherwise. */
   private[plan] def tagOf(t: CqlType): String = t match {
     case NamedType(n) if isResource(t) => SqlScalarForms.resourceTag(FhirModel.localName(n))
+    // A tuple is tagged by its element names.
+    case TupleType(es)                 => es.map(_._1).mkString("Tuple<", ",", ">")
     case other                         => other.show
   }
 
@@ -303,7 +311,18 @@ final class Planner(lib: Library) {
       (noneBefore(whens.size).reduceOption(and).getOrElse(Const(SqlExpr.bool(true), BooleanType)) -> els)
   }
 
-  private def typeOf(e: Expr): CqlType = canon(e.elmResultType.map(TranslatorType.of(_)).getOrElse(typer(e)))
+  private def typeOf(e: Expr): CqlType = asList(canon(e.elmResultType.map(TranslatorType.of(_)).getOrElse(typer(e))))
+
+  /** LANG-CHOICE: a choice of lists (a conditional that gives a list of one type or of another) is a list of the
+    * choice of their elements' types, one type when they agree. */
+  private def asList(t: CqlType): CqlType = t match {
+    case ChoiceType(ms) if ms.nonEmpty && ms.forall(_.isInstanceOf[ListType]) =>
+      ms.collect { case ListType(x) => canon(x) }.distinct match {
+        case Seq(one) => ListType(one)
+        case many     => ListType(ChoiceType(many))
+      }
+    case other => other
+  }
 
   private def refuse(e: Expr, why: String): Nothing =
     throw UnsupportedNode(e.elmType, s"the relational lowering does not lower ${e.elmType}: $why")
@@ -579,7 +598,7 @@ final class Planner(lib: Library) {
     else if (isResource(r.elem) && isResource(t) && sameResource(r.elem, t)) r
     // LANG-CHOICE-RESOURCE, LANG-CHOICE: a list of members, or of a choice of some of the members, as a list of the
     // choice.
-    else if (isTaggedChoice(t) && (isResource(r.elem) || isPlain(r.elem) || isTaggedChoice(r.elem)) &&
+    else if (isTaggedChoice(t) && (isMemberType(r.elem) || isTaggedChoice(r.elem)) &&
         choiceTags(r.elem).forall(choiceTags(t).contains)) {
       if (choiceTags(r.elem) == choiceTags(t) && isTaggedChoice(r.elem)) r
       else Rel.Map(r, "$choice", Op(ScalarOp.ToChoice(choiceMemberTypes(t)), Seq(Element("$choice", r.elem)), t), t)
@@ -732,7 +751,7 @@ final class Planner(lib: Library) {
       tagged(s).get
     case _ if isTaggedChoice(to) && isChoice(s) && tagged(s).exists(x => choiceTags(x.tpe).forall(choiceTags(to).contains)) =>
       Op(ScalarOp.ToChoice(choiceMemberTypes(to)), Seq(tagged(s).get), to)
-    case _ if isTaggedChoice(to) && (isResource(s.tpe) || isPlain(s.tpe) || isTaggedChoice(s.tpe)) &&
+    case _ if isTaggedChoice(to) && (isMemberType(s.tpe) || isTaggedChoice(s.tpe)) &&
         choiceTags(s.tpe).forall(choiceTags(to).contains) =>
       Op(ScalarOp.ToChoice(choiceMemberTypes(to)), Seq(s), to)
     // LANG-TERMINOLOGY: a FHIR Coding as a System Code is the Code FHIRHelpers' ToCode makes of it.
