@@ -437,6 +437,26 @@ class PlannerSpec extends AnyFunSuite {
       byName("Q")
   }
 
+  test("a System.Code equivalent to a concept is the concept of its one code (LANG-TERMINOLOGY)") {
+    val library = lib(edef("E", Equivalent(CodeValue("http://example.org/cs", "a", None, None),
+      ConceptValue(Seq("http://example.org/cs" -> "a")))))
+    val Scalar.Op(ScalarOp.ConceptHas(_), Seq(Scalar.Op(ScalarOp.MakeTuple(Seq("coding")), _, _)), BooleanType) =
+      Planner.plan(library).defines.head.value
+    val sql = sqlOf(library)
+    assert(sql.contains("named_struct('coding', array("), sql)
+  }
+
+  test("a query over a null list is null where the list is a value, as a tuple element (LANG-QUERY, ARCH-LIST-NULL-SIDECAR)") {
+    val noInts = As(NullExpr(), "", false, Nil)
+    noInts.elmResultType = Some(TypeSpecifier.ListOf(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Integer")))
+    val q = Query(Seq(QuerySource("X", noInts)), None, Some(Add(AliasRef("X"), int("1"))), false, Nil, None, Nil,
+      Vector.empty)
+    q.elmResultType = Some(TypeSpecifier.ListOf(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Integer")))
+    val Scalar.Op(ScalarOp.MakeTuple(Seq("xs")), Seq(Scalar.Op(ScalarOp.CaseWhen,
+      Seq(Scalar.Op(ScalarOp.IsNull, _, _), _, Scalar.Reduce(Reduction.Nest, _, _, _)), _)), _) =
+      Planner.plan(lib(edef("T", TupleExpr(Seq(TupleElement("xs", q)))))).defines.head.value
+  }
+
   test("a sort by a path takes the element's type, a FHIR primitive as its value (LANG-QUERY-SORT)") {
     val q = Query(Seq(QuerySource("O", retrieve("Observation"))), None, None, false,
       Seq(SortItem("asc", None, Some("id"))), None, Nil, Vector.empty)

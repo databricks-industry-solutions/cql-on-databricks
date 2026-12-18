@@ -216,6 +216,14 @@ final class Planner(lib: Library) {
     * null, where its rows alone would give an empty list. */
   private def nullSource(e: Expr): Option[Scalar] = e match {
     case Collapse(a, _, _) => rel(a) match { case Rel.Unnest(list, _) => Some(list); case _ => None }
+    // LANG-QUERY: a query over a null list is null.
+    case q: Query if q.sources.size == 1 && q.aggregate.isEmpty && isList(q.sources.head.expr) =>
+      val src = q.sources.head.expr
+      rel(src) match {
+        case Rel.Unnest(_: MakeList, _) => None
+        case Rel.Unnest(list, _)        => Some(list)
+        case _                          => nullSource(src)
+      }
     // List Operators, Flatten: a null list gives null.
     case Flatten(a, _) => rel(a) match { case Rel.Unnest(list, _) => Some(list); case _ => None }
     // HL7 CQL 1.5.3 Reference, Conditional Operators: a conditional over lists is null when the branch it takes is.
@@ -295,6 +303,14 @@ final class Planner(lib: Library) {
     case t       => t
   }
 
+  /** ARCH-LIST-NULL-SIDECAR: list `e` as one value, its array, null when `e` is null ([[nullSource]]). */
+  private def listValue(e: Expr): Scalar = {
+    val a = array(rel(e))
+    nullSource(e).fold(a) { src =>
+      Op(ScalarOp.CaseWhen, Seq(Op(ScalarOp.IsNull, Seq(src), BooleanType), Const(SqlExpr.Null, a.tpe), a), a.tpe)
+    }
+  }
+
   /** A list's value as an array: the array a relation unnests, or its rows nested. */
   private def array(r: Rel): Scalar = r match {
     case Rel.Unnest(list, _) => list
@@ -332,7 +348,7 @@ final class Planner(lib: Library) {
     * array, which a read of the `let` as a list unnests. */
   private def bindLets(lets: Seq[LetClause]): Seq[(String, Scalar)] =
     lets.foldLeft(Seq.empty[(String, Scalar)]) { (acc, l) =>
-      acc :+ (l.identifier -> within(acc: _*)(if (isList(l.expr)) array(rel(l.expr)) else scalar(l.expr)))
+      acc :+ (l.identifier -> within(acc: _*)(if (isList(l.expr)) listValue(l.expr) else scalar(l.expr)))
     }
 
   /** ARCH-PLAN-DAG: a relation that reads an enclosing query's binders is planned per row of that query (decorrelation
@@ -347,7 +363,7 @@ final class Planner(lib: Library) {
   private def relOnce(e: Expr): Rel = e match {
     case ListExpr(elems) =>
       val t = elementOf(e)
-      Rel.Unnest(MakeList(elems.map(x => if (isList(x)) array(rel(x)) else coerce(scalar(x), t, x)), ListType(t)), t)
+      Rel.Unnest(MakeList(elems.map(x => if (isList(x)) listValue(x) else coerce(scalar(x), t, x)), ListType(t)), t)
     case ExpressionRef(name, None) if rowsDefines.contains(name) => Rel.Rows(name, elementOf(e))
     case ExpressionRef(name, None) if defineNames.contains(name) => Rel.Unnest(DefineValue(name, typeOf(e)), elementOf(e))
     // DATA-RETRIEVER: a retrieve is a scan of its type, filtered by its codes (LANG-TERMINOLOGY) and profile
@@ -409,6 +425,7 @@ final class Planner(lib: Library) {
     case QueryLetRef(_) | AliasRef(_) if isList(e) =>
       scalar(e) match {
         case Reduce(Reduction.Nest, r, Nil, _) => r
+        case Op(ScalarOp.CaseWhen, Seq(_, _, Reduce(Reduction.Nest, r, Nil, _)), _) => r
         case s                                 => Rel.Unnest(s, elementOf(e))
       }
     // HL7 CQL 1.5.3 Reference, List Operators, Except: the distinct elements of the first list that are not in the
@@ -550,7 +567,7 @@ final class Planner(lib: Library) {
           val (t, value) = typeOf(q) match {
             // A return of a list (for `flatten`) is the list's array per row.
             case ListType(ListType(inner)) if isList(r) =>
-              (ListType(inner), array(rel(r)))
+              (ListType(inner), listValue(r))
             case _ =>
               val t = typeOf(q) match {
                 case ListType(c: ChoiceType) if !isResourceChoice(c) => scalar(r).tpe
@@ -834,7 +851,7 @@ final class Planner(lib: Library) {
     case IsTrue(a)      => op(ScalarOp.IsTrue, e, a)
     case IsFalse(a)     => op(ScalarOp.IsFalse, e, a)
     // ARCH-LIST-NULL-SIDECAR: a list is null when its array is.
-    case IsNull(a) if isList(a) => Op(ScalarOp.IsNull, Seq(array(rel(a))), BooleanType)
+    case IsNull(a) if isList(a) => Op(ScalarOp.IsNull, Seq(listValue(a)), BooleanType)
     // LANG-CHOICE-MODEL: a choice is null when every slot is.
     case IsNull(a) if isChoice(scalar(a)) && scalar(a).isInstanceOf[Op] && scalar(a).asInstanceOf[Op].op == ScalarOp.ChoiceCase =>
       eachMember(scalar(a), BooleanType) {
@@ -854,8 +871,8 @@ final class Planner(lib: Library) {
     case Equal(a, b)          => compare(ScalarOp.Equal, e, a, b)
     case NotEqual(a, b)       => compare(ScalarOp.NotEqual, e, a, b)
     // LANG-TERMINOLOGY: a FHIR concept against a concept literal.
-    case Equivalent(FunctionRef("ToConcept", Some("FHIRHelpers"), Seq(a), _), ConceptValue(codes)) => conceptHas(e, a, codes)
-    case Equivalent(ConceptValue(codes), FunctionRef("ToConcept", Some("FHIRHelpers"), Seq(a), _)) => conceptHas(e, a, codes)
+    case Equivalent(a, ConceptValue(codes)) => conceptHas(e, a, codes)
+    case Equivalent(ConceptValue(codes), b) => conceptHas(e, b, codes)
     case Equivalent(a, b)     => compare(ScalarOp.Equivalent, e, a, b)
     case Less(a, b)           => compare(ScalarOp.Less, e, a, b)
     case Greater(a, b)        => compare(ScalarOp.Greater, e, a, b)
@@ -1071,7 +1088,7 @@ final class Planner(lib: Library) {
 
     // A tuple is a struct of its elements; a list element is its array.
     case TupleExpr(els) =>
-      val values = els.map(el => if (isList(el.value)) array(rel(el.value)) else scalar(el.value))
+      val values = els.map(el => if (isList(el.value)) listValue(el.value) else scalar(el.value))
       values.zip(els).foreach { case (v, el) => if (!isElementValue(v.tpe)) refuse(e, s"a tuple element ${el.name} of type ${v.tpe.show}") }
       Op(ScalarOp.MakeTuple(els.map(_.name)), values, TupleType(els.map(_.name).zip(values.map(_.tpe))))
     // LANG-TERMINOLOGY: a declared code as a value, and a System.Code instance, its absent elements null.
@@ -1198,12 +1215,22 @@ final class Planner(lib: Library) {
   private def isPoint(a: Expr, b: Expr): Boolean = isTemporal(typeOf(a)) && isTemporal(typeOf(b))
 
   /** HL7 CQL 1.5.3 Reference, Comparison Operators, Equivalent, over Concepts: a FHIR CodeableConcept `a` is
-    * equivalent to a concept of `codes` when a coding of it has the system and code of one of them. */
+    * equivalent to a concept of `codes` when a coding of it has the system and code of one of them. A Coding or a
+    * System.Code is the concept of that one code (Type Operators, ToConcept). FHIRHelpers' ToConcept and ToCode keep
+    * the codings, so they are read through. */
   private def conceptHas(e: Expr, a: Expr, codes: Seq[(String, String)]): Scalar = {
-    val s = scalar(a)
+    val inner = a match {
+      case FunctionRef("ToConcept" | "ToCode", Some("FHIRHelpers"), Seq(x), _) => x
+      case other                                                             => other
+    }
+    val s = scalar(inner)
+    if (codes.isEmpty) refuse(e, "equivalence to a concept of no codes")
     s.tpe match {
-      case t if isCodeableConcept(t) && codes.nonEmpty =>
-        Op(ScalarOp.ConceptHas(codes), Seq(s), BooleanType)
+      case t if isCodeableConcept(t) => Op(ScalarOp.ConceptHas(codes), Seq(s), BooleanType)
+      case t if isCoding(t) || isCode(t) =>
+        val one = Op(ScalarOp.MakeTuple(Seq("coding")), Seq(MakeList(Seq(s), ListType(t))),
+          TupleType(Seq("coding" -> ListType(t))))
+        Op(ScalarOp.ConceptHas(codes), Seq(one), BooleanType)
       case other => refuse(e, s"equivalence of a ${other.show} and a concept")
     }
   }
