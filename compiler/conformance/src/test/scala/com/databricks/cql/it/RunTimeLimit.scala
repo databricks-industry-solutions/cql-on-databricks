@@ -31,6 +31,21 @@ object RunTimeLimit {
           "A limit hit is a result: record the shape and size, find the cause. Do not raise the limit."),
         None, Right((_: org.scalatest.exceptions.StackDepthException) => 0), None, Vector.empty)
 
+  /** A session whose statement hit the limit and may still run on the server. The cancel reaches the Connect operation,
+    * but Spark's planner does not check for interrupts, so a statement still planning keeps its server thread after the
+    * cancel. No client call proves it stopped, so every later statement on that session fails at once. */
+  private val unusable: java.util.Set[SparkSession] = java.util.Collections.synchronizedSet(
+    java.util.Collections.newSetFromMap(new java.util.IdentityHashMap[SparkSession, java.lang.Boolean]()))
+
+  /** A statement that did not run because its session hit the limit earlier. */
+  final class Unusable(msg: String) extends TestFailedException(
+    _ => Some(msg), None, Right((_: org.scalatest.exceptions.StackDepthException) => 0), None, Vector.empty)
+
+  private def requireUsable(spark: SparkSession, what: => String): Unit =
+    if (unusable.contains(spark)) throw new Unusable(
+      s"$what not run: an earlier statement on this session hit the run time limit and may still run on the server " +
+        "(CONF-RUN-TIME-LIMIT). Stop this run and start a fresh server.")
+
   private val timers: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor(new ThreadFactory {
     def newThread(r: Runnable): Thread = { val t = new Thread(r, "run-time-limit"); t.setDaemon(true); t }
   })
@@ -63,6 +78,7 @@ object RunTimeLimit {
   /** One run under the limit, after checking that the Connect server answers. A server that does not answer fails
     * the run before it starts. This harness never starts or stops the server, because it did not start it. */
   def run[T](spark: SparkSession, what: => String)(body: => T): T = {
+    requireUsable(spark, what)
     try bounded(spark, s"health check before $what", limit = math.min(limitMs, 60000L)) {
       spark.range(0, 1).count()
     } catch {
@@ -74,8 +90,10 @@ object RunTimeLimit {
   }
 
   /** Run `body` under the limit (`limitMs` by default). `what` names the statement or run for the report. Nested
-    * calls are allowed: the inner limit fires first and its [[Exceeded]] passes through the outer one. */
+    * calls are allowed: the inner limit fires first and its [[Exceeded]] passes through the outer one. A limit hit
+    * marks the session unusable, and a session already marked fails at once with [[Unusable]]. */
   def bounded[T](spark: SparkSession, what: => String, limit: Long = limitMs)(body: => T): T = {
+    requireUsable(spark, what)
     val caller = Thread.currentThread()
     val interrupted = new AtomicReference[Option[String]](None)
     val t0 = System.nanoTime()
@@ -89,7 +107,8 @@ object RunTimeLimit {
     def elapsed: Long = (System.nanoTime() - t0) / 1000000L
     def exceeded(confirmed: String): Exceeded = {
       Thread.interrupted() // clear the flag the timer set, so the next statement runs normally
-      new Exceeded(what, elapsed, limit, confirmed)
+      unusable.add(spark)
+      new Exceeded(what, elapsed, limit, s"$confirmed. The server may still run it, so this session is now unusable")
     }
     val out = try body catch {
       case e: Exceeded => timer.cancel(false); Thread.interrupted(); throw e

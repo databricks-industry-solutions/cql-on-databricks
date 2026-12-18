@@ -105,13 +105,18 @@ No statement and no run of the harness takes longer than five minutes. `CONF-PER
 statement returns, so a statement that never returns would stall the run. `RunTimeLimit.bounded` stops it instead:
 when five minutes pass, it interrupts every operation of the Connect session (`interruptAll`) and the thread that
 waits, and fails with what ran, how long it ran, and the cancellation it got back. A block that returns after the
-limit fails the same way. Each run (`SqlDifferential.run`, `failures`, `engineResults`, `pipelineResults`,
+limit fails the same way. The cancel stops execution, but Spark's optimizer and planner do not check for an
+interrupt: a statement still planning keeps its server thread, and no client call shows when it stops. So a limit hit
+also marks the session unusable, and every later statement on it fails at once (`RunTimeLimit.Unusable`), which stops
+the spec. Start a fresh server before the next spec: a server whose optimizer spins may ignore `SIGTERM` and need
+`SIGKILL`. Each run (`SqlDifferential.run`, `failures`, `engineResults`, `pipelineResults`,
 `runGenerated`, `runThroughput`) is bounded, and first checks that the server answers. Each statement and each define
 read inside it is bounded too.
 
 A limit hit is a result, not a retry. Record the shape and the size where it stopped, and find the cause. The limit is
 never raised to get a pass: `-Dcqldatabricks.runTimeLimitMs` may only lower it, which `RunTimeLimitSpec` does to show
-a statement is cancelled and the server still answers. The harness never starts or stops the Connect server, since it
+a statement is cancelled, a statement that plans past the limit fails at it, and the server still answers on another
+session. The harness never starts or stops the Connect server, since it
 did not start it. The CI job has its own timeout (`timeout-minutes` in `.github/workflows/ci.yml`).
 
 ## Structure census — `CONF-GATE-STRUCTURE`
