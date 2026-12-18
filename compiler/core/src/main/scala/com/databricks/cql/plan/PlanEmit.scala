@@ -223,15 +223,24 @@ object PlanEmit {
 
   /** The bound columns of one frame. A value bound twice is one column. A column's level is one above the highest
     * level of the bound columns it reads, so each level reads only the levels below it. */
-  private final class Columns {
+  private final class Columns(tag: String) {
     private val bound = mutable.LinkedHashMap[SqlExpr, (String, Int)]()
     private val levelOf = mutable.HashMap[String, Int]()
+    /** Columns an input already has: those an earlier frame over the same rows bound. */
+    private val inherited = mutable.HashMap[SqlExpr, String]()
+
+    /** The columns `earlier` bound are columns of this frame's input. */
+    def inherit(earlier: Columns): Unit = {
+      inherited ++= earlier.inherited
+      earlier.bound.foreach { case (e, (n, _)) => inherited(e) = n }
+    }
 
     def bind(e: SqlExpr): SqlExpr = e match {
       case _: Col | _: Lit => e
+      case _ if inherited.contains(e) => Col(inherited(e))
       case _ =>
         val (name, _) = bound.getOrElseUpdate(e, {
-          val n = s"__c${bound.size}"
+          val n = s"__c$tag${bound.size}"
           val level = 1 + e.colRefs.iterator.map(levelOf.getOrElse(_, 0)).foldLeft(0)(math.max)
           levelOf(n) = level
           (n, level)
@@ -312,7 +321,7 @@ object PlanEmit {
     /** Values computed per row of `input`, which has the columns of `scope` and, for a relation, an ordinal and a
       * value. `own` is the query binder a row's value is bound to. Call [[sql]] for each value, then [[from]].
       * `onBase` is true when the input is the base view, which holds the context resource. */
-    final class Frame(input: SqlRel, onBase: Boolean, own: Option[String], scope: Scope) {
+    final class Frame(input: SqlRel, onBase: Boolean, own: Option[String], scope: Scope, tag: String = "") {
       private val joins = mutable.LinkedHashMap[String, (SqlRel, Seq[String])]()
       /** The input as a common table expression, once a correlated reduction reads it too, so its SQL is written once. */
       private var named: Option[String] = None
@@ -320,7 +329,7 @@ object PlanEmit {
       private var storedInput: Option[SqlRel] = None
       private def inputRef: SqlRel = storedInput.orElse(named.map(SqlRel.TableRef(_))).getOrElse(input)
       private val reductions = mutable.LinkedHashMap[Reduce, String]()
-      private val cols = new Columns
+      private val cols = new Columns(tag)
 
       /** The input joined to what the values read, with the bound levels: a relation to select from. */
       def from: SqlRel = {
@@ -341,6 +350,17 @@ object PlanEmit {
       /** ARCH-PLAN-DAG: the SQL of each plan node this frame has written, by node. A plan is a DAG whose tree can be far
         * larger than it (a `let` read by the two lets after it), so each node is written once per frame. */
       private val written = new java.util.IdentityHashMap[Scalar, SqlExpr]()
+
+      /** ARCH-STMT-CUT, fusion: the rows of this frame where `p` holds, as a frame that reads this frame's columns.
+        * A value both frames read is one column, written here once. A reduction the new frame reads is computed over
+        * the kept rows only, so a correlated reduction in a `return` runs for the rows its `where` keeps. */
+      def keptWhere(p: SqlExpr): Frame = {
+        val rows = SqlRel.Select(Seq(SqlRel.Proj(Col("*"))), kept(from, p), where = Some(Col("__keep")))
+        val next = new Frame(rows, onBase = false, own, scope, tag + "k")
+        next.written.putAll(written)
+        next.cols.inherit(cols)
+        next
+      }
 
       /** The SQL of `s` in this frame. Each operator's form follows the HL7 CQL 1.5.3 Reference, through the forms
         * every lowering shares (`SqlScalarForms`). */
@@ -371,8 +391,8 @@ object PlanEmit {
         case MakeList(es, _)   => Call("array", es.map(sql))
         case r: Reduce         =>
           val name = reductions.getOrElseUpdate(r, {
-            val n = s"__r${reductions.size}"
-            joins("__rj" + reductions.size) = correlated(r, n)
+            val n = s"__r$tag${reductions.size}"
+            joins(s"__rj$tag${reductions.size}") = correlated(r, n)
             n
           })
           reduced(r, Col(name))
@@ -629,10 +649,8 @@ object PlanEmit {
       // of one function on the row in each) is one bound column, computed once per row.
       case Rel.Map(Rel.Filter(in, fa, pred), a, value, _) if fa == a =>
         val f = over(relation(in, scope), Some(a), scope)
-        val p = f.sql(pred)
-        val v = f.sql(value)
-        SqlRel.Select(keys ++ Seq(ordinalCol, proj(v, Value)),
-          kept(f.from, p), where = Some(Col("__keep")))
+        val rows = f.keptWhere(f.sql(pred))
+        SqlRel.Select(keys ++ Seq(ordinalCol, proj(rows.sql(value), Value)), rows.from)
       case Rel.Map(in, a, value, _) =>
         val f = over(relation(in, scope), Some(a), scope)
         val v = f.sql(value)

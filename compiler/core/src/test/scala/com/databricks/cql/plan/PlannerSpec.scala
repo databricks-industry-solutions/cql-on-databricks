@@ -308,6 +308,19 @@ class PlannerSpec extends AnyFunSuite {
     assert("""\* 7\)""".r.findAllMatchIn(sql).size == 1, sql)
   }
 
+  test("a correlated reduction in a return over a where reads only the rows the where keeps (ARCH-STMT-CUT)") {
+    val items = ListExpr(Seq(int("1"), int("2"), int("3")))
+    val inner = Query(Seq(QuerySource("Y", items)), where = Some(Greater(AliasRef("Y"), AliasRef("X"))), returnExpr = None)
+    val q = Query(Seq(QuerySource("X", items)), where = Some(Greater(AliasRef("X"), int("1"))),
+      returnExpr = Some(Count(inner)))
+    val sql = sqlOf(lib(edef("Q", q)))
+    // The reduction is joined in the frame over the kept rows (its names carry that frame's tag), and the rows it is
+    // keyed by are those rows: the common table expression it reads holds the where's filter.
+    assert(sql.contains("__rjk0"), sql)
+    val cte = sql.substring(sql.indexOf("__q0 AS ("), sql.indexOf("FROM __q0 AS __i"))
+    assert(cte.contains("WHERE __keep"), sql)
+  }
+
   test("collapse is gaps and islands over a window ordered by start, with no lambda (EVAL-COLLAPSE-ISLANDS)") {
     val list = ListExpr(Seq(interval(int("1"), int("5")), interval(int("3"), int("8")), interval(int("10"), int("12"))))
     val sql = sqlOf(lib(edef("C", Collapse(list, NullExpr()))))
