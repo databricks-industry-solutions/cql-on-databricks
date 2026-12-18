@@ -21,6 +21,16 @@ final class StructureCensusSpec extends AnyFunSuite {
   private val gate = sys.props.get("cqldatabricks.structureGate").contains("true")
   new java.io.File("build", "structure-census.txt").delete() // each run writes its own census
 
+  test("two stored statements equal but for numbered names and the statements they read are one (ARCH-STMT-CUT)") {
+    import com.databricks.cql.transpiler.emit.{SqlExpr, SqlRel}
+    def sel(col: String, from: String): SqlRel =
+      SqlRel.Select(Seq(SqlRel.Proj(SqlExpr.Col(col))), SqlRel.TableRef(from))
+    val stmts = Seq(SqlStmt.Table("s.A_in_1a2b3c4d", sel("__c0", "base")), SqlStmt.Table("s.B_in_9f8e7d6c", sel("__c1", "base")),
+      SqlStmt.Table("s.A", sel("__val", "s.A_in_1a2b3c4d")), SqlStmt.Table("s.B", sel("__val", "s.B_in_9f8e7d6c")),
+      SqlStmt.Table("s.C", sel("__val", "other")))
+    assert(StructureCensus.duplicates(stmts) == Seq(Seq("A_in_1a2b3c4d", "B_in_9f8e7d6c"), Seq("A", "B")))
+  }
+
   Corpus.all.foreach { e =>
     test(s"census: ${e.label.takeWhile(_ != ':')} (CONF-GATE-STRUCTURE)") {
       val c = e.mk()
@@ -32,6 +42,12 @@ final class StructureCensusSpec extends AnyFunSuite {
         val census = StructureCensus.of(lowered.script.statements)
         if (gate) assert(census.lambdas == 0 && census.higherOrder == 0 && census.udfCalls == 0,
           s"[${c.library}] emitted $census")
+        // CONF-GATE-STRUCTURE, ARCH-STMT-CUT: one computation is one stored statement, read by every define that needs it.
+        if (gate) {
+          val dups = StructureCensus.duplicates(lowered.script.statements)
+          assert(dups.isEmpty, s"[${c.library}] stores the same statement more than once: " +
+            dups.map(_.mkString(" = ")).mkString("; "))
+        }
         census.line(c.library)
       } catch {
         case u: UnsupportedNode => f"${c.library}%-40s not lowered: ${u.getMessage.take(160)}"
@@ -69,6 +85,34 @@ object StructureCensus {
       lambdas = count("->"),
       higherOrder = HigherOrder.map(fn => count(s"""\\b$fn\\(""")).sum + sortsWithComparator(sql),
       udfCalls = count("""\bcql_[a-z_]+\s*\("""))
+  }
+
+  /** The stored statements of `statements` that compute the same relation, as groups of names. Two are the same when
+    * their SQL is equal once the names the emitter numbers (`__c3`, `__r0`, `__q_…`) and the schema are folded, and
+    * each statement they read is read by the name of the first statement equal to it. */
+  def duplicates(statements: Seq[SqlStmt]): Seq[Seq[String]] = {
+    val stored = statements.collect {
+      case t: SqlStmt.Table     => t.name -> t.rel
+      case t: SqlStmt.TempTable => t.name -> t.rel
+    }
+    def bare(n: String): String = n.split('.').last
+    val first = scala.collection.mutable.LinkedHashMap[String, String]()   // folded text -> first name
+    val sameAs = scala.collection.mutable.HashMap[String, String]()        // name -> first equal name
+    val groups = scala.collection.mutable.LinkedHashMap[String, Seq[String]]()
+    stored.foreach { case (name, rel) =>
+      val text = SqlRender.renderRel(rel, 0)
+      val refs = """\b(?:[A-Za-z_][A-Za-z0-9_]*\.)?([A-Za-z_][A-Za-z0-9_]*)\b""".r
+      val folded = refs.replaceAllIn(text, m => {
+        val n = m.group(1)
+        java.util.regex.Matcher.quoteReplacement(sameAs.get(n).map("S." + _).getOrElse(
+          if (stored.exists(s => bare(s._1) == n)) "S." + n else m.matched))
+      }).replaceAll("""\b(__[a-z_]*?[a-z])_?[0-9a-f]*\d[0-9a-f]*\b""", "$1N")
+      first.get(folded) match {
+        case Some(f) => sameAs(bare(name)) = f; groups(f) = groups.getOrElse(f, Seq(f)) :+ bare(name)
+        case None    => first(folded) = bare(name)
+      }
+    }
+    groups.values.toSeq
   }
 
   /** The `array_sort` calls whose arguments hold a lambda: `array_sort(x)` sorts natively and is allowed. */

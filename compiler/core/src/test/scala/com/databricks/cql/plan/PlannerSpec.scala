@@ -317,7 +317,8 @@ class PlannerSpec extends AnyFunSuite {
     // The reduction is joined in the frame over the kept rows (its names carry that frame's tag), and the rows it is
     // keyed by are those rows: the common table expression it reads holds the where's filter.
     assert(sql.contains("__rjk0"), sql)
-    val cte = sql.substring(sql.indexOf("__q0 AS ("), sql.indexOf("FROM __q0 AS __i"))
+    val input = "__q_[0-9a-f]{8}".r.findFirstIn(sql).getOrElse(fail(sql))
+    val cte = sql.substring(sql.indexOf(s"$input AS ("), sql.indexOf(s"FROM $input AS __i"))
     assert(cte.contains("WHERE __keep"), sql)
   }
 
@@ -524,6 +525,38 @@ class PlannerSpec extends AnyFunSuite {
     assert(names.indexWhere(_.startsWith("W_red_")) < names.indexOf("W"), names)
     val define = SqlRender.render(stmts.find(_.name == "W").get)
     assert(define.contains(names.find(_.startsWith("W_red_")).get), define)
+  }
+
+  test("a cut reduction is one statement under every define that reads it, and a define that is another reads its rows (ARCH-STMT-CUT)") {
+    def id(a: String) = Property(None, Some(a), "id")
+    def withCut(): Query = {
+      val inner = Query(Seq(QuerySource("P", retrieve("Procedure"))), None,
+        Some(And(Equal(id("P"), id("E")), Equal(id("P"), id("C")))), false, Nil, None, Nil, Vector.empty)
+      Query(Seq(QuerySource("E", ref("Encounters"))), None, None, false, Nil, None,
+        Seq(RelationshipClause("C", retrieve("Condition"), Exists(inner), negated = false)), Vector.empty)
+    }
+    val library = lib(edef("Encounters", retrieve("Encounter")), edef("Alias", ref("Encounters")),
+      edef("W", Exists(withCut())), edef("V", Not(Exists(withCut()))))
+    val env = SqlEvalEnv(Context.Unfiltered, data = Some(com.databricks.cql.env.DataBinding(
+      Some(com.databricks.cql.env.DataBinding.Rule("s.data")), Map.empty, com.databricks.cql.TestFixtures.stockShapes)))
+    val stmts = PlanEmit.emit(Planner.plan(library), library, env, None).script.statements
+    val names = stmts.map(_.name)
+    // `V` reads the cuts `W` stores: its correlated `exists` is the same relation.
+    assert(names.count(_.contains("_red_")) == 1 && names.count(_.contains("_in_")) == 1, names)
+    val v = SqlRender.render(stmts.find(_.name == "V").get)
+    assert(v.contains(names.find(_.contains("_red_")).get), v)
+    // A reader of `Alias` reads the rows of `Encounters`.
+    val Rel.Rows("Encounters", _) = new Planner(lib(edef("Encounters", retrieve("Encounter")),
+      edef("Alias", ref("Encounters")), edef("N", Exists(ref("Alias"))))).library.defines.last match {
+      case ValueDefine(_, Scalar.Reduce(_, r, _, _)) => r
+      case other => fail(other.toString)
+    }
+  }
+
+  test("a define whose SQL is an earlier define's reads that define (ARCH-STMT-CUT)") {
+    val library = lib(edef("A", Less(int("1"), int("2"))), edef("B", Less(int("1"), int("2"))))
+    val sql = sqlOf(library).replaceAll("\\s+", " ")
+    assert(sql.contains("SELECT __subject_id, __val FROM A"), sql)
   }
 
   test("a quantity compares in a literal's unit, a unit known per row scaled to it (LANG-QUANTITY)") {

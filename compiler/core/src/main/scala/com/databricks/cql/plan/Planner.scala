@@ -174,6 +174,14 @@ final class Planner(lib: Library) {
     case _           => false
   }).map(_.name).toSet
 
+  /** ARCH-PLAN-DAG: the rows define whose rows define `name`'s are. A define that is another rows define
+    * (`define "Denominator": "Initial Population"`) has its rows, so its readers read that define's, and a
+    * reduction over them is one statement under both. */
+  private def rowsSource(name: String): String = defines.find(_.name == name).map(_.expression) match {
+    case Some(ExpressionRef(n, None)) if rowsDefines.contains(n) => rowsSource(n)
+    case _                                                     => name
+  }
+
   lazy val library: LibraryPlan = LibraryPlan(defines.map(define))
 
   /** Each define's plan, or the construct that refused it. Every define is planned, so a refusal in one does not stop
@@ -370,7 +378,7 @@ final class Planner(lib: Library) {
     case ListExpr(elems) =>
       val t = elementOf(e)
       Rel.Unnest(MakeList(elems.map(x => if (isList(x)) listValue(x) else coerce(scalar(x), t, x)), ListType(t)), t)
-    case ExpressionRef(name, None) if rowsDefines.contains(name) => Rel.Rows(name, elementOf(e))
+    case ExpressionRef(name, None) if rowsDefines.contains(name) => Rel.Rows(rowsSource(name), elementOf(e))
     case ExpressionRef(name, None) if defineNames.contains(name) => Rel.Unnest(DefineValue(name, typeOf(e)), elementOf(e))
     // DATA-RETRIEVER: a retrieve is a scan of its type, filtered by its codes (LANG-TERMINOLOGY) and profile
     // (LANG-RETRIEVE-PROFILE). ARCH-PUSHDOWN: a date range folded into it is the `in` it came from, over the scan's
