@@ -390,6 +390,18 @@ class PlannerSpec extends AnyFunSuite {
       byName("Encounters").value
   }
 
+  test("a conditional over lists is its branches' rows, each kept where it is the branch taken, and null with a null branch (ARCH-COND-UNION, ARCH-LIST-NULL-SIDECAR)") {
+    val ints = ListExpr(Seq(int("1"), int("2")))
+    val noInts = As(NullExpr(), "", false, Nil)
+    noInts.elmResultType = Some(TypeSpecifier.ListOf(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Integer")))
+    val plan = Planner.plan(lib(edef("C", If(bool(true), ints, noInts)), edef("N", IsNull(ref("C")))))
+    val byName = plan.defines.map(d => d.name -> d).toMap
+    val Scalar.Op(ScalarOp.CaseWhen, Seq(Scalar.Op(ScalarOp.IsNull, Seq(Scalar.Op(ScalarOp.CaseWhen, _, _)), _), _,
+      Scalar.Reduce(Reduction.Nest, Rel.Concat(Rel.Filter(_, "$branch", Scalar.Op(ScalarOp.IsTrue, _, _)),
+        Rel.Filter(_, "$branch", Scalar.Op(ScalarOp.Not, _, _)), IntegerType), _, _)), _) = byName("C").value
+    val Scalar.Op(ScalarOp.IsNull, Seq(Scalar.DefineValue("C", _)), BooleanType) = byName("N").value
+  }
+
   test("a sort by a path takes the element's type, a FHIR primitive as its value (LANG-QUERY-SORT)") {
     val q = Query(Seq(QuerySource("O", retrieve("Observation"))), None, None, false,
       Seq(SortItem("asc", None, Some("id"))), None, Nil, Vector.empty)

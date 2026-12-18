@@ -216,7 +216,37 @@ final class Planner(lib: Library) {
     * null, where its rows alone would give an empty list. */
   private def nullSource(e: Expr): Option[Scalar] = e match {
     case Collapse(a, _, _) => rel(a) match { case Rel.Unnest(list, _) => Some(list); case _ => None }
+    // HL7 CQL 1.5.3 Reference, Conditional Operators: a conditional over lists is null when the branch it takes is.
+    case _: If | _: CqlCase if isList(e) =>
+      val arms = conditionalArms(e)
+      def array(x: Expr): Scalar = rel(x) match {
+        case Rel.Unnest(list, _) => list
+        case r                   => MakeList(Nil, ListType(r.elem))
+      }
+      val nullable = arms.exists { case (_, x) => rel(x) match {
+        case Rel.Unnest(_: MakeList, _) => false
+        case Rel.Unnest(_, _)           => true
+        case _                          => false
+      } }
+      if (!nullable) None
+      else Some(Op(ScalarOp.CaseWhen, arms.init.flatMap { case (k, x) => Seq(k, array(x)) } :+ array(arms.last._2),
+        ListType(elementOf(e))))
     case _                 => None
+  }
+
+  /** ARCH-COND-UNION, HL7 CQL 1.5.3 Reference, Conditional Operators, over lists: each branch with what keeps it, the
+    * first condition that is true and none before it. The last branch is the `else`. */
+  private def conditionalArms(e: Expr): Seq[(Scalar, Expr)] = {
+    val (whens, els) = e match {
+      case If(c, t, f)                   => (Seq(coerce(scalar(c), BooleanType, c) -> t), f)
+      case CqlCase(None, items, f)       => (items.map(i => coerce(scalar(i.when), BooleanType, i.when) -> i.thenExpr), f)
+      case CqlCase(Some(cmp), items, f)  => (items.map(i => compare(ScalarOp.Equal, e, cmp, i.when) -> i.thenExpr), f)
+      case other                         => refuse(other, "a conditional over lists of no known form")
+    }
+    val isTrue = whens.map { case (c, _) => Op(ScalarOp.IsTrue, Seq(c), BooleanType): Scalar }
+    def noneBefore(k: Int): Seq[Scalar] = isTrue.take(k).map(t => Op(ScalarOp.Not, Seq(t), BooleanType))
+    whens.indices.map(k => (noneBefore(k) :+ isTrue(k)).reduce(and) -> whens(k)._2) :+
+      (noneBefore(whens.size).reduceOption(and).getOrElse(Const(SqlExpr.bool(true), BooleanType)) -> els)
   }
 
   private def typeOf(e: Expr): CqlType = canon(e.elmResultType.map(TranslatorType.of(_)).getOrElse(typer(e)))
@@ -305,6 +335,11 @@ final class Planner(lib: Library) {
     // LANG-CHOICE-RESOURCE: a list of resources as a list of a choice of resources (a union's arm).
     case As(a, _, _, _) if isList(a) && isList(e) && isResourceChoice(elementOf(e)) => coerceRel(rel(a), elementOf(e), a)
     case Distinct(a) if distinctable(elementOf(a)) => Rel.Distinct(rel(a))
+    // ARCH-COND-UNION: a conditional over lists is its branches' rows, each kept where it is the branch taken.
+    case _: If | _: CqlCase if !typeOf(e).isInstanceOf[ChoiceType] =>
+      val t = elementOf(e)
+      conditionalArms(e).map { case (keep, x) => Rel.Filter(coerceRel(rel(x), t, x), "$branch", keep): Rel }
+        .reduceLeft((l, r) => Rel.Concat(l, r, t))
     // HL7 CQL 1.5.3 Reference, List Operators, Union: the distinct elements of both, a null list read as empty. Two
     // resources are equal when they are one resource, and two tuples when each element is equal.
     case Union(a, b) if distinctable(elementOf(e)) =>
@@ -714,6 +749,8 @@ final class Planner(lib: Library) {
     case Implies(a, b)  => op(ScalarOp.Implies, e, a, b)
     case IsTrue(a)      => op(ScalarOp.IsTrue, e, a)
     case IsFalse(a)     => op(ScalarOp.IsFalse, e, a)
+    // ARCH-LIST-NULL-SIDECAR: a list is null when its array is.
+    case IsNull(a) if isList(a) => Op(ScalarOp.IsNull, Seq(array(rel(a))), BooleanType)
     // LANG-CHOICE-MODEL: a choice is null when every slot is.
     case IsNull(a) if isChoice(scalar(a)) && scalar(a).isInstanceOf[Op] && scalar(a).asInstanceOf[Op].op == ScalarOp.ChoiceCase =>
       eachMember(scalar(a), BooleanType) {
