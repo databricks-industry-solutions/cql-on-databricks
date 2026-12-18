@@ -18,8 +18,6 @@ differential:FhirChoiceUnionLabsMeds
 differential:FhirClaimForStay
 differential:FhirCodeConceptTilde
 differential:FhirCodingInValueSet
-differential:FhirConditional
-differential:FhirConditionalUnion
 differential:FhirConditionalUnionHet
 differential:FhirCrossLibraryUnionField
 differential:FhirDeepNavigation
@@ -31,7 +29,6 @@ differential:FhirMessageNullBranch
 differential:FhirNegationRationale
 differential:FhirNestedChoiceValue
 differential:FhirNonRelationRelatedSource
-differential:FhirNullableList
 differential:FhirPeriodOpenBound
 differential:FhirProfileElementInFluent
 differential:FhirRaceEthnicity
