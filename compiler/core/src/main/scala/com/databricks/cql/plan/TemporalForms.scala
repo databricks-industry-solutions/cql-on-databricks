@@ -286,7 +286,8 @@ object TemporalForms {
     val (ta, tb) = (bind(normalized(a, ka, offset)), bind(normalized(b, kb, offset)))
     def count(x: SqlExpr, y: SqlExpr): SqlExpr = {
       val (cx, cy) = if (difference) (truncated(x, Left(rank)), truncated(y, Left(rank))) else (x, y)
-      Cast(Call("timestampdiff", Seq(Lit(unit), cx, cy)), "INT")
+      // A count beyond the Integer range is null, as CQL's 32-bit overflow gives (Ir: Floor, Ceiling, Truncate).
+      toInt32OrNull(Call("timestampdiff", Seq(Lit(unit), cx, cy)))
     }
     // A value at the unit's precision: a finer one cut to it, a coarser one its first or last instant there.
     def atUnit(v: SqlExpr, t: SqlExpr, last: Boolean): SqlExpr =

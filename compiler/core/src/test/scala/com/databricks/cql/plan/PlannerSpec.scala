@@ -1044,4 +1044,11 @@ class PlannerSpec extends AnyFunSuite {
     val sql = com.databricks.cql.sema.ViewSlots.withShapes(Some(Seq(shape)))(sqlOf(lib(edef("C", code)))).replaceAll("\\s+", " ")
     assert(sql.contains("'code', 'code-a'") && !sql.contains("'code', CAST(NULL AS STRING)"), sql)
   }
+
+  test("a duration past the Integer range is null, not an error, as CQL's 32-bit overflow gives (LANG-INTERVAL-UNCERTAINTY)") {
+    // Minutes from 2000 to 9999 are about 4.2e9, beyond an Integer.
+    val sql = sqlOf(lib(edef("Long", UncertainEnd(DurationBetween(dateTime(2000, 1, 1, 0, 0, 0, 0),
+      dateTime(9999, 12, 31, 23, 59, 59, 999), "Minute"), Some(true)))))
+    assert(sql.contains("timestampdiff(MINUTE") && !sql.contains("CAST(timestampdiff(MINUTE"), sql)
+  }
 }

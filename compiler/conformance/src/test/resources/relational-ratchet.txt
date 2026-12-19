@@ -12,8 +12,3 @@ differential:FhirLetChainSize
 differential:FhirTimingBounds
 differential:FhirTupleChoiceUnion
 differential:FhirUnionListProperty
-differential:StressPatterns
-measure:StressPatterns/initial-population
-measure:StressPatterns/measure-population
-measure:StressPatterns/measure-population-exclusion
-measure:StressPatterns/report
