@@ -7,6 +7,8 @@ library AggregateEdges version '1.0.0'
 // fold keeps its running value, the first element.
 define "MaxMixedPrecisionUncertain": Max({ @2012, @2012-05-01 })                    // @2012
 define "MinMixedPrecisionUncertain": Min({ @2012-05-01, @2012 })                    // @2012-05-01
+define "MaxMixedPrecisionUncertainReversed": Max({ @2012-05-01, @2012 })
+define "MinMixedPrecisionUncertainReversed": Min({ @2012, @2012-05-01 })
 
 // Aggregate Functions, Product: the exact product. A DOUBLE holds about 15.9 significant digits, so the product of
 // logarithms loses the last digits of a wide product.

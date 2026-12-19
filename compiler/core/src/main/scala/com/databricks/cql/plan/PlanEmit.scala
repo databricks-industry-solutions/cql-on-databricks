@@ -484,6 +484,8 @@ object PlanEmit {
           })
           reduced(r, Col(name))
         // A value with several readers is one column below them.
+        // A field of a computed value that two readers share is one column, so the computation is written once.
+        case Op(op: ScalarOp.Field, args, _) if shared.contains(s) && !isPath(sql(args(0))) => cols.bind(this.op(s, op, args))
         case Op(op, args, _) if shared.contains(s) && bindable(op) => cols.bind(this.op(s, op, args))
         case Op(op, args, _)   => this.op(s, op, args)
       }
