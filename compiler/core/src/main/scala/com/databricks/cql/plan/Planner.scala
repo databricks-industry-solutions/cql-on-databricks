@@ -1293,8 +1293,9 @@ final class Planner(lib: Library) {
     // HL7 CQL 1.5.3 Reference, Interval Operators: `low` and `high` of a choice that may be a Range or a Period read
     // as an interval are the Range's quantities or the Period's start and end. Typed a choice, the read is a choice
     // built per slot, which `as` narrows.
+    // A choice with one bounded member, a Period, is read the same way: its start or end, a Period having no Range member.
     case _ if isChoice(src) && (path == "low" || path == "high") && (typed && typeOf(e).isInstanceOf[ChoiceType]) &&
-        bounded(src).size > 1 =>
+        (bounded(src).size > 1 || bounded(src).forall(_._2 == "Period") && bounded(src).nonEmpty) =>
       val Op(ScalarOp.Choice(_, _), Seq(res), _) = src
       val arms = bounded(src).flatMap { case (slot, ft) =>
         val present = Op(ScalarOp.Not, Seq(Op(ScalarOp.IsNull, Seq(Op(ScalarOp.Field(slot), Seq(res), AnyType)), BooleanType)),
@@ -1308,6 +1309,20 @@ final class Planner(lib: Library) {
         Seq(present, value)
       }
       Op(ScalarOp.ChoiceCase, arms :+ Const(SqlExpr.Null, AnyType), ChoiceType(Nil))
+    // HL7 CQL 1.5.3 Reference, Interval Operators (LANG-CHOICE-MODEL): `low` or `high` of a choice whose only bounded
+    // member is a Period, typed a DateTime by the translator (`Observation.effective.low`). The Period's start or end,
+    // and null for a member with no bounds (a dateTime or an instant), so the read is a DateTime.
+    case _ if isChoice(src) && (path == "low" || path == "high") && typed && isTemporal(typeOf(e)) &&
+        bounded(src).nonEmpty && bounded(src).forall(_._2 == "Period") =>
+      val Op(ScalarOp.Choice(_, _), Seq(res), _) = src
+      val t = typeOf(e)
+      val bound = if (path == "low") "start" else "end"
+      val arms = bounded(src).flatMap { case (slot, _) =>
+        val present = Op(ScalarOp.Not, Seq(Op(ScalarOp.IsNull, Seq(Op(ScalarOp.Field(slot), Seq(res), AnyType)), BooleanType)),
+          BooleanType)
+        Seq(present, Op(ScalarOp.FromText, Seq(fhirStringField("Period", bound, s"$slot.$bound", res)), t))
+      }
+      Op(ScalarOp.CaseWhen, arms :+ Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(t, e)), t), t)
     // FHIRHelpers 4.0.1, ToValue: a choice's value is the choice itself, so its `value` is the choice.
     case _ if isChoice(src) && path == "value" => src
     // LANG-CHOICE-MODEL: a property of a choice a conditional built is read from the member its branch gives: `low` and
@@ -1671,10 +1686,11 @@ final class Planner(lib: Library) {
       if (canon(s.tpe) == to || sameResource(s.tpe, to))
         Op(ScalarOp.Not, Seq(Op(ScalarOp.IsNull, Seq(s), BooleanType)), BooleanType)
       else Const(SqlExpr.bool(false), BooleanType)
-    // Type Operators, As, of a value of another known type: null.
-    case As(a, _, _, Nil) if staticType(scalar(a).tpe) && staticType(typeOf(e)) &&
-        canon(scalar(a).tpe) != typeOf(e) && !sameResource(scalar(a).tpe, typeOf(e)) &&
-        !(isNumeric(scalar(a).tpe) && isNumeric(typeOf(e))) => typedNull(typeOf(e), e)
+    // Type Operators, As, of a value of another known type: null. A FHIR Quantity is read as its System Quantity, so an
+    // `as` to a FHIR Quantity of a DateTime is null (LANG-CHOICE-MODEL).
+    case As(a, _, _, Nil) if staticType(scalar(a).tpe) && staticType(systemOf(typeOf(e))) &&
+        canon(scalar(a).tpe) != systemOf(typeOf(e)) && !sameResource(scalar(a).tpe, systemOf(typeOf(e))) &&
+        !(isNumeric(scalar(a).tpe) && isNumeric(systemOf(typeOf(e)))) => typedNull(systemOf(typeOf(e)), e)
     // An `As` to a choice type makes a member of a choice: the value keeps its own type (LANG-CHOICE).
     case As(a, _, _, ms) if ms.nonEmpty => scalar(a)
     // LANG-TERMINOLOGY: FHIRHelpers' ToConcept and ToCode keep a FHIR value's codings, which is all a null test, a
@@ -1870,7 +1886,7 @@ final class Planner(lib: Library) {
     // Reference, Interval Operators, Start and End: a closed null bound is the point type's minimum or maximum value,
     // and an open null bound is unknown (null).
     case IntervalExpr(low, high, lowClosed, highClosed) =>
-      val t = typeOf(e)
+      val t = intervalTypeOf(e, low, high)
       val p = t match {
         case IntervalType(pt) if isScalar(pt) => pt
         case other                            => refuse(e, s"an interval of type ${other.show}")
@@ -1888,7 +1904,14 @@ final class Planner(lib: Library) {
           else refuse(e, s"an open bound of a ${p.show} interval")
       }
       val ((gl, el), (gh, eh)) = (bound(low, lowClosed, minus = false), bound(high, highClosed, minus = true))
-      makeInterval(t, gl, gh, el, eh)
+      val built = makeInterval(t, gl, gh, el, eh)
+      // LANG-CHOICE-MODEL: `Interval[c.low, c.high]` of one choice-typed interval `c` is null when both bounds are null,
+      // which is when the member `c` takes has no bounds (a DateTime, a Quantity, an Age or a null). The CQF reference
+      // gives null there. An interval of two null bounds written as literals keeps the CQL Reference's unbounded reading.
+      if (readsChoiceBounds(low, high))
+        Op(ScalarOp.CaseWhen, Seq(and(Op(ScalarOp.IsNull, Seq(gl), BooleanType), Op(ScalarOp.IsNull, Seq(gh), BooleanType)),
+          Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(t, e)), t), built), t)
+      else built
     case Start(iv) => boundOf(e, iv, high = false)
     case End(iv)   => boundOf(e, iv, high = true)
     case In(x, iv) if isInterval(typeOf(iv)) => inInterval(scalar(x), scalar(iv), None)
@@ -2372,6 +2395,29 @@ final class Planner(lib: Library) {
   private def closedBound(v: Scalar, p: CqlType, high: Boolean): Scalar = v match {
     case Const(SqlExpr.Lit(_), _) => v
     case _ => extreme(p, high).fold(v)(x => Op(ScalarOp.Coalesce, Seq(v, x), p))
+  }
+
+  /** LANG-INTERVAL, LANG-CHOICE-MODEL: the type of `Interval[low, high]`. The translator types an interval whose bounds
+    * are read off a choice of intervals (`value.low`, `value.high`) by the choice of its point types. The bounds are
+    * planned, so when they all have one scalar type every row's bounds have that type, and the interval is of it. Bounds
+    * of two types, or a bound the plan holds as a choice, have no one point type, so the construct is refused. */
+  private def intervalTypeOf(e: Expr, low: Option[Expr], high: Option[Expr]): CqlType = typeOf(e) match {
+    case IntervalType(ChoiceType(_)) =>
+      val bounds = Seq(low, high).flatten.map(b => canon(scalar(b).tpe)).filter(_ != AnyType).distinct
+      bounds match {
+        case Seq(one) if isScalar(one) => IntervalType(one)
+        case _ => refuse(e, s"an interval of type ${typeOf(e).show}, whose bounds have no one point type " +
+          s"(${bounds.map(_.show).mkString(", ")})")
+      }
+    case other => other
+  }
+
+  /** Whether the bounds of `Interval[low, high]` are `low` and `high` of one interval the translator types a choice, as
+    * `value.low` and `value.high` are in a function over a choice of intervals (LANG-CHOICE-MODEL). */
+  private def readsChoiceBounds(low: Option[Expr], high: Option[Expr]): Boolean = (low, high) match {
+    case (Some(l @ Property(Some(a), None, "low")), Some(h @ Property(Some(b), None, "high"))) =>
+      a == b && typeOf(l).isInstanceOf[ChoiceType] && typeOf(h).isInstanceOf[ChoiceType]
+    case _ => false
   }
 
   /** The point type of interval `t`. */

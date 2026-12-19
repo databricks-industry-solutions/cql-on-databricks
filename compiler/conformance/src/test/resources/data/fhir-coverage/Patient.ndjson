@@ -15,3 +15,8 @@
 {"resourceType": "Patient", "id": "cv-visits", "gender": "female", "birthDate": "1990-01-01"}
 {"resourceType": "Patient", "id": "cv-visit-none", "gender": "female", "birthDate": "1990-01-01"}
 {"resourceType": "Patient", "id": "cv-nothing", "gender": "female", "birthDate": "1990-01-01"}
+{"resourceType": "Patient", "id": "cv-cb-dt", "gender": "female", "birthDate": "1970-01-01"}
+{"resourceType": "Patient", "id": "cv-cb-per", "gender": "female", "birthDate": "1970-01-01"}
+{"resourceType": "Patient", "id": "cv-cb-age", "gender": "female", "birthDate": "1970-01-01"}
+{"resourceType": "Patient", "id": "cv-cb-none", "gender": "female", "birthDate": "1970-01-01"}
+{"resourceType": "Patient", "id": "cv-cb-range", "gender": "female", "birthDate": "1970-01-01"}

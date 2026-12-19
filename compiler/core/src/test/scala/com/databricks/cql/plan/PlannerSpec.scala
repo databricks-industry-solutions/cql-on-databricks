@@ -744,6 +744,99 @@ class PlannerSpec extends AnyFunSuite {
     assert(value.tpe == IntervalType(QuantityType()), value)
   }
 
+  private val systemQuantity = "{urn:hl7-org:elm-types:r1}Quantity"
+
+  /** A conditional the translator builds a choice of intervals with (`if P is Period then P as Period else if P is Range
+    * then P as Range else null`), typed as a choice of its branches. */
+  private def builtIntervals: Case = Case(None, Seq(
+    CaseItem(Is(performedOf("P"), fhirPeriod), asFhir(performedOf("P"), fhirPeriod)),
+    CaseItem(Is(performedOf("P"), fhirRange), asFhir(performedOf("P"), fhirRange))), NullExpr())
+
+  /** `x.low` or `x.high`, typed as the translator types a bound of a choice of point types. */
+  private def boundOfChoice(x: Expr, path: String): Property = {
+    val b = Property(Some(x), None, path)
+    b.elmResultType = Some(TypeSpecifier.ChoiceOf(Seq(TypeSpecifier.Named(systemQuantity), TypeSpecifier.Named(dateTimeType))))
+    b
+  }
+
+  test("`low` of a choice whose only bounded member is a Period is the Period's start, typed a DateTime (LANG-CHOICE-MODEL, LANG-INTERVAL)") {
+    // `Observation.effective.low`: the effective choice has one Period and no Range, so the read is the Period's start, and
+    // null for the dateTime, timing and instant members (which have no bounds).
+    val low = Property(Some(Property(None, Some("O"), "effective")), None, "low")
+    low.elmResultType = Some(TypeSpecifier.Named(dateTimeType))
+    val q = Query(Seq(QuerySource("O", retrieve("Observation"))), None, Some(low), false, Nil, None, Nil, Vector.empty)
+    val plan = Planner.plan(lib(edef("Start", First(q)))).defines.head.value.toString
+    assert(plan.contains("effectivePeriod") && plan.contains("start"), plan)
+  }
+
+  test("`as Quantity` of the low of an interval of DateTimes is null, as the CQL Reference gives for another type (LANG-CHOICE-MODEL, LANG-INTERVAL)") {
+    // The Period a choice reads as its interval has DateTime bounds. The translator types the bound a choice of
+    // Quantity and DateTime, so `as Quantity` is a null, not a refusal.
+    val iv = FunctionRef("ToInterval", Some("FHIRHelpers"), Seq(asFhir(performedOf("P"), fhirPeriod)))
+    iv.elmResultType = Some(TypeSpecifier.IntervalOf(TypeSpecifier.Named(dateTimeType)))
+    val asQuantity = As(boundOfChoice(iv, "low"), fhirQuantity, false, Nil)
+    asQuantity.elmResultType = Some(TypeSpecifier.Named(fhirQuantity))
+    val plan = Planner.plan(lib(edef("LowAsQuantity", Exists(procedures(Not(IsNull(asQuantity))))))).defines.head.value.toString
+    assert(!plan.contains("Field(low)"), plan)
+  }
+
+  test("`low as Quantity` of a choice a conditional built reads the Quantity member's low, and the DateTime member is null (LANG-CHOICE-MODEL)") {
+    val asQuantity = As(boundOfChoice(builtIntervals, "low"), fhirQuantity, false, Nil)
+    asQuantity.elmResultType = Some(TypeSpecifier.Named(fhirQuantity))
+    val plan = Planner.plan(lib(edef("RangeLow", Exists(procedures(Not(IsNull(asQuantity))))))).defines.head.value.toString
+    // The Range's low is read from the Range member. The Period's start is no Quantity, so its member is a null.
+    assert(plan.contains("performedRange") && plan.contains("Field(low)"), plan)
+  }
+
+  test("`Interval[x.low, x.high]` whose bounds are one point type is an interval of that type (LANG-INTERVAL, LANG-CHOICE-MODEL)") {
+    // A Period read as its interval has DateTime bounds, so the interval the translator types a choice of Quantity and
+    // DateTime is an interval of DateTime.
+    val iv = FunctionRef("ToInterval", Some("FHIRHelpers"), Seq(asFhir(performedOf("P"), fhirPeriod)))
+    iv.elmResultType = Some(TypeSpecifier.IntervalOf(TypeSpecifier.Named(dateTimeType)))
+    val rebuilt = IntervalExpr(Some(boundOfChoice(iv, "low")), Some(boundOfChoice(iv, "high")), true, true)
+    rebuilt.elmResultType = Some(TypeSpecifier.IntervalOf(TypeSpecifier.ChoiceOf(Seq(TypeSpecifier.Named(systemQuantity),
+      TypeSpecifier.Named(dateTimeType)))))
+    val plan = Planner.plan(lib(edef("Rebuilt", Exists(procedures(Not(IsNull(rebuilt))))))).defines.head.value
+    assert(opsOf(plan).exists(o => o.op == ScalarOp.MakeInterval && (o.tpe match {
+      case IntervalType(_: DateTimeType) => true
+      case _                             => false
+    })), plan)
+  }
+
+  test("`Interval[x.low, x.high]` over a choice a conditional built, whose bounds are a Quantity or a DateTime, is refused by name (CORE-NO-SILENT-MISLOWER, LANG-INTERVAL)") {
+    val rebuilt = IntervalExpr(Some(boundOfChoice(builtIntervals, "low")), Some(boundOfChoice(builtIntervals, "high")), true, true)
+    rebuilt.elmResultType = Some(TypeSpecifier.IntervalOf(TypeSpecifier.ChoiceOf(Seq(TypeSpecifier.Named(systemQuantity),
+      TypeSpecifier.Named(dateTimeType)))))
+    val e = intercept[UnsupportedNode](Planner.plan(lib(edef("Rebuilt", Exists(procedures(Not(IsNull(rebuilt))))))))
+    assert(e.getMessage.contains("an interval of type") && e.getMessage.contains("no one point type"), e.getMessage)
+  }
+
+  test("`Interval[x.low, x.high]` of a choice-typed interval is null when both bounds are null (LANG-CHOICE-MODEL, CORE-NO-SILENT-MISLOWER)") {
+    // A null source gives two null bounds, which is the member with no bounds: the interval is null, as CQF gives. A
+    // pair of null literals is an interval of two null bounds, which the CQL Reference reads as unbounded.
+    // The conditional that tests both bounds for null: its test is an And, and it gives an interval of DateTimes.
+    def nullBoundsTests(p: Scalar): Int = opsOf(p).count(o => o.op == ScalarOp.CaseWhen && (o.tpe match {
+      case IntervalType(_: DateTimeType) => true
+      case _                             => false
+    }) && (o.args.headOption match {
+      case Some(Scalar.Op(ScalarOp.And, _, _)) => true
+      case _                                   => false
+    }))
+    val iv = FunctionRef("ToInterval", Some("FHIRHelpers"), Seq(asFhir(performedOf("P"), fhirPeriod)))
+    iv.elmResultType = Some(TypeSpecifier.IntervalOf(TypeSpecifier.Named(dateTimeType)))
+    val rebuilt = IntervalExpr(Some(boundOfChoice(iv, "low")), Some(boundOfChoice(iv, "high")), true, true)
+    rebuilt.elmResultType = Some(TypeSpecifier.IntervalOf(TypeSpecifier.ChoiceOf(Seq(TypeSpecifier.Named(systemQuantity),
+      TypeSpecifier.Named(dateTimeType)))))
+    val choiceValue = Planner.plan(lib(edef("Rebuilt", Exists(procedures(Not(IsNull(rebuilt))))))).defines.head.value
+    assert(nullBoundsTests(choiceValue) == 1, choiceValue)
+    val nullDateTime = As(NullExpr(), dateTimeType, false, Nil)
+    nullDateTime.elmResultType = Some(TypeSpecifier.Named(dateTimeType))
+    val literal = IntervalExpr(Some(nullDateTime), Some(nullDateTime), true, true)
+    literal.elmResultType = Some(TypeSpecifier.IntervalOf(TypeSpecifier.Named(dateTimeType)))
+    val literalValue = Planner.plan(lib(edef("Literal", Exists(procedures(Not(IsNull(literal))))))).defines.head.value
+    assert(nullBoundsTests(literalValue) == 0, literalValue)
+  }
+
   test("coalesce of nulls only is null, and ToQuantity of a value already a System Quantity is that value (LANG-3VL, LANG-QUANTITY)") {
     val Scalar.Const(nul, AnyType) = Planner.plan(lib(edef("N", Coalesce(Seq(NullExpr(), NullExpr()))))).defines.head.value
     assert(SqlRender.expr(nul).contains("NULL"), nul)

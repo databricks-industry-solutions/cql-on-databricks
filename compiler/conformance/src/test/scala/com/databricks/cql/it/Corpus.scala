@@ -676,13 +676,30 @@ object Corpus {
       // CONF-REF-DEVIATION: the translator types "Any Interval"'s `else if value is Quantity` branch Interval<Quantity> and
       // casts the inner choice to it. The CQL Reference (Type Operators, As) gives null for a value not of the type, so a
       // Period is null there. CQF 4.8.0 resolves every Interval type to its Interval class, so it keeps the Period.
-      deviations = Seq(Differential.ValueFor("Onset Any Interval Known, No Age", "cv-onset-period",
+      deviations = Seq("cv-onset-period", "cv-cb-per").map(s => Differential.ValueFor("Onset Any Interval Known, No Age", s,
         "CQF 4.8.0 casts an Interval<DateTime> as Interval<Quantity> to itself: its As checks the Interval class, not the point type")),
       // Fix on main (plan 9.1y): the array lowering's CASE over a FHIR choice holds a struct in one branch and text in
       // another, so its statement fails analysis.
       knownFailure = Some(Differential.KnownFailure(Config.Lowering.Arrays, "DATATYPE_MISMATCH",
         "the array lowering's CASE over Condition.onset mixes a struct and text (plan 9.1y)"))),
     coverage("ChoiceValuesMore", "ChoiceValuesMore: a dateTime and a Period end read out of a FHIR choice, a Range's low and high, a Period read out of a Procedure, a choice passed to a function of fewer members, a choice read in a fluent function, a null choice, a choice a case builds tested for null, and `is FHIR.Age`, diff clean (LANG-CHOICE-MODEL/LANG-CHOICE-RESOURCE/LANG-INTERVAL)", period = true),
+    coverage("ChoiceBounds", "ChoiceBounds: low and high of a choice of intervals read by `as` to a Quantity and by the interval constructor, and a Period's start as a DateTime, over a Period, a Range, an Age, a dateTime and no onset (LANG-CHOICE-MODEL/LANG-INTERVAL)", period = true,
+      // CONF-REF-DEVIATION: the arrays lowering builds the interval of "Onset Rebuilt Known" as a struct of two null bounds,
+      // and tests that struct for null. The struct is not null, so the lowering gives true where CQF gives null (a
+      // declared deviation of the array lowering). The relational lowering gives null, as CQF does (LANG-CHOICE-MODEL).
+      deviations = Seq("cv-onset-datetime", "cv-onset-age", "cv-onset-range", "cv-nothing", "cv-cb-dt", "cv-cb-age",
+        "cv-cb-range", "cv-cb-none").map(s =>
+        Differential.ValueFor("Onset Rebuilt Known", s, "an interval of two null bounds is not null in the array lowering's " +
+          "struct; CQF 4.8.0 gives null", Some(Config.Lowering.Arrays))) ++
+      // Fix on main (plan 9.1y): the array lowering's `as Quantity` of a DateTime interval's bound is not null, so a
+      // bound read off a Period, a dateTime, an Age or no onset is known there. CQF gives null, as the relational lowering does.
+      (for {
+        d <- Seq("Onset Lower Bound Known", "Onset Upper Bound Known")
+        s <- Seq("cv-onset-datetime", "cv-onset-period", "cv-onset-age", "cv-onset-range", "cv-nothing", "cv-cb-dt", "cv-cb-per",
+          "cv-cb-age", "cv-cb-range", "cv-cb-none")
+      } yield Differential.ValueFor(d, s, "the array lowering's `as Quantity` of a DateTime interval's bound is not null " +
+        "(plan 9.1y)", Some(Config.Lowering.Arrays)))),
+    coverage("ChoiceBoundsQICore", "ChoiceBoundsQICore: the fluent toInterval of QI-Core over Observation.effective, DiagnosticReport.effective and Condition.onset, and the low and high of Observation.effective and DiagnosticReport.effective read off the choice, diff clean (LANG-CHOICE-MODEL/LANG-INTERVAL)", period = true),
     coverage("DateTimeFromComponents", "DateTimeFromComponents: a DateTime built from a component of another and from arithmetic on one, diff clean (LANG-DATETIME-COMPONENT/LANG-PARAMETER)", period = true),
     coverage("RetrieveUnion", "RetrieveUnion: one value-set retrieve and a union of six of one type, diff clean (DATA-RETRIEVER/LANG-LIST)",
       // Fix on main (plan 9.1y): CQF keeps a union's elements in the order of its operands; the array lowering's
