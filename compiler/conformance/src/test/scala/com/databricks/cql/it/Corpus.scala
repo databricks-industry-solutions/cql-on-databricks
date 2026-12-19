@@ -700,6 +700,16 @@ object Corpus {
       } yield Differential.ValueFor(d, s, "the array lowering's `as Quantity` of a DateTime interval's bound is not null " +
         "(plan 9.1y)", Some(Config.Lowering.Arrays)))),
     coverage("ChoiceBoundsQICore", "ChoiceBoundsQICore: the fluent toInterval of QI-Core over Observation.effective, DiagnosticReport.effective and Condition.onset, and the low and high of Observation.effective and DiagnosticReport.effective read off the choice, diff clean (LANG-CHOICE-MODEL/LANG-INTERVAL)", period = true),
+    coverage("NotDoneRecorded", "NotDoneRecorded: the QI-Core recorded of a ProcedureNotDone and a CommunicationNotDone, a model type based on dateTime, during a day of a visit, returned and compared, diff clean (BUILD-MODEL-VALUE-TYPES/LANG-INTERVAL-PRECISION)", period = true,
+      // Fix on main (plan 9.1y): the array lowering returns a NotDoneRecorded as the extension's text with its offset
+      // (2026-06-11T09:30:00+00:00); CQF and the relational lowering return the DateTime it holds (2026-06-11T09:30:00).
+      deviations = Seq(
+        "Counseling Not Done Recorded" -> Seq("cv-nd-same-day", "cv-nd-day-after", "cv-nd-next-year"),
+        "Counseling Not Done Recorded In Period" -> Seq("cv-nd-same-day", "cv-nd-day-after"),
+        "Communication Not Done Recorded" -> Seq("cv-nd-same-day", "cv-nd-day-after"),
+        "Communication Not Done Recorded In Period" -> Seq("cv-nd-same-day", "cv-nd-day-after")).flatMap { case (d, ss) =>
+        ss.map(s => Differential.ValueFor(d, s, "the array lowering returns a NotDoneRecorded as its text with the offset " +
+          "(plan 9.1y)", Some(Config.Lowering.Arrays))) }),
     coverage("DateTimeFromComponents", "DateTimeFromComponents: a DateTime built from a component of another and from arithmetic on one, diff clean (LANG-DATETIME-COMPONENT/LANG-PARAMETER)", period = true),
     coverage("RetrieveUnion", "RetrieveUnion: one value-set retrieve and a union of six of one type, diff clean (DATA-RETRIEVER/LANG-LIST)",
       // Fix on main (plan 9.1y): CQF keeps a union's elements in the order of its operands; the array lowering's

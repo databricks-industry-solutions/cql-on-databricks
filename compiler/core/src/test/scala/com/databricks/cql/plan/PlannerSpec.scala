@@ -4,6 +4,8 @@ import com.databricks.cql.TestFixtures._
 import com.databricks.cql.env.Context
 import com.databricks.cql.error.UnsupportedNode
 import com.databricks.cql.ir._
+import com.databricks.cql.passes.Pipeline
+import com.databricks.cql.translate.CqlToElmCli
 import com.databricks.cql.spark.SystemColumns
 import com.databricks.cql.ir.CqlType._
 import com.databricks.cql.transpiler.emit.{SqlExpr, SqlRender}
@@ -1439,5 +1441,76 @@ class PlannerSpec extends AnyFunSuite {
     // Each operand is read once; the union has one GROUP BY and one window, not one of each per binary union.
     assert(count(six, "arrays_overlap(") == 6 && count(six, "LEFT SEMI JOIN") == 0 && count(six, "explode(") == 0, six)
     assert(count(six, "row_number()") == 1 && count(six, "GROUP BY") == 1 && count(six, "UNION ALL") == 5, six)
+  }
+
+  /** The FHIRHelpers the conformance corpus ships, which a library that includes it is translated with
+    * (LANG-FHIRHELPERS-FROM-CONTENT). The compiler bundles none. */
+  private lazy val fhirHelpers: String = {
+    var dir = java.nio.file.Paths.get("").toAbsolutePath
+    while (dir != null && !java.nio.file.Files.isRegularFile(dir.resolve("settings.gradle"))) dir = dir.getParent
+    new String(java.nio.file.Files.readAllBytes(dir.resolve("compiler/conformance/src/test/resources/cql/fhir/FHIRHelpers.cql")),
+      "UTF-8")
+  }
+
+  /** `cql`, a library that includes FHIRHelpers, translated and normalized as the engine loads a measure. */
+  private def normalizedCql(cql: String): Library =
+    Pipeline().normalize(CqlToElmCli.translateText(cql, Seq(fhirHelpers)).elmJson.getOrElse(fail("no ELM")))
+
+  private val notDoneLibrary: String =
+    """library NotDone version '1.0.0'
+      |using QICore version '6.0.0'
+      |include FHIRHelpers version '4.0.1' called FHIRHelpers
+      |valueset "Visit A": 'http://example.org/fhir/ValueSet/visit-a'
+      |valueset "Counseling": 'http://example.org/fhir/ValueSet/counseling'
+      |parameter "Measurement Period" Interval<DateTime>
+      |  default Interval[@2026-01-01T00:00:00.000, @2026-12-31T23:59:59.999]
+      |context Patient
+      |define "Procedure During Visit":
+      |  [Encounter: "Visit A"] E
+      |    with [ProcedureNotDone: "Counseling"] N
+      |      such that N.recorded during day of E.period
+      |define "Procedure Recorded":
+      |  [ProcedureNotDone: "Counseling"] N
+      |    return N.recorded
+      |define "Procedure Recorded In Period":
+      |  [ProcedureNotDone: "Counseling"] N
+      |    where N.recorded <= end of "Measurement Period"
+      |    return N.recorded
+      |define "Communication During Visit":
+      |  [Encounter: "Visit A"] E
+      |    with [CommunicationNotDone: "Counseling"] C
+      |      such that C.recorded during day of E.period
+      |define "Communication Recorded":
+      |  [CommunicationNotDone: "Counseling"] C
+      |    return C.recorded
+      |""".stripMargin
+
+  test("a not-done profile's recorded is the dateTime it holds: during a day, returned and compared (BUILD-MODEL-VALUE-TYPES)") {
+    val library = normalizedCql(notDoneLibrary)
+    val plan = Planner.plan(library)
+    // The list of recorded values is a list of DateTimes, for ProcedureNotDone and for CommunicationNotDone.
+    val types = Seq("Procedure Recorded", "Procedure Recorded In Period", "Communication Recorded").map { n =>
+      plan.defines.find(_.name == n).getOrElse(fail(s"no define $n")).tpe
+    }
+    assert(types.forall(_ == ListType(DateTimeType())), types.toString)
+    // The value is read from the extension's dateTime slot, the one the data holds, and the model type's name is gone.
+    val sql = SqlRender.render(PlanEmit.emit(plan, library, SqlEvalEnv(Context.Patient).describing, None).script)
+      .replaceAll("\\s+", " ")
+    assert(sql.contains("__val.valueDateTime"), sql)
+    assert(!sql.contains("NotDoneRecorded"), sql)
+    assert(!sql.contains("cql_") && !sql.contains("->"), sql)
+  }
+
+  test("a model type based on another System type, read as a list, is refused by name (BUILD-MODEL-VALUE-TYPES, CORE-NO-SILENT-MISLOWER)") {
+    val e = intercept[UnsupportedNode](Planner.plan(normalizedCql(
+      """library NotDoneReasonList version '1.0.0'
+        |using QICore version '6.0.0'
+        |include FHIRHelpers version '4.0.1' called FHIRHelpers
+        |context Patient
+        |define "Reasons":
+        |  [ObservationCancelled] O
+        |    return O.notDoneReason
+        |""".stripMargin)))
+    assert(e.getMessage.contains("NotDoneReason"), e.getMessage)
   }
 }
