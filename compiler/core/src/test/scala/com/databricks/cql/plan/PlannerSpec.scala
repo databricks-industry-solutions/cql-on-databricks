@@ -495,7 +495,8 @@ class PlannerSpec extends AnyFunSuite {
       Planner.plan(lib(edef("H", IsNull(Property(Some(iv), None, "high"))))).defines.head.value
     val withEnd = Planner.plan(lib(edef("H", IsNull(Property(Some(iv), None, "high"))), edef("E", End(iv))))
     assert(withEnd.intervals.asGiven)
-    val Scalar.Op(ScalarOp.Bound(true), Seq(Scalar.Op(ScalarOp.MakeInterval, Seq(_, _, _, _), _)), IntegerType) =
+    // The end of an interval built in place is the high bound it was built with as it counts: the maximum for a null.
+    val Scalar.Op(ScalarOp.Coalesce, Seq(_, Scalar.Const(SqlExpr.Cast(SqlExpr.Lit("2147483647"), "INT"), _)), IntegerType) =
       withEnd.defines.find(_.name == "E").get.value
     // A library that reads no low or high holds only the bounds as they count.
     assert(!Planner.plan(lib(edef("E", End(iv)))).intervals.asGiven)
@@ -1175,5 +1176,30 @@ class PlannerSpec extends AnyFunSuite {
     nullConcept.elmResultType = Some(conceptSpec)
     val sql = sqlOf(lib(edef("N", nullConcept))).replaceAll("\\s+", " ")
     assert(sql.contains("CAST(NULL AS STRUCT<coding: ARRAY<struct<system:string,version:string,code:string,display:string,userSelected:boolean>>, text: STRING>)"), sql)
+  }
+
+  test("a chain of intervals, each built from the bounds of the one before, reads the bounds, not a built interval (ARCH-PLAN-DAG, LANG-INTERVAL)") {
+    def hour = QuantityExpr(BigDecimal(1), Some("hour"))
+    val chain = (1 to 6).foldLeft(interval(dateTime(2024, 1, 1, 0), dateTime(2024, 1, 2, 0)): Expr) { (iv, _) =>
+      interval(Subtract(Start(iv), hour), Add(End(iv), hour)) }
+    val sql = sqlOf(lib(edef("S", Start(chain))))
+    // No interval of the chain is a struct of its own: each start and end is computed from the ones before.
+    assert(!sql.contains("'low'") && !sql.contains("'high'"), sql)
+  }
+
+  test("a value two defines read once each is no column in either (ARCH-PLAN-DAG)") {
+    def moved = Upper(text("a"))
+    def other = IsNull(Coalesce(Seq(moved, text("b"))))
+    val sql = sqlOf(lib(edef("A", IsNull(moved)), edef("B", other)))
+    assert(!sql.contains(" AS __c"), sql)
+    // Read twice in one define, it is one column there.
+    val both = sqlOf(lib(edef("C", And(IsNull(moved), other))))
+    assert(both.contains(" AS __c"), both)
+  }
+
+  test("date-time text is parsed in two levels: its offset and local part from the text, then the instant (ARCH-PLAN-DAG, LANG-DATETIME-OFFSET)") {
+    val sql = sqlOf(lib(edef("T", ToDateTimeExpr(text("2024-03-01T10:30:00.123+02:00")))))
+    // The local part reads the text alone, not the offset it would subtract the length of.
+    assert(sql.contains("regexp_replace(") && !sql.contains("least(23"), sql)
   }
 }

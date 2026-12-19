@@ -49,12 +49,13 @@ object PlanEmit {
           "a pipeline cut has a dataset naming context")))
       else storedObjects.getOrElse(obj, obj)
     implicit val intervals: Intervals = plan.intervals
-    val emitter = new Emitter(prefix, base, lib, env, shared(plan), ref)
+    val emitter = new Emitter(prefix, base, lib, env, ref)
     // ARCH-STMT-CUT: one computation is one statement. A define whose relation is an earlier define's (two spellings
     // of one expression) reads that define's rows.
     val emitted = mutable.HashMap[SqlRel, (String, String)]()
     plan.defines.foreach { d =>
       emitter.define = d.name
+      emitter.shared = shared(d)
       val (obj, computed) = d match {
         case ValueDefine(name, v) =>
           val f = emitter.overBase
@@ -94,10 +95,11 @@ object PlanEmit {
       }.toMap)
   }
 
-  /** ARCH-PLAN-DAG (plan section 5, part 2): the plan's scalar nodes with two or more readers. A frame binds each such
-    * value as one column below its readers, so a value read several times is computed once and its SQL is written
-    * once. */
-  private def shared(plan: LibraryPlan): Set[Scalar] = {
+  /** ARCH-PLAN-DAG (plan section 5, part 2): the scalar nodes of define `d`'s plan with two or more readers there. A
+    * frame binds each such value as one column below its readers, so a value read several times is computed once and
+    * its SQL is written once. Each define is its own statement, so a value two defines read once each is no column:
+    * it is computed once in each, and a column of its own would only add a level. */
+  private def shared(d: DefinePlan): Set[Scalar] = {
     val readers = mutable.HashMap[Scalar, Int]().withDefaultValue(0)
     val seenS = mutable.HashSet[Scalar]()
     val seenR = mutable.HashSet[Rel]()
@@ -124,7 +126,7 @@ object PlanEmit {
       case Rel.Product(srcs, _)      => srcs.foreach { case (_, x) => rel(x) }
       case _: Rel.Scan | _: Rel.Rows => ()
     }
-    plan.defines.foreach {
+    d match {
       case ValueDefine(_, v) => scalar(v)
       case RowsDefine(_, r)  => rel(r)
     }
@@ -320,12 +322,14 @@ object PlanEmit {
   }
 
   /** `ref(define, object)` is the name a reader reads define `define`'s object by. */
-  private final class Emitter(prefix: String, base: String, lib: Library, env: SqlEvalEnv, shared: Set[Scalar],
+  private final class Emitter(prefix: String, base: String, lib: Library, env: SqlEvalEnv,
                               ref: (String, String) => String)(implicit iv: Intervals) {
     /** LANG-EVALUATION-OFFSET: the run's evaluation offset in minutes, a literal in the SQL. */
     private val offset = env.config.evaluationOffset.minutes
     /** The define being emitted, which names the statements cut below it. */
     var define: String = ""
+    /** The values of [[define]]'s plan with two or more readers there ([[PlanEmit.shared]]). */
+    var shared: Set[Scalar] = Set.empty
     private val cuts = mutable.ArrayBuffer[SqlStmt]()
     private val cutsMade = mutable.ArrayBuffer[SqlFrameLowering.Cut]()
     /** Every statement cut, in dependency order. */

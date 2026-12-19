@@ -1855,7 +1855,7 @@ final class Planner(lib: Library) {
       val t = typeOf(e)
       val p = pointOf(t, e)
       val (sa, sb) = (coerce(scalar(a), t, a), coerce(scalar(b), t, b))
-      def bound(s: Scalar, high: Boolean): Scalar = Op(ScalarOp.Bound(high), Seq(s), p)
+      def bound(s: Scalar, high: Boolean): Scalar = Planner.this.bound(s, high, p)
       def pick(high: Boolean): Scalar = {
         val (x, y) = (bound(sa, high), bound(sb, high))
         val o = if (high) ScalarOp.LessOrEqual else ScalarOp.GreaterOrEqual
@@ -1870,7 +1870,7 @@ final class Planner(lib: Library) {
     case Width(iv) if isInterval(typeOf(iv)) && isNumeric(pointOf(typeOf(iv), e)) =>
       val s = scalar(iv)
       val p = pointOf(s.tpe, e)
-      Op(ScalarOp.Subtract, Seq(Op(ScalarOp.Bound(high = true), Seq(s), p), Op(ScalarOp.Bound(high = false), Seq(s), p)), p)
+      Op(ScalarOp.Subtract, Seq(bound(s, high = true, p), bound(s, high = false, p)), p)
     // FHIRHelpers 4.0.1, ToInterval of a Period: null for a null period, else its start and end, a missing one
     // unbounded.
     case FunctionRef("ToInterval", Some("FHIRHelpers"), Seq(a), _) =>
@@ -2263,7 +2263,17 @@ final class Planner(lib: Library) {
   /** `start of` or `end of` interval `iv`. */
   private def boundOf(e: Expr, iv: Expr, high: Boolean): Scalar = {
     val s = scalar(iv)
-    Op(ScalarOp.Bound(high), Seq(s), pointOf(s.tpe, e))
+    bound(s, high, pointOf(s.tpe, e))
+  }
+
+  /** HL7 CQL 1.5.3 Reference, Interval Operators, Start and End: bound `high` of interval `s`, as it counts, of point type
+    * `pt`. An interval built here is never null and holds that bound as one of its arguments ([[makeInterval]]), so its
+    * bound is that argument. Reading it there, not from the built interval, keeps an interval that only its bounds read
+    * from being a column of its own: a chain of intervals, each built from the bounds of the ones before, is then one
+    * column a step, not two (ARCH-PLAN-DAG). */
+  private def bound(s: Scalar, high: Boolean, pt: CqlType): Scalar = s match {
+    case Op(ScalarOp.MakeInterval, args, _) => args(args.size - (if (high) 1 else 2))
+    case _                                  => Op(ScalarOp.Bound(high), Seq(s), pt)
   }
 
   /** Comparison `o` of points `x` and `y`, at precision `p` (a rank) when they are temporal. */
@@ -2275,7 +2285,7 @@ final class Planner(lib: Library) {
     * high one. A null interval gives false, and a null point null. An interval built here is never null. */
   private def inInterval(x: Scalar, iv: Scalar, p: Option[Int]): Scalar = {
     val pt = iv.tpe match { case IntervalType(t) => t; case _ => x.tpe }
-    val (lo, hi) = (Op(ScalarOp.Bound(high = false), Seq(iv), pt), Op(ScalarOp.Bound(high = true), Seq(iv), pt))
+    val (lo, hi) = (bound(iv, high = false, pt), bound(iv, high = true, pt))
     val within = and(pointCompare(ScalarOp.LessOrEqual, p)(lo, x), pointCompare(ScalarOp.LessOrEqual, p)(x, hi))
     iv match {
       case Op(ScalarOp.MakeInterval, _, _) => within
@@ -2294,7 +2304,7 @@ final class Planner(lib: Library) {
       val s = scalar(x)
       if (isInterval(s.tpe)) {
         val pt = pointOf(s.tpe, e)
-        (Op(ScalarOp.Bound(high = false), Seq(s), pt), Op(ScalarOp.Bound(high = true), Seq(s), pt))
+        (bound(s, high = false, pt), bound(s, high = true, pt))
       } else if (isScalar(s.tpe)) (s, s)
       else refuse(e, s"${e.elmType} of a ${s.tpe.show}")
     }
