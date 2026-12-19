@@ -673,10 +673,16 @@ object Corpus {
     construct("FhirIncludedFunctionResults", "FhirIncludedFunctionResults: timing phrases, a choice element and a value-set test on the results of fluent functions from an included library diff clean (LANG-FUNCTION/LANG-QUERY-LET/LANG-CHOICE-MODEL)",
       deps = Seq("FhirTimingHelpersLib")),
     coverage("ChoiceValues", "ChoiceValues: a Period and a Range read out of a FHIR choice, a FHIR choice passed as a choice of system types, and a conditional giving an interval of either point type, diff clean (LANG-CHOICE-MODEL/LANG-CHOICE-RESOURCE/LANG-INTERVAL)", period = true,
+      // CONF-REF-DEVIATION: the translator types "Any Interval"'s `else if value is Quantity` branch Interval<Quantity> and
+      // casts the inner choice to it. The CQL Reference (Type Operators, As) gives null for a value not of the type, so a
+      // Period is null there. CQF 4.8.0 resolves every Interval type to its Interval class, so it keeps the Period.
+      deviations = Seq(Differential.ValueFor("Onset Any Interval Known, No Age", "cv-onset-period",
+        "CQF 4.8.0 casts an Interval<DateTime> as Interval<Quantity> to itself: its As checks the Interval class, not the point type")),
       // Fix on main (plan 9.1y): the array lowering's CASE over a FHIR choice holds a struct in one branch and text in
       // another, so its statement fails analysis.
       knownFailure = Some(Differential.KnownFailure(Config.Lowering.Arrays, "DATATYPE_MISMATCH",
         "the array lowering's CASE over Condition.onset mixes a struct and text (plan 9.1y)"))),
+    coverage("ChoiceValuesMore", "ChoiceValuesMore: a dateTime and a Period end read out of a FHIR choice, a Range's low and high, a Period read out of a Procedure, a choice passed to a function of fewer members, a choice read in a fluent function, a null choice, a choice a case builds tested for null, and `is FHIR.Age`, diff clean (LANG-CHOICE-MODEL/LANG-CHOICE-RESOURCE/LANG-INTERVAL)", period = true),
     coverage("DateTimeFromComponents", "DateTimeFromComponents: a DateTime built from a component of another and from arithmetic on one, diff clean (LANG-DATETIME-COMPONENT/LANG-PARAMETER)", period = true),
     coverage("RetrieveUnion", "RetrieveUnion: one value-set retrieve and a union of six of one type, diff clean (DATA-RETRIEVER/LANG-LIST)",
       // Fix on main (plan 9.1y): CQF keeps a union's elements in the order of its operands; the array lowering's

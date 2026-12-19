@@ -645,6 +645,105 @@ class PlannerSpec extends AnyFunSuite {
       !plan.contains("abatementRange.low"), plan)
   }
 
+  private val fhirPeriod = "{http://hl7.org/fhir}Period"
+  private val fhirRange = "{http://hl7.org/fhir}Range"
+  private val fhirAge = "{http://hl7.org/fhir}Age"
+  private val fhirQuantity = "{http://hl7.org/fhir}Quantity"
+
+  /** Every plan operator in `x`, the operator first, then the operators of its arguments (in order). */
+  private def opsOf(x: Any): Seq[Scalar.Op] = x match {
+    case o: Scalar.Op   => o +: o.args.flatMap(opsOf)
+    case p: Product     => p.productIterator.toSeq.flatMap(opsOf)
+    case s: Iterable[_] => s.toSeq.flatMap(opsOf)
+    case _              => Nil
+  }
+
+  /** A FHIR-typed conversion of a choice read, `as` the FHIR type `t`, typed as `t` as the translator types it. */
+  private def asFhir(of: Expr, t: String): As = {
+    val a = As(of, t, false, Nil)
+    a.elmResultType = Some(TypeSpecifier.Named(t))
+    a
+  }
+
+  /** A conditional the translator gives no type (the implicit conversion of a choice to a choice of System types): an `if`
+    * over each of `alternatives`, `is` the FHIR type and `as` it, else null. */
+  private def untypedCase(alternatives: Seq[String]): Case = Case(None, alternatives.map { t =>
+    CaseItem(Is(performedOf("P"), t), asFhir(performedOf("P"), t))
+  }, NullExpr())
+
+  test("ToInterval of an interval already read from a choice's Period is that interval (LANG-CHOICE-MODEL, LANG-INTERVAL)") {
+    // `start of (O.effective as FHIR.Period)`: the `as` reads the Period as its interval, so ToInterval has an interval.
+    val toInterval = FunctionRef("ToInterval", Some("FHIRHelpers"), Seq(asFhir(performedOf("P"), fhirPeriod)))
+    toInterval.elmResultType = Some(TypeSpecifier.IntervalOf(TypeSpecifier.Named(dateTimeType)))
+    val plan = Planner.plan(lib(edef("Span", First(Query(Seq(QuerySource("P", retrieve("Procedure"))), None,
+      Some(toInterval), false, Nil, None, Nil, Vector.empty)))))
+    // The Period's start and end, read as the interval, and no refusal.
+    val text = plan.defines.head.toString
+    assert(text.contains("Field(performedPeriod)") && text.contains("Field(start)") && text.contains("Field(end)"), plan.defines.head)
+  }
+
+  test("a conditional the translator types as a FHIR Range is the interval its Range branch reads (LANG-CHOICE-MODEL, LANG-INTERVAL)") {
+    // `if P.performed is FHIR.Range then P.performed as FHIR.Range else null`, typed FHIR.Range by the translator.
+    val cond = If(Is(performedOf("P"), fhirRange), asFhir(performedOf("P"), fhirRange), NullExpr())
+    cond.elmResultType = Some(TypeSpecifier.Named(fhirRange))
+    val plan = Planner.plan(lib(edef("RangeKnown", Exists(procedures(Not(IsNull(cond)))))))
+    // The conditional is the interval of the Range's quantities, not a FHIR Range.
+    assert(opsOf(plan.defines.head).exists(o => o.op == ScalarOp.CaseWhen && o.tpe == IntervalType(QuantityType())),
+      plan.defines.head)
+    assert(plan.defines.head.toString.contains("Field(performedRange)"), plan.defines.head)
+  }
+
+  test("a conditional with no translator type whose branches do not join is a choice of them, and `is` reads the member (LANG-CHOICE, LANG-CHOICE-MODEL)") {
+    // The implicit conversion of a choice of Age, Period and dateTime: its Age is a Quantity, its dateTime a DateTime. The
+    // IR typer would join them to the last branch's type, so the conditional is planned as a choice of its branches' types.
+    val built = untypedCase(Seq(fhirAge, fhirPeriod, dateTimeType))
+    val plan = Planner.plan(lib(edef("IsDateTime", Exists(procedures(Is(built, dateTimeType))))))
+    assert(plan.defines.head.toString.contains("performedDateTime") && plan.defines.head.toString.contains("performedAge"),
+      plan.defines.head)
+  }
+
+  test("`is` a FHIR Age over a choice a conditional built reads its Quantity member (LANG-CHOICE-MODEL, LANG-QUANTITY)") {
+    val built = untypedCase(Seq(fhirAge, dateTimeType))
+    val plan = Planner.plan(lib(edef("IsAge", Exists(procedures(Is(built, fhirAge))))))
+    // An Age is a Quantity, the member the built choice holds for it, so the test reads that member.
+    assert(plan.defines.head.toString.contains("FhirQuantity"), plan.defines.head)
+  }
+
+  test("low of a choice a conditional built is its Period's start or its Range's low, null for the rest (LANG-CHOICE-MODEL, CORE-NO-SILENT-MISLOWER)") {
+    // The dispatch of `(case ... end).low` that used to fail with a MatchError: a built choice of a Period, a Range, an Age
+    // and a dateTime. Its low is read from each member that has bounds, and the test of its null reads each branch.
+    val built = Case(None, Seq(
+      CaseItem(Is(performedOf("P"), fhirPeriod), asFhir(performedOf("P"), fhirPeriod)),
+      CaseItem(Is(performedOf("P"), fhirRange), asFhir(performedOf("P"), fhirRange))), NullExpr())
+    val plan = Planner.plan(lib(edef("LowKnown", Exists(procedures(Not(IsNull(Property(Some(built), None, "low"))))))))
+    assert(opsOf(plan.defines.head).exists(_.op == ScalarOp.Field("low")), plan.defines.head)
+  }
+
+  test("a property of a choice a conditional built, other than low or high, is refused by name (CORE-NO-SILENT-MISLOWER, LANG-CHOICE-MODEL)") {
+    val built = untypedCase(Seq(fhirPeriod, dateTimeType))
+    val start = Property(Some(built), None, "start")
+    val e = intercept[UnsupportedNode](Planner.plan(lib(edef("Start", Exists(procedures(Not(IsNull(start))))))))
+    assert(e.getMessage.contains("a choice a conditional builds"), e.getMessage)
+  }
+
+  test("a null test of a choice a conditional builds that holds a choice is the test of that choice's slots (LANG-CHOICE-MODEL)") {
+    // The else of the inner conditional is the outer one's member: one case, with each member tested by its own slots.
+    val inner = untypedCase(Seq(fhirAge))
+    val outer = Case(None, Seq(CaseItem(Is(performedOf("P"), fhirPeriod), asFhir(performedOf("P"), fhirPeriod))), inner)
+    val plan = Planner.plan(lib(edef("Null", Exists(procedures(IsNull(outer))))))
+    assert(plan.defines.head.toString.contains("performedPeriod") && plan.defines.head.toString.contains("performedAge"),
+      plan.defines.head)
+  }
+
+  test("an interval of FHIR Quantities is an interval of Quantities, as `Interval[]` builds it (LANG-QUANTITY, LANG-INTERVAL)") {
+    // The translator types `Interval[X, Y]` of FHIR Quantities as `Interval<FHIR.Quantity>`, which the planner reads as an
+    // interval of its System Quantities.
+    val iv = IntervalExpr(Some(QuantityExpr(BigDecimal(1), Some("a"))), Some(QuantityExpr(BigDecimal(2), Some("a"))), true, true)
+    iv.elmResultType = Some(TypeSpecifier.IntervalOf(TypeSpecifier.Named(fhirQuantity)))
+    val value = Planner.plan(lib(edef("Q", iv))).defines.head.value
+    assert(value.tpe == IntervalType(QuantityType()), value)
+  }
+
   test("coalesce of nulls only is null, and ToQuantity of a value already a System Quantity is that value (LANG-3VL, LANG-QUANTITY)") {
     val Scalar.Const(nul, AnyType) = Planner.plan(lib(edef("N", Coalesce(Seq(NullExpr(), NullExpr()))))).defines.head.value
     assert(SqlRender.expr(nul).contains("NULL"), nul)

@@ -447,8 +447,39 @@ final class Planner(lib: Library) {
       (noneBefore(whens.size).reduceOption(and).getOrElse(Const(SqlExpr.bool(true), BooleanType)) -> els)
   }
 
-  private def typeOf(e: Expr): CqlType =
-    withStringEvidence(asList(canon(e.elmResultType.map(TranslatorType.of(_)).getOrElse(typer(e)))), e)
+  private def typeOf(e: Expr): CqlType = (e match {
+    case _: If | _: CqlCase if e.elmResultType.isEmpty && ownBranchChoice(e).isDefined => ownBranchChoice(e).get
+    case _ => withStringEvidence(asList(canon(e.elmResultType.map(TranslatorType.of(_)).getOrElse(typer(e)))), e)
+  }) match {
+    // An interval of FHIR Quantities is an interval of System Quantities, as every FHIR Quantity is read (ToQuantity).
+    case IntervalType(p @ NamedType(n)) if FhirModel.isModeled(n) && isFhirQuantity(p) => IntervalType(QuantityType())
+    case t => t
+  }
+
+  /** A conditional the translator gave no type (a conversion it inserts, such as a FHIR choice passed as a choice of
+    * System types) is a choice of its branches' types when they do not join. The IR typer joins them with
+    * [[CqlType.join]], which gives Any for a mismatch and then takes the next branch's type, so a mismatch would type the
+    * conditional as an arbitrary branch. Branches that join keep the typer's type (LANG-CHOICE). */
+  private def ownBranchChoice(e: Expr): Option[CqlType] = {
+    val branches = e match {
+      case If(_, t, f)            => Seq(t, f)
+      case CqlCase(_, items, els) => items.map(_.thenExpr) :+ els
+      case _                      => Nil
+    }
+    if (branches.exists(isList)) return None
+    val ts = branches.map(b => canon(scalar(b).tpe)).filter(_ != AnyType).distinct
+    // A join holding an Any (an interval of two point types, say) does not join.
+    def hasAny(t: CqlType): Boolean = t match {
+      case AnyType                => true
+      case IntervalType(p)        => hasAny(p)
+      case ListType(x)            => hasAny(x)
+      case TupleType(es)          => es.exists { case (_, et) => hasAny(et) }
+      case _                      => false
+    }
+    def joins(a: CqlType, b: CqlType): Boolean = !hasAny(CqlType.join(a, b))
+    if (ts.size < 2 || ts.forall(a => ts.forall(b => joins(a, b)))) None
+    else Some(ChoiceType(ts))
+  }
 
   /** A bare type name the FHIR model does not hold, such as a QICore value-set code (`MedicationRequestStatus`). The
     * translator types a value of it by that name. Such a name is accepted only with evidence: the value navigates an
@@ -1279,6 +1310,10 @@ final class Planner(lib: Library) {
       Op(ScalarOp.ChoiceCase, arms :+ Const(SqlExpr.Null, AnyType), ChoiceType(Nil))
     // FHIRHelpers 4.0.1, ToValue: a choice's value is the choice itself, so its `value` is the choice.
     case _ if isChoice(src) && path == "value" => src
+    // LANG-CHOICE-MODEL: a property of a choice a conditional built is read from the member its branch gives: `low` and
+    // `high` of an interval member, and null for a member with no bounds. Any other property is refused, by name.
+    case _ if isBuiltChoice(src) && (path == "low" || path == "high") => builtBound(e, src, path)
+    case _ if isBuiltChoice(src) => refuse(e, s"the property $path of a choice a conditional builds")
     case _ if isChoice(src) =>
       val Op(ScalarOp.Choice(t, base), Seq(res), _) = src
       val slot = FhirModel.choiceSlotForSubfield(t, base, path).getOrElse(refuse(e, s"the field $path of the choice $t.$base"))
@@ -1410,7 +1445,29 @@ final class Planner(lib: Library) {
         case Seq(t) => t
         case _      => AnyType
       }
+    // HL7 CQL 1.5.3 Reference, Types, FHIRHelpers (LANG-CHOICE-MODEL): a FHIR Range, Period or Quantity is read as its
+    // System type, the interval of its quantities or its dates, or a Quantity. A conditional the translator types by one
+    // is that System type when its branches all give it.
+    case t @ NamedType(n) if FhirModel.isModeled(n) && systemOf(t) != t =>
+      val branches = e match {
+        case If(_, x, y)            => Seq(x, y)
+        case CqlCase(_, items, els) => items.map(_.thenExpr) :+ els
+        case _                      => Nil
+      }
+      branches.map(b => canon(scalar(b).tpe)).filter(_ != AnyType).distinct match {
+        case Seq(one) if one == canon(systemOf(t)) => one
+        case _                                     => t
+      }
     case t => t
+  }
+
+  /** The System type a FHIR Range, Period or Quantity reads as (LANG-CHOICE-MODEL), by the FHIRHelpers conversions; any
+    * other type is itself. */
+  private def systemOf(t: CqlType): CqlType = t match {
+    case NamedType(n) if FhirModel.isModeled(n) && isFhirQuantity(t) => QuantityType()
+    case NamedType(n) if FhirModel.isModeled(n) && FhirModel.localName(n) == "Range" => IntervalType(QuantityType())
+    case NamedType(n) if FhirModel.isModeled(n) && FhirModel.localName(n) == "Period" => IntervalType(DateTimeType())
+    case other => other
   }
 
   /** The branches of a conditional, each as a value of the conditional's type. */
@@ -1439,10 +1496,7 @@ final class Planner(lib: Library) {
     case IsNull(a) if isList(a) => Op(ScalarOp.IsNull, Seq(listValue(a)), BooleanType)
     // LANG-CHOICE-MODEL: a choice is null when every slot is.
     case IsNull(a) if isChoice(scalar(a)) && scalar(a).isInstanceOf[Op] && scalar(a).asInstanceOf[Op].op == ScalarOp.ChoiceCase =>
-      eachMember(scalar(a), BooleanType) {
-        case m if isChoice(m) => refuse(e, "a null test of a choice inside a choice")
-        case m                => Op(ScalarOp.IsNull, Seq(m), BooleanType)
-      }
+      choiceIsNull(scalar(a))
     case IsNull(a) if isChoice(scalar(a)) =>
       val c = scalar(a)
       // A choice none of whose slots the data holds is always null (DATA-MODEL-SUBSET).
@@ -1642,7 +1696,10 @@ final class Planner(lib: Library) {
     // An `As` to a scalar or interval type keeps a value of that type and types a null.
     // HL7 CQL 1.5.3 Reference, Types, Concept (FHIRHelpers ToConcept): a CodeableConcept is the Concept of its codings. Both
     // have the one layout (`coding` of Codings, then `text`), so the value is the same.
-    case As(n: NullExpr, _, _, Nil) => coerce(scalar(n), typeOf(e), n)
+    // A FHIR Range or Period `as` is the System interval it reads as (LANG-CHOICE-MODEL).
+    case As(n: NullExpr, _, _, Nil) => coerce(scalar(n), systemOf(typeOf(e)), n)
+    case As(a, _, _, Nil) if systemOf(typeOf(e)) != typeOf(e) && isInterval(systemOf(typeOf(e))) && isInterval(scalar(a).tpe) =>
+      coerce(scalar(a), systemOf(typeOf(e)), a)
     case As(a, _, _, Nil) if isConcept(canon(typeOf(e))) && isCodeableConcept(scalar(a).tpe) => coerceAny(scalar(a), typeOf(e))
     case As(a, _, _, Nil) if isScalar(typeOf(e)) || isInterval(typeOf(e)) || isCode(typeOf(e)) => coerce(scalar(a), typeOf(e), a)
     // A Ratio `as` a Ratio, or a null as one: a null is a null Ratio.
@@ -1877,6 +1934,9 @@ final class Planner(lib: Library) {
       val src = scalar(a)
       src.tpe match {
         case NamedType(n) if FhirModel.localName(n) == "Period" => periodInterval(e, src)
+        // A Period read as an interval already (`x as FHIR.Period` of a choice, which reads the interval of its dates) is
+        // the interval ToInterval gives.
+        case IntervalType(DateTimeType(_)) => src
         case other => refuse(e, s"ToInterval of a ${other.show}")
       }
     // LANG-DATETIME-COMPONENT
@@ -2040,9 +2100,15 @@ final class Planner(lib: Library) {
   }
 
   /** A choice built by a conditional: each branch's value is a member of its own type. */
-  private def choiceCase(arms: Seq[(Expr, Expr)], els: Expr): Scalar =
-    Op(ScalarOp.ChoiceCase, arms.flatMap { case (w, v) => Seq(coerce(scalar(w), BooleanType, w), scalar(v)) } :+ scalar(els),
+  private def choiceCase(arms: Seq[(Expr, Expr)], els: Expr): Scalar = {
+    // An `else` that is itself a choice case (an `if` chain) joins this one, so the chain is one case, not a case in a case.
+    val rest = scalar(els) match {
+      case Op(ScalarOp.ChoiceCase, parts, _) => parts
+      case other                              => Seq(other)
+    }
+    Op(ScalarOp.ChoiceCase, arms.flatMap { case (w, v) => Seq(coerce(scalar(w), BooleanType, w), scalar(v)) } ++ rest,
       ChoiceType(Nil))
+  }
 
   /** EMIT-SQL-FLAT-CHOICE, LANG-CHOICE: `c`, a conditional that builds a choice of plain values or resources
     * ([[ScalarOp.ChoiceCase]]), as its tagged struct: the tag of the branch taken and one field per member type, each
@@ -2121,15 +2187,67 @@ final class Planner(lib: Library) {
   private def slotOf(c: Scalar, t: CqlType): Option[(String, String)] =
     choiceSlots(c).find { case (_, ft) => fhirTypesOf(t).contains(ft) }
 
+  /** LANG-CHOICE-MODEL: a choice is null when every slot is, and a choice built by a conditional is null when the branch it
+    * takes gives a null member. A member that is itself a choice is tested by its own slots. */
+  private def choiceIsNull(c: Scalar): Scalar = c match {
+    case Op(ScalarOp.ChoiceCase, _, _) => eachMember(c, BooleanType) {
+      case m if isChoice(m) => choiceIsNull(m)
+      case m                => Op(ScalarOp.IsNull, Seq(m), BooleanType)
+    }
+    case _ => choiceSlots(c).map { case (slot, _) => Op(ScalarOp.IsNull, Seq(slotValue(c, slot)), BooleanType): Scalar }
+      .reduceOption(and).getOrElse(Const(SqlExpr.bool(true), BooleanType))
+  }
+
+  /** Whether `s` is a choice a conditional built ([[ScalarOp.ChoiceCase]]), whose members are its branches' values. */
+  private def isBuiltChoice(s: Scalar): Boolean = s match {
+    case Op(ScalarOp.ChoiceCase, _, _) => true
+    case _                             => false
+  }
+
+  /** LANG-CHOICE-MODEL: `low` or `high` of a choice a conditional built, as a conditional over its branches: each branch's
+    * member gives its bound when it is an interval, and null when it has none (a Quantity or a DateTime). The members'
+    * bounds keep their type when they agree, else the result is a choice of them (`is` and `as` read it). A member that
+    * is itself a choice of slots has no bound read here, so it is refused by name. */
+  private def builtBound(e: Expr, c: Scalar, path: String): Scalar = {
+    val Op(_, parts, _) = c
+    def bound(v: Scalar): Scalar = v match {
+      case _ if isBuiltChoice(v) => builtBound(e, v, path)
+      case Op(_: ScalarOp.Choice, _, _) => refuse(e, s"the property $path of a choice of FHIR slots, inside a conditional choice")
+      case _ if isInterval(v.tpe) => Op(ScalarOp.Field(path), Seq(v), pointOf(v.tpe, e))
+      case _ => Const(SqlExpr.Null, AnyType)
+    }
+    val bounds = parts.init.grouped(2).map { case Seq(w, v) => w -> bound(v) }.toSeq
+    val els = bound(parts.last)
+    val typed = (bounds.map(_._2) :+ els).filter(_.tpe != AnyType).map(_.tpe).distinct
+    typed match {
+      case Seq(t) if !t.isInstanceOf[ChoiceType] =>
+        def fill(v: Scalar): Scalar = if (v.tpe == AnyType) Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(t, e)), t) else v
+        Op(ScalarOp.CaseWhen, bounds.flatMap { case (w, v) => Seq(w, fill(v)) } :+ fill(els), t)
+      case _ =>
+        Op(ScalarOp.ChoiceCase, bounds.flatMap { case (w, v) => Seq(w, v) } :+ els, ChoiceType(Nil))
+    }
+  }
+
   /** HL7 CQL 1.5.3 Reference, Type Operators, Is: a choice is of type `t` when the slot of `t` holds a value. A type it
     * has no slot for is false. */
   private def choiceIs(e: Expr, c: Scalar, t: CqlType): Scalar = c match {
     case Op(ScalarOp.ChoiceCase, _, _) => eachMember(c, BooleanType) {
       case m if isChoice(m)  => choiceIs(e, m, t)
-      case m if memberOf(m, t) => Op(ScalarOp.Not, Seq(Op(ScalarOp.IsNull, Seq(m), BooleanType)), BooleanType)
+      case m if memberOf(m, readAs(t)) => Op(ScalarOp.Not, Seq(Op(ScalarOp.IsNull, Seq(m), BooleanType)), BooleanType)
       case _                 => Const(SqlExpr.bool(false), BooleanType)
     }
     case _ => slotIs(c, t)
+  }
+
+  /** The System type a FHIR type reads as when a value of it is read from a choice built by a conditional: a FHIR Quantity
+    * is a Quantity, a Range or Period its interval, a FHIR primitive its value (LANG-CHOICE-MODEL). A member of a built
+    * choice holds that System value, so the test and the `as` compare with it. Any other type is itself. */
+  private def readAs(t: CqlType): CqlType = t match {
+    case NamedType(n) if FhirModel.isModeled(n) && isFhirQuantity(t) => QuantityType()
+    case NamedType(n) if FhirModel.isModeled(n) && systemOf(t) != t => systemOf(t)
+    case NamedType(n) if FhirModel.primitiveType(n).exists(isScalar) => FhirModel.primitiveType(n).get
+    case IntervalType(p @ NamedType(n)) if FhirModel.isModeled(n) && isFhirQuantity(p) => IntervalType(QuantityType())
+    case other => other
   }
 
   private def slotIs(c: Scalar, t: CqlType): Scalar = slotOf(c, t) match {
@@ -2141,11 +2259,13 @@ final class Planner(lib: Library) {
   /** HL7 CQL 1.5.3 Reference, Type Operators, As: the value of the slot of type `t`, typed from FHIR, null when the
     * choice has no slot for it. */
   private def choiceAs(e: Expr, c: Scalar, t: CqlType): Scalar = c match {
-    case Op(ScalarOp.ChoiceCase, _, _) => eachMember(c, t) {
-      case m if isChoice(m)    => choiceAs(e, m, t)
-      case m if memberOf(m, t) => m
-      case _                   => typedNull(t, e)
-    }
+    case Op(ScalarOp.ChoiceCase, _, _) =>
+      val st = readAs(t)
+      eachMember(c, st) {
+        case m if isChoice(m)     => choiceAs(e, m, t)
+        case m if memberOf(m, st) => m
+        case _                    => typedNull(st, e)
+      }
     case _ => slotAs(e, c, t)
   }
 
