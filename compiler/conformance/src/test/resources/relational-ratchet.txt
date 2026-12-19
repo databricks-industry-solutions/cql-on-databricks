@@ -17,7 +17,6 @@ differential:FhirFluentOverloads
 differential:FhirLetChainSize
 differential:FhirMessageNullBranch
 differential:FhirNonRelationRelatedSource
-differential:FhirPeriodOpenBound
 differential:FhirReferenceFollow
 differential:FhirSubsetShape
 differential:FhirTimingBounds

@@ -110,7 +110,16 @@ object Planner {
   /** The member resource types of a choice of resources, by local name, in tag order. */
   private[plan] def choiceMembers(t: CqlType): Seq[String] = choiceMemberTypes(t).collect { case NamedType(n) => n }
 
-  /** A type whose values hold a Date or DateTime, which a define publishes as text (`ScalarOp.Stored`). */
+  /** A type whose values a define publishes in another form (`ScalarOp.Stored`): a Date or DateTime as its text, and
+    * an interval that holds its bounds as given as its bounds as they count (LANG-INTERVAL, [[Intervals]]). */
+  private[plan] def published(t: CqlType, iv: Intervals): Boolean = t match {
+    case IntervalType(p) => iv.asGiven || isTemporal(p)
+    case TupleType(es)   => es.exists { case (_, et) => published(et, iv) }
+    case ListType(e)     => published(e, iv)
+    case other           => isTemporal(other)
+  }
+
+  /** A type whose values hold a Date or DateTime. */
   private[plan] def holdsTemporal(t: CqlType): Boolean = t match {
     case IntervalType(p) => isTemporal(p)
     case TupleType(es)   => es.exists { case (_, et) => holdsTemporal(et) }
@@ -219,7 +228,33 @@ final class Planner(lib: Library) {
     case RowsDefine(_, r)  => ListType(r.elem)
   }).getOrElse(AnyType)
 
-  lazy val library: LibraryPlan = LibraryPlan(defines.map(define))
+  lazy val library: LibraryPlan = LibraryPlan(defines.map(define), intervals)
+
+  /** LANG-INTERVAL: the form this library's intervals take. They hold their bounds as given when the library reads a
+    * `low` or `high`, of an interval or of a value the planner reads as one. */
+  private lazy val intervals: Intervals = Intervals(asGiven = lib.statements.exists {
+    case d: ExpressionDef => readsGivenBound(d.expression)
+    case f: FunctionDef   => readsGivenBound(f.body)
+    case _                => false
+  })
+
+  /** Whether `e` reads an interval's `low` or `high`. An expression is a DAG whose tree can be far larger than it (a
+    * `let` read by the lets after it), so each node is visited once. */
+  private def readsGivenBound(e: Expr): Boolean = {
+    val seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap[Expr, java.lang.Boolean]())
+    def go(x: Expr): Boolean = seen.add(x) && (x match {
+      // Any `low` or `high`: one the translator types a FHIR Range or a choice is read as an interval's.
+      case Property(_, _, path) if path == "low" || path == "high" => true
+      case _ => x.children.exists { case c: Expr => go(c); case _ => false }
+    })
+    go(e)
+  }
+
+  private def published(t: CqlType): Boolean = Planner.published(t, intervals)
+
+  /** An interval of type `t`: its bounds as given, `gl` and `gh`, and as they count, `el` and `eh` ([[Intervals]]). */
+  private def makeInterval(t: CqlType, gl: Scalar, gh: Scalar, el: Scalar, eh: Scalar): Scalar =
+    Op(ScalarOp.MakeInterval, if (intervals.asGiven) Seq(gl, gh, el, eh) else Seq(el, eh), t)
 
   /** Each define's plan, or the construct that refused it. Every define is planned, so a refusal in one does not stop
     * the rest. */
@@ -244,7 +279,7 @@ final class Planner(lib: Library) {
       case ListType(_) =>
         val r = rel(d.expression)
         val nested =
-          if (holdsTemporal(r.elem)) Reduce(Reduction.Nest, Rel.Map(r, "$stored", Op(ScalarOp.Stored,
+          if (published(r.elem)) Reduce(Reduction.Nest, Rel.Map(r, "$stored", Op(ScalarOp.Stored,
             Seq(Element("$stored", r.elem)), r.elem), r.elem), Nil, ListType(r.elem))
           else array(r)
         ValueDefine(d.name, nullSource(d.expression).fold(nested) { list =>
@@ -253,7 +288,7 @@ final class Planner(lib: Library) {
         })
       case _ =>
         val v = coerce(scalar(d.expression), t, d.expression)
-        if (holdsTemporal(v.tpe)) ValueDefine(d.name, Op(ScalarOp.Stored, Seq(v), v.tpe)) else ValueDefine(d.name, v)
+        if (published(v.tpe)) ValueDefine(d.name, Op(ScalarOp.Stored, Seq(v), v.tpe)) else ValueDefine(d.name, v)
     }
   }
 
@@ -563,7 +598,7 @@ final class Planner(lib: Library) {
         val pts = if (!date) raw
           else Rel.Map(raw, "$day", Op(ScalarOp.DayValue, Seq(Element("$day", AnyType)), point), point)
         val sorted = Rel.Sort(Rel.Distinct(pts), "$point", Seq(SortKey(Element("$point", point), ascending = true)))
-        Rel.Map(sorted, "$point", Op(ScalarOp.MakeInterval, Seq(Element("$point", point), Element("$point", point)), it), it)
+        Rel.Map(sorted, "$point", makeInterval(it, Element("$point", point), Element("$point", point), Element("$point", point), Element("$point", point)), it)
       }
     // EVAL-COLLAPSE-ISLANDS: intervals of Integer, Date or DateTime points. A `per` is one unit: a DateTime one from
     // year to second, a Date one day. Any other `per` is refused, as under the array lowering.
@@ -611,6 +646,39 @@ final class Planner(lib: Library) {
       Rel.Map(r, "$code", Op(ScalarOp.CodeOfCoding, Seq(Element("$code", r.elem)), t), t)
     else refuse(at, s"a list of ${r.elem.show} where a list of ${t.show} is expected")
 
+  /** LANG-INTERVAL: the query binders whose rows may be read from a stored define. A binder's name is unique within its
+    * define (ARCH-RESOLVED-NAMES), so the set needs no scoping. */
+  private val storedBinders = scala.collection.mutable.Set.empty[String]
+
+  /** Binder `alias` over the rows of `r`, noted when they may come from a stored define. */
+  private def noteRows(alias: String, r: Rel): Unit = if (fromStorage(r)) storedBinders += alias
+
+  /** Whether `s` may be an interval read from a stored define. A define publishes an interval as its bounds as they
+    * count (`published`), so its bounds as given are not known once it is read back. */
+  private def fromStorage(s: Scalar): Boolean = s match {
+    case DefineValue(_, t)                  => published(t)
+    case Element(a, _)                      => storedBinders(a)
+    case Reduce(_, r, args, _)              => fromStorage(r) || args.exists(fromStorage)
+    case Op(ScalarOp.MakeInterval, _, _)    => false
+    case Op(_, args, _)                     => args.exists(fromStorage)
+    case MakeList(es, _)                    => es.exists(fromStorage)
+    case _                                  => false
+  }
+
+  private def fromStorage(r: Rel): Boolean = r match {
+    case Rel.Unnest(l, _)          => fromStorage(l)
+    case Rel.Map(in, _, v, _)      => fromStorage(in) || fromStorage(v)
+    case Rel.Filter(in, _, _)      => fromStorage(in)
+    case Rel.Sort(in, _, _)        => fromStorage(in)
+    case Rel.Distinct(in)          => fromStorage(in)
+    case Rel.Flatten(in, _)        => fromStorage(in)
+    case Rel.Concat(l, rr, _)      => fromStorage(l) || fromStorage(rr)
+    case Rel.Except(l, rr)         => fromStorage(l) || fromStorage(rr)
+    case Rel.Intersect(l, rr)      => fromStorage(l) || fromStorage(rr)
+    case Rel.Product(srcs, _)      => srcs.exists { case (_, x) => fromStorage(x) }
+    case _                         => false
+  }
+
   /** `body` planned with `binds` in scope. */
   private def within[A](binds: (String, Scalar)*)(body: => A): A = {
     val saved = scope
@@ -622,6 +690,7 @@ final class Planner(lib: Library) {
     * semi-join and an anti-join, as an `exists` per row. */
   private def related(r: RelationshipClause): Scalar = {
     val inner = rel(r.expr)
+    noteRows(r.alias, inner)
     val meets = within(r.alias -> Element(r.alias, inner.elem))(coerce(scalar(r.suchThat), BooleanType, r.suchThat))
     val exists: Scalar = Reduce(Reduction.Exists, filter(inner, r.alias, meets), Nil, BooleanType)
     if (r.negated) Op(ScalarOp.Not, Seq(exists), BooleanType) else exists
@@ -672,11 +741,13 @@ final class Planner(lib: Library) {
     val (input, x, aliases) = q.sources match {
       case Seq(src) =>
         val r = rel(src.expr)
+        noteRows(src.alias, r)
         (r, src.alias, Seq(src.alias -> (Element(src.alias, r.elem): Scalar)))
       case srcs =>
         val rels = srcs.map(s => s.alias -> rel(s.expr))
         val t = TupleType(rels.map { case (a, r) => a -> r.elem })
         val row = "$from_" + srcs.map(_.alias).mkString("_")
+        rels.foreach { case (_, r) => noteRows(row, r) }
         (Rel.Product(rels, t): Rel, row, (row -> (Element(row, t): Scalar)) +:
           rels.map { case (a, r) => a -> (Op(ScalarOp.Field(a), Seq(Element(row, t)), r.elem): Scalar) })
     }
@@ -772,7 +843,9 @@ final class Planner(lib: Library) {
     case AnyType     => "STRING"
     case t if isTemporal(t) => TemporalForms.SqlType
     case _: QuantityType => QuantityForms.SqlType
-    case IntervalType(p) if isScalar(p) || p.isInstanceOf[QuantityType] => s"STRUCT<low: ${sqlTypeOf(p, at)}, high: ${sqlTypeOf(p, at)}>"
+    case IntervalType(p) if isScalar(p) || p.isInstanceOf[QuantityType] =>
+      val pt = sqlTypeOf(p, at)
+      if (intervals.asGiven) s"STRUCT<low: $pt, high: $pt, start: $pt, end: $pt>" else s"STRUCT<low: $pt, high: $pt>"
     case t if isCode(t) => SqlScalarForms.codeSparkType
     case TupleType(es) if isTuple(t) => es.map { case (n, et) => s"$n: ${sqlTypeOf(et, at)}" }.mkString("STRUCT<", ", ", ">")
     case ListType(e) => s"ARRAY<${sqlTypeOf(e, at)}>"
@@ -933,6 +1006,14 @@ final class Planner(lib: Library) {
       if (isTemporal(elemType) && !t.isInstanceOf[TupleType])
         Op(ScalarOp.FromText, Seq(Op(ScalarOp.Field(path), Seq(src), StringType)), elemType)
       else Op(ScalarOp.Field(path), Seq(src), elemType)
+    // HL7 CQL 1.5.3 Reference, Interval Operators: `low` and `high` are an interval's bounds as given.
+    // A define publishes an interval as its bounds as they count, so the bounds as given of one read back are not
+    // known: a closed null bound reads back as the minimum or maximum.
+    case IntervalType(_) if (path == "low" || path == "high") && fromStorage(src) =>
+      refuse(e, s"the property $path of an interval read from a stored define")
+    case IntervalType(p) if path == "low" || path == "high" =>
+      if (!intervals.asGiven) throw new IllegalStateException(s"an interval's $path is read, but its library holds no bounds as given")
+      Op(ScalarOp.Field(path), Seq(src), p)
     case t => refuse(e, s"the property $path of a ${t.show}")
   }
 
@@ -1193,7 +1274,7 @@ final class Planner(lib: Library) {
     case SingletonFrom(a) => reduce(Reduction.Singleton, e, a, rowType(a))
     case Indexer(a, i) if isList(a) => reduce(Reduction.At, e, a, rowType(a), coerce(scalar(i), IntegerType, i))
     case In(x, a) if isList(a) =>
-      if (holdsTemporal(elementOf(a)) || elementOf(a).isInstanceOf[QuantityType] || isTaggedChoice(elementOf(a)))
+      if (published(elementOf(a)) || elementOf(a).isInstanceOf[QuantityType] || isTaggedChoice(elementOf(a)))
         refuse(e, s"In over a list of ${elementOf(a).show}")
       reduce(Reduction.Contains, e, a, BooleanType, coerce(scalar(x), elementOf(a), x))
     case AggregateFunction(op, a) =>
@@ -1238,6 +1319,7 @@ final class Planner(lib: Library) {
       val t = typeOf(e)
       if (!isNumeric(t)) refuse(e, s"a running sum of ${t.show}")
       val rows = rel(q.copy(aggregate = None))
+      noteRows(src.alias, rows)
       val each = Rel.Map(rows, src.alias, within(src.alias -> Element(src.alias, rows.elem))(coerce(scalar(step), t, step)), t)
       val anyNull = Reduce(Reduction.Exists, Rel.Map(Rel.Filter(each, "$fold", Op(ScalarOp.IsNull, Seq(Element("$fold", t)),
         BooleanType)), "$fold", Const(SqlExpr.bool(true), BooleanType), BooleanType), Nil, BooleanType)
@@ -1332,16 +1414,20 @@ final class Planner(lib: Library) {
         case IntervalType(pt) if isScalar(pt) => pt
         case other                            => refuse(e, s"an interval of type ${other.show}")
       }
-      def bound(b: Option[Expr], closed: Boolean, minus: Boolean): Scalar = b match {
-        case None    => (if (closed) extreme(p, high = minus) else None).getOrElse(Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(p, e)), p))
+      // Each bound as given, and as it counts.
+      def bound(b: Option[Expr], closed: Boolean, minus: Boolean): (Scalar, Scalar) = b match {
+        case None    =>
+          val none = Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(p, e)), p)
+          (none, (if (closed) extreme(p, high = minus) else None).getOrElse(none))
         case Some(x) =>
           val v = coerce(scalar(x), p, x)
-          if (closed) closedBound(v, p, high = minus)
+          if (closed) (v, closedBound(v, p, high = minus))
           else if (isTemporal(p) || p == IntegerType || p == DecimalType)
-            Op(if (minus) ScalarOp.Predecessor else ScalarOp.Successor, Seq(v), p)
+            (v, Op(if (minus) ScalarOp.Predecessor else ScalarOp.Successor, Seq(v), p))
           else refuse(e, s"an open bound of a ${p.show} interval")
       }
-      Op(ScalarOp.MakeInterval, Seq(bound(low, lowClosed, minus = false), bound(high, highClosed, minus = true)), t)
+      val ((gl, el), (gh, eh)) = (bound(low, lowClosed, minus = false), bound(high, highClosed, minus = true))
+      makeInterval(t, gl, gh, el, eh)
     case Start(iv) => boundOf(e, iv, high = false)
     case End(iv)   => boundOf(e, iv, high = true)
     case In(x, iv) if isInterval(typeOf(iv)) => inInterval(scalar(x), scalar(iv), None)
@@ -1373,7 +1459,8 @@ final class Planner(lib: Library) {
       }
       val overlaps = and(pointCompare(ScalarOp.LessOrEqual, None)(bound(sa, high = false), bound(sb, high = true)),
         pointCompare(ScalarOp.LessOrEqual, None)(bound(sb, high = false), bound(sa, high = true)))
-      Op(ScalarOp.CaseWhen, Seq(overlaps, Op(ScalarOp.MakeInterval, Seq(pick(high = false), pick(high = true)), t),
+      val (lo, hi) = (pick(high = false), pick(high = true))
+      Op(ScalarOp.CaseWhen, Seq(overlaps, makeInterval(t, lo, hi, lo, hi),
         Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(t, e)), t)), t)
     // Interval Operators, Width: the high bound less the low one, for an interval of numbers.
     case Width(iv) if isInterval(typeOf(iv)) && isNumeric(pointOf(typeOf(iv), e)) =>
@@ -1612,7 +1699,7 @@ final class Planner(lib: Library) {
           val it = IntervalType(QuantityType())
           def bound(f: String): Scalar = Op(ScalarOp.FhirQuantity, Seq(Op(ScalarOp.Field(f), Seq(raw), AnyType)), QuantityType())
           Op(ScalarOp.CaseWhen, Seq(Op(ScalarOp.IsNull, Seq(raw), BooleanType), Const(SqlExpr.Cast(SqlExpr.Null,
-            sqlTypeOf(it, e)), it), Op(ScalarOp.MakeInterval, Seq(bound("low"), bound("high")), it)), it)
+            sqlTypeOf(it, e)), it), { val (lo, hi) = (bound("low"), bound("high")); makeInterval(it, lo, hi, lo, hi) }), it)
         case _ if FhirModel.primitiveType(ft).exists(isPlain) => coerceAny(raw, FhirModel.primitiveType(ft).get)
         // A FHIR element type (a Reference) is its struct.
         case _ if FhirModel.isModeled(ft) && FhirModel.primitiveType(ft).isEmpty => coerceAny(raw, NamedType(ft))
@@ -1621,13 +1708,15 @@ final class Planner(lib: Library) {
   }
 
   /** FHIRHelpers 4.0.1, ToInterval of a Period: null for a null period. A missing start is an open null low, unknown
-    * (`Interval(start, end]`), and a missing end a closed null high, the maximum DateTime (Interval Operators, End). */
+    * (`Interval(start, end]`), and a missing end a closed null high: null as given, and the maximum DateTime as it
+    * counts (Interval Operators, End). */
   private def periodInterval(e: Expr, period: Scalar): Scalar = {
     val t = IntervalType(DateTimeType())
     def read(f: String) = Op(ScalarOp.FromText, Seq(Op(ScalarOp.Field(f), Seq(period), StringType)), DateTimeType())
+    val (start, end) = (read("start"), read("end"))
     Op(ScalarOp.CaseWhen, Seq(Op(ScalarOp.IsNull, Seq(period), BooleanType), Const(SqlExpr.Cast(SqlExpr.Null,
-      sqlTypeOf(t, e)), t), Op(ScalarOp.MakeInterval, Seq(read("start"), closedBound(read("end"), DateTimeType(),
-      high = true)), t)), t)
+      sqlTypeOf(t, e)), t), makeInterval(t, start, end, start, closedBound(end, DateTimeType(),
+      high = true))), t)
   }
 
   /** HL7 CQL 1.5.3 Reference, Interval Operators, Start and End: the minimum (`high` false) or maximum value of point
@@ -1670,12 +1759,17 @@ final class Planner(lib: Library) {
     if (isTemporal(x.tpe) || isTemporal(y.tpe)) Op(ScalarOp.AtPrecision(o, p), Seq(x, y), BooleanType)
     else Op(o, Seq(x, y), BooleanType)
 
-  /** HL7 CQL 1.5.3 Reference, Interval Operators, In: `x` is at or after the low bound and at or before the high one.
-    * A null point or interval gives null. */
+  /** HL7 CQL 1.5.3 Reference, Interval Operators, In and Contains: `x` is at or after the low bound and at or before the
+    * high one. A null interval gives false, and a null point null. An interval built here is never null. */
   private def inInterval(x: Scalar, iv: Scalar, p: Option[Int]): Scalar = {
     val pt = iv.tpe match { case IntervalType(t) => t; case _ => x.tpe }
     val (lo, hi) = (Op(ScalarOp.Bound(high = false), Seq(iv), pt), Op(ScalarOp.Bound(high = true), Seq(iv), pt))
-    and(pointCompare(ScalarOp.LessOrEqual, p)(lo, x), pointCompare(ScalarOp.LessOrEqual, p)(x, hi))
+    val within = and(pointCompare(ScalarOp.LessOrEqual, p)(lo, x), pointCompare(ScalarOp.LessOrEqual, p)(x, hi))
+    iv match {
+      case Op(ScalarOp.MakeInterval, _, _) => within
+      case _ => Op(ScalarOp.CaseWhen, Seq(Op(ScalarOp.IsNull, Seq(iv), BooleanType), Const(SqlExpr.bool(false), BooleanType),
+        within), BooleanType)
+    }
   }
 
   /** LANG-INTERVAL, LANG-INTERVAL-PRECISION: an interval relation of `a` and `b`, each an interval or a point (a point

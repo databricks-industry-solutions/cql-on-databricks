@@ -258,10 +258,11 @@ object ScalarOp {
   final case class ToChoice(members: Seq[CqlType]) extends ScalarOp
   /** A tuple of `names`, one element per argument, held as a struct. */
   final case class MakeTuple(names: Seq[String]) extends ScalarOp
-  /** An interval of its two closed bounds, `args` low then high. A null bound is unbounded (LANG-INTERVAL). */
+  /** LANG-INTERVAL: an interval, `args` its low and high bounds as they count ([[Intervals]]), or, where the library
+    * holds them too, its low and high bounds as given and then as they count. `low` and `high` read the given bounds,
+    * and `start of`, `end of` and every comparison the ones that count ([[Bound]]). */
   case object MakeInterval extends ScalarOp
-  /** The low bound (or the high one, `high`) of an interval. Read by a comparison, a null bound of an interval that is
-    * not null is an infinity, below or above every point. */
+  /** The low bound (or the high one, `high`) of an interval as it counts: its start or end ([[MakeInterval]]). */
   final case class Bound(high: Boolean) extends ScalarOp
   /** LANG-TERMINOLOGY: the codings of a FHIR CodeableConcept or Coding, or of a list of them (`list`), as one array of
     * Codings. */
@@ -308,5 +309,15 @@ final case class RowsDefine(name: String, rows: Rel) extends DefinePlan {
   def tpe: CqlType = CqlType.ListType(rows.elem)
 }
 
-/** A library's plan: its defines in dependency order. */
-final case class LibraryPlan(defines: Seq[DefinePlan])
+/** A library's plan: its defines in dependency order, and the form its intervals take ([[Intervals]]). */
+final case class LibraryPlan(defines: Seq[DefinePlan], intervals: Intervals = Intervals(asGiven = false))
+
+/** LANG-INTERVAL: the form a library's intervals take. Each holds its bounds as they count (HL7 CQL 1.5.3 Reference,
+  * Interval Operators, Start and End): a closed null bound is the point type's minimum or maximum, an open bound its
+  * successor or predecessor, and an open null bound unknown (null). A library that reads an interval's `low` or `high`
+  * holds its bounds as given too (`asGiven`), `low` and `high` beside `start` and `end`. One that does not holds only
+  * the bounds as they count, as `low` and `high`, which keeps its SQL the size it was. */
+final case class Intervals(asGiven: Boolean) {
+  /** The field of the bound as it counts, the low one or (`high`) the high one. */
+  def counted(high: Boolean): String = if (asGiven) { if (high) "end" else "start" } else { if (high) "high" else "low" }
+}

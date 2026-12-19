@@ -478,6 +478,22 @@ object Corpus {
       // Reference, which the reference returns. The array lowering returns null; the relational lowering the value.
       deviations = Seq(Differential.ValueFor("Only Start End", "pb1",
         "a closed null bound is returned as null, not the maximum DateTime (LANG-INTERVAL)", arraysOnly))),
+    qicore("FhirPeriodGivenBound", "FhirPeriodGivenBound: low and high of an interval as given, a Period's missing end null, and start of, end of and the comparisons by the bounds as they count, diff clean (LANG-INTERVAL)",
+      // CONF-REF-DEVIATION: pb1's interval with two null closed bounds is unbounded in the CQL Reference (Interval
+      // Operators, Start and End); CQF 4.8.0 has no interval. The array lowering keeps the bounds null; the relational
+      // one returns the minimum and the maximum. The end of a Period with no end is the maximum DateTime, which the
+      // reference returns and the array lowering returns as null.
+      deviations = Seq(
+        Differential.ValueFor("Both Null", "pb1", "an interval with two null closed bounds is unbounded (CQL Reference, " +
+          "Interval Operators); CQF 4.8.0 has no interval"),
+        Differential.ValueFor("Both Null Contains", "pb1", "an interval with two null closed bounds is unbounded (CQL " +
+          "Reference, Interval Operators); CQF 4.8.0 contains nothing")) ++
+        Seq("Both Null Start", "Both Null End").map(d => Differential.ValueFor(d, "pb1", "the start and end of an interval " +
+          "with two null closed bounds are the minimum and maximum DateTime (CQL Reference, Interval Operators, Start and " +
+          "End); CQF 4.8.0 has no interval", relationalOnly)) ++
+        Seq("Only Start End", "Only Start Period", "Stored End", "Day During Only End", "Only End Overlaps 2025").map(d =>
+          Differential.ValueFor(d, "pb1", "a closed null bound is returned as null, not the maximum DateTime, and an " +
+            "open null bound is read as unbounded, not unknown (LANG-INTERVAL)", arraysOnly))),
     qicore("FhirOpenPeriodEnd", "FhirOpenPeriodEnd: end of and a duration on a span from a Period with a start and no end (LANG-INTERVAL)",
       // CONF-REF-DEVIATION: the span's end is a closed null high, the maximum DateTime by the CQL Reference (Interval
       // Operators, End). The array lowering returns it as null, so the duration is null; the relational one does not.

@@ -185,6 +185,7 @@ class PlannerSpec extends AnyFunSuite {
 
   test("an open bound is closed at its successor, a closed null bound is the type's maximum, an open one unknown (LANG-INTERVAL)") {
     val plan = Planner.plan(lib(edef("I", interval(int("1"), int("10"), lowClosed = false))))
+    // A library that reads no interval's low or high holds only the bounds as they count.
     val Scalar.Op(ScalarOp.MakeInterval, Seq(Scalar.Op(ScalarOp.Successor, _, IntegerType), _), _) = plan.defines.head.value
     val nullHigh = Some(As(NullExpr(), "{urn:hl7-org:elm-types:r1}Integer", false, Nil))
     // HL7 CQL 1.5.3 Reference, Interval Operators, End: a closed null high is the maximum Integer.
@@ -456,6 +457,23 @@ class PlannerSpec extends AnyFunSuite {
     val Scalar.Op(ScalarOp.MakeTuple(Seq("xs")), Seq(Scalar.Op(ScalarOp.CaseWhen,
       Seq(Scalar.Op(ScalarOp.IsNull, _, _), _, Scalar.Reduce(Reduction.Nest, _, _, _)), _)), _) =
       Planner.plan(lib(edef("T", TupleExpr(Seq(TupleElement("xs", q)))))).defines.head.value
+  }
+
+  test("low and high are an interval's bounds as given, start of and end of its bounds as they count (LANG-INTERVAL)") {
+    val nullHigh = Some(As(NullExpr(), "{urn:hl7-org:elm-types:r1}Integer", false, Nil))
+    def iv = IntervalExpr(Some(int("1")), nullHigh, lowClosed = true, highClosed = true)
+    // HL7 CQL 1.5.3 Reference, Interval Operators: a closed null high is null as given and the maximum as it counts.
+    val Scalar.Op(ScalarOp.IsNull, Seq(Scalar.Op(ScalarOp.Field("high"), _, IntegerType)), _) =
+      Planner.plan(lib(edef("H", IsNull(Property(Some(iv), None, "high"))))).defines.head.value
+    val withEnd = Planner.plan(lib(edef("H", IsNull(Property(Some(iv), None, "high"))), edef("E", End(iv))))
+    assert(withEnd.intervals.asGiven)
+    val Scalar.Op(ScalarOp.Bound(true), Seq(Scalar.Op(ScalarOp.MakeInterval, Seq(_, _, _, _), _)), IntegerType) =
+      withEnd.defines.find(_.name == "E").get.value
+    // A library that reads no low or high holds only the bounds as they count.
+    assert(!Planner.plan(lib(edef("E", End(iv)))).intervals.asGiven)
+    // A define publishes an interval as its bounds as they count, so one read back has no bounds as given.
+    val e = intercept[UnsupportedNode](Planner.plan(lib(edef("I", iv), edef("J", IsNull(Property(Some(ref("I")), None, "high"))))))
+    assert(e.getMessage.contains("read from a stored define"), e.getMessage)
   }
 
   test("expand of a list of Integer intervals is the unit intervals of their points, once each and in order (LANG-INTERVAL)") {

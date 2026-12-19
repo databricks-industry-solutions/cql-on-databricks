@@ -48,6 +48,7 @@ object PlanEmit {
         SqlNames.datasetName(define, env.datasetNameCtx.getOrElse(throw new IllegalStateException(
           "a pipeline cut has a dataset naming context")))
       else storedObjects.getOrElse(obj, obj)
+    implicit val intervals: Intervals = plan.intervals
     val emitter = new Emitter(prefix, base, lib, env, shared(plan), ref)
     // ARCH-STMT-CUT: one computation is one statement. A define whose relation is an earlier define's (two spellings
     // of one expression) reads that define's rows.
@@ -144,13 +145,15 @@ object PlanEmit {
   private def column(define: String): String = "__d_" + SqlNames.sanitize(define)
 
   /** The Spark SQL type of a value of CQL type `t`. */
-  private[plan] def sqlType(t: CqlType): String = t match {
+  private[plan] def sqlType(t: CqlType)(implicit iv: Intervals): String = t match {
     case BooleanType => "BOOLEAN"
     case IntegerType => "INT"
     case LongType    => "BIGINT"
     case DecimalType => "DECIMAL(28,8)"
     case ListType(e) => s"ARRAY<${sqlType(e)}>"
     case t if Planner.isTemporal(t) => TemporalForms.SqlType
+    // LANG-INTERVAL: the bounds as given, then as they count, or only as they count ([[Intervals]]).
+    case IntervalType(p) if iv.asGiven => s"STRUCT<low: ${sqlType(p)}, high: ${sqlType(p)}, start: ${sqlType(p)}, end: ${sqlType(p)}>"
     case IntervalType(p) => s"STRUCT<low: ${sqlType(p)}, high: ${sqlType(p)}>"
     case TupleType(es)   => es.map { case (n, et) => s"$n: ${sqlType(et)}" }.mkString("STRUCT<", ", ", ">")
     case _: QuantityType => QuantityForms.SqlType
@@ -167,7 +170,7 @@ object PlanEmit {
     SqlRel.LateralView(from, Call("explode", Seq(Call("array", Seq(p)))), "__k", Seq("__keep"))
 
   /** The Spark SQL type of a value of CQL type `t` in the result encoding: a Date or DateTime as its text. */
-  private def storedType(t: CqlType): String = t match {
+  private def storedType(t: CqlType)(implicit iv: Intervals): String = t match {
     case _ if Planner.isTemporal(t) => "STRING"
     case IntervalType(p)            => s"STRUCT<low: ${storedType(p)}, high: ${storedType(p)}>"
     case TupleType(es)              => es.map { case (n, et) => s"$n: ${storedType(et)}" }.mkString("STRUCT<", ", ", ">")
@@ -179,32 +182,36 @@ object PlanEmit {
     * minutes, LANG-EVALUATION-OFFSET). `bind` makes an expression read several times one column. A list of temporal
     * values inside a value has no form without a lambda. */
   private def toStored(t: CqlType, v0: SqlExpr, k: TemporalForms.Known, offset: Int,
-                       bind: SqlExpr => SqlExpr): SqlExpr = t match {
-    case _ if !Planner.holdsTemporal(t) => v0
+                       bind: SqlExpr => SqlExpr)(implicit iv: Intervals): SqlExpr = t match {
+    case _ if !Planner.published(t, iv) => v0
     case _ if Planner.isTemporal(t)     => TemporalForms.toStored(v0, k, offset, bind)
+    // LANG-INTERVAL: an interval is published as its bounds as they count.
     case IntervalType(p) =>
       val v = bind(v0)
-      SqlExpr.Case(Seq(v.isNull -> Cast(Null, storedType(t))), Some(Struct(Seq(
-        "low" -> TemporalForms.toStored(Field(v, "low"), TemporalForms.Unknown, offset, bind),
-        "high" -> TemporalForms.toStored(Field(v, "high"), TemporalForms.Unknown, offset, bind)))))
+      def point(x: SqlExpr) = if (Planner.isTemporal(p)) TemporalForms.toStored(x, TemporalForms.Unknown, offset, bind) else x
+      SqlExpr.Case(Seq(v.isNull -> Null), Some(Struct(Seq(
+        "low" -> point(Field(v, iv.counted(high = false))), "high" -> point(Field(v, iv.counted(high = true)))))))
     case TupleType(es) =>
       val v = bind(v0)
-      SqlExpr.Case(Seq(v.isNull -> Cast(Null, storedType(t))), Some(Struct(es.map { case (n, et) =>
+      SqlExpr.Case(Seq(v.isNull -> Null), Some(Struct(es.map { case (n, et) =>
         n -> toStored(et, Field(v, n), TemporalForms.Unknown, offset, bind) })))
     case other => throw UnsupportedNode("List", s"a ${other.show} of Date or DateTime values inside a value")
   }
 
   /** EXEC-CANON-TYPE: value `v`, read from a define's result, typed again as a value of type `t`. */
-  private def fromStored(t: CqlType, v0: SqlExpr, bind: SqlExpr => SqlExpr): SqlExpr = t match {
-    case _ if !Planner.holdsTemporal(t) => v0
+  private def fromStored(t: CqlType, v0: SqlExpr, bind: SqlExpr => SqlExpr)(implicit iv: Intervals): SqlExpr = t match {
+    case _ if !Planner.published(t, iv) => v0
     case _ if Planner.isTemporal(t)     => TemporalForms.fromStored(v0, bind)
+    // A published interval holds its bounds as they count, read back as its bounds as given too.
     case IntervalType(p) =>
       val v = bind(v0)
-      SqlExpr.Case(Seq(v.isNull -> Cast(Null, sqlType(t))), Some(Struct(Seq(
-        "low" -> TemporalForms.fromStored(Field(v, "low"), bind), "high" -> TemporalForms.fromStored(Field(v, "high"), bind)))))
+      def point(x: SqlExpr) = if (Planner.isTemporal(p)) bind(TemporalForms.fromStored(x, bind)) else x
+      val (lo, hi) = (point(Field(v, "low")), point(Field(v, "high")))
+      val bounds = Seq("low" -> lo, "high" -> hi) ++ (if (iv.asGiven) Seq("start" -> lo, "end" -> hi) else Nil)
+      SqlExpr.Case(Seq(v.isNull -> Null), Some(Struct(bounds)))
     case TupleType(es) =>
       val v = bind(v0)
-      SqlExpr.Case(Seq(v.isNull -> Cast(Null, sqlType(t))), Some(Struct(es.map { case (n, et) => n -> fromStored(et, Field(v, n), bind) })))
+      SqlExpr.Case(Seq(v.isNull -> Null), Some(Struct(es.map { case (n, et) => n -> fromStored(et, Field(v, n), bind) })))
     case other => throw UnsupportedNode("List", s"a ${other.show} of Date or DateTime values inside a value")
   }
 
@@ -282,7 +289,7 @@ object PlanEmit {
 
   /** `ref(define, object)` is the name a reader reads define `define`'s object by. */
   private final class Emitter(prefix: String, base: String, lib: Library, env: SqlEvalEnv, shared: Set[Scalar],
-                              ref: (String, String) => String) {
+                              ref: (String, String) => String)(implicit iv: Intervals) {
     /** LANG-EVALUATION-OFFSET: the run's evaluation offset in minutes, a literal in the SQL. */
     private val offset = env.config.evaluationOffset.minutes
     /** The define being emitted, which names the statements cut below it. */
@@ -497,7 +504,17 @@ object PlanEmit {
           case ScalarOp.Equivalent if temporal => TemporalForms.equivalent(a, known(args(0)), b, known(args(1)), offset, cols.bind)
           case ScalarOp.Equivalent if args.exists(_.tpe.isInstanceOf[QuantityType]) => QuantityForms.equivalent(a, b, cols.bind)
           case ScalarOp.AtPrecision(o, p) => compared(o, p, args, a, b)
-          case ScalarOp.MakeInterval      => Struct(Seq("low" -> a, "high" -> b))
+          // A given bound the bound as it counts reads too is one column, so its SQL is written once.
+          case ScalarOp.MakeInterval if args.size == 2 => Struct(Seq("low" -> a, "high" -> b))
+          case ScalarOp.MakeInterval      =>
+            val Seq(gl, gh, el, eh) = args
+            def asGiven(g: Scalar, counts: Scalar): SqlExpr = go(g) match {
+              case v if (counts eq g) || v.isInstanceOf[Lit] => v
+              case v @ Cast(_: Lit, _)                       => v
+              case v                                         => val c = cols.bind(v); written.put(g, c); c
+            }
+            val (lo, hi) = (asGiven(gl, el), asGiven(gh, eh))
+            Struct(Seq("low" -> lo, "high" -> hi, "start" -> go(el), "end" -> go(eh)))
           case ScalarOp.MakeTuple(names)  => Struct(names.zip(args.map(go)))
           // LANG-CHOICE-RESOURCE: a field per member, each null but the value's own. A null field takes the type of the
           // other arms' field where `UNION ALL` aligns them.
@@ -520,7 +537,7 @@ object PlanEmit {
             throw UnsupportedNode("Choice", "a choice read as a value, which the relational lowering does not lower")
           case ScalarOp.Choice(t, base)   =>
             throw UnsupportedNode("Choice", s"the choice $t.$base read as a value, which the relational lowering does not lower")
-          case ScalarOp.Bound(high)       => Field(cols.bind(go(args(0))), if (high) "high" else "low")
+          case ScalarOp.Bound(high)       => Field(cols.bind(go(args(0))), iv.counted(high))
           case ScalarOp.Predecessor | ScalarOp.Successor if temporal =>
             TemporalForms.step(a, op == ScalarOp.Predecessor, cols.bind)
           case ScalarOp.FromText          => TemporalForms.fromText(a, cols.bind)
@@ -529,12 +546,13 @@ object PlanEmit {
           case ScalarOp.Component(rank)   => TemporalForms.component(cols.bind(a), rank)
           case ScalarOp.CodeOfCoding => SqlScalarForms.codeOfCoding(a)
           case ScalarOp.ExpandPoints(date) =>
-            val iv = cols.bind(a)
-            val (lo, hi) = if (date) (Cast(Field(Field(iv, "low"), "ts"), "DATE"), Cast(Field(Field(iv, "high"), "ts"), "DATE"))
-              else (Field(iv, "low"), Field(iv, "high"))
+            val (start, end) = (iv.counted(high = false), iv.counted(high = true))
+            val x = cols.bind(a)
+            val (lo, hi) = if (date) (Cast(Field(Field(x, start), "ts"), "DATE"), Cast(Field(Field(x, end), "ts"), "DATE"))
+              else (Field(x, start), Field(x, end))
             val unbounded = Call("raise_error", Seq(str("expand of an interval with a null bound: it has no end to expand to")))
             val points = if (date) Call("sequence", Seq(lo, hi, Call("make_interval", Seq(int(0), int(0), int(0), int(1), int(0), int(0), int(0))))) else Call("sequence", Seq(lo, hi))
-            SqlExpr.Case(Seq(iv.isNull -> Null, (Field(iv, "low").isNull || Field(iv, "high").isNull) -> unbounded,
+            SqlExpr.Case(Seq(x.isNull -> Null, (Field(x, start).isNull || Field(x, end).isNull) -> unbounded,
               (lo > hi) -> Cast(Call("array", Nil), if (date) "ARRAY<DATE>" else "ARRAY<INT>")), Some(points))
           case ScalarOp.DayValue => TemporalForms.value(Cast(a, "TIMESTAMP_NTZ"), int(2), Cast(Null, "INT"))
           case ScalarOp.Codings(concept, list) =>
@@ -564,6 +582,7 @@ object PlanEmit {
           case ScalarOp.IsFalse         => a <=> bool(false)
           case ScalarOp.IsNull          => a.isNull
           // LANG-EQUIV: String case and whitespace insensitive, Decimal to 2 places, never null.
+          case ScalarOp.Equivalent if iv.asGiven && args.exists(_.tpe.isInstanceOf[IntervalType]) => counted(a) <=> counted(b)
           case ScalarOp.Equivalent      => equivAt(equivalenceType(args(0).tpe, args(1).tpe))(a, b)
           case ScalarOp.Add | ScalarOp.Subtract | ScalarOp.Multiply | ScalarOp.Divide if s.tpe.isInstanceOf[QuantityType] =>
             QuantityForms.arithmetic(op match {
@@ -580,7 +599,12 @@ object PlanEmit {
           case ScalarOp.Coalesce        => Call("coalesce", args.map(go))
           case ScalarOp.CaseWhen        =>
             val parts = args.map(go)
-            SqlExpr.Case(parts.init.grouped(2).map(p => p(0) -> p(1)).toSeq, Some(parts.last))
+            val whens = parts.init.grouped(2).map(p => p(0) -> p(1)).toSeq
+            // A typed null branch is a bare NULL when another branch is a value: Spark types the CASE by that branch.
+            def isNull(v: SqlExpr) = v match { case Null | Cast(Null, _) => true; case _ => false }
+            val typedElsewhere = (whens.map(_._2) :+ parts.last).exists(v => !isNull(v))
+            def bare(v: SqlExpr) = v match { case Cast(Null, _) if typedElsewhere => Null; case other => other }
+            SqlExpr.Case(whens.map { case (c, v) => c -> bare(v) }, Some(bare(parts.last)))
           case ScalarOp.Power           => power(a, b)
           case ScalarOp.Floor           => floor(a)
           case ScalarOp.Ceiling         => ceiling(a)
@@ -670,6 +694,12 @@ object PlanEmit {
         case _                 => c
       }
 
+      /** LANG-INTERVAL: interval `x` as its bounds as they count, which equality and equivalence compare. */
+      private def counted(x: SqlExpr): SqlExpr = {
+        val v = cols.bind(x)
+        SqlExpr.Case(Seq(v.isNull -> Null), Some(Struct(Seq("start" -> Field(v, "start"), "end" -> Field(v, "end")))))
+      }
+
       /** Comparison `o` of `args`, whose SQL is `a` and `b`, at precision `p` for temporal points. A null operand, a
         * null bound (unknown, LANG-INTERVAL) among them, gives null. */
       private def compared(o: ScalarOp, p: Option[Int], args: Seq[Scalar], a: => SqlExpr, b: => SqlExpr): SqlExpr = {
@@ -687,6 +717,8 @@ object PlanEmit {
             TemporalForms.compare(outcome(o), a, known(args(0)), b, known(args(1)), p, offset, cols.bind)
           else if (args(0).tpe.isInstanceOf[QuantityType] || args(1).tpe.isInstanceOf[QuantityType])
             QuantityForms.compare(o, plain, a, b, cols.bind)
+          else if (iv.asGiven && (args(0).tpe.isInstanceOf[IntervalType] || args(1).tpe.isInstanceOf[IntervalType]))
+            plain(counted(a), counted(b))
           // LANG-TERMINOLOGY: two System.Codes are equal by their code, system, version and display.
           else if (Planner.isCode(args(0).tpe) || Planner.isCode(args(1).tpe)) o match {
             case ScalarOp.Equal    => SqlScalarForms.codeEq(a, b)
@@ -788,7 +820,9 @@ object PlanEmit {
       case _ if Planner.isTaggedChoice(t) => (Field(x, SystemColumns.Choice): SqlExpr) +: Planner.choiceMemberTypes(t).flatMap { m =>
         sameness(Field(x, SqlScalarForms.choiceSlotOf(Planner.tagOf(m))), m)
       }
-      case IntervalType(p) if Planner.isTemporal(p) => Seq(x.isNull) ++ sameness(Field(x, "low"), p) ++ sameness(Field(x, "high"), p)
+      // LANG-INTERVAL: two intervals are the same by their bounds as they count.
+      case IntervalType(p) if iv.asGiven || Planner.isTemporal(p) =>
+        Seq(x.isNull) ++ sameness(Field(x, iv.counted(high = false)), p) ++ sameness(Field(x, iv.counted(high = true)), p)
       case TupleType(es)              => Seq(x.isNull) ++ es.flatMap { case (n, et) => sameness(Field(x, n), et) }
       case _                          => Seq(x)
     }
@@ -899,8 +933,8 @@ object PlanEmit {
         // The input is read once: an interval with an unknown bound is in a window partition of its own (`__unk`),
         // where each row starts an island.
         val unk = Col("__unk")
-        val rows = SqlRel.Select(keys ++ Seq(ordinalCol, proj(Field(Col(Value), "low"), "__lo"),
-          proj(Field(Col(Value), "high"), "__hi")), kept(SqlRel.AliasRel(relation(in, scope), "__i"), Col(Value).isNotNull),
+        val rows = SqlRel.Select(keys ++ Seq(ordinalCol, proj(Field(Col(Value), iv.counted(high = false)), "__lo"),
+          proj(Field(Col(Value), iv.counted(high = true)), "__hi")), kept(SqlRel.AliasRel(relation(in, scope), "__i"), Col(Value).isNotNull),
           where = Some(Col("__keep")))
         val bounded = SqlRel.Select(Seq(SqlRel.Proj(Col("*")), proj(lo.isNull || hi.isNull, "__unk")),
           SqlRel.AliasRel(rows, "__k"))
@@ -933,7 +967,7 @@ object PlanEmit {
           groupBy = partition ++ scope.carried.map(Col(_)) :+ unk :+ Col("__isl"))
         val ordinal = Over(Call("row_number", Nil), partition,
           Seq(SqlRel.SortKey(lo.isNotNull), SqlRel.SortKey(key(lo)), SqlRel.SortKey(key(hi))))
-        SqlRel.Select(keys ++ Seq(proj(ordinal, Ordinal), proj(Struct(Seq("low" -> lo, "high" -> hi)), Value)),
+        SqlRel.Select(keys ++ Seq(proj(ordinal, Ordinal), proj(Struct(Seq("low" -> lo, "high" -> hi) ++ (if (iv.asGiven) Seq("start" -> lo, "end" -> hi) else Nil)), Value)),
           SqlRel.AliasRel(islands, "__m"))
       case Rel.InValueSet(in, vsId) =>
         SqlRel.Select(keys ++ Seq(ordinalCol, valueCol), SqlRel.Join(SqlRel.AliasRel(relation(in, scope), "__i"),
