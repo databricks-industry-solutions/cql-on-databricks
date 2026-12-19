@@ -593,6 +593,7 @@ object PlanEmit {
           case ScalarOp.FromText          => TemporalForms.fromText(a, cols.bind)
           case ScalarOp.Stored            => stored(args(0), a)
           case ScalarOp.DateFrom          => TemporalForms.dateFrom(a, cols.bind)
+          case ScalarOp.MakeTemporal(off) => TemporalForms.fromComponents(args.map(go), off, cols.bind)
           case ScalarOp.Component(rank)   => TemporalForms.component(cols.bind(a), rank)
           case ScalarOp.CodeOfCoding => SqlScalarForms.codeOfCoding(a)
           case ScalarOp.FhirCodeOfCoding => SqlScalarForms.codeOfCoding(a, ViewSlots.holds("Coding", _))

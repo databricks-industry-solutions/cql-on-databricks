@@ -1208,4 +1208,27 @@ class PlannerSpec extends AnyFunSuite {
     // The local part reads the text alone, not the offset it would subtract the length of.
     assert(sql.contains("regexp_replace(") && !sql.contains("least(23"), sql)
   }
+
+  test("a DateTime built from a computed component is read per row, its precision the run of non-null components (LANG-DATETIME-COMPONENT)") {
+    val year = DateTimeComponentFrom(dateTime(2026, 3, 1), "Year")
+    val plan = Planner.plan(lib(edef("Y", DateTimeExpr(Seq(year, int("1"), int("1"), int("0"), int("0"), int("0"), int("0")),
+      Some(BigDecimal(0))))))
+    val Scalar.Op(ScalarOp.Stored, Seq(Scalar.Op(ScalarOp.MakeTemporal(Some(0)), comps, DateTimeType(_))), _) =
+      plan.defines.head.value
+    assert(comps.size == 7)
+    val sql = sqlOf(lib(edef("Y", DateTimeExpr(Seq(year, int("1"), int("1"), int("0"), int("0"), int("0"), int("0")),
+      Some(BigDecimal(0)))))).replaceAll("\\s+", " ")
+    // The given components are text; the year is padded to four digits and the instant is read with try_cast.
+    assert(sql.contains("'-01-01T00:00:00.000'") && sql.contains("lpad(") && sql.contains("try_cast("), sql)
+    // Every component a literal keeps the literal form.
+    val Scalar.Op(ScalarOp.Stored, Seq(Scalar.Const(_, _)), _) = Planner.plan(lib(edef("L", dateTime(2026, 1, 1)))).defines.head.value
+  }
+
+  test("a computed component after a null one, or a null year, makes the DateTime null, not a failure (LANG-DATETIME-COMPONENT, LANG-RUNTIME-COND)") {
+    val month = DateTimeComponentFrom(dateTime(2026, 3, 1), "Month")
+    val sql = sqlOf(lib(edef("G", DateTimeExpr(Seq(int("2026"), month, int("5")))))).replaceAll("\\s+", " ")
+    // A null month with a given day is null; a null month alone would leave the year.
+    assert("WHEN __c\\d+ IS NULL THEN CAST\\(NULL".r.findAllMatchIn(sql).size >= 2, sql)
+    assert(!sql.contains("raise_error"), sql)
+  }
 }

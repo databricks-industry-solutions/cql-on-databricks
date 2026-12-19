@@ -37,7 +37,9 @@ object Differential {
       parameters: Map[String, String] = Map.empty,
       /** Measure observation functions the engine side runs as targets (BUILD-CLIENT-OBSERVATION), each with the
         * define written beside it in the fixture that the reference evaluates in its place. */
-      observations: Map[String, String] = Map.empty)
+      observations: Map[String, String] = Map.empty,
+      /** A run that fails under one lowering by a known bug, as the ratchet holds a relational one ([[KnownFailure]]). */
+      knownFailure: Option[KnownFailure] = None)
 
   /** A DECLARED, JUSTIFIED divergence from the Java CQF reference (`CONF-REF-DEVIATION`).
     *
@@ -60,7 +62,30 @@ object Differential {
 
   /** The same elements in a different ORDER. Accepted only if the two lists are permutations of each
     * other, so a genuine VALUE change on the same define still fails. */
-  final case class OrderOnly(define: String, reason: String) extends Deviation
+  final case class OrderOnly(define: String, reason: String,
+                             override val lowering: Option[Config.Lowering] = None) extends Deviation
+
+  /** A fixture whose run fails under `lowering` by a known bug of that lowering (a failed statement fails the whole run,
+    * so no value deviation can hold it). The run must fail with a message holding `fragment`; it is then cancelled with
+    * `reason`. A run that passes fails, so the entry is removed once the bug is fixed. */
+  final case class KnownFailure(lowering: Config.Lowering, fragment: String, reason: String) {
+    def check(library: String)(body: => Unit): Unit = {
+      val failure =
+        try { body; None }
+        catch {
+          case c: org.scalatest.exceptions.TestCanceledException => throw c
+          case t: Throwable                                       => Some(t)
+        }
+      failure match {
+        case None => throw new AssertionError(
+          s"$library passes under the ${lowering.key} lowering: remove its known failure ($reason)")
+        case Some(t) if String.valueOf(t.getMessage).contains(fragment) =>
+          throw new org.scalatest.exceptions.TestCanceledException(
+            s"$library fails under the ${lowering.key} lowering as known: $reason", 0)
+        case Some(t) => throw t
+      }
+    }
+  }
 
   /** A specific `(subject, define)` pair whose value differs by design. Narrow on purpose: a sibling
     * subject's divergence on the same define is still a failure. */

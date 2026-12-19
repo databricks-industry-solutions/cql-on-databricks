@@ -18,7 +18,10 @@ final class SqlDifferentialSpec extends AnyFunSuite {
   Corpus.all.foreach { e =>
     test("SQL: " + e.label) {
       val c = e.mk()
-      Ratchet.check(s"differential:${c.library}")(SqlDifferential.run(SparkConnect.session(), c))
+      c.knownFailure.filter(_.lowering == Differential.harnessDefaults.lowering) match {
+        case Some(k) => k.check(c.library)(SqlDifferential.run(SparkConnect.session(), c))
+        case None    => Ratchet.check(s"differential:${c.library}")(SqlDifferential.run(SparkConnect.session(), c))
+      }
     }
   }
 }

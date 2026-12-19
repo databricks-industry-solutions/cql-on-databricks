@@ -43,6 +43,48 @@ object TemporalForms {
       offsetMinutes.fold[SqlExpr](Cast(Null, "INT"))(m => int(m)))
   }
 
+  /** HL7 CQL 1.5.3 Reference, Date and Time Operators, Date and DateTime: a value built from Integer components `cs`, year
+    * first, some computed per row. Its precision is the run of components that are not null, a null year makes it null,
+    * and so does a component given after a null one or a date that does not exist (LANG-RUNTIME-COND: a per-row null,
+    * not a failure). `offsetMinutes` is the offset it gives, if any. `bind` is as for [[fromStored]]. */
+  def fromComponents(cs0: Seq[SqlExpr], offsetMinutes: Option[Int], bind: SqlExpr => SqlExpr): SqlExpr = {
+    val cs = cs0.map(c => if (cheap(c)) c else bind(c))
+    def known(c: SqlExpr): Option[Int] = c match { case Lit(t) => t.toIntOption; case _ => None }
+    def mayBeNull(c: SqlExpr): Boolean = known(c).isEmpty
+    val pads = Seq(4, 2, 2, 2, 2, 2, 3)
+    val defaults = Seq(1, 1, 1, 0, 0, 0, 0)
+    // Each component as its text, a missing one the first instant's: `2026`, `-01`, `-01`, `T00`, `:00`, `:00`, `.000`.
+    val seps = Seq("", "-", "-", "T", ":", ":", ".")
+    val pieces: Seq[Either[String, SqlExpr]] = cs.indices.flatMap { i =>
+      known(cs(i)) match {
+        case Some(n) => Seq(Left(seps(i) + s"%0${pads(i)}d".format(n)))
+        case None    => Seq(Left(seps(i)), Right(Call("lpad", Seq(
+          Cast(Call("coalesce", Seq(cs(i), int(defaults(i)))), "STRING"), int(pads(i)), str("0")))))
+      }
+    } :+ Left(Template.drop(Widths(cs.size - 1)))
+    // Adjacent text is one literal, and empty text none.
+    val merged = pieces.foldLeft(Vector.empty[Either[String, SqlExpr]]) {
+      case (acc :+ Left(a), Left(b)) => acc :+ Left(a + b)
+      case (acc, x)                  => acc :+ x
+    }.collect { case Left(t) if t.nonEmpty => str(t); case Right(x) => x }
+    val text = if (merged.size == 1) merged.head else Call("concat", merged)
+    val ts = bind(TryCast(text, "TIMESTAMP_NTZ"))
+    // The precision: the last component before the first null.
+    val p = SqlExpr.Case((1 until cs.size).filter(i => mayBeNull(cs(i))).map(i => cs(i).isNull -> int(i - 1)),
+      Some(int(cs.size - 1)))
+    val p1 = if (p.whens.isEmpty) int(cs.size - 1) else p
+    // A component given after a null one.
+    val gap = (1 until cs.size - 1).filter(i => mayBeNull(cs(i))).flatMap { i =>
+      val later = cs.drop(i + 1).filterNot(_ == Null)
+      if (later.isEmpty) None
+      else if (later.exists(c => known(c).isDefined)) Some(cs(i).isNull)
+      else Some(cs(i).isNull && Call("coalesce", later).isNotNull)
+    }.reduceOption(_ || _)
+    val off = offsetMinutes.fold[SqlExpr](Cast(Null, "INT"))(m => int(m))
+    SqlExpr.Case(Seq(cs.head).filter(mayBeNull).map(_.isNull -> Cast(Null, SqlType)) ++ gap.map(_ -> Cast(Null, SqlType)).toSeq ++
+      Seq(ts.isNull -> Cast(Null, SqlType)), Some(value(ts, p1, off)))
+  }
+
   /** A Time literal, `parts` hour first: a time of day on 1970-01-01, as the result encoding holds it, with no
     * offset. */
   def timeLiteral(parts: Seq[Int]): SqlExpr = {

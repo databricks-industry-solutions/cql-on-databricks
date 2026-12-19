@@ -529,7 +529,7 @@ object SqlDifferential {
     val deviations = c.deviations.filter(_.lowering.forall(_ == Differential.harnessDefaults.lowering))
     def declaredFor(key: String, n: String, sql: ujson.Value, ref: ujson.Value): Option[Differential.Deviation] =
       deviations.find {
-        case Differential.OrderOnly(d, _)  => d == n && sameElements(sql, ref)
+        case Differential.OrderOnly(d, _, _) => d == n && sameElements(sql, ref)
         case Differential.ValueFor(d, s, _, _) => d == n && s == key
       }
     val (declared, mismatches) = raw.partition { case (k, n, sql, ref) => declaredFor(k, n, sql, ref).isDefined }

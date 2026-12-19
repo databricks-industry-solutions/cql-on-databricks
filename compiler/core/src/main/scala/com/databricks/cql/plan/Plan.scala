@@ -244,6 +244,9 @@ object ScalarOp {
   case object Stored extends ScalarOp
   /** The date of a Date or DateTime. */
   case object DateFrom extends ScalarOp
+  /** HL7 CQL 1.5.3 Reference, Date and Time Operators, Date and DateTime: a value built from its Integer components, year
+    * first, some computed. `offsetMinutes` is the DateTime's offset when it gives one; a Date has none. */
+  final case class MakeTemporal(offsetMinutes: Option[Int]) extends ScalarOp
   /** Component `rank` (a `CqlType.DateTimePrecision` rank) of a Date or DateTime. */
   final case class Component(rank: Int) extends ScalarOp
   /** LANG-CHOICE-MODEL: choice element `base` of FHIR resource or element type `typeName`, one typed slot per member

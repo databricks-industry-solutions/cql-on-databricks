@@ -1,0 +1,17 @@
+{"resourceType": "Patient", "id": "cv-obs-period", "gender": "female", "birthDate": "1980-01-01"}
+{"resourceType": "Patient", "id": "cv-obs-period-late", "gender": "female", "birthDate": "1980-01-01"}
+{"resourceType": "Patient", "id": "cv-obs-datetime", "gender": "female", "birthDate": "1980-01-01"}
+{"resourceType": "Patient", "id": "cv-onset-datetime", "gender": "female", "birthDate": "1970-01-01"}
+{"resourceType": "Patient", "id": "cv-onset-period", "gender": "female", "birthDate": "1970-01-01"}
+{"resourceType": "Patient", "id": "cv-onset-age", "gender": "female", "birthDate": "1970-01-01"}
+{"resourceType": "Patient", "id": "cv-onset-range", "gender": "female", "birthDate": "1970-01-01"}
+{"resourceType": "Patient", "id": "cv-performed-datetime", "gender": "female", "birthDate": "1975-01-01"}
+{"resourceType": "Patient", "id": "cv-performed-period", "gender": "female", "birthDate": "1975-01-01"}
+{"resourceType": "Patient", "id": "cv-performed-age", "gender": "female", "birthDate": "1975-01-01"}
+{"resourceType": "Patient", "id": "cv-born-2025", "gender": "female", "birthDate": "2025-06-01"}
+{"resourceType": "Patient", "id": "cv-born-2026", "gender": "female", "birthDate": "2026-03-01"}
+{"resourceType": "Patient", "id": "cv-encounter-2023", "gender": "female", "birthDate": "1960-01-01"}
+{"resourceType": "Patient", "id": "cv-encounter-2024", "gender": "female", "birthDate": "1960-01-01"}
+{"resourceType": "Patient", "id": "cv-visits", "gender": "female", "birthDate": "1990-01-01"}
+{"resourceType": "Patient", "id": "cv-visit-none", "gender": "female", "birthDate": "1990-01-01"}
+{"resourceType": "Patient", "id": "cv-nothing", "gender": "female", "birthDate": "1990-01-01"}

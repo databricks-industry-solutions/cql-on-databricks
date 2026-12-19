@@ -154,7 +154,9 @@ object Corpus {
   private def qicore(library: String, label: String,
                      deviations: Seq[Differential.Deviation] = Nil,
                      observations: Map[String, String] = Map.empty,
-                     deps: Seq[String] = Nil, dir: File = qicoreDataDir): Entry =
+                     deps: Seq[String] = Nil, dir: File = qicoreDataDir,
+                     parameters: Map[String, String] = Map.empty,
+                     knownFailure: Option[Differential.KnownFailure] = None): Entry =
     Entry(label, () => {
       val spark = SparkConnect.session()
       val resources = Option(dir.listFiles((_, n) => n.endsWith(".ndjson"))).getOrElse(Array.empty[File])
@@ -162,7 +164,8 @@ object Corpus {
         .toMap
       // The value sets of the fixture and of the libraries it includes: an included define's retrieve is filtered by
       // its own library's value set, on both sides.
-      val expansions = (library +: deps).flatMap(l => Pipeline().normalize(Paths.read(Paths.elm(l))).valueSets)
+      // Read off the loaded library, as a measure's are: normalizing needs every parameter bound.
+      val expansions = (library +: deps).flatMap(l => Pipeline().load(Paths.read(Paths.elm(l))).valueSets)
         .map(vs => vs.id -> measureExpansion(vs.id)).toMap
       Differential.Case(
         library,
@@ -170,10 +173,12 @@ object Corpus {
         data = Some(new SparkFhirData(spark, dir.getAbsolutePath)),
         terminology = if (expansions.nonEmpty) Some(new SparkTerminology(spark, valueSetDir.getAbsolutePath)) else None,
         refEnv = GroundTruthRunner.RefEnv(resourcesByType = resources, expansions = expansions,
-          extraLibrarySources = librarySources(library)),
+          extraLibrarySources = librarySources(library), parameters = parameters),
         link = fixtureLink(library, deps),
         deviations = deviations,
-        observations = observations)
+        observations = observations,
+        parameters = parameters,
+        knownFailure = knownFailure)
     })
 
   /** BUILD-COMPILE-LINK: a fixture that includes a library of its own (`deps`, FHIRHelpers aside) links it and prunes
@@ -202,6 +207,19 @@ object Corpus {
 
   /** The data of the union fixtures whose Concepts are compared, kept apart from the other QICore data. */
   def qicoreUnionDataDir: File = new File(Paths.dataDir.getParentFile, "qicore-union")
+
+  /** The data of the FHIR fixtures that pin the relational lowering's coverage (choice values, date-times built from
+    * components, unions of retrieves), apart from the other FHIR data. */
+  def fhirCoverageDataDir: File = new File(Paths.dataDir.getParentFile, "fhir-coverage")
+
+  /** A FHIR coverage fixture over [[fhirCoverageDataDir]]; `period`, for one that declares it, binds the measurement
+    * period of the example measures. */
+  private def coverage(library: String, label: String, period: Boolean = false,
+                       deviations: Seq[Differential.Deviation] = Nil,
+                       knownFailure: Option[Differential.KnownFailure] = None): Entry =
+    qicore(library, label, deviations = deviations, dir = fhirCoverageDataDir, knownFailure = knownFailure,
+      parameters = if (period) Map("Measurement Period" -> "Interval[@2026-01-01T00:00:00.000, @2026-12-31T23:59:59.999]")
+                   else Map.empty)
 
   /** A QICore construct fixture over [[qicoreConstructsDataDir]]. */
   private def construct(library: String, label: String, deviations: Seq[Differential.Deviation] = Nil,
@@ -654,6 +672,17 @@ object Corpus {
     construct("FhirMessageNullBranch", "FhirMessageNullBranch: a helper's untyped Message null branch read for a field, and Sum over Decimals a fluent function returns, diff clean (LANG-QUANTITY/LANG-FUNCTION)"),
     construct("FhirIncludedFunctionResults", "FhirIncludedFunctionResults: timing phrases, a choice element and a value-set test on the results of fluent functions from an included library diff clean (LANG-FUNCTION/LANG-QUERY-LET/LANG-CHOICE-MODEL)",
       deps = Seq("FhirTimingHelpersLib")),
+    coverage("ChoiceValues", "ChoiceValues: a Period and a Range read out of a FHIR choice, a FHIR choice passed as a choice of system types, and a conditional giving an interval of either point type, diff clean (LANG-CHOICE-MODEL/LANG-CHOICE-RESOURCE/LANG-INTERVAL)", period = true,
+      // Fix on main (plan 9.1y): the array lowering's CASE over a FHIR choice holds a struct in one branch and text in
+      // another, so its statement fails analysis.
+      knownFailure = Some(Differential.KnownFailure(Config.Lowering.Arrays, "DATATYPE_MISMATCH",
+        "the array lowering's CASE over Condition.onset mixes a struct and text (plan 9.1y)"))),
+    coverage("DateTimeFromComponents", "DateTimeFromComponents: a DateTime built from a component of another and from arithmetic on one, diff clean (LANG-DATETIME-COMPONENT/LANG-PARAMETER)", period = true),
+    coverage("RetrieveUnion", "RetrieveUnion: one value-set retrieve and a union of six of one type, diff clean (DATA-RETRIEVER/LANG-LIST)",
+      // Fix on main (plan 9.1y): CQF keeps a union's elements in the order of its operands; the array lowering's
+      // union is in resource-id order.
+      deviations = Seq(Differential.OrderOnly("Six Visit Types",
+        "the array lowering orders a union of retrieves by resource id, not by operand (plan 9.1y)", arraysOnly))),
     construct("FhirLetChainSize", "FhirLetChainSize: hour arithmetic on let chains inside fluent functions and on a relation query, read several times, and a first-of-kind singleton read from several where and with predicates against a stay helper, diff clean (LANG-QUERY-LET/LANG-QUANTITY/ARCH-SQL-CSE)"),
     construct("FhirQuantityQuotient", "FhirQuantityQuotient: a product of quantities divided by a quantity, in the quotient's unit and compared with one, diff clean (LANG-QUANTITY)",
       // CONF-REF-DEVIATION: the CQL Reference gives a quotient of quantities the quotient of their units (Arithmetic

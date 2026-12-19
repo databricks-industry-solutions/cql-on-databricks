@@ -2354,10 +2354,20 @@ final class Planner(lib: Library) {
     * DateTime: a null year makes it null, and null components after the last given one leave it at that precision
     * (`DateTime(2001, 1, 1, null)` is a day). A null component before a given one fails. */
   private def temporalLiteral(e: Expr, parts: Seq[Expr], offsetHours: Option[BigDecimal]): Scalar = {
+    def isLiteral(p: Expr) = p match {
+      case Literal(_, Some(_)) | NullExpr() | As(NullExpr(), _, _, _) => true
+      case _                                                         => false
+    }
+    // LANG-DATETIME-COMPONENT: a component computed per row (`year from start of "Measurement Period"`) is an Integer
+    // read at run time, so the precision is the run of components that are not null there.
+    if (!parts.forall(isLiteral)) return Op(ScalarOp.MakeTemporal(offsetHours.map(h => (h * 60).toIntExact)),
+      parts.map {
+        case NullExpr() | As(NullExpr(), _, _, _) => Const(SqlExpr.Cast(SqlExpr.Null, "INT"), IntegerType)
+        case p                                    => coerce(scalar(p), IntegerType, p)
+      }, typeOf(e))
     val values = parts.map {
       case Literal(_, Some(raw)) => Some(raw.toIntOption.getOrElse(refuse(e, s"the component $raw")))
-      case NullExpr() | As(NullExpr(), _, _, _) => None
-      case other                 => refuse(e, s"a ${e.elmType} built from a ${other.elmType}")
+      case _                     => None
     }
     val known = values.takeWhile(_.isDefined).flatten
     if (values.drop(known.size).exists(_.isDefined)) refuse(e, s"a ${e.elmType} with a null component before a given one")
