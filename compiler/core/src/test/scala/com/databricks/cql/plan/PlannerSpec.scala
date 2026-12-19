@@ -1330,4 +1330,21 @@ class PlannerSpec extends AnyFunSuite {
     assert("WHEN __c\\d+ IS NULL THEN CAST\\(NULL".r.findAllMatchIn(sql).size >= 2, sql)
     assert(!sql.contains("raise_error"), sql)
   }
+
+  test("a value-set retrieve reads its rows once, and a union of six of one type has one dedup and one ordinal (DATA-RETRIEVER, LANG-LIST, ARCH-STMT-CUT)") {
+    def vs(x: String) = ValueSetDef(s"Visit $x", s"http://example.org/fhir/ValueSet/visit-$x", None)
+    def visits(x: String): Expr = Retrieve("{http://hl7.org/fhir}Encounter", None, Some("type"), Some(ValueSetRef(s"Visit $x", None)), None, None)
+    val xs = Seq("a", "b", "c", "d", "e", "f")
+    def sqlIn(library: Library): String = SqlRender.render(PlanEmit.emit(Planner.plan(library), library,
+      SqlEvalEnv(Context.Patient).describing, None).script).replaceAll("\\s+", " ")
+    def count(sql: String, what: String): Int = java.util.regex.Pattern.quote(what).r.findAllMatchIn(sql).size
+    val one = sqlIn(lib(edef("One", visits("a"), "Patient")).copy(valueSets = xs.take(1).map(vs)))
+    // One scan: the codings tested in place against the value set's one row of codes, no join back by id.
+    assert(count(one, "arrays_overlap(") == 1 && count(one, "LEFT SEMI JOIN") == 0 && count(one, "explode(") == 0 &&
+      count(one, "row_number()") == 1, one)
+    val six = sqlIn(lib(edef("Six", xs.map(visits).reduceLeft[Expr]((l, r) => Union(l, r)), "Patient")).copy(valueSets = xs.map(vs)))
+    // Each operand is read once; the union has one GROUP BY and one window, not one of each per binary union.
+    assert(count(six, "arrays_overlap(") == 6 && count(six, "LEFT SEMI JOIN") == 0 && count(six, "explode(") == 0, six)
+    assert(count(six, "row_number()") == 1 && count(six, "GROUP BY") == 1 && count(six, "UNION ALL") == 5, six)
+  }
 }

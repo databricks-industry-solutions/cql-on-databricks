@@ -63,13 +63,21 @@ object SqlSites {
     * version the library's declaration pins (LANG-VALUESET-VERSION). Declarations of one value set that pin
     * different versions, or one pinned and one not, fail: one membership reads one expansion, and picking a
     * declaration would silently read the wrong one (CORE-NO-SILENT-MISLOWER). */
-  private[cql] def valueSetMount(vsId: String, lib: Library, env: SqlEvalEnv): SqlRel = {
+  private[cql] def valueSetMount(vsId: String, lib: Library, env: SqlEvalEnv): SqlRel =
+    env.valueSetMount(vsId, valueSetSite(vsId, lib, env))
+
+  /** LANG-VALUESET-VERSION: the codes of value set `vsId` as one row, `__codes` ([[SqlEvalEnv.valueSetCodes]]), for the
+    * same site [[valueSetMount]] reads. */
+  private[cql] def valueSetCodes(vsId: String, lib: Library, env: SqlEvalEnv): SqlRel =
+    env.valueSetCodes(vsId, valueSetSite(vsId, lib, env))
+
+  private def valueSetSite(vsId: String, lib: Library, env: SqlEvalEnv): CallSite = {
     val versions = lib.valueSets.filter(_.id == vsId).map(_.version).distinct
     if (versions.size > 1)
       throw UnsupportedNode("InValueSet", s"value set '$vsId' is declared with different versions " +
         s"(${versions.map(_.getOrElse("none")).mkString(", ")}) in library ${lib.id}: " +
         "declare it once (LANG-VALUESET-VERSION)")
-    env.valueSetMount(vsId, CallSite.valueSet(vsId, versions.headOption.flatten, env.siteOwner(lib)))
+    CallSite.valueSet(vsId, versions.headOption.flatten, env.siteOwner(lib))
   }
 
   /** BIND-RETRIEVE-REQUEST: what one retrieve call site asks its data binding for, as [[RetrieveCall]] holds it.

@@ -974,6 +974,7 @@ object PlanEmit {
           SqlRel.SortKey(Col(Ordinal))
         SqlRel.Select(keys ++ Seq(proj(Over(Call("row_number", Nil), partition, ks), Ordinal), valueCol),
           f.fromFor(Some(rowKeys + Ordinal + Value ++ ks.flatMap(_.expr.colRefs))))
+      case d: Rel.Distinct if scope.binders.isEmpty && retrieveUnion(d).isDefined => unionOfScans(retrieveUnion(d).get)
       // The first of equal values is kept.
       case Rel.Distinct(in) =>
         val v = Col(Value)
@@ -1065,6 +1066,16 @@ object PlanEmit {
     /** DATA-RETRIEVER: the resources of retrieve `r`, from its mount (BIND-CALL-SITE), filtered by its codes and
       * profile. The ordinal numbers each subject's resources by id, so the order does not depend on the data's. */
     private def scan(r: Retrieve): SqlRel = {
+      val (from, filters) = scanFrom(r)
+      val order = Seq(SqlRel.SortKey(SqlSites.resourceIdOf(Col(SystemColumns.Resource))))
+      SqlRel.Select(Seq(subjectCol, proj(Over(Call("row_number", Nil), Seq(Col(Subject)), order), Ordinal),
+        proj(Col(SystemColumns.Resource), Value)), from, where = filters)
+    }
+
+    /** The rows a retrieve reads, `__subject_id` and `__resource`, and the test each must pass: its codes and profile.
+      * LANG-TERMINOLOGY: a value set is the codings' `(system, code)` pairs overlapping its codes, one array function
+      * per row against the value set's one row of codes, so the rows are read once and not joined back by id. */
+    private def scanFrom(r: Retrieve): (SqlRel, Option[SqlExpr]) = {
       val rt = FhirModel.localName(r.dataType)
       val mount = SqlRel.AliasRel(SqlSites.retrieveMount(Some(r), rt, lib, env), "__m")
       val resource = Col(SystemColumns.Resource)
@@ -1094,16 +1105,53 @@ object PlanEmit {
         // DATA-MODEL-SUBSET: with no codings the bound data holds, no row has a code in the value set.
         case Some(ValueSetRef(_, _)) if !codedHeld => (mount, Some(bool(false)))
         case Some(ValueSetRef(n, _)) =>
-          (SqlSites.valueSetSemiJoin(mount, resource, codings, SqlSites.valueSetId(lib, n), lib, env), None)
+          val c = codings
+          val codes = SqlRel.AliasRel(SqlSites.valueSetCodes(SqlSites.valueSetId(lib, n), lib, env), "__vsc")
+          (SqlRel.Join(mount, codes, SqlRel.JoinKind.Cross), Some(Call("arrays_overlap", Seq(
+            Call("arrays_zip", Seq(Field(c, "system"), Field(c, "code"))), Field(Col("__vsc"), "__codes")))))
         case Some(CodeRef(n, _)) =>
           val (system, code) = SqlSites.codePair(lib, n)
           (mount, Some(hasCode(system, code)))
         case Some(other) => throw UnsupportedNode(other.elmType, s"retrieve [$rt] code filter must be a value set or a code")
       }
-      val filters = (codeFilter.toSeq ++ SqlSites.profileScanFilter(r)).reduceOption(_ && _)
-      val order = Seq(SqlRel.SortKey(SqlSites.resourceIdOf(resource)))
-      SqlRel.Select(Seq(subjectCol, proj(Over(Call("row_number", Nil), Seq(Col(Subject)), order), Ordinal),
-        proj(resource, Value)), from, where = filters)
+      (from, (codeFilter.toSeq ++ SqlSites.profileScanFilter(r)).reduceOption(_ && _))
+    }
+
+    /** The retrieves a union of retrieves of one type reads, operands in order: `Distinct(Concat(..))` over scans and
+      * over such unions. None for any other relation. */
+    private def retrieveUnion(r: Rel): Option[Seq[Retrieve]] = {
+      def leaves(x: Rel): Option[Seq[Retrieve]] = x match {
+        case Rel.Scan(retrieve, _)                => Some(Seq(retrieve))
+        case Rel.Distinct(Rel.Concat(l, rr, _))   => for (a <- leaves(l); b <- leaves(rr)) yield a ++ b
+        case _                                    => None
+      }
+      r match {
+        case Rel.Distinct(Rel.Concat(_, _, _)) =>
+          leaves(r).filter(rs => rs.size > 1 && rs.map(_.dataType).distinct.size == 1)
+        case _ => None
+      }
+    }
+
+    /** HL7 CQL 1.5.3 Reference, List Operators, Union, of retrieves of one type: each operand's rows read once with
+      * their operand's position, one dedup by resource and one ordinal, not one of each per binary union. A resource
+      * keeps its first place: the first operand that holds it, and its id there, as the binary unions order it. */
+    private def unionOfScans(retrieves: Seq[Retrieve]): SqlRel = {
+      val resource = Col(SystemColumns.Resource)
+      val arms = retrieves.zipWithIndex.map { case (r, i) =>
+        val rt = FhirModel.localName(r.dataType)
+        if (FhirModel.isModeled(rt) && !FhirModel.isPatientContext(rt))
+          throw UnsupportedNode("Retrieve", s"a retrieve of $rt, which belongs to no patient, read other than by its id")
+        val (from, filters) = scanFrom(r)
+        SqlRel.Select(Seq(subjectCol, proj(int(i), "__branch"), proj(SqlSites.resourceIdOf(resource), "__id"),
+          proj(resource, Value)), from, where = filters)
+      }
+      val place = Struct(Seq("b" -> Col("__branch"), "id" -> Col("__id")))
+      val firstPlaces = SqlRel.Select(Seq(subjectCol, proj(Call("min", Seq(place)), "__first"),
+        proj(Call("min_by", Seq(Col(Value), place)), Value)), SqlRel.AliasRel(SqlRel.UnionAll(arms), "__u"),
+        groupBy = Seq(Col(Subject), Col("__id")))
+      val order = Seq(SqlRel.SortKey(Field(Col("__first"), "b")), SqlRel.SortKey(Field(Col("__first"), "id")))
+      SqlRel.Select(Seq(subjectCol, proj(Over(Call("row_number", Nil), Seq(Col(Subject)), order), Ordinal), valueCol),
+        SqlRel.AliasRel(firstPlaces, "__d"))
     }
 
     /** One row per subject with rows in `r.rel`: the reduction as column `name`. HL7 CQL 1.5.3 Reference, List
