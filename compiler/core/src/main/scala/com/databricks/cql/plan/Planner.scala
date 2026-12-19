@@ -1433,6 +1433,13 @@ final class Planner(lib: Library) {
     case Coalesce(args) if isCoalesceOfLists(e) => Op(ScalarOp.Coalesce, args.map(a => listOperand(e, a)), ListType(coalesceElement(e)))
     case Coalesce(args) if args.forall(a => scalar(a) == Const(SqlExpr.Null, AnyType)) => Const(SqlExpr.Null, AnyType)
     case Coalesce(args) => Op(ScalarOp.Coalesce, args.map(a => branch(e, a)), conditionalType(e))
+    // HL7 CQL 1.5.3 Reference, Nullological Operators, Message: the value is its source. The IR holds only the source
+    // (`Message`), as the array lowering reads it. CQF raises on a true condition with severity Error. The declared
+    // deviation (docs/decisions/relational-lowering.md) raises nothing at run time (LANG-RUNTIME-COND).
+    case Message(source) => typeOf(e) match {
+      case AnyType => scalar(source)
+      case t       => coerce(scalar(source), t, source)
+    }
 
     // LANG-TERMINOLOGY: a code is in a value set when one of its codings is in the set's expansion: the codings as
     // rows, semi-joined to the expansion, then `exists` per row.

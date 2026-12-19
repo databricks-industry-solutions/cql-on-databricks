@@ -6,7 +6,6 @@
 differential:AggregateEdges
 differential:FhirChoiceArgumentWide
 differential:FhirChoiceIsInFluent
-differential:FhirChoiceParamProfiles
 differential:FhirChoiceTupleUnion
 differential:FhirExpandNestedList
 differential:FhirLetChainSize

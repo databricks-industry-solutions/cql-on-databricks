@@ -980,4 +980,12 @@ class PlannerSpec extends AnyFunSuite {
     val e = intercept[UnsupportedNode](Planner.plan(lib(edef("U", unknown))))
     assert(e.getMessage.contains("SomeUnknownCode"), e.getMessage)
   }
+
+  test("a Message is its source, typed as the Message, and raises nothing (LANG-RUNTIME-COND)") {
+    val sql = sqlOf(lib(edef("M", typed(Message(NullExpr()), "{urn:hl7-org:elm-types:r1}Integer")),
+      edef("V", Message(int("3"))))).replaceAll("\\s+", " ")
+    assert(!sql.contains("raise_error"), sql)
+    val byName = Planner.plan(lib(edef("V", Message(int("3"))))).defines.map(d => d.name -> d.value).toMap
+    assert(byName("V") == Planner.plan(lib(edef("V", int("3")))).defines.head.value)
+  }
 }
