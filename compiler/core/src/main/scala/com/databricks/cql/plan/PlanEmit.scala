@@ -565,6 +565,14 @@ object PlanEmit {
             Call("coalesce", Seq(codes.map { case (sy, co) =>
               Call("array_contains", Seq(pairs, Struct(Seq("system" -> str(sy), "code" -> str(co))))): SqlExpr }
               .reduce(_ || _), bool(false)))
+          // Concepts are equivalent when a coding of one has the system and code of a coding of the other. Two nulls are
+          // equivalent, and one null is not (LANG-EQUIV).
+          case ScalarOp.ConceptOverlap =>
+            val (x, y) = (cols.bind(a), cols.bind(b))
+            def pairs(c: SqlExpr): SqlExpr =
+              Call("arrays_zip", Seq(Field(Field(c, "coding"), "system"), Field(Field(c, "coding"), "code")))
+            SqlExpr.Case(Seq((x.isNull && y.isNull) -> bool(true), (x.isNull || y.isNull) -> bool(false)),
+              Some(Call("coalesce", Seq(Call("arrays_overlap", Seq(pairs(x), pairs(y))), bool(false)))))
           // A separator is matched as text, not as a pattern.
           case ScalarOp.Split(sep)        => Call("split", Seq(a, str(java.util.regex.Pattern.quote(sep))))
           case ScalarOp.FhirQuantity      => QuantityForms.fhirQuantity(a, cols.bind)

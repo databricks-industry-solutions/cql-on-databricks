@@ -48,7 +48,7 @@ class PlannerSpec extends AnyFunSuite {
   }
 
   test("a define of a type it does not lower yet fails, naming the define (EMIT-SQL-LOWERING-KEY)") {
-    val e = intercept[UnsupportedNode](Planner.plan(lib(edef("L", ListExpr(Seq(ListExpr(Seq(int("1")))))))))
+    val e = intercept[UnsupportedNode](Planner.plan(lib(edef("L", ListExpr(Seq(ListExpr(Seq(ListExpr(Seq(int("1")))))))))))
     assert(e.elmType == "List")
     assert(e.getMessage.contains("define 'L'"))
   }
@@ -891,6 +891,55 @@ class PlannerSpec extends AnyFunSuite {
     assert(byName("Equal").isInstanceOf[Scalar.Op])
     val e = intercept[UnsupportedNode](sqlOf(lib(edef("X", DateTimeExpr(Seq(int("2001"), nullInt, int("1")))))))
     assert(e.getMessage.contains("null component before a given one"), e.getMessage)
+  }
+
+  private def listOf(t: TypeSpecifier): TypeSpecifier = TypeSpecifier.ListOf(t)
+  private val stringType = TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}String")
+  private val integerType = TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Integer")
+
+  test("a list of lists is an array of arrays, a query returns one per row, and a tuple holds one (LANG-LIST, LANG-QUERY)") {
+    val inner1 = ListExpr(Seq(text("ST-1"), text("ST-3"))); inner1.elmResultType = Some(listOf(stringType))
+    val inner2 = ListExpr(Seq(text("ST-2"))); inner2.elmResultType = Some(listOf(stringType))
+    val groups = ListExpr(Seq(inner1, inner2)); groups.elmResultType = Some(listOf(listOf(stringType)))
+    val x = QuerySource("X", ListExpr(Seq(int("1"), int("2"))))
+    val rows = Query(Seq(x), where = None, returnExpr = Some(ListExpr(Seq(AliasRef("X"), AliasRef("X")))))
+    rows.elmResultType = Some(listOf(listOf(integerType)))
+    val tuple = TupleExpr(Seq(TupleElement("codeGroups", groups), TupleElement("n", int("1"))))
+    val library = lib(edef("Groups", groups), edef("Rows", rows), edef("Table", tuple))
+    val byName = Planner.plan(library).defines.map(d => d.name -> d.value).toMap
+    val Scalar.MakeList(Seq(_, _), ListType(ListType(StringType))) = byName("Groups")
+    val Scalar.Reduce(Reduction.Nest, _, Nil, ListType(ListType(IntegerType))) = byName("Rows")
+    val Scalar.Op(ScalarOp.MakeTuple(Seq("codeGroups", "n")), Seq(Scalar.MakeList(_, ListType(ListType(StringType))), _), _) =
+      byName("Table")
+    val sql = sqlOf(library).replaceAll("\\s+", " ")
+    assert(!sql.contains("->") && !sql.contains("transform("), sql)
+  }
+
+  test("a list of lists of Date values fails, naming the define, until the relational lowering publishes it (LANG-INTERVAL)") {
+    val inner = ListExpr(Seq(date(2026, 3, 1))); inner.elmResultType = Some(listOf(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Date")))
+    val outer = ListExpr(Seq(inner)); outer.elmResultType = Some(listOf(listOf(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Date"))))
+    val e = intercept[UnsupportedNode](Planner.plan(lib(edef("Stay Points", outer))))
+    assert(e.getMessage.contains("define 'Stay Points'") && e.getMessage.contains("list of lists of Date"), e.getMessage)
+  }
+
+  test("a Code is a Concept of that one code, and concepts are equivalent by a code of one equal to a code of the other (LANG-TERMINOLOGY)") {
+    val concept = "{urn:hl7-org:elm-types:r1}Concept"
+    val a = CodeValue("http://example.org/cs", "a", None, None)
+    val b = CodeValue("http://example.org/cs", "b", None, None)
+    def toConcept(c: Expr): Expr = { val t = ToConcept(c); t.elmResultType = Some(TypeSpecifier.Named(concept)); t }
+    val library = lib(edef("Same", Equivalent(toConcept(a), toConcept(a))), edef("Other", Equivalent(toConcept(a), toConcept(b))))
+    val byName = Planner.plan(library).defines.map(d => d.name -> published(d.value)).toMap
+    assert(byName("Same").asInstanceOf[Scalar.Op].op == ScalarOp.ConceptOverlap)
+    assert(byName("Other").asInstanceOf[Scalar.Op].op == ScalarOp.ConceptOverlap)
+    val sql = sqlOf(library).replaceAll("\\s+", " ")
+    assert(sql.contains("arrays_overlap(arrays_zip(") && !sql.contains("->"), sql)
+    // ToConcept of a list of Codes is a Concept whose codes are the list's codes (Type Operators, ToConcept).
+    val list = ListExpr(Seq(a, b)); list.elmResultType = Some(TypeSpecifier.ListOf(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Code")))
+    val fromList = Planner.plan(lib(edef("Lists", toConcept(list)))).defines.head.value
+    assert(published(fromList).tpe == NamedType("Concept"), fromList.toString)
+    // A single Code's concept has a null display, as the reference gives (CQF).
+    val single = Planner.plan(lib(edef("Single", toConcept(a)))).defines.head.value
+    assert(single.isInstanceOf[Scalar.Op] && sqlOf(lib(edef("Single", toConcept(a)))).contains("CAST(NULL AS STRING)"), single.toString)
   }
   test("a union of lists of tuples holding lists of Concepts is distinct by each element, a Concept by its struct (LANG-LIST)") {
     val concept = Literal("{urn:hl7-org:elm-types:r1}String", Some("x"))

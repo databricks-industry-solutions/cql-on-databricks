@@ -298,6 +298,10 @@ object ScalarOp {
   /** LowBoundary or HighBoundary of a Decimal: the value plus `padding`, the amount that fills its places to the
     * precision (zero for the low boundary). */
   final case class DecimalBoundary(padding: BigDecimal) extends ScalarOp
+  /** LANG-TERMINOLOGY, Comparison Operators, Equivalent, over two concepts, each a Concept or a CodeableConcept with a
+    * `coding` array: true when a coding of one has the system and code of a coding of the other. Both null is true, one
+    * null is false (HL7 CQL 1.5.3 Reference, Comparison Operators). */
+  case object ConceptOverlap extends ScalarOp
   /** The count of `unit` (a `timestampdiff` unit) between two Date or DateTime values: the whole periods, or the unit
     * boundaries crossed when `difference`. `rank` is the unit's precision. `high` picks an end of the uncertainty
     * interval, `None` the one value (LANG-INTERVAL-UNCERTAINTY). */

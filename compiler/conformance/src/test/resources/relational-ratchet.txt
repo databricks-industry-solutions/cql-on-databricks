@@ -8,10 +8,8 @@ differential:FhirChoiceArgumentWide
 differential:FhirChoiceIsInFluent
 differential:FhirChoiceParamProfiles
 differential:FhirChoiceTupleUnion
-differential:FhirCodeConceptTilde
 differential:FhirDeepNavigation
 differential:FhirExpandNestedList
-differential:FhirFluentOverloads
 differential:FhirLetChainSize
 differential:FhirMessageNullBranch
 differential:FhirNonRelationRelatedSource
@@ -22,11 +20,7 @@ differential:FhirTupleChoiceUnion
 differential:FhirUnionListProperty
 differential:FhirWithSingletonDefine
 differential:StressPatterns
-included:StressPatterns/no-root-name
-included:StressPatterns/owner-names
-included:StressPatterns/same-recipe
 measure:StressPatterns/initial-population
 measure:StressPatterns/measure-population
 measure:StressPatterns/measure-population-exclusion
 measure:StressPatterns/report
-pipeline:StressPatterns

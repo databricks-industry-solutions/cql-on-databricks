@@ -59,8 +59,15 @@ object Planner {
     case _             => false
   }
 
+  /** A member of a list that is a list element value: a plain or temporal scalar, a Ratio, a resource, a tuple, a Code
+    * or a Concept. */
+  private def isListMember(e: CqlType): Boolean =
+    isScalar(e) || isRatio(e) || isResource(e) || isTuple(e) || isCode(e) || isConcept(e) || e == AnyType
+
+  /** HL7 CQL 1.5.3 Reference, List Operators: a list of lists is an array of arrays. One level of nesting is held, so
+    * the stored SQL stays small. */
   private def isElementValue(t: CqlType): Boolean = t match {
-    case ListType(e) => isScalar(e) || isRatio(e) || isResource(e) || isTuple(e) || isCode(e) || isConcept(e) || e == AnyType
+    case ListType(e) => isListMember(e) || (e match { case ListType(x) => isListMember(x); case _ => false })
     case other       => isScalar(other) || isRatio(other) || isInterval(other) || isResource(other) || isTuple(other) ||
       isCode(other) || isConcept(other) || other == AnyType || isTaggedChoice(other)
   }
@@ -178,10 +185,15 @@ object Planner {
     case _                           => false
   }
 
-  /** A list of scalars or resources, or a scalar. */
+  /** A member of a list a define publishes: a scalar, a Ratio, an interval, a resource, a tuple, a Code, a Concept or a
+    * tagged choice. */
+  private def isValueMember(e: CqlType): Boolean =
+    isScalar(e) || isRatio(e) || isInterval(e) || e == AnyType || isResource(e) || isTuple(e) || isCode(e) ||
+      isConcept(e) || isTaggedChoice(e)
+
+  /** A list of scalars or resources, or a scalar, or a list of lists of those (one level of nesting). */
   private[plan] def isValue(t: CqlType): Boolean = t match {
-    case ListType(e) => isScalar(e) || isRatio(e) || isInterval(e) || e == AnyType || isResource(e) || isTuple(e) ||
-      isCode(e) || isConcept(e) || isTaggedChoice(e)
+    case ListType(e) => isValueMember(e) || (e match { case ListType(x) => isValueMember(x); case _ => false })
     // A value of no known type is a null. One resource is its struct, as a row of a list of them is.
     case other       => isScalar(other) || isRatio(other) || isInterval(other) || isResource(other) || isTuple(other) ||
       isCode(other) || isConcept(other) || other == AnyType || isTaggedChoice(other)
@@ -290,6 +302,10 @@ final class Planner(lib: Library) {
       case ListType(e) if isResource(e) || isResourceChoice(e) => RowsDefine(d.name, rel(d.expression))
       // A define publishes its value in the result encoding (EXEC-CANON-TYPE): a Date or DateTime as its text.
       // A define is published by its planned type, which knows what a translator `Any` holds.
+      // A list of lists of temporal values has no published form: its inner values would be stored one by one in an
+      // array, which needs a lambda. Fail loud rather than store them as text in the wrong shape.
+      case ListType(ListType(x)) if published(x) =>
+        refuse(d.expression, s"define '${d.name}' is a list of lists of ${x.show} values, which the relational lowering does not publish yet")
       case ListType(_) =>
         val r = rel(d.expression)
         val nested =
@@ -1064,9 +1080,11 @@ final class Planner(lib: Library) {
   }
 
   private def element(e: Expr, src: Scalar, path: String, typed: Boolean = true): Scalar = src.tpe match {
-    // FHIRHelpers 4.0.1, ToConcept: a Concept's display is its CodeableConcept's text.
-    // FHIRHelpers 4.0.1, ToConcept: a CodeableConcept's display read as its Concept's, which is its text (LANG-TERMINOLOGY).
+    // FHIRHelpers 4.0.1, ToConcept: a Concept's display is its CodeableConcept's text, and a CodeableConcept's display
+    // read as its Concept's is that text (LANG-TERMINOLOGY).
     case t if (isConcept(t) || isCodeable(t)) && path == "display" => Op(ScalarOp.Field("text"), Seq(src), StringType)
+    // HL7 CQL 1.5.3 Reference, Types, Concept: the codes of a System.Concept, its coding array of Codes.
+    case t if isConcept(t) && path == "codes" => Op(ScalarOp.Field("coding"), Seq(src), ListType(NamedType("Code")))
     case t if isConcept(t) => refuse(e, s"the element $path of a Concept")
     // A System Quantity's value and unit.
     case _: QuantityType if path == "value" => Op(ScalarOp.Field("value"), Seq(src), DecimalType)
@@ -1279,7 +1297,21 @@ final class Planner(lib: Library) {
     // LANG-TERMINOLOGY: a FHIR concept against a concept literal.
     case Equivalent(a, ConceptValue(codes)) => conceptHas(e, a, codes)
     case Equivalent(ConceptValue(codes), b) => conceptHas(e, b, codes)
+    case Equivalent(a, b) if isConceptEquivalence(a, b) => conceptOverlap(e, a, b)
     case Equivalent(a, b)     => compare(ScalarOp.Equivalent, e, a, b)
+    // HL7 CQL 1.5.3 Reference, Type Operators, ToConcept: a Code is a Concept of that one code. A list of Codes is not
+    // a Code, so it fails.
+    // HL7 CQL 1.5.3 Reference, Type Operators, ToConcept(List<Code>): a Concept whose codes are the list's codes, with
+    // no display.
+    case ToConcept(a) if isList(a) =>
+      if (!isCode(elementOf(a))) refuse(e, s"ToConcept of a list of ${elementOf(a).show}")
+      val codes = listValue(a)
+      conceptOf(codes, Const(SqlExpr.Cast(SqlExpr.Null, "STRING"), StringType), codes)
+    // ToConcept(Code): the Concept of that one code, with a null display (Reference, Type Operators, ToConcept; CQF).
+    case ToConcept(a) =>
+      val s = scalar(a)
+      if (!isCode(s.tpe)) refuse(e, s"ToConcept of a ${s.tpe.show}")
+      singleCoding(s, s.tpe)
     case Less(a, b)           => compare(ScalarOp.Less, e, a, b)
     case Greater(a, b)        => compare(ScalarOp.Greater, e, a, b)
     case LessOrEqual(a, b)    => compare(ScalarOp.LessOrEqual, e, a, b)
@@ -1677,6 +1709,48 @@ final class Planner(lib: Library) {
   }
 
   private def isPoint(a: Expr, b: Expr): Boolean = isTemporal(typeOf(a)) && isTemporal(typeOf(b))
+
+  /** Whether `a ~ b` compares concepts: one side is a Concept, a CodeableConcept or a ToConcept, and the other is one of
+    * those, a Code or a Coding. */
+  private def isConceptEquivalence(a: Expr, b: Expr): Boolean = {
+    def concept(x: Expr): Boolean = x match {
+      case _: ToConcept => true
+      case _            => isCodeableConcept(typeOf(x))
+    }
+    def codeable(x: Expr): Boolean = concept(x) || isCode(typeOf(x)) || isCoding(typeOf(x))
+    (concept(a) && codeable(b)) || (concept(b) && codeable(a))
+  }
+
+  /** The Concept of one Code or Coding `s` of type `t`: its coding is the one-element array of it, and its text is null
+    * (HL7 CQL 1.5.3 Reference, Type Operators, ToConcept). A null code is a null concept. */
+  // The reference gives a Concept of one Code a null display, whatever the Code's display (CQF, ToConcept of a Code).
+  private def singleCoding(s: Scalar, t: CqlType): Scalar =
+    conceptOf(MakeList(Seq(s), ListType(t)), Const(SqlExpr.Cast(SqlExpr.Null, "STRING"), StringType), s)
+
+  /** The Concept of codings `codings` (an array of Codes) with display `text`, null when `nullWhen` is null. */
+  private def conceptOf(codings: Scalar, text: Scalar, nullWhen: Scalar): Scalar = {
+    val concept = NamedType("Concept")
+    val value = Op(ScalarOp.MakeTuple(Seq("coding", "text")), Seq(codings, text), concept)
+    Op(ScalarOp.CaseWhen, Seq(Op(ScalarOp.IsNull, Seq(nullWhen), BooleanType), Const(SqlExpr.Null, concept), value), concept)
+  }
+
+  /** Equivalence of concepts `a` and `b` (LANG-TERMINOLOGY, Comparison Operators, Equivalent). A FHIR ToConcept is read
+    * through. A Code or a Coding is the concept of that one code. */
+  private def conceptOverlap(e: Expr, a: Expr, b: Expr): Scalar =
+    Op(ScalarOp.ConceptOverlap, Seq(conceptSide(e, a), conceptSide(e, b)), BooleanType)
+
+  private def conceptSide(e: Expr, x: Expr): Scalar = {
+    val inner = x match {
+      case FunctionRef("ToConcept" | "ToCode", Some("FHIRHelpers"), Seq(y), _) => y
+      case other                                                             => other
+    }
+    val s = scalar(inner)
+    s.tpe match {
+      case t if isCodeableConcept(t)    => s
+      case t if isCode(t) || isCoding(t) => singleCoding(s, t)
+      case other                         => refuse(e, s"equivalence of a ${other.show} and a concept")
+    }
+  }
 
   /** HL7 CQL 1.5.3 Reference, Comparison Operators, Equivalent, over Concepts: a FHIR CodeableConcept `a` is
     * equivalent to a concept of `codes` when a coding of it has the system and code of one of them. A Coding or a

@@ -264,6 +264,7 @@ object Corpus {
     scalar("Parameters", "Parameters: defaulted parameters bind as broadcast scalars and diff clean (LANG-PARAMETER)"),
     scalar("Lists", "Lists: ordered list operators diff clean (LANG-LIST)"),
     scalar("CodeEquality", "CodeEquality: equality, contains and in on System.Code values that differ in display or version, and list membership with nulls, diff clean (LANG-TERMINOLOGY/LANG-LIST)"),
+    scalar("ToConceptEdges", "ToConceptEdges: ToConcept of a Code and of a list of Codes, the display and codes of the Concept, a null Code, and a Concept equivalent to a Code that differs only in display, diff clean (LANG-TERMINOLOGY)"),
     scalar("Strings", "Strings: Upper, Lower, Length, StartsWith, EndsWith, Substring and PositionOf on ordinary input, the empty string, null and Unicode edge cases diff clean (LANG-STRING)",
       // CONF-REF-DEVIATION: a Spark string cannot hold half of a character, so a Substring that splits a character
       // outside the Basic Multilingual Plane is null (LANG-RUNTIME-COND). The reference returns the half.

@@ -29,7 +29,7 @@ class LoweringSpec extends AnyFunSuite {
   }
 
   test("the relational lowering names the construct it does not lower, and never falls back (EMIT-SQL-LOWERING-KEY)") {
-    val e = intercept[UnsupportedNode](Lowering.lower(lib(edef("L", ListExpr(Seq(ListExpr(Seq(int("1"))))))), relational))
+    val e = intercept[UnsupportedNode](Lowering.lower(lib(edef("L", ListExpr(Seq(ListExpr(Seq(ListExpr(Seq(int("1"))))))))), relational))
     assert(e.elmType == "List")
     assert(e.getMessage.contains("define 'L'"))
   }
