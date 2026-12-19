@@ -4,6 +4,7 @@ import com.databricks.cql.TestFixtures._
 import com.databricks.cql.env.Context
 import com.databricks.cql.error.UnsupportedNode
 import com.databricks.cql.ir._
+import com.databricks.cql.spark.SystemColumns
 import com.databricks.cql.ir.CqlType._
 import com.databricks.cql.transpiler.emit.{SqlExpr, SqlRender}
 import com.databricks.cql.transpiler.lower.SqlEvalEnv
@@ -923,6 +924,50 @@ class PlannerSpec extends AnyFunSuite {
     // The inner list is one reduction per outer row, joined back on the subject and that row's ordinal. No lambda.
     assert(sql.contains("__k__outer") && sql.contains("USING (__subject_id, __ordinal)"), sql)
     assert(!sql.contains("->") && !sql.contains("transform("), sql)
+  }
+
+  test("a list of lists of Date values is collected in its stored form, its empty defaults too (EXEC-CANON-TYPE)") {
+    val dateType = TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Date")
+    val inner = ListExpr(Seq(date(2026, 3, 1))); inner.elmResultType = Some(listOf(dateType))
+    val outer = ListExpr(Seq(inner)); outer.elmResultType = Some(listOf(listOf(dateType)))
+    val sql = sqlOf(lib(edef("Stay Points", outer))).replaceAll("\\s+", " ")
+    // Each row and the outer list are typed by their text, so the empty defaults and the collected rows agree.
+    assert(sql.contains("CAST(array() AS ARRAY<STRING>)") && sql.contains("CAST(array() AS ARRAY<ARRAY<STRING>>)"), sql)
+    assert(!sql.contains("ARRAY<STRUCT<ts"), sql)
+  }
+
+  test("a list of lists of Date intervals is collected as its stored bounds, low and high as text (EXEC-CANON-TYPE, LANG-INTERVAL)") {
+    val dateType = TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Date")
+    // One interval per row of a query, and each row's list of it: a list of lists of intervals.
+    val span = interval(date(2026, 3, 1), date(2026, 3, 4)); span.elmResultType = Some(TypeSpecifier.IntervalOf(dateType))
+    val spans = ListExpr(Seq(span)); spans.elmResultType = Some(listOf(TypeSpecifier.IntervalOf(dateType)))
+    val row = ListExpr(Seq(AliasRef("I"))); row.elmResultType = Some(listOf(TypeSpecifier.IntervalOf(dateType)))
+    val bounds = Query(Seq(QuerySource("I", spans)), None, Some(row))
+    bounds.elmResultType = Some(listOf(listOf(TypeSpecifier.IntervalOf(dateType))))
+    val sql = sqlOf(lib(edef("Bounds", bounds))).replaceAll("\\s+", " ")
+    assert(sql.contains("CAST(array() AS ARRAY<STRUCT<low: STRING, high: STRING>>)"), sql)
+    assert(sql.contains("CAST(array() AS ARRAY<ARRAY<STRUCT<low: STRING, high: STRING>>>)"), sql)
+    assert(!sql.contains("ARRAY<STRUCT<low: STRUCT<"), sql)
+  }
+
+  /** The field names of every tagged choice's struct that `x` builds, in order (LANG-CHOICE-RESOURCE). */
+  private def choiceLayouts(x: Any): Seq[Seq[String]] = x match {
+    case Scalar.Op(ScalarOp.MakeTuple(names), args, _) if names.contains(SystemColumns.Choice) =>
+      names +: args.flatMap(choiceLayouts)
+    case p: Product     => p.productIterator.toSeq.flatMap(choiceLayouts)
+    case s: Iterable[_] => s.toSeq.flatMap(choiceLayouts)
+    case _              => Nil
+  }
+
+  test("a FHIR choice read as a value lays its fields out in tag order, as every tagged choice does (LANG-CHOICE-RESOURCE, LANG-CHOICE-MODEL)") {
+    // Procedure.performed[x] has its slots in FHIR order, String before Quantity. Its tag order is the one a union's
+    // arms must share, so a value read from a choice and a value of the joined choice have one struct.
+    val performed = Query(Seq(QuerySource("P", retrieve("Procedure"))), None, Some(performedOf("P")), false, Nil, None, Nil,
+      Vector.empty)
+    val plan = Planner.plan(lib(edef("Performed", performed)))
+    val layouts = choiceLayouts(plan.defines.head.value)
+    val byTag = Seq(SystemColumns.Choice, "asDateTime", "asInterval_DateTime_", "asInterval_Quantity_", "asQuantity", "asString")
+    assert(layouts.nonEmpty && layouts.forall(_ == byTag), layouts)
   }
 
   test("a Code is a Concept of that one code, and concepts are equivalent by a code of one equal to a code of the other (LANG-TERMINOLOGY)") {

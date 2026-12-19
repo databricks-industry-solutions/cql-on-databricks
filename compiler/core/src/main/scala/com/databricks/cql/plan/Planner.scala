@@ -362,16 +362,31 @@ final class Planner(lib: Library) {
   /** A list of lists of temporal values in the result encoding (EXEC-CANON-TYPE). Each outer row's inner list is stored
     * element by element and collected back into its own array, read from that row (a correlated reduction, joined on the
     * row's subject and ordinal, as ARCH-PLAN-DAG does for any reduction that reads a row). The outer rows are collected
-    * in order. A null inner list is null; an empty one is an empty array. No lambda is written. */
+    * in order. A null inner list is null; an empty one is an empty array. No lambda is written. The rows are typed by
+    * their stored form, so every arm of the collection and its empty default have that one SQL type. */
   private def publishedLists(r: Rel, x: CqlType): Scalar = {
     val outer = "$outer"
     val inner = ListType(x)
+    val storedInner = ListType(storedOf(x))
     val stored = Reduce(Reduction.Nest, Rel.Map(Rel.Unnest(Element(outer, inner), x), "$stored",
       Op(ScalarOp.Stored, Seq(Element("$stored", x)), x), x), Nil, inner)
-    val rowList = Op(ScalarOp.Coalesce, Seq(stored, MakeList(Nil, inner)), inner)
+    val rowList = Op(ScalarOp.Coalesce, Seq(stored, MakeList(Nil, storedInner)), storedInner)
     val row = Op(ScalarOp.CaseWhen, Seq(Op(ScalarOp.IsNull, Seq(Element(outer, inner)), BooleanType),
-      Const(SqlExpr.Null, inner), rowList), inner)
-    Reduce(Reduction.Nest, Rel.Map(r, outer, row, inner), Nil, ListType(inner))
+      Const(SqlExpr.Null, storedInner), rowList), storedInner)
+    Reduce(Reduction.Nest, Rel.Map(r, outer, row, storedInner), Nil, ListType(inner))
+  }
+
+  /** EXEC-CANON-TYPE: the type of a value of type `t` in the result encoding, as a CQL type. A Date or DateTime is its
+    * text, and an interval is its bounds as they count, `low` and `high`. Its SQL type is the stored type of the
+    * compiler's result encoding. A tagged choice has no such type here, so a list of lists of one fails loudly. */
+  private def storedOf(t: CqlType): CqlType = t match {
+    case _ if isTemporal(t) => StringType
+    case IntervalType(p)    => TupleType(Seq("low" -> storedOf(p), "high" -> storedOf(p)))
+    case TupleType(es)      => TupleType(es.map { case (n, et) => n -> storedOf(et) })
+    case ListType(e)        => ListType(storedOf(e))
+    case c: ChoiceType      =>
+      throw UnsupportedNode("List", s"a list of lists of ${c.show} values, which the relational lowering does not publish yet")
+    case other              => other
   }
 
   /** ARCH-LIST-NULL-SIDECAR: the array whose null state list `e` takes, where `e` is null exactly when its input is and
@@ -2179,7 +2194,9 @@ final class Planner(lib: Library) {
   private def choiceValue(e: Expr, c: Scalar): Scalar = c match {
     case Op(ScalarOp.Choice(_, _), _, _) =>
       val slots = choiceSlots(c)
-      val members = slots.map { case (_, ft) => fhirMemberType(e, ft) }.distinct
+      // The members in tag order, as every tagged choice lays its fields out (LANG-CHOICE-RESOURCE): the same struct
+      // whichever slot order the choice came from, so a union of two choices holds one layout.
+      val members = slots.map { case (_, ft) => fhirMemberType(e, ft) }.distinct.sortBy(tagOf)
       val t = ChoiceType(members)
       if (!isTaggedChoice(t)) refuse(e, s"a choice of ${members.map(_.show).mkString(", ")} is not a tagged choice")
       def present(slot: String): Scalar = Op(ScalarOp.Not, Seq(Op(ScalarOp.IsNull, Seq(slotValue(c, slot)), BooleanType)),

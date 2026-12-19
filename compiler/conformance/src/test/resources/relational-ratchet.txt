@@ -4,7 +4,4 @@
 # Keys: differential:<library>, operator:<file>/<group>.<name>, measure:<measure>/<population code or report>,
 # included:<measure>/<case>, pipeline:<measure>.
 differential:AggregateEdges
-differential:FhirChoiceTupleUnion
-differential:FhirExpandNestedList
 differential:FhirLetChainSize
-differential:FhirTimingBounds
