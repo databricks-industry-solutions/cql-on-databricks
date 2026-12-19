@@ -954,4 +954,30 @@ class PlannerSpec extends AnyFunSuite {
     // 1 'g' and 1000 'mg' are one value, the grouping key holds the value in grams.
     assert(sql.contains("try_element_at") && sql.contains("'g'"), sql)
   }
+  test("a single resource named as a with source is a list of it, and a null one is empty (LANG-QUERY-WITH)") {
+    // `with "One" X` where "One" is the first encounter: the value is promoted to a list, so the relation is its one row.
+    val one = edef("One", First(retrieve("Encounter")))
+    val rel = RelationshipClause("X", ExpressionRef("One", None), bool(true), false)
+    val q = Query(Seq(QuerySource("E", retrieve("Encounter"))), None, None, relationships = Seq(rel))
+    val Scalar.Reduce(Reduction.Exists, Rel.Filter(Rel.Scan(_, _), "E", related), Nil, _) =
+      Planner.plan(lib(one, edef("Q", Exists(q)))).defines.last.value
+    // The related rows are the one value, dropped when it is null (the ToList form), filtered by the `with`.
+    val Scalar.Reduce(Reduction.Exists, Rel.Filter(Rel.Filter(Rel.Unnest(Scalar.MakeList(Seq(Scalar.DefineValue("One", _)), _), _),
+      "$toList", _), "X", _), Nil, _) = related
+  }
+
+  test("a query over one value that returns a list is that value's list, null when the value is null (LANG-QUERY)") {
+    // `(text) R return { R }` over the one string: a list of one element, null where the value is null.
+    val q = Query(Seq(QuerySource("R", text("a"))), None, Some(ListExpr(Seq(AliasRef("R")))))
+    q.elmResultType = Some(TypeSpecifier.ListOf(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}String")))
+    val Scalar.Op(ScalarOp.CaseWhen, Seq(Scalar.Op(ScalarOp.IsNull, Seq(_), BooleanType), _, _), ListType(StringType)) =
+      Planner.plan(lib(edef("Q", q))).defines.head.value
+  }
+
+  test("a bare type name the FHIR model does not hold, with no string evidence, is refused naming it (TYPE-FHIR-MODEL)") {
+    val unknown = text("x")
+    unknown.elmResultType = Some(TypeSpecifier.Named("SomeUnknownCode"))
+    val e = intercept[UnsupportedNode](Planner.plan(lib(edef("U", unknown))))
+    assert(e.getMessage.contains("SomeUnknownCode"), e.getMessage)
+  }
 }

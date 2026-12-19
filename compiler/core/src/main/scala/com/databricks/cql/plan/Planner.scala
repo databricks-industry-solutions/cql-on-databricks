@@ -5,7 +5,7 @@ import com.databricks.cql.ir.{Case => CqlCase, _}
 import com.databricks.cql.ir.CqlType._
 import com.databricks.cql.passes.{Schedule, TypeEncoding}
 import com.databricks.cql.plan.Scalar._
-import com.databricks.cql.sema.{FhirModel, TranslatorType}
+import com.databricks.cql.sema.{FhirModel, TranslatorType, ViewSlots}
 import com.databricks.cql.spark.SystemColumns
 import com.databricks.cql.transpiler.emit.SqlExpr
 import com.databricks.cql.transpiler.lower.{SqlScalarForms, SqlSites}
@@ -139,6 +139,9 @@ object Planner {
 
   /** `t` with each Date and DateTime type's precision dropped: a value's precision is in its data. */
   private def canon(t: CqlType): CqlType = t match {
+    // A FHIR binding type (a code bound to a value set) is held as its primitive, the data's base value (FHIR R4,
+    // Element Definition, Binding; TYPE-FHIR-MODEL).
+    case NamedType(n) if FhirModel.isBindingType(n) => FhirModel.primitiveType(n).getOrElse(t)
     case _: DateType     => DateType()
     case _: DateTimeType => DateTimeType()
     case _: TimeType     => TimeType()
@@ -327,6 +330,10 @@ final class Planner(lib: Library) {
     * null, where its rows alone would give an empty list. */
   private def nullSource(e: Expr): Option[Scalar] = e match {
     case Collapse(a, _, _) => rel(a) match { case Rel.Unnest(list, _) => Some(list); case _ => None }
+    // LANG-QUERY: a query over one value that is null returns a null list (its one value is the list's source).
+    case q: Query if q.sources.size == 1 && q.aggregate.isEmpty && q.sort.isEmpty && q.returnExpr.isDefined &&
+        !isList(q.sources.head.expr) && isList(e) && q.where.isEmpty && q.relationships.isEmpty =>
+      Some(scalar(q.sources.head.expr))
     // LANG-QUERY: a query over a null list is null.
     case q: Query if q.sources.size == 1 && q.aggregate.isEmpty && isList(q.sources.head.expr) =>
       val src = q.sources.head.expr
@@ -376,7 +383,47 @@ final class Planner(lib: Library) {
       (noneBefore(whens.size).reduceOption(and).getOrElse(Const(SqlExpr.bool(true), BooleanType)) -> els)
   }
 
-  private def typeOf(e: Expr): CqlType = asList(canon(e.elmResultType.map(TranslatorType.of(_)).getOrElse(typer(e))))
+  private def typeOf(e: Expr): CqlType =
+    withStringEvidence(asList(canon(e.elmResultType.map(TranslatorType.of(_)).getOrElse(typer(e)))), e)
+
+  /** A bare type name the FHIR model does not hold, such as a QICore value-set code (`MedicationRequestStatus`). The
+    * translator types a value of it by that name. Such a name is accepted only with evidence: the value navigates an
+    * element that FhirModel reads as String. Any other unknown name keeps its type, and the plan refuses it. */
+  private def bareUnknown(t: CqlType): Boolean = t match {
+    case NamedType(n) => !FhirModel.isModeled(n) && !n.contains('{') && n != "Code" && n != "Concept" && n != "Any" &&
+      n.headOption.exists(_.isUpper)
+    case _ => false
+  }
+
+  private def withStringEvidence(t: CqlType, e: Expr): CqlType = t match {
+    case ListType(x) if bareUnknown(x) => stringEvidence(e, Map.empty).fold(t)(ListType(_))
+    case x if bareUnknown(x)           => stringEvidence(e, Map.empty).getOrElse(t)
+    case _                             => t
+  }
+
+  /** The string element type of `e`, from the FHIR model's type of the element it navigates (`MedicationRequest.status`),
+    * through a query alias bound in `aliases` or in the scope being planned, and through a query's return. */
+  private def stringEvidence(e: Expr, aliases: Map[String, CqlType]): Option[CqlType] = {
+    def aliasType(a: String): Option[CqlType] = aliases.get(a).orElse(scope.get(a).map(_.tpe))
+    def elemString(base: CqlType, path: String): Option[CqlType] = base match {
+      case NamedType(n) if FhirModel.isModeled(n) => FhirModel.navType(n, path).collect {
+        case StringType => StringType
+        case ListType(StringType) => StringType
+      }
+      case _ => None
+    }
+    e match {
+      case Property(Some(src), _, path)  => elemString(typeOf(src), path)
+      case Property(None, Some(a), path) => aliasType(a).flatMap(elemString(_, path))
+      case q: Query if q.returnExpr.isDefined && q.aggregate.isEmpty =>
+        val inner = q.sources.map(src => src.alias -> (typeOf(src.expr) match {
+          case ListType(x) => x
+          case x           => x
+        })).toMap
+        stringEvidence(q.returnExpr.get, aliases ++ inner)
+      case _ => None
+    }
+  }
 
   /** LANG-CHOICE: a choice of lists (a conditional that gives a list of one type or of another) is a list of the
     * choice of their elements' types, one type when they agree. */
@@ -503,6 +550,13 @@ final class Planner(lib: Library) {
       }
       Rel.Unnest(MakeList(elems.map(x => if (isList(x)) listValue(x) else coerce(scalar(x), t, x)), ListType(t)), t)
     case ExpressionRef(name, None) if rowsDefines.contains(name) => Rel.Rows(rowsSource(name), elementOf(e))
+    // LANG-QUERY-WITH, HL7 CQL 1.5.3 Reference, Type Operators, ToList: a single resource a related source names is a list
+    // of that resource, and a null is an empty list. The translator types the name as the resource, not as a list.
+    case ref @ ExpressionRef(name, None) if defineNames.contains(name) && !isList(ref) && isResource(typeOf(ref)) =>
+      val t = typeOf(ref)
+      val one = Rel.Unnest(MakeList(Seq(scalar(ref)), ListType(t)), t)
+      Rel.Filter(one, "$toList", Op(ScalarOp.Not, Seq(Op(ScalarOp.IsNull, Seq(Element("$toList", t)), BooleanType)),
+        BooleanType))
     case ExpressionRef(name, None) if defineNames.contains(name) =>
       val t = elementOf(e) match {
         case AnyType => plannedType(name) match { case ListType(x) => x; case _ => AnyType }
@@ -557,16 +611,13 @@ final class Planner(lib: Library) {
         BooleanType))
     case q: Query if q.sources.nonEmpty && q.sources.forall(s => isList(s.expr)) => queryRel(q)
     // LANG-QUERY: a query over one value that returns a list is that list, its `let`s bound over the value (the body
-    // of a fluent function on a query row). A null value gives a null list and a `where` that drops the value does
-    // too, which rows cannot hold, so the value must be a row of resources and there is no `where` or `with`.
+    // of a fluent function on a query row). A null value gives a null list (`nullSource`). A `where` that drops the value
+    // is not planned, so the value is one row and there is no `where` or `with`.
     case q: Query if q.sources.size == 1 && q.aggregate.isEmpty && q.sort.isEmpty && q.returnExpr.isDefined &&
         isList(e) =>
       val src = q.sources.head
       val value = scalar(src.expr)
-      value match {
-        case Element(_, t) if isResource(t) => ()
-        case _ => refuse(e, s"a query over one value of type ${value.tpe.show} that returns a list")
-      }
+      if (value.tpe.isInstanceOf[ListType]) refuse(e, s"a query over one list-valued value that returns a list")
       if (q.where.isDefined || q.relationships.nonEmpty) refuse(e, "a query over one value with a where, returning a list")
       within(src.alias -> value)(within(bindLets(q.lets): _*)(rel(q.returnExpr.get)))
     // LANG-QUERY-LET: a `let` of a list is the rows of its array.
@@ -1279,8 +1330,9 @@ final class Planner(lib: Library) {
       }
     case IsNull(a) if isChoice(scalar(a)) =>
       val c = scalar(a)
+      // A choice none of whose slots the data holds is always null (DATA-MODEL-SUBSET).
       choiceSlots(c).map { case (slot, _) => Op(ScalarOp.IsNull, Seq(slotValue(c, slot)), BooleanType): Scalar }
-        .reduce(and)
+        .reduceOption(and).getOrElse(Const(SqlExpr.bool(true), BooleanType))
     case IsNull(a)      =>
       val t = scalar(a).tpe
       if (!isScalar(t) && !isInterval(t) && !isStruct(t) && t != AnyType && !isTaggedChoice(t))
@@ -1889,7 +1941,7 @@ final class Planner(lib: Library) {
   /** The typed slots of choice `c`, each with its FHIR type (`performedPeriod` -> `Period`). */
   private def choiceSlots(c: Scalar): Seq[(String, String)] = c match {
     case Op(ScalarOp.Choice(t, base), _, _) =>
-      FhirModel.choiceSlots(t, base).map(s => s -> FhirModel.elementType(t, s).getOrElse(""))
+      ViewSlots.choiceSlots(t, base).map(s => s -> FhirModel.elementType(t, s).getOrElse(""))
     case _ => Nil
   }
 
