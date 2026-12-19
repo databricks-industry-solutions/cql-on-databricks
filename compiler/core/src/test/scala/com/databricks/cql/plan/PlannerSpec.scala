@@ -989,6 +989,28 @@ class PlannerSpec extends AnyFunSuite {
     assert(byName("V") == Planner.plan(lib(edef("V", int("3")))).defines.head.value)
   }
 
+  test("a chain of date-time steps, each the coalesce of the two before plus an hour, binds one level per step (ARCH-PLAN-DAG)") {
+    // The bound levels of a chain of n steps: each step's coalesce is read in place, so a step adds one level. The start is
+    // an element of a query row, a column, as a field of a row is in the fixture.
+    def levels(n: Int): Int = {
+      val start: Expr = AliasRef("X")
+      start.elmResultType = Some(TypeSpecifier.Named(dateTimeType))
+      val hour = QuantityExpr(BigDecimal(1), Some("hour"))
+      var prev2: Expr = start
+      var prev1: Expr = Add(start, hour)
+      for (_ <- 3 to n) {
+        val c = Coalesce(Seq(prev1, prev2, start)); c.elmResultType = Some(TypeSpecifier.Named(dateTimeType))
+        val next = Add(c, hour); next.elmResultType = Some(TypeSpecifier.Named(dateTimeType))
+        prev2 = prev1; prev1 = next
+      }
+      val q = Query(Seq(QuerySource("X", ListExpr(Seq(dateTime(2000, 1, 1, 0))))), None, Some(prev1), false, Nil, None,
+        Nil, Vector.empty)
+      "AS __l\\d+".r.findAllIn(sqlOf(lib(edef("Chain", q)))).size
+    }
+    val (small, large) = (levels(8), levels(16))
+    assert(large - small <= 8 + 1, s"$small levels for 8 steps, $large for 16")
+  }
+
   test("a FHIR Quantity field the bound view leaves out reads as null, the others as they are (DATA-MODEL-SUBSET)") {
     // The view holds a valueQuantity of value, unit, system and code, and no comparator.
     val shape = com.databricks.cql.sema.ResourceShape.parse("Observation",

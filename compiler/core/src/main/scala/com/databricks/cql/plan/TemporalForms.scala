@@ -213,13 +213,24 @@ object TemporalForms {
     val interval =
       if (slot >= 0) Call("make_interval", UnitSlots.indices.map(i => if (i == slot) n else zero))
       else Call("make_interval", Seq.fill(6)(zero) :+ (Cast(n, "DECIMAL(28,3)") * decimal(BigDecimal("0.001"))))
-    moved(bind(v0), interval, bind)
+    moved(if (cheap(v0)) v0 else bind(v0), interval, bind)
+  }
+
+  /** Whether `e` is cheap to read more than once: a column or a literal, a field of one, or a coalesce of those. Such a value
+    * is read in place, as ARCH-PLAN-DAG reads a column or a field of one, so a chain of moves binds one column a step. */
+  private def cheap(e: SqlExpr): Boolean = e match {
+    case _: Col | _: Lit | Null => true
+    case Field(base, _)         => cheap(base)
+    case Call("coalesce", args) => args.forall(cheap)
+    case _                      => false
   }
 
   /** `v` moved by `interval`, cut back to its precision, its offset kept. */
   private def moved(v: SqlExpr, interval: SqlExpr, bind: SqlExpr => SqlExpr): SqlExpr = {
-    val ts = bind(truncated(Cast(Field(v, "ts") + interval, "TIMESTAMP_NTZ"), Right(Field(v, "p"))))
-    nullable(ts, Field(v, "p"), Field(v, "off"))
+    // The null test is on the value, not on the moved instant, so the instant is written once. It is null exactly when `v`
+    // is: a non-null value moves to a valid instant.
+    val ts = truncated(Cast(Field(v, "ts") + interval, "TIMESTAMP_NTZ"), Right(Field(v, "p")))
+    SqlExpr.Case(Seq(v.isNull -> Cast(Null, SqlType)), Some(value(ts, Field(v, "p"), Field(v, "off"))))
   }
 
   /** EVAL-COLLAPSE-ISLANDS, Interval Operators, Collapse with `per 1 <unit>`: whether `start` is on or before `end` plus
