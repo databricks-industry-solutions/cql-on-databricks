@@ -1514,3 +1514,39 @@ class PlannerSpec extends AnyFunSuite {
     assert(e.getMessage.contains("NotDoneReason"), e.getMessage)
   }
 }
+
+/** ARCH-STMT-CUT: a let chain an aggregate reads is stored first. */
+@RunWith(classOf[JUnitRunner])
+class LetChainCutSpec extends AnyFunSuite {
+  /** `depth` lets, each reading the one before three times, or once when `once`. */
+  private def chained(depth: Int, distinct: Boolean, once: Boolean = false): Query = {
+    val lets = (1 to depth).map { k =>
+      val prev: Expr = if (k == 1) AliasRef("X") else QueryLetRef(s"L${k - 1}")
+      LetClause(s"L$k", if (once) Add(prev, int("1")) else If(Greater(prev, int("5")), Subtract(prev, int("1")), Add(prev, int("1"))))
+    }
+    Query(Seq(QuerySource("X", ListExpr(Seq(int("3"), int("9"), int("9"))))), None, Some(QueryLetRef(s"L$depth")),
+      returnDistinct = distinct, lets = lets)
+  }
+  private def statements(q: Query): Seq[String] = {
+    val library = lib(edef("D", q))
+    PlanEmit.emit(Planner.plan(library), library, SqlEvalEnv(Context.Unfiltered), None).script.statements
+      .filterNot(_.isInstanceOf[com.databricks.cql.transpiler.emit.SqlStmt.DropTable]).map(s => s.name + "\n" + SqlRender.render(s))
+  }
+
+  test("a let chain whose levels read the level below more than once is stored before the dedup that reads it (ARCH-STMT-CUT)") {
+    val cut = statements(chained(4, distinct = true))
+    val chain = cut.filter(_.takeWhile(_ != '\n').contains("_let_"))
+    assert(chain.size == 1, cut.mkString("\n\n"))
+    // The chain's statement holds the lets and no aggregate. The define's statement groups the stored rows.
+    assert(!chain.head.contains("GROUP BY") && chain.head.contains("__l3"), chain.head)
+    val define = cut.find(_.startsWith("D\n")).getOrElse(fail(cut.mkString("\n\n")))
+    assert(define.contains("GROUP BY") && define.contains("_let_") && !define.contains("__l3"), define)
+    // The list a `return all` gives is collected per subject, an aggregate too.
+    assert(statements(chained(4, distinct = false)).exists(_.takeWhile(_ != '\n').contains("_let_")))
+  }
+
+  test("one let under a dedup, or a chain whose lets read the one before once, is not cut (ARCH-STMT-CUT)") {
+    assert(!statements(chained(1, distinct = true)).exists(_.contains("_let_")))
+    assert(!statements(chained(4, distinct = true, once = true)).exists(_.contains("_let_")))
+  }
+}

@@ -23,3 +23,6 @@
 {"resourceType": "Patient", "id": "cv-nd-same-day", "gender": "female", "birthDate": "1980-01-01"}
 {"resourceType": "Patient", "id": "cv-nd-day-after", "gender": "female", "birthDate": "1980-01-01"}
 {"resourceType": "Patient", "id": "cv-nd-next-year", "gender": "female", "birthDate": "1980-01-01"}
+{"resourceType": "Patient", "id": "cv-ld-p1", "gender": "female", "birthDate": "1980-01-01"}
+{"resourceType": "Patient", "id": "cv-ld-p2", "gender": "female", "birthDate": "1980-01-01"}
+{"resourceType": "Patient", "id": "cv-ld-p3", "gender": "female", "birthDate": "1980-01-01"}

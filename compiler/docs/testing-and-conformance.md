@@ -143,6 +143,21 @@ stopping N, go to `build/growth-report.txt`. The families report and do not asse
 early on several by design. `-Dcqldatabricks.growthGate=true` makes a family that stops, or whose statements or bytes
 grow more than 2.5 times when N doubles, fail.
 
+## Warehouse planning time — `CONF-GATE-WAREHOUSE-PLAN`
+
+A Databricks SQL warehouse can take a time to plan a statement that grows with the depth of a shape that OSS Spark plans
+in a fraction of a second. A GROUP BY over a chain of levels, each reading the level below several times, is one:
+in plain SQL the warehouse planned it in 3 s at 8 levels, 79 s at 10 and did not finish in five minutes at 12, while the
+chain alone planned in under a second at each depth. The local gates do not show this.
+`WarehousePlanTimeSpec` lowers the fixture `LetChainDepth` with the relational lowering, loads the harness's views as
+tables of a scratch schema in the catalog `databricks.local.yml` names, and on that warehouse runs `EXPLAIN EXTENDED`
+of each emitted statement's query, then the statement. A query that takes more than a minute to plan, or whose plan is an
+error, fails. Its plain-SQL test stores the chain at 8, 10 and 12 levels and plans a GROUP BY over each stored chain. A warehouse keeps planning a statement the run
+cancelled, and the statements after it wait, so the run first checks that `SELECT 1` answers within 30 s. The
+run drops the scratch schema. The Databricks CLI runs each statement, so the run handles no credential.
+`./gradlew :compiler:conformance:warehousePlanGate` runs it against the local Connect server; the default test task
+leaves it out.
+
 ## Reference SQL — `CONF-REFERENCE-SQL`
 
 `src/test/resources/reference-sql/` holds hand-written Spark SQL for four defines of the stress measure

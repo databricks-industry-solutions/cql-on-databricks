@@ -65,14 +65,21 @@ object PlanEmit {
         // A list of resources is stored as its rows, `(__subject_id, __ordinal, __val)`, as the array lowering stores it.
         case RowsDefine(name, rows) => SqlNames.rel(name, prefix) -> emitter.relation(rows)
       }
-      val rel = emitted.get(computed) match {
-        case Some((first, firstObj)) =>
-          val cols = d match { case _: RowsDefine => Seq(Subject, Ordinal, Value); case _ => Seq(Subject, Value) }
-          SqlRel.Select(cols.map(c => SqlRel.Proj(Col(c))), SqlRel.TableRef(ref(first, firstObj)))
-        case None => emitted(computed) = (d.name, obj); computed
-      }
       val (materialize, reason) =
         bodies.get(d.name).fold((false, "scalar"))(SqlMaterialization.decide(d.name, _, relDefs, env))
+      val cols = d match { case _: RowsDefine => Seq(Subject, Ordinal, Value); case _ => Seq(Subject, Value) }
+      val rel = emitted.get(computed) match {
+        case Some((first, firstObj)) =>
+          SqlRel.Select(cols.map(c => SqlRel.Proj(Col(c))), SqlRel.TableRef(ref(first, firstObj)))
+        case None =>
+          emitted(computed) = (d.name, obj)
+          // ARCH-STMT-CUT: a let chain an aggregate reads is stored first. A rows define that is not stored is read by
+          // its readers' aggregates.
+          val own = emitter.cutChains(computed, underAggregate = d.isInstanceOf[RowsDefine] && !materialize)
+          // A stored define whose relation an earlier cut stores reads that cut.
+          emitter.storedAs(own).filter(_ => materialize)
+            .fold(own)(n => SqlRel.Select(cols.map(c => SqlRel.Proj(Col(c))), SqlRel.TableRef(n)))
+      }
       val (out, kind) = SqlMaterialization.stored(obj, rel, materialize, env)
       // ARCH-STMT-CUT: the statements cut below this define come first, in the order their readers need them.
       stmts ++= emitter.takeCuts()
@@ -80,6 +87,8 @@ object PlanEmit {
       decisions += SqlMaterialization.Decision(obj, kind, reason)
       if (materialize) storedDefines += d.name
       out.collect { case SqlStmt.Table(n, _) if env.qualifiesTables => storedObjects(obj) = n }
+      // A later cut whose relation this stored define's is reads the define.
+      if (materialize) emitter.stores(rel, ref(d.name, obj))
     }
     val tgtObj = target.orElse(plan.defines.lastOption.map(_.name))
       .map(n => if (relDefs.contains(n)) SqlNames.rel(n, prefix) else SqlNames.obj(n, prefix)).getOrElse(base)
@@ -387,8 +396,18 @@ object PlanEmit {
     private def cut(kind: String, original: SqlRel): SqlRel = {
       // A relation is stored under binder columns named by its content, so equal relations under other binder names
       // are one statement, and each reader reads it back under its own names.
-      val (rel0, renamed) = BinderColumns.canonical(original)
+      val (rel0, renamed) = BinderColumns.canonical(cutChains(original, underAggregate = false))
       BinderColumns.readBack(storedCut(kind, rel0), columnsOf(original), renamed)
+    }
+
+    /** Each relation a statement stores, by the name its readers read: the cuts, and the stored defines. */
+    private val storedRels = mutable.HashMap[SqlRel, String]()
+    /** The name of the stored statement that stores `rel`, if one does. */
+    def storedAs(rel: SqlRel): Option[String] = storedRels.get(rel)
+    /** Records that the statement its readers read as `name` stores `rel`. */
+    def stores(rel: SqlRel, name: String): Unit = if (!storedRels.contains(rel)) {
+      storedRels(rel) = name
+      tableColumns.getOrElseUpdate(name, columnsOf(rel))
     }
 
     private def storedCut(kind: String, rel0: SqlRel): SqlRel = cutNames.getOrElseUpdate(rel0, {
@@ -401,6 +420,11 @@ object PlanEmit {
       val needed = closure(com.databricks.cql.transpiler.emit.SqlRender.tableRefs(rel0).filter(cteInputs.contains))
       val rel = if (needed.isEmpty) rel0
         else SqlRel.With(cteInputs.toSeq.filter(c => needed(c._1)), SqlRel.Select(Seq(SqlRel.Proj(Col("*"))), rel0))
+      // A relation a stored define already stores is read from it: one computation is one statement.
+      storedRels.get(rel).map(SqlRel.TableRef).getOrElse(newCut(kind, rel))
+    })
+
+    private def newCut(kind: String, rel: SqlRel): SqlRel = {
       val hash = contentHash(rel)
       val name = (if (prefix.isEmpty) "" else prefix + "__") + s"${SqlNames.sanitize(define)}_${kind}_$hash"
       val (out, _) = SqlMaterialization.stored(name, rel, materialize = true, env)
@@ -412,11 +436,94 @@ object PlanEmit {
       cutsMade += SqlFrameLowering.Cut(name, published, define)
       val readAs = published.getOrElse(if (env.qualifiesTables) env.storedName(name) else name)
       tableColumns(readAs) = columnsOf(rel)
+      storedRels(rel) = readAs
       SqlRel.TableRef(readAs)
-    })
+    }
 
     /** The statements cut since the last call, in dependency order. */
     def takeCuts(): Seq[SqlStmt] = { val out = cuts.toList; cuts.clear(); out }
+
+    /** ARCH-STMT-CUT, a change of grain: `rel` with each let chain an aggregate reads stored first, the aggregate
+      * reading the stored rows. A chain is two or more levels in a row that each read a column the level below computes
+      * more than once ([[chainDepth]]). An optimizer that inlines such a chain into its aggregate copies each level once
+      * per read, so its work grows with the product of the reads, though the plan it ends with stays small. A GROUP BY
+      * or DISTINCT is an aggregate. `underAggregate` is true when `rel` is read by one: a rows define that is not
+      * stored is, since its readers collect its rows per subject. */
+    def cutChains(rel: SqlRel, underAggregate: Boolean): SqlRel = {
+      // A frame input a cut chain reads as a common table expression would have readers in two statements, the cut and
+      // `rel`, so it is a stored statement too, `<define>_in_<hash>`, and both read it.
+      val inputs = mutable.LinkedHashMap[String, SqlRel]()
+      val out = chains(rel, underAggregate, inputs)
+      if (inputs.isEmpty) out else readingStored(out, inputs)
+    }
+
+    private def chains(rel: SqlRel, underAggregate: Boolean, inputs: mutable.LinkedHashMap[String, SqlRel]): SqlRel =
+      rel match {
+        case s: SqlRel.Select =>
+          val aggregate = s.groupBy.nonEmpty || s.distinct
+          if (underAggregate && !aggregate && chainDepth(s) >= 2) {
+            storeInputs(s, inputs)
+            cut("let", readingStored(s, inputs))
+          } else s.copy(from = chains(s.from, underAggregate || aggregate, inputs))
+        case SqlRel.AliasRel(r, a)              => SqlRel.AliasRel(chains(r, underAggregate, inputs), a)
+        case SqlRel.Join(l, r, kind, on, using) =>
+          SqlRel.Join(chains(l, underAggregate, inputs), chains(r, underAggregate, inputs), kind, on, using)
+        case SqlRel.UnionAll(parts)             => SqlRel.UnionAll(parts.map(chains(_, underAggregate, inputs)))
+        case lv: SqlRel.LateralView             => lv.copy(input = chains(lv.input, underAggregate, inputs))
+        case SqlRel.With(ctes, body)            => SqlRel.With(ctes, chains(body, underAggregate, inputs))
+        case other                              => other
+      }
+
+    /** Stores each frame input `rel` reads as a common table expression, and each one those read, the inputs first. */
+    private def storeInputs(rel: SqlRel, inputs: mutable.LinkedHashMap[String, SqlRel]): Unit =
+      com.databricks.cql.transpiler.emit.SqlRender.tableRefs(rel).filter(n => cteInputs.contains(n) && !inputs.contains(n))
+        .toSeq.sorted.foreach { n =>
+          val body = cteInputs(n)
+          storeInputs(body, inputs)
+          if (!inputs.contains(n)) inputs(n) = storedCut("in", readingStored(body, inputs))
+        }
+
+    /** `rel` reading each stored input by its stored name, with no common table expression of its own for it. */
+    private def readingStored(rel: SqlRel, inputs: collection.Map[String, SqlRel]): SqlRel = {
+      def go(r: SqlRel): SqlRel = r match {
+        case SqlRel.TableRef(n)                 => inputs.getOrElse(n, r)
+        case s: SqlRel.Select                   => s.copy(from = go(s.from))
+        case SqlRel.AliasRel(x, a)              => SqlRel.AliasRel(go(x), a)
+        case SqlRel.Join(l, x, kind, on, using) => SqlRel.Join(go(l), go(x), kind, on, using)
+        case SqlRel.UnionAll(parts)             => SqlRel.UnionAll(parts.map(go))
+        case lv: SqlRel.LateralView             => lv.copy(input = go(lv.input))
+        case SqlRel.With(ctes, body) =>
+          val kept = ctes.filterNot(c => inputs.contains(c._1)).map { case (n, x) => n -> go(x) }
+          if (kept.isEmpty) go(body) else SqlRel.With(kept, go(body))
+        case SqlRel.OneRow                      => r
+      }
+      go(rel)
+    }
+
+    /** The number of levels in a row, from `s` down, that each read a column the level below computes more than once.
+      * An aggregate ends the chain. */
+    private def chainDepth(s: SqlRel.Select): Int = {
+      val below = s.from match {
+        case SqlRel.AliasRel(c: SqlRel.Select, _) => Some(c)
+        case c: SqlRel.Select                    => Some(c)
+        case _                                   => None
+      }
+      below.filter(c => c.groupBy.isEmpty && !c.distinct) match {
+        case Some(c) =>
+          val computed = c.projections.collect { case SqlRel.Proj(e, Some(n)) if e != Col(n) => n }.toSet
+          val reads = mutable.HashMap[String, Int]().withDefaultValue(0)
+          def count(x: Any): Unit = x match {
+            case Col(n)         => reads(n) += 1
+            case _: String      => ()
+            case i: Iterable[_] => i.foreach(count)
+            case p: Product     => p.productIterator.foreach(count)
+            case _              => ()
+          }
+          s.projections.foreach(p => count(p.expr)); s.where.foreach(count)
+          if (computed.exists(reads(_) > 1)) 1 + chainDepth(c) else 0
+        case None => 0
+      }
+    }
 
     def overBase: Frame = new Frame(SqlRel.TableRef(base), onBase = true, None, NoScope, Set.empty)
     def over(rel: SqlRel, own: Option[String], scope: Scope, reads: Set[String]): Frame =

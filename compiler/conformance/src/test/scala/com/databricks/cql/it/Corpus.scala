@@ -710,6 +710,7 @@ object Corpus {
         "Communication Not Done Recorded In Period" -> Seq("cv-nd-same-day", "cv-nd-day-after")).flatMap { case (d, ss) =>
         ss.map(s => Differential.ValueFor(d, s, "the array lowering returns a NotDoneRecorded as its text with the offset " +
           "(plan 9.1y)", Some(Config.Lowering.Arrays))) }),
+    coverage("LetChainDepth", "LetChainDepth: lets that each read the let before them seven times, 8, 10, 12 and 16 deep, under a query's dedup and a `return all`, diff clean (ARCH-STMT-CUT/LANG-QUERY-LET)"),
     coverage("DateTimeFromComponents", "DateTimeFromComponents: a DateTime built from a component of another and from arithmetic on one, diff clean (LANG-DATETIME-COMPONENT/LANG-PARAMETER)", period = true),
     coverage("RetrieveUnion", "RetrieveUnion: one value-set retrieve and a union of six of one type, diff clean (DATA-RETRIEVER/LANG-LIST)",
       // Fix on main (plan 9.1y): CQF keeps a union's elements in the order of its operands; the array lowering's

@@ -184,6 +184,14 @@ being built construct by construct. A construct it does not plan yet fails the c
   it reads is one too, `<define>_in_<hash>`. Without the cut, each nested reduction re-reads its enclosing input, so a
   statement's analyzer depth grows with every level: `EmergencyReturnWithin72Hours`'s `Return Pairs` reached the
   analyzer's 100 iterations.
+- A change of grain over a let chain is cut too (`ARCH-STMT-CUT`). Where a GROUP BY, a DISTINCT or a per-subject
+  collect reads two or more levels in a row that each read a column the level below computes more than once, the chain
+  is stored as `<define>_let_<hash>` and the aggregate reads it. A frame input the chain reads as a common table
+  expression would then be written in two statements, so it is stored as `<define>_in_<hash>` and both read it. A cut
+  equal to a stored define reads the define, and the reverse. A Databricks SQL warehouse that plans the aggregate
+  over the chain inlined copies each level once per read, so its planning time grows with depth: a twelve-let chain
+  under a query's dedup did not plan in five minutes. Over the stored chain it plans in about a second
+  (`CONF-GATE-WAREHOUSE-PLAN`).
 - On the pipeline cut each cut is a recipe of its own, of kind `cut`, so it is stored before its readers run
   (`EMIT-SQL-CUT-RECIPE`). Folded into its reader's `WITH` query it would cut nothing, since Spark inlines a common
   table expression.
