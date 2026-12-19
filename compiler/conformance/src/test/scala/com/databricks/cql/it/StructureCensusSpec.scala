@@ -2,7 +2,7 @@ package com.databricks.cql.it
 
 import com.databricks.cql.error.UnsupportedNode
 import com.databricks.cql.passes.Optimize
-import com.databricks.cql.transpiler.emit.{SqlRender, SqlStmt}
+import com.databricks.cql.transpiler.emit.{SqlExpr, SqlRender, SqlStmt}
 import com.databricks.cql.transpiler.lower.{SqlEvalEnv, Lowering}
 import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
@@ -13,8 +13,8 @@ import org.scalatestplus.junit.JUnitRunner
   * per entry goes to `build/structure-census.txt`.
   *
   * The census reports and does not assert, because the array lowering is built on lambdas and UDFs. The relational
-  * lowering's gate asserts no lambda, no higher-order function and no UDF call; `-Dcqldatabricks.structureGate=true`
-  * turns that assertion on. */
+  * lowering's gate asserts no UDF call, and no lambda or higher-order function but the one fold it may write
+  * ([[StructureCensus.isFold]]); `-Dcqldatabricks.structureGate=true` turns that assertion on. */
 @RunWith(classOf[JUnitRunner])
 final class StructureCensusSpec extends AnyFunSuite {
 
@@ -58,7 +58,7 @@ final class StructureCensusSpec extends AnyFunSuite {
         val env = SqlDifferential.providerEnv(SparkConnect.session(), c, optimized, SqlEvalEnv(c.context, config))
         val lowered = RunTimeLimit.withinJvm(s"lowering ${c.library}")(Lowering.lower(optimized, env))
         val census = StructureCensus.of(lowered.script.statements)
-        if (gate) assert(census.lambdas == 0 && census.higherOrder == 0 && census.udfCalls == 0,
+        if (gate) assert(census.lambdas == census.folds && census.higherOrder == census.folds && census.udfCalls == 0,
           s"[${c.library}] emitted $census")
         // CONF-GATE-STRUCTURE, ARCH-STMT-CUT: one computation is one stored statement, read by every define that needs it.
         if (gate) {
@@ -78,10 +78,10 @@ final class StructureCensusSpec extends AnyFunSuite {
 
 /** The counts the structure census reports for one script. */
 final case class StructureCensus(stored: Int, views: Int, bytes: Long, maxStatementBytes: Long, lambdas: Int,
-                                 higherOrder: Int, udfCalls: Int) {
+                                 higherOrder: Int, udfCalls: Int, folds: Int) {
   def line(library: String): String =
     f"$library%-40s stored=$stored%-4d views=$views%-4d bytes=$bytes%-9d max=$maxStatementBytes%-8d " +
-      f"lambdas=$lambdas%-5d hof=$higherOrder%-5d udf=$udfCalls"
+      f"lambdas=$lambdas%-5d hof=$higherOrder%-5d udf=$udfCalls%-5d folds=$folds"
 }
 
 object StructureCensus {
@@ -102,7 +102,53 @@ object StructureCensus {
       maxStatementBytes = if (rendered.isEmpty) 0 else rendered.map(_.length.toLong).max,
       lambdas = count("->"),
       higherOrder = HigherOrder.map(fn => count(s"""\\b$fn\\(""")).sum + sortsWithComparator(sql),
-      udfCalls = count("""\bcql_[a-z_]+\s*\("""))
+      udfCalls = count("""\bcql_[a-z_]+\s*\("""),
+      folds = kept.map(foldsIn).sum)
+  }
+
+  /** CONF-GATE-STRUCTURE: the one lambda the relational lowering may write, the Min and Max fold of Dates or DateTimes
+    * whose precision can vary (HL7 CQL 1.5.3 Reference, Aggregate Functions, Min and Max): `aggregate` over the values in
+    * list order (`sort_array(collect_list(named_struct('o', ordinal, 'v', value))).v`), from a typed null, with a lambda
+    * of the running value and the next one whose body reads only those two and holds no lambda, window,
+    * higher-order function or UDF call. The fold's answer depends on the order and its uncertain comparison is no total order, so it has no
+    * form without a lambda. It is a leaf over scalars, so it adds no nesting and no plan growth. */
+  def isFold(e: SqlExpr): Boolean = {
+    import SqlExpr._
+    e match {
+      case Call("aggregate", Seq(Field(Call("sort_array", Seq(Call("collect_list", Seq(Struct(Seq(("o", Col(_)), ("v", _))))))), "v"),
+          Cast(Lit("NULL"), _), Lambda(Seq(acc, next), body))) =>
+        body.colRefs.subsetOf(Set(acc, next)) && !exprsOf(body).exists {
+          case _: Lambda | _: Over     => true
+          case Call(fn, _)             => HigherOrder.contains(fn) || fn.startsWith("cql_")
+          case _                       => false
+        }
+      case _ => false
+    }
+  }
+
+  /** The folds ([[isFold]]) of a statement, each as many times as the SQL writes it. A value the lowering shares is one
+    * node read in several places, so each node's count is computed once. */
+  private def foldsIn(stmt: SqlStmt): Int = {
+    val memo = new java.util.IdentityHashMap[AnyRef, Integer]()
+    def count(x: Any): Int = x match {
+      case e: SqlExpr =>
+        val hit = memo.get(e)
+        if (hit != null) hit.intValue
+        else { val n = (if (isFold(e)) 1 else 0) + e.productIterator.map(count).sum; memo.put(e, n); n }
+      case s: String      => 0
+      case i: Iterable[_] => i.iterator.map(count).sum
+      case p: Product     => p.productIterator.map(count).sum
+      case _              => 0
+    }
+    count(stmt)
+  }
+
+  /** Every expression node of `e`, `e` first. */
+  private def exprsOf(e: SqlExpr): Iterator[SqlExpr] = Iterator(e) ++ e.productIterator.flatMap {
+    case c: SqlExpr     => exprsOf(c)
+    case i: Iterable[_] => i.iterator.flatMap { case c: SqlExpr => exprsOf(c); case (_, c: SqlExpr) => exprsOf(c); case _ => Iterator.empty }
+    case o: Option[_]   => o.iterator.flatMap { case c: SqlExpr => exprsOf(c); case _ => Iterator.empty }
+    case _              => Iterator.empty
   }
 
   /** The stored statements of `statements` that compute the same relation, as groups of names. Two are the same when

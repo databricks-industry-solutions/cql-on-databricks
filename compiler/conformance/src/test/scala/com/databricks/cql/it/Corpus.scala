@@ -306,7 +306,8 @@ object Corpus {
       // the engine keeps the operands' unit (`1.0 'cm2'`), as its quantity Multiply does (`Multiply1CMBy2CM`).
       Seq(Differential.ValueFor("VarianceQuantity", SystemColumns.UnfilteredSubject,
         "CQF reference normalizes the squared unit to SI base (m2); the engine keeps cm2, as quantity Multiply does"))),
-    scalar("AggregateEdges", "AggregateEdges: Min and Max of values whose order is uncertain, and products wider than a DOUBLE, match the reference (LANG-AGGREGATE-FUNCTIONS)"),
+    scalar("AggregateEdges", "AggregateEdges: Min and Max of values whose order is uncertain match the reference (LANG-AGGREGATE-FUNCTIONS)"),
+    scalar("AggregateProductEdges", "AggregateProductEdges: products wider than a DOUBLE match the reference (LANG-AGGREGATE-FUNCTIONS)"),
     scalar("Quantities", "Quantities: UCUM cross-unit comparison + arithmetic diff clean (LANG-QUANTITY)"),
     scalar("Temporal", "Temporal: precision-aware date comparison + Measurement-Period math diff clean (LANG-INTERVAL)"),
     scalar("TemporalPartialPrecision", "TemporalPartialPrecision: partial-precision DateTime comparison truth table vs a static bound — coarse prefix-equal -> NULL (alignment-moot), equal-precision decided (LANG-INTERVAL)"),

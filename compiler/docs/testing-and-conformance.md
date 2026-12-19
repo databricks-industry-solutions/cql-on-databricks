@@ -123,9 +123,12 @@ did not start it. The CI job has its own timeout (`timeout-minutes` in `.github/
 
 `StructureCensusSpec` lowers every corpus fixture and measure, and runs none. For each it writes one line to
 `build/structure-census.txt`: stored statements, views, bytes, the largest statement, lambdas (`->`), higher-order
-function calls and `cql_` UDF calls. An `array_sort` with no comparator sorts natively and does not count. The census
-reports and does not assert, because today's lowering is built on lambdas and UDFs. `-Dcqldatabricks.structureGate=true`
-makes an entry with a lambda, a higher-order function call or a UDF call fail. CI's relational job runs the census with
+function calls, `cql_` UDF calls and folds. An `array_sort` with no comparator sorts natively and does not count. A fold
+is the one lambda the relational lowering may write: Min and Max of Dates or DateTimes whose precision can vary, CQF's
+left fold as an `aggregate` over the values in list order, whose lambda reads only the running value and the next one
+(`StructureCensus.isFold`). The census reports and does not assert, because the array lowering is built on lambdas and
+UDFs. `-Dcqldatabricks.structureGate=true` makes an entry with a UDF call, or with a lambda or a higher-order function
+call that is not a fold, fail. CI's relational job runs the census with
 it, so every entry the relational lowering lowers is checked. An entry it does not lower yet is reported as not lowered. A statement may take at most 25 analyzer
 iterations, the bound the growth families run under.
 

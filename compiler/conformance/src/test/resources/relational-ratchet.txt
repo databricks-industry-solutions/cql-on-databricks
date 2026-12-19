@@ -3,4 +3,4 @@
 # A run writes the cases that failed to compiler/conformance/build/relational-ratchet-observed.txt.
 # Keys: differential:<library>, operator:<file>/<group>.<name>, measure:<measure>/<population code or report>,
 # included:<measure>/<case>, pipeline:<measure>.
-differential:AggregateEdges
+differential:AggregateProductEdges

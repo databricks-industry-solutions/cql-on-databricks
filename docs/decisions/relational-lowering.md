@@ -19,6 +19,12 @@ Each UDF also adds a session start. The timings of the current lowering include 
 
 The compiler has one SQL lowering. It emits no lambda, no higher-order function and no catalog or SQL UDF.
 
+One exception: Min and Max of Dates or DateTimes whose precision can vary are CQF's left fold, one `aggregate` whose
+lambda reads only the running value and the next one. The fold's answer depends on the order of the values, and its
+uncertain comparison (`@2012` against `@2012-05-01`) has no total order, so no aggregate without a lambda gives it.
+The lambda is a leaf over two scalars, so it adds no nesting and no plan growth. The structure census allows exactly
+that shape.
+
 A list that a computation iterates is a relation. Its key is the parent's key plus an ordinal. A list that is only
 carried stays an array.
 

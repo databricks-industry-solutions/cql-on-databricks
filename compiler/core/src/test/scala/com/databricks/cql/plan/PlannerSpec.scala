@@ -581,7 +581,7 @@ class PlannerSpec extends AnyFunSuite {
     assert(sql.contains("SELECT __subject_id, __ordinal, __val, CASE WHEN (__c0 > 100)"), sql)
   }
 
-  test("Product fails outside the exact range of its DOUBLE form, and Min and Max of dates fail on an uncertain order (LANG-AGGREGATE-FUNCTIONS)") {
+  test("Product fails outside the exact range of its DOUBLE form, and Max of dates of varying precision folds them in order (LANG-AGGREGATE-FUNCTIONS)") {
     val decimals = ListExpr(Seq(Literal("{urn:hl7-org:elm-types:r1}Decimal", Some("1.5")), Literal("{urn:hl7-org:elm-types:r1}Decimal", Some("2.0"))))
     val dates = ListExpr(Seq(date(2012), date(2012, 5, 1)))
     val product = AggregateFunction(AggregateOp.Product, decimals)
@@ -590,8 +590,14 @@ class PlannerSpec extends AnyFunSuite {
     // The operands' places and the error bound decide whether the product is exact.
     assert(sql.contains("raise_error('Product of these values is beyond the exact range"), sql)
     assert(sql.contains("DECIMAL(38,0)") && sql.contains("2.220446049250313E-16"), sql)
-    // Max of dates reads the greatest by instant beside each value, and fails when an order with it is uncertain.
-    assert(sql.contains("AS __mm") && sql.contains("raise_error('Max of dates or date-times whose order is uncertain"), sql)
+    // Max of dates whose precision varies is CQF's left fold over the values in list order: the one lambda, a leaf over
+    // the running value and the next (CONF-GATE-STRUCTURE).
+    assert(sql.contains("aggregate(sort_array(collect_list(named_struct('o', __ordinal, 'v', __val))).v, CAST(NULL AS"), sql)
+    assert("->".r.findAllMatchIn(sql).size == 1 && !sql.contains("AS __mm"), sql)
+    // A Time keeps the greatest by instant, and fails on an uncertain order.
+    val times = ListExpr(Seq(time(10), time(10, 30)))
+    val timeSql = sqlOf(lib(edef("T", AggregateFunction(AggregateOp.Max, times))))
+    assert(!timeSql.contains("aggregate(") && timeSql.contains("AS __mm") && timeSql.contains("max_by("), timeSql)
   }
 
   test("a conditional that gives a list of one type or of another is a list of the choice of their elements (LANG-CHOICE)") {

@@ -95,6 +95,17 @@ object PlanEmit {
       }.toMap)
   }
 
+  /** Whether reduction `r` is a Min or Max of Dates or DateTimes whose precision can vary, which folds the values in order
+    * (HL7 CQL 1.5.3 Reference, Aggregate Functions, Min and Max). A type of one precision compares with certainty. */
+  private def foldsMinMax(r: Reduce): Boolean = (r.kind == Reduction.Min || r.kind == Reduction.Max) && (r.tpe match {
+    case DateType(None) | DateTimeType(None) => true
+    case _                                   => false
+  })
+
+  /** The parameters of the Min and Max fold: the running value and the next one. */
+  private val FoldAcc = "__acc"
+  private val FoldNext = "__x"
+
   /** ARCH-PLAN-DAG (plan section 5, part 2): the scalar nodes of define `d`'s plan with two or more readers there. A
     * frame binds each such value as one column below its readers, so a value read several times is computed once and
     * its SQL is written once. Each define is its own statement, so a value two defines read once each is no column:
@@ -1119,8 +1130,8 @@ object PlanEmit {
           SqlRel.Select(scope.keys.map(k => SqlRel.Proj(Col(k))) ++ Seq(valueCol, proj(Call("count", Seq(int(1))), "__cnt")),
             kept(SqlRel.AliasRel(rows, "__m"), Col(Value).isNotNull), where = Some(Col("__keep")), groupBy = partition :+ Col(Value))
         // Aggregate Functions, Min and Max, of Dates and DateTimes: the least or greatest by instant, beside every
-        // value, so each value's order with it can be tested.
-        case Reduction.Min | Reduction.Max if Planner.isTemporal(r.tpe) =>
+        // value, so each value's order with it can be tested. A fold reads the values in order instead.
+        case Reduction.Min | Reduction.Max if Planner.isTemporal(r.tpe) && !foldsMinMax(r) =>
           val pick = if (r.kind == Reduction.Min) "min_by" else "max_by"
           SqlRel.Select(Seq(SqlRel.Proj(Col("*")), proj(Over(Call(pick, Seq(Col(Value),
             TemporalForms.orderKey(Col(Value), TemporalForms.Unknown, offset))), partition, Nil), "__mm")),
@@ -1155,10 +1166,25 @@ object PlanEmit {
           Field(Call("sort_array", Seq(Call("collect_list", Seq(SqlExpr.Case(Seq(o.isNotNull -> Struct(Seq("o" -> o, "v" -> v))), None))))), "v")
         case Reduction.Nest         => Field(Call("sort_array", Seq(Call("collect_list", Seq(Struct(Seq("o" -> o, "v" -> v)))))), "v")
         case Reduction.Sum          => Cast(Call("sum", Seq(v)), sqlType(r.tpe))
-        // A Date or DateTime orders by its instant (`TemporalForms.orderKey`). HL7 CQL 1.5.3 Reference, Aggregate
-        // Functions, Min and Max: the CQF reference folds the list and keeps its running value when an order is
-        // uncertain, which no aggregate without a lambda can do. The least or greatest by instant is that value when
-        // no other value's order with it is uncertain (`@2012` against `@2012-05-01`), and an uncertain one fails.
+        // HL7 CQL 1.5.3 Reference, Aggregate Functions, Min and Max, of Dates or DateTimes whose precision can vary:
+        // the CQF reference folds the list from the left and takes the next value only when it is certainly greater
+        // (less, for Min), so an uncertain order (`@2012` against `@2012-05-01`) keeps the running value. That answer
+        // depends on the order, and an uncertain comparison is no total order, so no aggregate without a lambda gives
+        // it. The fold is the one lambda the relational lowering writes (CONF-GATE-STRUCTURE): a leaf over two
+        // scalars, the running value and the next one, over the values in list order.
+        case Reduction.Min | Reduction.Max if foldsMinMax(r) =>
+          val values = Field(Call("sort_array", Seq(Call("collect_list", Seq(Struct(Seq("o" -> o, "v" -> v)))))), "v")
+          val (acc, x) = (Col(FoldAcc), Col(FoldNext))
+          val wins = TemporalForms.compare(outcome(if (r.kind == Reduction.Max) ScalarOp.Greater else ScalarOp.Less),
+            x, TemporalForms.Unknown, acc, TemporalForms.Unknown, None, offset, identity)
+          // Spark's `aggregate` needs the lambda's type to be the start's, and a value read from data may type its
+          // fields' nullability otherwise, so the lambda's value is cast to the one stored type.
+          val t = sqlType(r.tpe)
+          Call("aggregate", Seq(values, Cast(Null, t), Lambda(Seq(FoldAcc, FoldNext),
+            Cast(SqlExpr.Case(Seq(x.isNull -> acc, acc.isNull -> x, (wins <=> bool(true)) -> x), Some(acc)), t))))
+        // A Date or DateTime of one precision, or a Time, orders by its instant (`TemporalForms.orderKey`). The least
+        // or greatest by instant is the fold's value when no other value's order with it is uncertain, and an
+        // uncertain one fails.
         case Reduction.Min | Reduction.Max if Planner.isTemporal(r.tpe) =>
           val uncertain = TemporalForms.compare(outcome(ScalarOp.Greater), v, TemporalForms.Unknown, Col("__mm"),
             TemporalForms.Unknown, None, offset, identity).isNull && v.isNotNull
