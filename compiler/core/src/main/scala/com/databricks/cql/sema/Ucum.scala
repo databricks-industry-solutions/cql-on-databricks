@@ -72,6 +72,9 @@ object Ucum {
   /** The canonical-base factor of a unit, or `None` if not modeled. */
   def factor(unit: String): Option[BigDecimal] = units.get(unit).map(_._2)
 
+  /** Every modeled unit with the base unit of its dimension, in unit order. A quantity's equality is decided in that base. */
+  def dimensionBases: Seq[(String, String)] = units.toSeq.map { case (u, (d, _)) => u -> d.base }.sortBy(_._1)
+
   /** Every modeled unit commensurable with `unit` (same dimension), including `unit` itself when
     * modeled — the enumeration a runtime unit conversion needs to build a `CASE` over the possible
     * source units (`ConvertQuantity` on a dynamic-unit quantity). Empty if `unit` is unmodeled.

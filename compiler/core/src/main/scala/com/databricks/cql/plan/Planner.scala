@@ -157,8 +157,19 @@ object Planner {
   /** An element type whose values the relational lowering tells apart (`Distinct`, `Union`, `Except`): a scalar, a
     * resource, or a tuple of values none of which is a list. */
   private[plan] def distinctable(t: CqlType): Boolean = t match {
-    case TupleType(es) => isTuple(t) && es.forall { case (_, et) => !et.isInstanceOf[ListType] }
-    case other         => isScalar(other) || isResource(other) || isCode(other) || isTaggedChoice(other)
+    // A list field is held as its array, which distinct compares by its elements (a list of Concepts or of values).
+    case TupleType(es) => isTuple(t) && es.forall {
+      case (_, ListType(e)) => isCodeable(e) || isConcept(e) || isPlain(e)
+      case (_, et)          => !et.isInstanceOf[ListType]
+    }
+    case other         => isScalar(other) || isResource(other) || isCode(other) || isConcept(other) || isTaggedChoice(other)
+  }
+
+  /** A FHIR CodeableConcept, held as the struct it is. A Concept is the CodeableConcept FHIRHelpers' ToConcept keeps. Both
+    * are compared by that struct, as the array lowering's distinct does (LANG-LIST). */
+  private[plan] def isCodeable(t: CqlType): Boolean = t match {
+    case NamedType(n) => FhirModel.localName(n) == "CodeableConcept"
+    case _            => false
   }
 
   /** A value held as a struct: a FHIR type, in the compiler's model or not, or a tuple. */
@@ -504,6 +515,8 @@ final class Planner(lib: Library) {
       val t = elementOf(e)
       Rel.Unnest(Const(SqlExpr.Cast(SqlExpr.Null, s"ARRAY<${sqlTypeOf(t, e)}>"), ListType(t)), t)
     case As(a, _, _, Nil) if isList(a) && elementOf(a) == elementOf(e) => rel(a)
+    // A list the translator types a list of Any (`{} as List<String>`) takes the element type of the `as`.
+    case As(a, _, _, Nil) if isList(a) && isList(e) => coerceRel(rel(a), elementOf(e), a)
     // LANG-CHOICE-RESOURCE: a list of resources as a list of a choice of resources (a union's arm).
     case As(a, _, _, _) if isList(a) && isList(e) && isTaggedChoice(elementOf(e)) => coerceRel(rel(a), elementOf(e), a)
     case Distinct(a) if distinctable(elementOf(a)) => Rel.Distinct(rel(a))
@@ -517,6 +530,9 @@ final class Planner(lib: Library) {
     case Union(a, b) if distinctable(elementOf(e)) =>
       val t = elementOf(e)
       Rel.Distinct(Rel.Concat(coerceRel(rel(a), t, a), coerceRel(rel(b), t, b), t))
+    // A union whose elements are not held for equality yet, such as a choice of tuples, quantities or intervals, fails
+    // loudly rather than keeping duplicates (CORE-NO-SILENT-MISLOWER).
+    case u @ Union(_, _) => refuse(u, s"a union of lists of ${listTypeOf(u).show}, whose elements are not held for equality yet")
     // HL7 CQL 1.5.3 Reference, Type Operators, ToList: a null gives an empty list, a value a list of it.
     case ToList(a) =>
       val t = elementOf(e)
@@ -636,10 +652,24 @@ final class Planner(lib: Library) {
     case other => refuse(other, "a list not yet planned")
   }
 
+  /** Whether an element of type `a` is an element of type `b` where a list or a tuple field is typed Any: a list of
+    * Any holds the elements of any list, and a tuple's fields must match by name. */
+  private def widensTo(a: CqlType, b: CqlType): Boolean = (a, b) match {
+    case (TupleType(xs), TupleType(ys)) =>
+      xs.map(_._1) == ys.map(_._1) && xs.zip(ys).forall { case ((_, x), (_, y)) => widensTo(x, y) }
+    case (ListType(AnyType), ListType(_)) => true
+    case (ListType(x), ListType(y))       => widensTo(x, y)
+    case _                                => a == b
+  }
+
   /** `r` with elements of type `t`. */
   private def coerceRel(r: Rel, t: CqlType, at: Expr): Rel =
     if (r.elem == t || r.elem == AnyType) r
     else if (isResource(r.elem) && isResource(t) && sameResource(r.elem, t)) r
+    // A list the translator types a list of Any, such as `{} as List<String>` in a tuple field, is the list of `t`'s element.
+    else if (widensTo(r.elem, t)) r
+    // A FHIR CodeableConcept is the Concept FHIRHelpers' ToConcept makes of it, held as the same struct.
+    else if (isConcept(t) && isCodeable(r.elem)) r
     // LANG-CHOICE-RESOURCE, LANG-CHOICE: a list of members, or of a choice of some of the members, as a list of the
     // choice.
     else if (isTaggedChoice(t) && (isMemberType(r.elem) || isTaggedChoice(r.elem)) &&
@@ -823,6 +853,7 @@ final class Planner(lib: Library) {
     case _ if s.tpe == to                       => s
     case _ if sameResource(s.tpe, to)           => s
     case _ if compatible(s.tpe, to)             => s
+    case _ if widensTo(s.tpe, to)               => s
     case (Const(SqlExpr.Cast(SqlExpr.Null, _), _), _) => Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(to, at)), to)
     case _ if s.tpe == AnyType && isScalar(to)  => s
     // LANG-CHOICE: a member, a tagged choice of some of the members, or a conditional that builds one, as a value of
@@ -1034,7 +1065,8 @@ final class Planner(lib: Library) {
 
   private def element(e: Expr, src: Scalar, path: String, typed: Boolean = true): Scalar = src.tpe match {
     // FHIRHelpers 4.0.1, ToConcept: a Concept's display is its CodeableConcept's text.
-    case t if isConcept(t) && path == "display" => Op(ScalarOp.Field("text"), Seq(src), StringType)
+    // FHIRHelpers 4.0.1, ToConcept: a CodeableConcept's display read as its Concept's, which is its text (LANG-TERMINOLOGY).
+    case t if (isConcept(t) || isCodeable(t)) && path == "display" => Op(ScalarOp.Field("text"), Seq(src), StringType)
     case t if isConcept(t) => refuse(e, s"the element $path of a Concept")
     // A System Quantity's value and unit.
     case _: QuantityType if path == "value" => Op(ScalarOp.Field("value"), Seq(src), DecimalType)

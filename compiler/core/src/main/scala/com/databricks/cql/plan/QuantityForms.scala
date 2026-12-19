@@ -218,6 +218,16 @@ object QuantityForms {
   private def literalOf(value: SqlExpr, unit: SqlExpr): SqlExpr =
     Struct(Seq("value" -> Cast(value, "DECIMAL(28,8)"), "unit" -> unit))
 
+  /** HL7 CQL 1.5.3 Reference, Comparison Operators, Equal, over quantities: two quantities are equal when their values
+    * are equal in a common unit. Each is read in the base unit of its dimension, its value times the unit's factor. A
+    * unit the table does not hold is its own base, unscaled, so only equal units compare. Two values in this form are
+    * equal exactly when the quantities are (distinct groups by them). */
+  def canonical(q: SqlExpr): Seq[SqlExpr] = {
+    val (v, u) = (Field(q, "value"), Field(q, "unit"))
+    val base = Call("try_element_at", Seq(Call("map", Ucum.dimensionBases.flatMap { case (n, b) => Seq(str(n), str(b)) }), u))
+    Seq(Call("coalesce", Seq(v * factorOf(u), v)), Call("coalesce", Seq(base, u)))
+  }
+
   /** The UCUM factor of unit `u` (`Ucum.factors`), null for a unit the table does not hold. */
   private def factorOf(u: SqlExpr): SqlExpr =
     Call("try_element_at", Seq(Call("map", Ucum.factors.flatMap { case (n, f) => Seq(str(n), decimal(f)) }), u))

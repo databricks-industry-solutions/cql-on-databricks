@@ -829,6 +829,10 @@ object PlanEmit {
     private def sameness(x: SqlExpr, t: CqlType): Seq[SqlExpr] = t match {
       case _ if Planner.isTemporal(t) =>
         Seq(TemporalForms.orderKey(x, TemporalForms.Unknown, offset), Call("least", Seq(Field(x, "p"), int(5))))
+      // A CodeableConcept or Concept is its struct, not a resource with an id (LANG-LIST).
+      case _ if Planner.isCodeable(t) || Planner.isConcept(t) => Seq(x)
+      // HL7 CQL 1.5.3 Reference, Comparison Operators, Equal: quantities equal in a common unit are the same (LANG-QUANTITY).
+      case _: QuantityType => QuantityForms.canonical(x)
       case _ if Planner.isResource(t) => Seq(SqlSites.resourceIdOf(x))
       // LANG-CHOICE-RESOURCE: a value of a tagged choice is its member's tag and that member's identity or value.
       case _ if Planner.isTaggedChoice(t) => (Field(x, SystemColumns.Choice): SqlExpr) +: Planner.choiceMemberTypes(t).flatMap { m =>
@@ -911,7 +915,7 @@ object PlanEmit {
           SqlRel.AliasRel(relation(in, scope), "__i"), groupBy = partition ++ scope.carried.map(Col(_)) ++ by)
       case Rel.Concat(l, rr, t) =>
         def arm(x: Rel, branch: Int) = SqlRel.Select(keys ++ Seq(proj(int(branch), "__branch"), ordinalCol,
-          proj(if (Planner.isResource(t) || t.isInstanceOf[TupleType] || Planner.isTaggedChoice(t)) Col(Value)
+          proj(if (Planner.isResource(t) || Planner.isConcept(t) || t.isInstanceOf[TupleType] || Planner.isTaggedChoice(t)) Col(Value)
             else Cast(Col(Value), sqlType(t)), Value)),
           SqlRel.AliasRel(relation(x, scope), "__i"))
         val order = Seq(SqlRel.SortKey(Col("__branch")), SqlRel.SortKey(Col(Ordinal)))

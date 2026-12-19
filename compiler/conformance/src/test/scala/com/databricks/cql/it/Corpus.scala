@@ -200,6 +200,9 @@ object Corpus {
     * from [[qicoreDataDir]] so their patients cannot move another fixture's answers. */
   def qicoreConstructsDataDir: File = new File(Paths.dataDir.getParentFile, "qicore-constructs")
 
+  /** The data of the union fixtures whose Concepts are compared, kept apart from the other QICore data. */
+  def qicoreUnionDataDir: File = new File(Paths.dataDir.getParentFile, "qicore-union")
+
   /** A QICore construct fixture over [[qicoreConstructsDataDir]]. */
   private def construct(library: String, label: String, deviations: Seq[Differential.Deviation] = Nil,
                         deps: Seq[String] = Nil): Entry =
@@ -347,6 +350,15 @@ object Corpus {
         Seq("NegateRowUnit", "AbsRowUnit").map(d => Differential.ValueFor(d, "*",
           "the negation or absolute value of a quantity whose unit is known per row loses its unit (LANG-QUANTITY)",
           arraysOnly))),
+    scalar("UnionEquality", "UnionEquality: union removes duplicate Codes by code, system, version and display, quantities equal in a common unit, and tuples with a null or an empty list, diff clean (LANG-TERMINOLOGY/LANG-QUANTITY/LANG-LIST)",
+      // CONF-REF-DEVIATION: the array lowering distincts by struct equality (array_distinct). It keeps 1 'g' and 1000 'mg'
+      // apart, where quantities equal in a common unit are one (LANG-QUANTITY).
+      Seq(Differential.ValueFor("Quantities Converted", "*",
+        "the array lowering distincts quantities by their struct, so 1 'g' and 1000 'mg' are two values (LANG-QUANTITY)", arraysOnly))
+      ++ Seq(Differential.ValueFor("Empty Versus Empty", "*",
+        "CONF-REF-DEVIATION: CQL Reference, List Operators, Equal: lists are equal when they have the same elements in the same " +
+        "order, so {} = {}. Tuple equality is true when every element is equal, and Distinct and Union remove duplicates by " +
+        "equality, so the two tuples are one value (count 1). CQF 4.8.0 keeps both (count 2)"))),
     scalar("RatioEdges", "RatioEdges: Ratio equality and equivalence with a null ratio, a unit scaled between the parts, and ratios in a list read per row (LANG-QUANTITY/LANG-3VL)",
       // CONF-REF-DEVIATION: the array lowering compares a Ratio's parts as structs, so 1 'm' and 100 'cm' differ. The
       // relational lowering compares the parts as quantities, which convert their units (LANG-QUANTITY).
@@ -489,6 +501,7 @@ object Corpus {
     // --- QICore (`data/qicore/`) ---
     qicore("FhirProfileOnlyRetrieve", "FhirProfileOnlyRetrieve: a profile-only retrieve keeps the resources that claim the profile or claim none, and drops one that claims only another (LANG-RETRIEVE-PROFILE)"),
     qicore("FhirNegationRationale", "FhirNegationRationale: a procedure not done, with a reason in a value set and a QI-Core recorded time in the period (LANG-RETRIEVE-PROFILE/LANG-TERMINOLOGY)"),
+    qicore("FhirUnionConceptEquality", "FhirUnionConceptEquality: union removes duplicate Concepts by equality, a Concept's coding display and the order of its codes, diff clean (LANG-TERMINOLOGY/LANG-LIST)", dir = qicoreUnionDataDir),
     qicore("FhirChoiceArgument", "FhirChoiceArgument: a FHIR choice element passed to a function whose parameter is a choice diff clean (LANG-CHOICE)"),
     qicore("FhirPeriodOpenBound", "FhirPeriodOpenBound: start of, end of and point comparisons on a Period with only an end, only a start, or none diff clean (LANG-INTERVAL)",
       // CONF-REF-DEVIATION: the end of a Period with no end is a closed null high, the maximum DateTime by the CQL

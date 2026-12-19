@@ -892,4 +892,17 @@ class PlannerSpec extends AnyFunSuite {
     val e = intercept[UnsupportedNode](sqlOf(lib(edef("X", DateTimeExpr(Seq(int("2001"), nullInt, int("1")))))))
     assert(e.getMessage.contains("null component before a given one"), e.getMessage)
   }
+  test("a union of lists of tuples holding lists of Concepts is distinct by each element, a Concept by its struct (LANG-LIST)") {
+    val concept = Literal("{urn:hl7-org:elm-types:r1}String", Some("x"))
+    def row(id: String, tags: Expr): TupleExpr = TupleExpr(Seq(TupleElement("id", text(id)), TupleElement("tags", tags)))
+    val u = Union(ListExpr(Seq(row("a", ListExpr(Seq(concept))))), ListExpr(Seq(row("b", ListExpr(Seq(text("y")))))))
+    val Scalar.Reduce(Reduction.Nest, Rel.Distinct(Rel.Concat(_, _, TupleType(Seq(("id", StringType), ("tags", ListType(StringType)))))),
+      Nil, _) = Planner.plan(lib(edef("U", u))).defines.head.value
+  }
+  test("a union of quantities is distinct by each one's value in the base unit of its dimension (LANG-QUANTITY)") {
+    val sql = sqlOf(lib(edef("Q", Count(Union(ListExpr(Seq(QuantityExpr(BigDecimal(1), Some("g")))),
+      ListExpr(Seq(QuantityExpr(BigDecimal(1000), Some("mg")))))))))
+    // 1 'g' and 1000 'mg' are one value, the grouping key holds the value in grams.
+    assert(sql.contains("try_element_at") && sql.contains("'g'"), sql)
+  }
 }

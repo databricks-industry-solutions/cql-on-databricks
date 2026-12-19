@@ -9,7 +9,6 @@ differential:FhirChoiceIsInFluent
 differential:FhirChoiceParamProfiles
 differential:FhirChoiceTupleUnion
 differential:FhirCodeConceptTilde
-differential:FhirCrossLibraryUnionField
 differential:FhirDeepNavigation
 differential:FhirExpandNestedList
 differential:FhirFluentOverloads
@@ -21,7 +20,6 @@ differential:FhirSubsetShape
 differential:FhirTimingBounds
 differential:FhirTupleChoiceUnion
 differential:FhirUnionListProperty
-differential:FhirUnionTupleListField
 differential:FhirWithSingletonDefine
 differential:StressPatterns
 included:StressPatterns/no-root-name
