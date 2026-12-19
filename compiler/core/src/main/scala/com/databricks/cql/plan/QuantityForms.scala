@@ -132,7 +132,8 @@ object QuantityForms {
   /** HL7 CQL 1.5.3 Reference, Arithmetic Operators, over quantities. `+` and `-` convert both to the coarser of two
     * known units. `*` gives the UCUM product of the units and `/` their quotient, a dimensionless `'1'` leaving the
     * other, and `/` by zero is null. With a unit known only per row, `+` and `-` need equal units (else null) and the
-    * product and quotient units are built per row. `op` is `+`, `-`, `*` or `/`. */
+    * product and quotient units are built per row. `mod` and `div` need one unit and give it, and a result with no
+    * value, as for a zero divisor, is null. `op` is `+`, `-`, `*`, `/`, `mod` or `div`. */
   def arithmetic(op: String, a0: SqlExpr, b0: SqlExpr, bind: SqlExpr => SqlExpr): SqlExpr = {
     def q(v: SqlExpr, unit: SqlExpr): SqlExpr = Struct(Seq("value" -> Cast(v, "DECIMAL(28,8)"), "unit" -> unit))
     def value(x: SqlExpr) = Field(x, "value")
@@ -162,6 +163,19 @@ object QuantityForms {
             q(value(a) * value(b), SqlExpr.Case(Seq((ub === str("1")) -> ua, (ua === str("1")) -> ub),
               Some(Call("concat", Seq(ua, str("."), ub)))))
         }
+      // Modulo and TruncatedDivide of two quantities in one unit, in that unit.
+      case "mod" | "div" =>
+        def combine(x: SqlExpr, y: SqlExpr) = if (op == "mod") modulo(x, y) else truncatedDivide(x, y)
+        known match {
+          // The CQF reference takes `mod` and `div` of the values whatever the units (`1 'g' mod 300 'mg'` is `1 'g'`),
+          // and the Reference does not say to convert, so two known units that differ fail the compile.
+          case (Some(ua), Some(ub)) if ua != ub =>
+            throw UnsupportedNode("Quantity", s"$op of quantities in '$ua' and '$ub', two units")
+          case (Some(ua), Some(_)) => q(combine(value(a), value(b)), str(ua))
+          case _ =>
+            SqlExpr.Case(Seq((Field(a, "unit") === Field(b, "unit")) -> q(combine(value(a), value(b)), Field(a, "unit"))),
+              Some(nul))
+        }
       case "/" =>
         known match {
           case (Some(ua), Some(ub)) if ua != ub && ub != "1" && Ucum.commensurable(ua, ub) =>
@@ -174,8 +188,32 @@ object QuantityForms {
               Some(Call("concat", Seq(ua, str("/"), ub))))))
         }
     }
-    SqlExpr.Case(Seq((a.isNull || b.isNull) -> nul), Some(out))
+    // A quantity with no value is null: a null operand gives no value, and so does a zero divisor.
+    val r = bind(out)
+    SqlExpr.Case(Seq(Field(r, "value").isNull -> Null), Some(r))
   }
+
+  /** HL7 CQL 1.5.3 Reference, Arithmetic Operators, Negate, Abs, Predecessor and Successor over a quantity: `f` of
+    * its value, in its unit, and null for a null quantity. A literal keeps its unit known. `bind` is as for
+    * [[compare]]. */
+  def ofValue(f: SqlExpr => SqlExpr, q0: SqlExpr, bind: SqlExpr => SqlExpr): SqlExpr = (q0, staticUnit(q0)) match {
+    case (Struct(_), Some(u)) => literalOf(f(Field(q0, "value")), str(u))
+    case _ =>
+      val q = bind(q0)
+      SqlExpr.Case(Seq(q.isNull -> Cast(Null, SqlType)), Some(literalOf(f(Field(q, "value")), Field(q, "unit"))))
+  }
+
+  /** HL7 CQL 1.5.3 Reference, Type Operators, ToQuantity of an Integer or a Decimal `n`: the number in unit `'1'`, and
+    * null for a null. A literal keeps its unit known. */
+  def ofNumber(n: SqlExpr, bind: SqlExpr => SqlExpr): SqlExpr = n match {
+    case Lit(_) if n != Null => literalOf(n, str("1"))
+    case _ =>
+      val v = bind(n)
+      SqlExpr.Case(Seq(v.isNull -> Cast(Null, SqlType)), Some(literalOf(v, str("1"))))
+  }
+
+  private def literalOf(value: SqlExpr, unit: SqlExpr): SqlExpr =
+    Struct(Seq("value" -> Cast(value, "DECIMAL(28,8)"), "unit" -> unit))
 
   /** The UCUM factor of unit `u` (`Ucum.factors`), null for a unit the table does not hold. */
   private def factorOf(u: SqlExpr): SqlExpr =

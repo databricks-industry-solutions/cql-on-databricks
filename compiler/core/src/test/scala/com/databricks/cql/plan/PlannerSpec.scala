@@ -660,6 +660,29 @@ class PlannerSpec extends AnyFunSuite {
     assert(!sql.contains("->"), sql)
   }
 
+  test("a quantity negates, takes its absolute value and steps, and two in one unit take mod and div (LANG-QUANTITY)") {
+    def qty(v: String, u: String): QuantityExpr = QuantityExpr(BigDecimal(v), Some(u))
+    val five = Convert(Literal("{urn:hl7-org:elm-types:r1}Integer", Some("5")), "{urn:hl7-org:elm-types:r1}Quantity")
+    val library = lib(edef("Neg", Negate(qty("1", "cm"))), edef("Abs", Abs(qty("-2", "g"))),
+      edef("Pred", Predecessor(qty("1", "cm"))), edef("Mod", Modulo(qty("10", "g"), qty("3", "g"))),
+      edef("Div", TruncatedDivide(qty("10", "g"), qty("3", "g"))), edef("Five", five))
+    library.statements.collect { case d: ExpressionDef => d.expression }.foreach { e =>
+      e.elmResultType = Some(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Quantity"))
+    }
+    five.operand.elmResultType = Some(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Integer"))
+    val sql = sqlOf(library).replaceAll("\\s+", " ")
+    // A literal keeps its unit known: no per-row unit test.
+    assert(sql.contains("'unit', 'cm'") && sql.contains("'unit', '1'") && !sql.contains(".unit ="), sql)
+    assert(!sql.contains("->"), sql)
+    // `mod` of two units fails: the reference takes it of the values whatever the units.
+    val across = lib(edef("M", Modulo(qty("1", "g"), qty("300", "mg"))))
+    across.statements.collect { case d: ExpressionDef => d.expression }.foreach { e =>
+      e.elmResultType = Some(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Quantity"))
+    }
+    val e = intercept[UnsupportedNode](sqlOf(across))
+    assert(e.getMessage.contains("two units"), e.getMessage)
+  }
+
   test("a correlated reduction in a relation keyed by an enclosing row is a statement of its own (ARCH-STMT-CUT)") {
     def id(a: String) = Property(None, Some(a), "id")
     val inner = Query(Seq(QuerySource("P", retrieve("Procedure"))), None,

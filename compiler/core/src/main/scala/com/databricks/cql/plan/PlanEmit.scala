@@ -584,10 +584,17 @@ object PlanEmit {
           // LANG-EQUIV: String case and whitespace insensitive, Decimal to 2 places, never null.
           case ScalarOp.Equivalent if iv.asGiven && args.exists(_.tpe.isInstanceOf[IntervalType]) => counted(a) <=> counted(b)
           case ScalarOp.Equivalent      => equivAt(equivalenceType(args(0).tpe, args(1).tpe))(a, b)
-          case ScalarOp.Add | ScalarOp.Subtract | ScalarOp.Multiply | ScalarOp.Divide if s.tpe.isInstanceOf[QuantityType] =>
+          case ScalarOp.Add | ScalarOp.Subtract | ScalarOp.Multiply | ScalarOp.Divide | ScalarOp.Modulo |
+               ScalarOp.TruncatedDivide if s.tpe.isInstanceOf[QuantityType] =>
             QuantityForms.arithmetic(op match {
-              case ScalarOp.Add => "+"; case ScalarOp.Subtract => "-"; case ScalarOp.Multiply => "*"; case _ => "/"
+              case ScalarOp.Add => "+"; case ScalarOp.Subtract => "-"; case ScalarOp.Multiply => "*"
+              case ScalarOp.Divide => "/"; case ScalarOp.Modulo => "mod"; case _ => "div"
             }, a, b, cols.bind)
+          case ScalarOp.Negate if s.tpe.isInstanceOf[QuantityType] => QuantityForms.ofValue(Prefix("-", _), a, cols.bind)
+          case ScalarOp.Abs if s.tpe.isInstanceOf[QuantityType]    => QuantityForms.ofValue(v => Call("abs", Seq(v)), a, cols.bind)
+          case ScalarOp.Predecessor | ScalarOp.Successor if s.tpe.isInstanceOf[QuantityType] =>
+            QuantityForms.ofValue(decimalStepped(_, op == ScalarOp.Predecessor), a, cols.bind)
+          case ScalarOp.Convert(_) if s.tpe.isInstanceOf[QuantityType] => QuantityForms.ofNumber(a, cols.bind)
           case ScalarOp.Add             => a + b
           case ScalarOp.Subtract        => a - b
           case ScalarOp.Multiply        => a * b

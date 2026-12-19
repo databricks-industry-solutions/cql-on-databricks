@@ -337,6 +337,15 @@ object Corpus {
     scalar("ConvertQuantity", "ConvertQuantity: convert of a quantity to a commensurable unit, null for a null quantity, diff clean (LANG-QUANTITY)"),
     scalar("QuantityEquivalence", "QuantityEquivalence: equivalence of quantities in a common unit, never null, and time-valued units by the CQL rules for durations, with units known statically and per row, diff clean (LANG-QUANTITY/LANG-EQUIV)"),
     scalar("DurationOrdering", "DurationOrdering: an ordering of quantities in time-valued units of one magnitude compares them by count, diff clean (LANG-QUANTITY)"),
+    scalar("QuantityArithmeticEdges", "QuantityArithmeticEdges: negation, absolute value, steps, mod and div of quantities, and a number as a quantity, with nulls and units known per row, diff clean (LANG-QUANTITY)",
+      // CONF-REF-DEVIATION: the array lowering gives a null quantity's negation and absolute value, and a quantity
+      // divided by a null Integer, as a quantity with no value, and the negation and absolute value of a quantity whose
+      // unit is known per row in unit '1'. The reference gives null and keeps the unit.
+      Seq("NegateNull", "AbsNull", "QuantityDividedByNullInteger").map(d => Differential.ValueFor(d, "*",
+        "a null quantity's arithmetic is a quantity with no value, not null (LANG-QUANTITY)", arraysOnly)) ++
+        Seq("NegateRowUnit", "AbsRowUnit").map(d => Differential.ValueFor(d, "*",
+          "the negation or absolute value of a quantity whose unit is known per row loses its unit (LANG-QUANTITY)",
+          arraysOnly))),
     scalar("IntervalIntersect", "IntervalIntersect: the overlap of two intervals, null when apart or null, diff clean (LANG-INTERVAL)"),
     scalar("StringConcatenate", "StringConcatenate: `+` and `&` on strings, null operands included, diff clean (LANG-STRING)"),
     scalar("DurationBetween", "DurationBetween: whole-unit duration between dates and date-times, and of an interval, diff clean (LANG-INTERVAL)"),

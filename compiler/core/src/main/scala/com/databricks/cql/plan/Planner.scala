@@ -865,9 +865,10 @@ final class Planner(lib: Library) {
 
   private def arithmetic(o: ScalarOp, e: Expr, args: Expr*): Scalar = {
     val t = typeOf(e)
-    // LANG-QUANTITY: `+`, `-`, `*` and `/` of two quantities.
-    if (t.isInstanceOf[QuantityType] && args.size == 2 &&
-        Set[ScalarOp](ScalarOp.Add, ScalarOp.Subtract, ScalarOp.Multiply, ScalarOp.Divide)(o))
+    // LANG-QUANTITY: `+`, `-`, `*`, `/`, `mod` and `div` of two quantities, and the negation and absolute value of one.
+    if (t.isInstanceOf[QuantityType] && (args.size == 2 && Set[ScalarOp](ScalarOp.Add, ScalarOp.Subtract,
+        ScalarOp.Multiply, ScalarOp.Divide, ScalarOp.Modulo, ScalarOp.TruncatedDivide)(o) ||
+        args.size == 1 && Set[ScalarOp](ScalarOp.Negate, ScalarOp.Abs)(o)))
       return Op(o, args.map(a => coerce(scalar(a), t, a)), t)
     if (!isNumeric(t)) refuse(e, s"arithmetic giving ${t.show}")
     Op(o, args.map(a => coerce(scalar(a), t, a)), t)
@@ -1037,7 +1038,7 @@ final class Planner(lib: Library) {
   /** `Predecessor` or `Successor` of an Integer or a Decimal. */
   private def step(o: ScalarOp, e: Expr, a: Expr): Scalar = {
     val t = typeOf(e)
-    if (t != IntegerType && t != DecimalType) refuse(e, s"${e.elmType} of a ${t.show}")
+    if (t != IntegerType && t != DecimalType && !t.isInstanceOf[QuantityType]) refuse(e, s"${e.elmType} of a ${t.show}")
     Op(o, Seq(coerce(scalar(a), t, a)), t)
   }
 
@@ -1191,6 +1192,9 @@ final class Planner(lib: Library) {
 
     case Convert(a, _) if isTemporal(typeOf(e)) => temporalOf(e, a)
     case ToDateTimeExpr(a) => temporalOf(e, a)
+    // HL7 CQL 1.5.3 Reference, Type Operators, ToQuantity: an Integer or a Decimal is that number in unit '1'.
+    case Convert(a, to) if typeOf(e).isInstanceOf[QuantityType] && Set[CqlType](IntegerType, DecimalType)(scalar(a).tpe) =>
+      Op(ScalarOp.Convert(to), Seq(scalar(a)), typeOf(e))
     case Convert(a, to) =>
       val (from, t) = (scalar(a).tpe, typeOf(e))
       if (!isPlain(t) || !(isPlain(from) || from == AnyType)) refuse(e, s"a conversion from ${from.show} to ${t.show}")
