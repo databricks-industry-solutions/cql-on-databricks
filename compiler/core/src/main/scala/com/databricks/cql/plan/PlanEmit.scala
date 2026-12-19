@@ -157,6 +157,7 @@ object PlanEmit {
     case IntervalType(p) => s"STRUCT<low: ${sqlType(p)}, high: ${sqlType(p)}>"
     case TupleType(es)   => es.map { case (n, et) => s"$n: ${sqlType(et)}" }.mkString("STRUCT<", ", ", ">")
     case _: QuantityType => QuantityForms.SqlType
+    case RatioType => QuantityForms.RatioSqlType
     case t if Planner.isCode(t) => SqlScalarForms.codeSparkType
     case _           => "STRING" // a value of unknown type is null
   }

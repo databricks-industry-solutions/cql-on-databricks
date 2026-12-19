@@ -13,6 +13,9 @@ object QuantityForms {
   /** A System Quantity: its value and its unit. */
   val SqlType = "STRUCT<value: DECIMAL(28,8), unit: STRING>"
 
+  /** A System Ratio: its numerator and its denominator, each a System Quantity (HL7 CQL 1.5.3 Reference, Types, Ratio). */
+  val RatioSqlType = s"STRUCT<numerator: $SqlType, denominator: $SqlType>"
+
   /** A quantity literal. */
   def literal(value: BigDecimal, unit: String): SqlExpr =
     Struct(Seq("value" -> Cast(decimal(value), "DECIMAL(28,8)"), "unit" -> str(unit)))

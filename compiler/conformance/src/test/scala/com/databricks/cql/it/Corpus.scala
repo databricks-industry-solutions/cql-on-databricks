@@ -254,6 +254,7 @@ object Corpus {
         "CQF 4.8.0 EquivalentEvaluator uses equalsIgnoreCase — no whitespace normalization (LANG-EQUIV)"))),
     scalar("Conditionals", "Conditionals: if/case with null-condition-goes-else diff clean (ARCH-CONDITIONAL)"),
     scalar("Nullological", "Nullological: Coalesce/IsNull diff clean"),
+    scalar("CoalesceLists", "CoalesceLists: Coalesce over lists gives the first list that is not null, an empty list kept, and a count of it (LANG-LIST-NULL-STATE)"),
     scalar("Arithmetic", "Arithmetic: arithmetic incl. runtime conditions (÷0 → null) diff clean"),
     scalar("Functions", "Functions: user-defined functions inline and diff clean (LANG-FUNCTION)"),
     scalar("TrivialBoolean", "TrivialBoolean: scalar define DAG (ExpressionRef) diffs clean end-to-end"),
@@ -346,6 +347,12 @@ object Corpus {
         Seq("NegateRowUnit", "AbsRowUnit").map(d => Differential.ValueFor(d, "*",
           "the negation or absolute value of a quantity whose unit is known per row loses its unit (LANG-QUANTITY)",
           arraysOnly))),
+    scalar("RatioEdges", "RatioEdges: Ratio equality and equivalence with a null ratio, a unit scaled between the parts, and ratios in a list read per row (LANG-QUANTITY/LANG-3VL)",
+      // CONF-REF-DEVIATION: the array lowering compares a Ratio's parts as structs, so 1 'm' and 100 'cm' differ. The
+      // relational lowering compares the parts as quantities, which convert their units (LANG-QUANTITY).
+      Seq(Differential.ValueFor("Scaled Unit Equal", "*",
+        "the array lowering compares ratio parts as structs, so a unit scaled between the parts is not converted (LANG-QUANTITY)",
+        arraysOnly))),
     scalar("IntervalIntersect", "IntervalIntersect: the overlap of two intervals, null when apart or null, diff clean (LANG-INTERVAL)"),
     scalar("StringConcatenate", "StringConcatenate: `+` and `&` on strings, null operands included, diff clean (LANG-STRING)"),
     scalar("DurationBetween", "DurationBetween: whole-unit duration between dates and date-times, and of an interval, diff clean (LANG-INTERVAL)"),

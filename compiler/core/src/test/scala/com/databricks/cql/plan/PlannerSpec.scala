@@ -764,6 +764,45 @@ class PlannerSpec extends AnyFunSuite {
       Planner.plan(lib(edef("D", UncertainEnd(DurationBetween(date(2024), date(2024, 3, 1), "Day"), Some(true)))))
         .defines.head.value
   }
+  private def ratio(n: Int, d: Int, unit: String = "cm"): RatioExpr =
+    RatioExpr(QuantityExpr(BigDecimal(n), Some(unit)), QuantityExpr(BigDecimal(d), Some(unit)))
+
+  test("a ratio is equal when its numerator and its denominator are, and not equal is the negation (LANG-QUANTITY, LANG-3VL)") {
+    val plan = Planner.plan(lib(edef("E", Equal(ratio(1, 2), ratio(1, 2))), edef("N", NotEqual(ratio(1, 2), ratio(1, 3)))))
+    val byName = plan.defines.map(d => d.name -> d.value).toMap
+    // Each part is a quantity comparison, and the two are joined by `and`, as a tuple's equality is (three-valued).
+    val Scalar.Op(ScalarOp.And, Seq(Scalar.Op(ScalarOp.Equal, Seq(_, _), BooleanType),
+      Scalar.Op(ScalarOp.Equal, Seq(_, _), BooleanType)), BooleanType) = byName("E")
+    val Scalar.Op(ScalarOp.Not, Seq(Scalar.Op(ScalarOp.And, _, BooleanType)), BooleanType) = byName("N")
+    val sql = sqlOf(lib(edef("E", Equal(ratio(1, 2), ratio(1, 3))))).replaceAll("\\s+", " ")
+    assert(sql.contains("'cm').value = named_struct(") && sql.contains(") AND "), sql)
+  }
+
+  test("a null ratio has null parts, and equivalent ratios are never null (LANG-QUANTITY, LANG-3VL)") {
+    val nullRatio = As(NullExpr(), "{urn:hl7-org:elm-types:r1}Ratio", false, Nil)
+    val plan = Planner.plan(lib(edef("V", Equivalent(nullRatio, ratio(1, 2)))))
+    val Scalar.Op(ScalarOp.And, Seq(Scalar.Op(ScalarOp.Equivalent, Seq(Scalar.Const(_, _: QuantityType), _), BooleanType), _),
+      BooleanType) = plan.defines.head.value
+    val sql = sqlOf(lib(edef("V", Equivalent(nullRatio, ratio(1, 2))))).replaceAll("\\s+", " ")
+    // Two null parts are equivalent and a null and a value are not, so the null test decides the part.
+    assert(sql.contains("IS NULL"), sql)
+  }
+
+  test("a list instance of ratios is a list of their structs (LANG-QUANTITY, LANG-LIST)") {
+    val Scalar.MakeList(Seq(Scalar.Op(ScalarOp.MakeTuple(Seq("numerator", "denominator")), _, RatioType), _), ListType(RatioType)) =
+      Planner.plan(lib(edef("R", ListExpr(Seq(ratio(1, 2), ratio(3, 4)))))).defines.head.value
+  }
+
+  test("coalesce of lists is the first list that is not null, a null list typed by the others (LANG-LIST-NULL-STATE, EVAL-3VL-VIA-SQL)") {
+    val coalesced = Coalesce(Seq(ListExpr(Seq(text("a"))), NullExpr(), NullExpr()))
+    val Scalar.Op(ScalarOp.Coalesce, Seq(Scalar.MakeList(Seq(_), ListType(StringType)), nullA, nullB), ListType(StringType)) =
+      Planner.plan(lib(edef("C", coalesced))).defines.head.value
+    assert(nullA == Scalar.Const(SqlExpr.Cast(SqlExpr.Null, "ARRAY<STRING>"), ListType(StringType)) && nullA == nullB)
+    // An empty list is a list, not a null: it is kept where it comes first.
+    val empty = Coalesce(Seq(ListExpr(Nil), ListExpr(Seq(text("a")))))
+    val sql = sqlOf(lib(edef("E", ListExpr(Nil)), edef("C", empty))).replaceAll("\\s+", " ")
+    assert(sql.contains("coalesce(CAST(array() AS ARRAY<STRING>), array('a'))"), sql)
+  }
 
   private def typed(e: Expr, t: String): Expr = { e.elmResultType = Some(TypeSpecifier.Named(t)); e }
   private def time(parts: Int*): TimeExpr = TimeExpr(parts.map(p => int(p.toString)))

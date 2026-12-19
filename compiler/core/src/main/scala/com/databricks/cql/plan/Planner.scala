@@ -60,10 +60,13 @@ object Planner {
   }
 
   private def isElementValue(t: CqlType): Boolean = t match {
-    case ListType(e) => isScalar(e) || isResource(e) || isTuple(e) || isCode(e) || isConcept(e) || e == AnyType
-    case other       => isScalar(other) || isInterval(other) || isResource(other) || isTuple(other) || isCode(other) ||
-      isConcept(other) || other == AnyType || isTaggedChoice(other)
+    case ListType(e) => isScalar(e) || isRatio(e) || isResource(e) || isTuple(e) || isCode(e) || isConcept(e) || e == AnyType
+    case other       => isScalar(other) || isRatio(other) || isInterval(other) || isResource(other) || isTuple(other) ||
+      isCode(other) || isConcept(other) || other == AnyType || isTaggedChoice(other)
   }
+
+  /** A System Ratio, held as a struct of its numerator and denominator, each a System Quantity (LANG-QUANTITY). */
+  private[plan] def isRatio(t: CqlType): Boolean = t == RatioType
 
   /** EMIT-SQL-FLAT-CHOICE, LANG-CHOICE-RESOURCE: a choice held as a tagged struct ([[ScalarOp.ToChoice]]), its member's
     * tag and one field per member type. Its members are FHIR resource types (`[Encounter] union [Condition]`) or plain
@@ -166,11 +169,11 @@ object Planner {
 
   /** A list of scalars or resources, or a scalar. */
   private[plan] def isValue(t: CqlType): Boolean = t match {
-    case ListType(e) => isScalar(e) || isInterval(e) || e == AnyType || isResource(e) || isTuple(e) || isCode(e) ||
-      isConcept(e) || isTaggedChoice(e)
+    case ListType(e) => isScalar(e) || isRatio(e) || isInterval(e) || e == AnyType || isResource(e) || isTuple(e) ||
+      isCode(e) || isConcept(e) || isTaggedChoice(e)
     // A value of no known type is a null. One resource is its struct, as a row of a list of them is.
-    case other       => isScalar(other) || isInterval(other) || isResource(other) || isTuple(other) || isCode(other) ||
-      isConcept(other) || other == AnyType || isTaggedChoice(other)
+    case other       => isScalar(other) || isRatio(other) || isInterval(other) || isResource(other) || isTuple(other) ||
+      isCode(other) || isConcept(other) || other == AnyType || isTaggedChoice(other)
   }
 
   /** The FHIR resource types of the model. */
@@ -382,8 +385,8 @@ final class Planner(lib: Library) {
 
   /** The element type of list `e`. */
   private def elementOf(e: Expr): CqlType = listTypeOf(e) match {
-    case ListType(t) if isScalar(t) || isInterval(t) || t == AnyType || isResource(t) || isTuple(t) || isCode(t) ||
-        isConcept(t) || isTaggedChoice(t) => t
+    case ListType(t) if isScalar(t) || isRatio(t) || isInterval(t) || t == AnyType || isResource(t) || isTuple(t) ||
+        isCode(t) || isConcept(t) || isTaggedChoice(t) => t
     // A list of lists (List Operators, Flatten): each element is an array.
     case ListType(t @ ListType(_)) if isElementValue(t) => t
     case t => refuse(e, s"a list of type ${t.show}")
@@ -628,6 +631,8 @@ final class Planner(lib: Library) {
       val codings = Rel.Unnest(Op(ScalarOp.Field("coding"), Seq(conceptBase(p).get), ListType(coding)), coding)
       Rel.Map(codings, "$coding", Op(ScalarOp.CodeOfCoding, Seq(Element("$coding", coding)), NamedType("Code")), NamedType("Code"))
     case p: Property => Rel.Unnest(scalar(p), elementOf(p))
+    // HL7 CQL 1.5.3 Reference, Nullological Operators, Coalesce, over lists: the rows of the first list that is not null.
+    case c @ Coalesce(_) if isCoalesceOfLists(c) => Rel.Unnest(scalar(c), coalesceElement(c))
     case other => refuse(other, "a list not yet planned")
   }
 
@@ -843,6 +848,7 @@ final class Planner(lib: Library) {
     case AnyType     => "STRING"
     case t if isTemporal(t) => TemporalForms.SqlType
     case _: QuantityType => QuantityForms.SqlType
+    case RatioType       => QuantityForms.RatioSqlType
     case IntervalType(p) if isScalar(p) || p.isInstanceOf[QuantityType] =>
       val pt = sqlTypeOf(p, at)
       if (intervals.asGiven) s"STRUCT<low: $pt, high: $pt, start: $pt, end: $pt>" else s"STRUCT<low: $pt, high: $pt>"
@@ -861,6 +867,82 @@ final class Planner(lib: Library) {
     if (!isScalar(t) && t != AnyType && !(isCode(t) && Set[ScalarOp](ScalarOp.Equal, ScalarOp.NotEqual, ScalarOp.Equivalent)(o)))
       refuse(e, s"a comparison of ${t.show} values")
     Op(o, Seq(coerce(sa, t, a), coerce(sb, t, b)), BooleanType)
+  }
+
+  /** Whether a comparison of `a` and `b` has a Ratio operand, so it compares their parts. */
+  private def isRatioPair(a: Expr, b: Expr): Boolean = typeOf(a) == RatioType || typeOf(b) == RatioType
+
+  /** A quantity operand as a System Quantity. */
+  private def quantityOf(x: Expr): Scalar = coerce(scalar(x), QuantityType(), x)
+
+  /** The numerator and the denominator of ratio `e`. A null ratio gives null parts. */
+  private def ratioParts(e: Expr): (Scalar, Scalar) = e match {
+    case RatioExpr(n, d) => (quantityOf(n), quantityOf(d))
+    case _ => scalar(e) match {
+      case Const(SqlExpr.Null, _) | Const(SqlExpr.Cast(SqlExpr.Null, _), _) =>
+        val nul = Const(SqlExpr.Cast(SqlExpr.Null, QuantityForms.SqlType), QuantityType())
+        (nul, nul)
+      case r =>
+        val ratio = coerce(r, RatioType, e)
+        (Op(ScalarOp.Field("numerator"), Seq(ratio), QuantityType()), Op(ScalarOp.Field("denominator"), Seq(ratio), QuantityType()))
+    }
+  }
+
+  /** HL7 CQL 1.5.3 Reference, Comparison Operators, Equal and Equivalent, over Ratios: the numerators and the denominators
+    * compare as quantities, and both results are combined by `and` (LANG-3VL). Not Equal is the negation of Equal. */
+  private def ratioCompare(o: ScalarOp, a: Expr, b: Expr): Scalar = {
+    val ((na, da), (nb, db)) = (ratioParts(a), ratioParts(b))
+    Op(ScalarOp.And, Seq(Op(o, Seq(na, nb), BooleanType), Op(o, Seq(da, db), BooleanType)), BooleanType)
+  }
+
+  /** FHIR Ratio type, as FHIRHelpers names it. */
+  private def isFhirRatio(t: CqlType): Boolean = t match {
+    case NamedType(n) => FhirModel.localName(n) == "Ratio"
+    case _            => false
+  }
+
+  /** FHIRHelpers 4.0.1, ToRatio: a null FHIR Ratio is null, else the System Ratio of its numerator and denominator, each
+    * converted as ToQuantity converts a Quantity. `raw` is the FHIR Ratio. */
+  private def fhirRatio(e: Expr, raw: Scalar): Scalar = {
+    def part(f: String): Scalar = Op(ScalarOp.FhirQuantity, Seq(Op(ScalarOp.Field(f), Seq(raw), AnyType)), QuantityType())
+    Op(ScalarOp.CaseWhen, Seq(Op(ScalarOp.IsNull, Seq(raw), BooleanType), Const(SqlExpr.Cast(SqlExpr.Null,
+      sqlTypeOf(RatioType, e)), RatioType), Op(ScalarOp.MakeTuple(Seq("numerator", "denominator")),
+      Seq(part("numerator"), part("denominator")), RatioType)), RatioType)
+  }
+
+  /** Coalesce `e` over lists: typed a list, or with a list operand. The translator types `Coalesce(null, null, {'a'})` as Any,
+    * as its first operand is an untyped null, so the operands decide. */
+  private def isCoalesceOfLists(e: Expr): Boolean = isList(e) || (e match {
+    case Coalesce(args) => args.exists(isList)
+    case _              => false
+  })
+
+  /** The element type of Coalesce `e` over lists. The translator may type it a list of Any, as `{}` is, so the type is the
+    * first typed list operand's. */
+  private def coalesceElement(e: Expr): CqlType = (listTypeOf(e) match {
+    case ListType(t) => t
+    case _           => AnyType
+  }) match {
+    case AnyType => e match {
+      case Coalesce(args) => args.map(listTypeOf).collectFirst { case ListType(x) if x != AnyType => canon(x) }.getOrElse(AnyType)
+      case _              => AnyType
+    }
+    case t => t
+  }
+
+  /** One operand of Coalesce over lists, as an array of the list's element type: a null is a null array and `{}` an
+    * empty one, and any other list must already hold that element type. */
+  private def listOperand(e: Expr, a: Expr): Scalar = {
+    val t = coalesceElement(e)
+    val arrayType = s"ARRAY<${sqlTypeOf(t, e)}>"
+    a match {
+      case NullExpr()   => Const(SqlExpr.Cast(SqlExpr.Null, arrayType), ListType(t))
+      case ListExpr(Nil) => Const(SqlExpr.Cast(SqlExpr.Call("array", Nil), arrayType), ListType(t))
+      case _ =>
+        val v = listValue(a)
+        if (v.tpe != ListType(t)) refuse(e, s"a list of ${v.tpe.show} where a list of ${t.show} is expected")
+        v
+    }
   }
 
   private def arithmetic(o: ScalarOp, e: Expr, args: Expr*): Scalar = {
@@ -957,6 +1039,8 @@ final class Planner(lib: Library) {
     // A System Quantity's value and unit.
     case _: QuantityType if path == "value" => Op(ScalarOp.Field("value"), Seq(src), DecimalType)
     case _: QuantityType if path == "unit"  => Op(ScalarOp.Field("unit"), Seq(src), StringType)
+    // A System Ratio's numerator and denominator, each a System Quantity.
+    case RatioType if path == "numerator" || path == "denominator" => Op(ScalarOp.Field(path), Seq(src), QuantityType())
     case t if path == "value" && isScalar(t) => src
     case NamedType(n) if FhirModel.isModeled(n) && FhirModel.choiceSlots(n, path).nonEmpty =>
       Op(ScalarOp.Choice(FhirModel.localName(n), path), Seq(src), ChoiceType(Nil))
@@ -1153,6 +1237,11 @@ final class Planner(lib: Library) {
         refuse(e, s"a null test of a ${t.show}")
       op(ScalarOp.IsNull, e, a)
 
+    // HL7 CQL 1.5.3 Reference, Comparison Operators, over Ratios: the numerators and the denominators compare as
+    // quantities (LANG-QUANTITY).
+    case Equal(a, b) if isRatioPair(a, b)      => ratioCompare(ScalarOp.Equal, a, b)
+    case NotEqual(a, b) if isRatioPair(a, b)   => Op(ScalarOp.Not, Seq(ratioCompare(ScalarOp.Equal, a, b)), BooleanType)
+    case Equivalent(a, b) if isRatioPair(a, b) => ratioCompare(ScalarOp.Equivalent, a, b)
     case Equal(a, b)          => compare(ScalarOp.Equal, e, a, b)
     case NotEqual(a, b)       => compare(ScalarOp.NotEqual, e, a, b)
     // LANG-TERMINOLOGY: a FHIR concept against a concept literal.
@@ -1223,7 +1312,9 @@ final class Planner(lib: Library) {
     // HL7 CQL 1.5.3 Reference, Nullological Operators, Coalesce: one list operand gives its first value that is not
     // null.
     case Coalesce(Seq(a)) if isList(a) => reduce(Reduction.FirstNotNull, e, a, elementOf(a))
-    // Nullological Operators, Coalesce: with no argument that may be a value, the result is null.
+    // HL7 CQL 1.5.3 Reference, Nullological Operators, Coalesce, over lists: the first list that is not null, as its
+    // array. A null list is not an empty one, so an empty list is kept (LANG-LIST-NULL-STATE).
+    case Coalesce(args) if isCoalesceOfLists(e) => Op(ScalarOp.Coalesce, args.map(a => listOperand(e, a)), ListType(coalesceElement(e)))
     case Coalesce(args) if args.forall(a => scalar(a) == Const(SqlExpr.Null, AnyType)) => Const(SqlExpr.Null, AnyType)
     case Coalesce(args) => Op(ScalarOp.Coalesce, args.map(a => branch(e, a)), conditionalType(e))
 
@@ -1304,10 +1395,15 @@ final class Planner(lib: Library) {
       Op(ScalarOp.FhirQuantity, Seq(scalar(a)), QuantityType())
     // FHIRHelpers 4.0.1, ToQuantity of a value already read as a System Quantity (a choice `as FHIR.Quantity`) is it.
     case FunctionRef("ToQuantity", Some("FHIRHelpers"), Seq(a), _) if scalar(a).tpe.isInstanceOf[QuantityType] => scalar(a)
+    // FHIRHelpers 4.0.1, ToRatio of a FHIR Ratio: null for a null Ratio, else its numerator and denominator as ToQuantity
+    // makes them.
+    case FunctionRef("ToRatio", Some("FHIRHelpers"), Seq(a), _) if isFhirRatio(scalar(a).tpe) => fhirRatio(e, scalar(a))
     case As(a, _, _, Nil) if typeOf(e).isInstanceOf[QuantityType] && isFhirQuantity(scalar(a).tpe) =>
       Op(ScalarOp.FhirQuantity, Seq(scalar(a)), QuantityType())
     // An `As` to a scalar or interval type keeps a value of that type and types a null.
     case As(a, _, _, Nil) if isScalar(typeOf(e)) || isInterval(typeOf(e)) || isCode(typeOf(e)) => coerce(scalar(a), typeOf(e), a)
+    // A Ratio `as` a Ratio, or a null as one: a null is a null Ratio.
+    case As(a, _, _, Nil) if typeOf(e) == RatioType => coerce(scalar(a), RatioType, a)
 
     case ExpressionRef(name, None) if defineNames.contains(name) && !isList(e) =>
       DefineValue(name, typeOf(e) match { case AnyType => plannedType(name); case known => known })
@@ -1438,6 +1534,8 @@ final class Planner(lib: Library) {
       Op(ScalarOp.MakeTuple(Seq("value", "unit")), Seq(Op(ScalarOp.Convert("{urn:hl7-org:elm-types:r1}Decimal"), Seq(value), DecimalType), unit), QuantityType())
     // LANG-QUANTITY: a quantity literal.
     case QuantityExpr(n, unit) => Const(QuantityForms.literal(n, unit.getOrElse("1")), QuantityType())
+    // HL7 CQL 1.5.3 Reference, Types, Ratio: a ratio of two quantities, held as its numerator and denominator.
+    case RatioExpr(n, d) => Op(ScalarOp.MakeTuple(Seq("numerator", "denominator")), Seq(quantityOf(n), quantityOf(d)), RatioType)
     // HL7 CQL 1.5.3 Reference, Types, Date and DateTime: a literal's precision is its last component.
     case DateExpr(parts)                 => temporalLiteral(e, parts, None)
     case DateTimeExpr(parts, offsetHours) => temporalLiteral(e, parts, offsetHours)
@@ -1709,6 +1807,7 @@ final class Planner(lib: Library) {
     case DecimalType                    => Set("decimal")
     case _: QuantityType                => Set("Quantity", "Age", "Duration", "Distance", "Count", "SimpleQuantity")
     case IntervalType(_: QuantityType)  => Set("Range")
+    case RatioType                      => Set("Ratio")
     // A System.Concept is the CodeableConcept FHIRHelpers' ToConcept reads.
     case t if isConcept(t)              => Set("CodeableConcept")
     case NamedType(n)                   => Set(FhirModel.localName(n))
@@ -1757,6 +1856,7 @@ final class Planner(lib: Library) {
         case "Period"               => periodInterval(e, raw)
         case "Quantity" | "Age" | "Duration" | "Distance" | "Count" | "SimpleQuantity" =>
           Op(ScalarOp.FhirQuantity, Seq(raw), QuantityType())
+        case "Ratio" => fhirRatio(e, raw)
         // A Range is the interval of its two quantities, null for a null range.
         case "Range" =>
           val it = IntervalType(QuantityType())
