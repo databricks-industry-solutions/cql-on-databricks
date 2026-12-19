@@ -1035,11 +1035,65 @@ final class Planner(lib: Library) {
     Op(o, Seq(coerce(scalar(a), if (t == AnyType) DecimalType else t, a)), IntegerType)
   }
 
-  /** `Predecessor` or `Successor` of an Integer or a Decimal. */
+  /** `Predecessor` or `Successor` of an Integer, a Decimal, a Quantity, or a Date, DateTime or Time. HL7 CQL 1.5.3
+    * Reference, Arithmetic Operators, Predecessor and Successor: a temporal value steps by its own precision. */
   private def step(o: ScalarOp, e: Expr, a: Expr): Scalar = {
     val t = typeOf(e)
-    if (t != IntegerType && t != DecimalType && !t.isInstanceOf[QuantityType]) refuse(e, s"${e.elmType} of a ${t.show}")
-    Op(o, Seq(coerce(scalar(a), t, a)), t)
+    if (t != IntegerType && t != DecimalType && !t.isInstanceOf[QuantityType] && !isTemporal(t))
+      refuse(e, s"${e.elmType} of a ${t.show}")
+    val op = if (isTemporal(t)) ScalarOp.TemporalStep(o == ScalarOp.Predecessor) else o
+    Op(op, Seq(coerce(scalar(a), t, a)), t)
+  }
+
+  /** MinValue and MaxValue of a number or temporal type (HL7 CQL 1.5.3 Reference, Arithmetic Operators, and Date and
+    * Time Operators): the least or greatest value of the type. */
+  private def typeBound(e: Expr, valueType: String, high: Boolean): Scalar = {
+    val t = CqlType.parse(valueType)
+    if (isTemporal(t)) extreme(t, high) match {
+      case Some(Const(c, _)) => Const(c, typeOf(e))
+      case _                 => refuse(e, s"${if (high) "MaxValue" else "MinValue"} of $valueType")
+    }
+    else Const(SqlScalarForms.numberBound(valueType, min = !high)
+      .getOrElse(refuse(e, s"${if (high) "MaxValue" else "MinValue"} of $valueType")), typeOf(e))
+  }
+
+  /** LowBoundary and HighBoundary (HL7 CQL 1.5.3 Reference, Arithmetic Operators, and Date and Time Operators): the least
+    * (`high` false) or greatest value of `v` at the precision `p`. A null precision of a Decimal means 8 places. A
+    * temporal boundary needs a precision, so a null one fails. A Decimal's places must be a literal's, and at most the
+    * precision. */
+  private def boundary(e: Expr, v: Expr, p: Expr, high: Boolean): Scalar = {
+    val count: Option[Int] = p match {
+      case Literal(_, Some(raw)) => Some(raw.toIntOption.getOrElse(refuse(e, s"the precision $raw")))
+      case NullExpr() | As(NullExpr(), _, _, _) => None
+      case _ => refuse(e, "a boundary at a precision that is not a literal")
+    }
+    typeOf(e) match {
+      case DecimalType =>
+        val places = count.getOrElse(8)
+        if (places < 0 || places > 8) refuse(e, s"a Decimal boundary at $places places, outside 0 to 8")
+        // A null takes any precision. A literal's places are its digits after the point.
+        val scale: Option[Int] = v match {
+          case Literal(_, Some(raw))                => Some(raw.dropWhile(_ != '.').drop(1).count(_.isDigit))
+          case NullExpr() | As(NullExpr(), _, _, _) => Some(places)
+          case _                                    => None
+        }
+        scale match {
+          case None                    => refuse(e, "a boundary of a Decimal that is not a literal, whose places are not known")
+          case Some(sc) if sc > places => refuse(e, s"a boundary of a Decimal with $sc places at $places places")
+          case Some(sc)                =>
+            // HL7 CQL 1.5.3 Reference, Arithmetic Operators, HighBoundary: the places below the value's are padded with 9s.
+            val padding = if (high) BigDecimal(java.math.BigDecimal.ONE.movePointLeft(sc)) -
+              BigDecimal(java.math.BigDecimal.ONE.movePointLeft(places)) else BigDecimal(0)
+            Op(ScalarOp.DecimalBoundary(padding), Seq(coerce(scalar(v), DecimalType, v)), DecimalType)
+        }
+      case t if isTemporal(t) =>
+        val c = count.getOrElse(refuse(e, "a temporal boundary needs a precision"))
+        val time = t.isInstanceOf[TimeType]
+        val rank = TemporalForms.rankOfCount(c, time).getOrElse(refuse(e, s"a boundary at the precision $c"))
+        if (t.isInstanceOf[DateType] && rank > 2) refuse(e, s"a Date boundary at the precision $c, finer than a day")
+        Op(ScalarOp.TemporalBoundary(high, rank), Seq(temporalArg(e, v)), t)
+      case other => refuse(e, s"a boundary of a ${other.show}")
+    }
   }
 
   /** The type of conditional `e`. One the translator types `Any` (a coalesce of an extension's `value[x]` slots) has
@@ -1141,12 +1195,17 @@ final class Planner(lib: Library) {
       arithmetic(ScalarOp.Round(scale), e, a)
     case Predecessor(a) => step(ScalarOp.Predecessor, e, a)
     case Successor(a)   => step(ScalarOp.Successor, e, a)
-    case MinValue(t) => Const(SqlScalarForms.numberBound(t, min = true).getOrElse(refuse(e, s"MinValue of $t")), typeOf(e))
-    case MaxValue(t) => Const(SqlScalarForms.numberBound(t, min = false).getOrElse(refuse(e, s"MaxValue of $t")), typeOf(e))
+    case MinValue(t) => typeBound(e, t, high = false)
+    case MaxValue(t) => typeBound(e, t, high = true)
     // HL7 CQL 1.5.3 Reference, Arithmetic Operators, Precision: the number of digits after a Decimal's point. Only a
     // literal's is known.
     case Precision(l @ Literal(_, Some(raw))) if typeOf(l) == DecimalType =>
       Const(SqlExpr.int(raw.dropWhile(_ != '.').drop(1).count(_.isDigit)), IntegerType)
+    // HL7 CQL 1.5.3 Reference, Date and Time Operators, Precision: the digit count of a temporal value's precision.
+    case Precision(a) if isTemporal(typeOf(a)) =>
+      Op(ScalarOp.TemporalPrecision(typeOf(a).isInstanceOf[TimeType]), Seq(temporalArg(e, a)), IntegerType)
+    case LowBoundary(v, p)  => boundary(e, v, p, high = false)
+    case HighBoundary(v, p) => boundary(e, v, p, high = true)
 
     // LANG-CHOICE: a conditional giving a choice builds one.
     case CqlCase(None, items, els) if typeOf(e).isInstanceOf[ChoiceType] =>
@@ -1820,13 +1879,19 @@ final class Planner(lib: Library) {
     Op(ScalarOp.AtPrecision(o, rank), Seq(coerce(sa, t, a), coerce(sb, t, b)), BooleanType)
   }
 
-  /** A Date or DateTime literal whose components are literals. */
+  /** A Date or DateTime built from literal components, or from null ones. HL7 CQL 1.5.3 Reference, Types, Date and
+    * DateTime: a null year makes it null, and null components after the last given one leave it at that precision
+    * (`DateTime(2001, 1, 1, null)` is a day). A null component before a given one fails. */
   private def temporalLiteral(e: Expr, parts: Seq[Expr], offsetHours: Option[BigDecimal]): Scalar = {
     val values = parts.map {
-      case Literal(_, Some(raw)) => raw.toIntOption.getOrElse(refuse(e, s"the component $raw"))
+      case Literal(_, Some(raw)) => Some(raw.toIntOption.getOrElse(refuse(e, s"the component $raw")))
+      case NullExpr() | As(NullExpr(), _, _, _) => None
       case other                 => refuse(e, s"a ${e.elmType} built from a ${other.elmType}")
     }
-    Const(TemporalForms.literal(values, offsetHours.map(h => (h * 60).toIntExact)), typeOf(e))
+    val known = values.takeWhile(_.isDefined).flatten
+    if (values.drop(known.size).exists(_.isDefined)) refuse(e, s"a ${e.elmType} with a null component before a given one")
+    if (known.isEmpty) Const(SqlExpr.Cast(SqlExpr.Null, TemporalForms.SqlType), typeOf(e))
+    else Const(TemporalForms.literal(known, offsetHours.map(h => (h * 60).toIntExact)), typeOf(e))
   }
 
   /** HL7 CQL 1.5.3 Reference, Type Operators, ToDateTime and ToDate: a Date as a DateTime keeps its value, and text

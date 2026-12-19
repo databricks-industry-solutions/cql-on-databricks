@@ -310,10 +310,59 @@ object TemporalForms {
   }
 
   /** Arithmetic Operators, Predecessor and Successor: `v` one step of its own precision back (`minus`) or on. An open
-    * interval bound is closed with it (LANG-INTERVAL). `bind` is as for [[fromStored]]. */
+    * interval bound is closed with it (LANG-INTERVAL), and a collapse steps past the previous end. `bind` is as for
+    * [[fromStored]]. */
   def step(v0: SqlExpr, minus: Boolean, bind: SqlExpr => SqlExpr): SqlExpr = {
     val v = bind(v0)
     nullable(bind(stepped(v, Field(v, "ts"), minus)), Field(v, "p"), Field(v, "off"))
+  }
+
+  /** The first and last instants of the range of a Date or DateTime, or of a Time on 1970-01-01 (HL7 CQL 1.5.3 Reference,
+    * Types, Date and DateTime and Time). */
+  private def range(time: Boolean): (SqlExpr, SqlExpr) = {
+    def instant(text: String) = Cast(str(text), "TIMESTAMP_NTZ")
+    if (time) (instant("1970-01-01T00:00:00.000"), instant("1970-01-01T23:59:59.999"))
+    else (instant("0001-01-01T00:00:00.000"), instant("9999-12-31T23:59:59.999"))
+  }
+
+  /** HL7 CQL 1.5.3 Reference, Arithmetic Operators, Predecessor and Successor: [[step]] of a value of a point type, which
+    * is an error when the result is past the type's range, as the reference reports it. `time` is for a Time. `bind`
+    * is as for [[fromStored]]. */
+  def checkedStep(v0: SqlExpr, minus: Boolean, time: Boolean, bind: SqlExpr => SqlExpr): SqlExpr = {
+    val v = bind(v0)
+    val ts = bind(stepped(v, Field(v, "ts"), minus))
+    val (lo, hi) = range(time)
+    val (outside, message) =
+      if (minus) (ts < lo, "The result of the predecessor operation precedes the minimum value allowed for the type")
+      else (ts > hi, "The result of the successor operation exceeds the maximum value allowed for the type")
+    val checked = SqlExpr.Case(Seq(outside -> Call("raise_error", Seq(str(message)))), Some(ts))
+    nullable(bind(checked), Field(v, "p"), Field(v, "off"))
+  }
+
+  /** Date and Time Operators, LowBoundary and HighBoundary (HL7 CQL 1.5.3 Reference): the first (`high` false) or the
+    * last instant of `v`'s span at precision `rank`. A value finer than `rank` is cut to it, and a
+    * coarser one takes its first or last instant there, as [[between]] does. A null value is null. The offset is the
+    * value's own. `bind` is as for [[fromStored]]. */
+  def boundary(v0: SqlExpr, high: Boolean, rank: Int, bind: SqlExpr => SqlExpr): SqlExpr = {
+    val v = bind(v0)
+    val ts = Field(v, "ts")
+    val at = if (!high) truncated(ts, Left(rank))
+      else SqlExpr.Case(Seq((Field(v, "p") >= int(rank)) -> truncated(ts, Left(rank))), Some(lastAt(v, ts, rank)))
+    nullable(bind(at), int(rank), Field(v, "off"))
+  }
+
+  /** The precision rank of a boundary's digit count: a Date or DateTime's count is 4 for year to 17 for millisecond, a
+    * Time's is 2 for hour to 9 (Reference, Date and Time Operators). `None` for another count. */
+  def rankOfCount(count: Int, time: Boolean): Option[Int] =
+    if (time) Map(2 -> 3, 4 -> 4, 6 -> 5, 9 -> 6).get(count)
+    else Map(4 -> 0, 6 -> 1, 8 -> 2, 10 -> 3, 12 -> 4, 14 -> 5, 17 -> 6).get(count)
+
+  /** Precision Operators, Precision (HL7 CQL 1.5.3 Reference): the digit count of `v`'s precision rank, the inverse of
+    * [[rankOfCount]]. A Time's milliseconds are 9. `v` is bound by the caller. */
+  def precision(v: SqlExpr, time: Boolean): SqlExpr = {
+    val p = Field(v, "p")
+    if (time) SqlExpr.Case(Seq((p === int(6)) -> int(9)), Some(int(2) * (p - int(2))))
+    else SqlExpr.Case(Seq((p === int(6)) -> int(17)), Some(int(4) + int(2) * p))
   }
 
   /** Date and Time Operators, Date From: the date of `v` in its own offset, at most day precision. */

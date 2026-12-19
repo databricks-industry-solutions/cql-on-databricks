@@ -573,6 +573,12 @@ object PlanEmit {
             TemporalForms.add(a, if (minus) Prefix("-", b) else b, unit, cols.bind)
           case ScalarOp.Between(difference, unit, rank, high) =>
             TemporalForms.between(difference, unit, rank, high, a, known(args(0)), b, known(args(1)), offset, cols.bind)
+          case ScalarOp.TemporalStep(minus) =>
+            TemporalForms.checkedStep(a, minus, args(0).tpe.isInstanceOf[TimeType], cols.bind)
+          case ScalarOp.TemporalPrecision(time)      => TemporalForms.precision(cols.bind(a), time)
+          case ScalarOp.TemporalBoundary(high, rank) => TemporalForms.boundary(a, high, rank, cols.bind)
+          // Both operands are narrowed to DECIMAL(28,8) before the sum, so it keeps the 8th place (EXEC-SQL-DECIMAL-STEP).
+          case ScalarOp.DecimalBoundary(padding) => a.cast("decimal(28,8)") + decimal(padding).cast("decimal(28,8)")
           case ScalarOp.And             => a && b
           case ScalarOp.Or              => a || b
           case ScalarOp.Not             => !a

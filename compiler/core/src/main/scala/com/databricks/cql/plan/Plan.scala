@@ -288,6 +288,16 @@ object ScalarOp {
   final case class AddQuantity(minus: Boolean) extends ScalarOp
   /** A Date or DateTime moved by an Integer count of calendar unit `unit` (`month`, `d`): back when `minus`. */
   final case class AddCalendar(unit: String, minus: Boolean) extends ScalarOp
+  /** Predecessor or Successor (`minus`) of a Date, DateTime or Time written in CQL, an error past the type's range. An
+    * open interval bound and a collapse's step use [[Predecessor]] and [[Successor]], which do not check the range. */
+  final case class TemporalStep(minus: Boolean) extends ScalarOp
+  /** Precision of a Date, DateTime or Time, as its digit count. `time` for a Time. */
+  final case class TemporalPrecision(time: Boolean) extends ScalarOp
+  /** LowBoundary or HighBoundary of a Date, DateTime or Time at precision `rank` (a `CqlType.DateTimePrecision` rank). */
+  final case class TemporalBoundary(high: Boolean, rank: Int) extends ScalarOp
+  /** LowBoundary or HighBoundary of a Decimal: the value plus `padding`, the amount that fills its places to the
+    * precision (zero for the low boundary). */
+  final case class DecimalBoundary(padding: BigDecimal) extends ScalarOp
   /** The count of `unit` (a `timestampdiff` unit) between two Date or DateTime values: the whole periods, or the unit
     * boundaries crossed when `difference`. `rank` is the unit's precision. `high` picks an end of the uncertainty
     * interval, `None` the one value (LANG-INTERVAL-UNCERTAINTY). */

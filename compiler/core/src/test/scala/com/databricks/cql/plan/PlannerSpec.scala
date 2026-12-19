@@ -764,4 +764,93 @@ class PlannerSpec extends AnyFunSuite {
       Planner.plan(lib(edef("D", UncertainEnd(DurationBetween(date(2024), date(2024, 3, 1), "Day"), Some(true)))))
         .defines.head.value
   }
+
+  private def typed(e: Expr, t: String): Expr = { e.elmResultType = Some(TypeSpecifier.Named(t)); e }
+  private def time(parts: Int*): TimeExpr = TimeExpr(parts.map(p => int(p.toString)))
+  private val nullInt = As(NullExpr(), "{urn:hl7-org:elm-types:r1}Integer", false, Nil)
+  private def decimal(v: String): Literal = Literal("{urn:hl7-org:elm-types:r1}Decimal", Some(v))
+
+  /** A temporal define's value is published in the result encoding, a `Stored` of the value. */
+  private def published(s: Scalar): Scalar = s match {
+    case Scalar.Op(ScalarOp.Stored, Seq(x), _) => x
+    case other                                 => other
+  }
+
+  test("predecessor and successor of a DateTime or a Time step by its precision, and past the range fail (LANG-INTERVAL)") {
+    val library = lib(edef("Jan", typed(Predecessor(dateTime(2000, 1, 1)), "{urn:hl7-org:elm-types:r1}DateTime")),
+      edef("Noon", typed(Predecessor(time(12, 0, 0, 0)), "{urn:hl7-org:elm-types:r1}Time")),
+      edef("Next", typed(Successor(date(2014)), "{urn:hl7-org:elm-types:r1}Date")))
+    val byName = Planner.plan(library).defines.map(d => d.name -> published(d.value)).toMap
+    assert(byName("Jan").asInstanceOf[Scalar.Op].op == ScalarOp.TemporalStep(true))
+    assert(byName("Noon").asInstanceOf[Scalar.Op].op == ScalarOp.TemporalStep(true))
+    assert(byName("Next").asInstanceOf[Scalar.Op].op == ScalarOp.TemporalStep(false))
+    val sql = sqlOf(library).replaceAll("\\s+", " ")
+    // Past the range is an error that names the operation. A millisecond step is the seconds slot of -0.001.
+    assert(sql.contains("The result of the predecessor operation precedes the minimum value allowed for the type"), sql)
+    assert(sql.contains("The result of the successor operation exceeds the maximum value allowed for the type"), sql)
+    assert(sql.contains("-0.001"), sql)
+  }
+
+  test("a Decimal boundary pads its places to the precision, a null precision is 8 places (EXEC-SQL-DECIMAL-STEP)") {
+    val library = lib(edef("High", typed(HighBoundary(decimal("1.587"), int("8")), "{urn:hl7-org:elm-types:r1}Decimal")),
+      edef("Low", typed(LowBoundary(decimal("1.587"), int("8")), "{urn:hl7-org:elm-types:r1}Decimal")),
+      edef("Default", typed(HighBoundary(decimal("1.58888"), NullExpr()), "{urn:hl7-org:elm-types:r1}Decimal")),
+      edef("Null", typed(HighBoundary(As(NullExpr(), "{urn:hl7-org:elm-types:r1}Decimal", false, Nil), int("8")),
+        "{urn:hl7-org:elm-types:r1}Decimal")))
+    val byName = Planner.plan(library).defines.map(d => d.name -> published(d.value)).toMap
+    // 1.587 has 3 places: at 8 places the high boundary is 1.587 + 0.00099999.
+    assert(byName("High").asInstanceOf[Scalar.Op].op == ScalarOp.DecimalBoundary(BigDecimal("0.00099999")))
+    assert(byName("Low").asInstanceOf[Scalar.Op].op == ScalarOp.DecimalBoundary(BigDecimal(0)))
+    // 1.58888 has 5 places, so at the default 8 places it pads by 0.00000999.
+    assert(byName("Default").asInstanceOf[Scalar.Op].op == ScalarOp.DecimalBoundary(BigDecimal("0.00000999")))
+    assert(byName("Null").asInstanceOf[Scalar.Op].op == ScalarOp.DecimalBoundary(BigDecimal(0)))
+    // A Decimal that is not a literal has no known places, and a precision below its places fails.
+    val e1 = intercept[UnsupportedNode](sqlOf(lib(edef("X", typed(HighBoundary(Add(decimal("1.5"), decimal("1.5")), int("8")),
+      "{urn:hl7-org:elm-types:r1}Decimal")))))
+    assert(e1.getMessage.contains("not a literal"), e1.getMessage)
+    val e2 = intercept[UnsupportedNode](sqlOf(lib(edef("Y", typed(HighBoundary(decimal("1.587"), int("2")),
+      "{urn:hl7-org:elm-types:r1}Decimal")))))
+    assert(e2.getMessage.contains("3 places at 2 places"), e2.getMessage)
+  }
+
+  test("a temporal boundary fills its span at the precision, and a Date finer than a day or a null precision fails (LANG-DATETIME-COMPONENT)") {
+    val library = lib(edef("Month", typed(HighBoundary(date(2014), int("6")), "{urn:hl7-org:elm-types:r1}Date")),
+      edef("Millis", typed(LowBoundary(dateTime(2014, 1, 1, 8), int("17")), "{urn:hl7-org:elm-types:r1}DateTime")))
+    val byName = Planner.plan(library).defines.map(d => d.name -> published(d.value)).toMap
+    assert(byName("Month").asInstanceOf[Scalar.Op].op == ScalarOp.TemporalBoundary(true, 1))
+    assert(byName("Millis").asInstanceOf[Scalar.Op].op == ScalarOp.TemporalBoundary(false, 6))
+    // The last instant of a year at the month is one month back from the next year's start, by the month unit.
+    assert(sqlOf(library).replaceAll("\\s+", " ").contains("timestampadd(MONTH, -1"), sqlOf(library))
+    val fine = intercept[UnsupportedNode](sqlOf(lib(edef("F", typed(HighBoundary(date(2014), int("17")),
+      "{urn:hl7-org:elm-types:r1}Date")))))
+    assert(fine.getMessage.contains("finer than a day"), fine.getMessage)
+    val nullPrecision = intercept[UnsupportedNode](sqlOf(lib(edef("N", typed(LowBoundary(date(2014), NullExpr()),
+      "{urn:hl7-org:elm-types:r1}Date")))))
+    assert(nullPrecision.getMessage.contains("needs a precision"), nullPrecision.getMessage)
+  }
+
+  test("precision of a temporal value is its digit count, and the minimum and maximum values are the first and last instants (LANG-DATETIME-COMPONENT, LANG-INTERVAL)") {
+    val library = lib(edef("PYear", typed(Precision(date(2014)), "{urn:hl7-org:elm-types:r1}Integer")),
+      edef("PMinutes", typed(Precision(time(10, 30)), "{urn:hl7-org:elm-types:r1}Integer")),
+      edef("MinDate", typed(MinValue("{urn:hl7-org:elm-types:r1}Date"), "{urn:hl7-org:elm-types:r1}Date")),
+      edef("MaxTime", typed(MaxValue("{urn:hl7-org:elm-types:r1}Time"), "{urn:hl7-org:elm-types:r1}Time")))
+    val byName = Planner.plan(library).defines.map(d => d.name -> published(d.value)).toMap
+    assert(byName("PYear").asInstanceOf[Scalar.Op].op == ScalarOp.TemporalPrecision(false))
+    assert(byName("PMinutes").asInstanceOf[Scalar.Op].op == ScalarOp.TemporalPrecision(true))
+    val sql = sqlOf(library)
+    assert(sql.contains("'0001-01-01T00:00:00.000'") && sql.contains("'1970-01-01T23:59:59.999'"), sql)
+  }
+
+  test("a date-time with null components is null, or the precision of its given components (LANG-3VL, EXEC-CANON-TYPE)") {
+    val byName = Planner.plan(lib(edef("Null", typed(DateTimeExpr(Seq(nullInt)), "{urn:hl7-org:elm-types:r1}DateTime")),
+      edef("Day", typed(DateTimeExpr(Seq(int("2001"), int("1"), int("1"), nullInt)), "{urn:hl7-org:elm-types:r1}DateTime")),
+      edef("Equal", Equal(DateTimeExpr(Seq(int("2001"), int("1"), int("1"), nullInt)),
+        DateTimeExpr(Seq(int("2001"), int("1"), int("1"), nullInt, nullInt)))))).defines.map(d => d.name -> published(d.value)).toMap
+    assert(byName("Null") == Scalar.Const(SqlExpr.Cast(SqlExpr.Null, TemporalForms.SqlType), DateTimeType()))
+    // Given to the day, so the value's precision is 2.
+    val Scalar.Const(SqlExpr.Struct(Seq(("ts", _), ("p", SqlExpr.Lit("2")), _)), _) = byName("Day")
+    assert(byName("Equal").isInstanceOf[Scalar.Op])
+    val e = intercept[UnsupportedNode](sqlOf(lib(edef("X", DateTimeExpr(Seq(int("2001"), nullInt, int("1")))))))
+    assert(e.getMessage.contains("null component before a given one"), e.getMessage)
+  }
 }
