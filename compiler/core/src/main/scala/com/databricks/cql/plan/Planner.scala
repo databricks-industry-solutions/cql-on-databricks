@@ -711,8 +711,16 @@ final class Planner(lib: Library) {
     // as the System.Code FHIRHelpers' ToCode makes, one row per coding.
     case p @ Property(_, _, "codes") if conceptBase(p).isDefined =>
       val coding = NamedType("{http://hl7.org/fhir}Coding")
-      val codings = Rel.Unnest(Op(ScalarOp.Field("coding"), Seq(conceptBase(p).get), ListType(coding)), coding)
-      Rel.Map(codings, "$coding", Op(ScalarOp.CodeOfCoding, Seq(Element("$coding", coding)), NamedType("Code")), NamedType("Code"))
+      val base = conceptBase(p).get
+      // DATA-MODEL-SUBSET: a CodeableConcept the bound data leaves no coding in has no codings, one row for none.
+      val codingsOf: Scalar =
+        if (isCodeable(base.tpe) && !ViewSlots.holds("CodeableConcept", "coding"))
+          Const(SqlExpr.Cast(SqlExpr.Null, s"ARRAY<${SqlScalarForms.codeSparkType}>"), ListType(coding))
+        else Op(ScalarOp.Field("coding"), Seq(base), ListType(coding))
+      val codings = Rel.Unnest(codingsOf, coding)
+      // A Code of a planner Concept is the Code it was made from; a Code of a FHIR CodeableConcept's coding is FHIR data.
+      val codeOf = if (isCodeable(base.tpe)) ScalarOp.FhirCodeOfCoding else ScalarOp.CodeOfCoding
+      Rel.Map(codings, "$coding", Op(codeOf, Seq(Element("$coding", coding)), NamedType("Code")), NamedType("Code"))
     case p: Property => Rel.Unnest(scalar(p), elementOf(p))
     // HL7 CQL 1.5.3 Reference, Nullological Operators, Coalesce, over lists: the rows of the first list that is not null.
     case c @ Coalesce(_) if isCoalesceOfLists(c) => Rel.Unnest(scalar(c), coalesceElement(c))
@@ -745,7 +753,7 @@ final class Planner(lib: Library) {
       else Rel.Map(r, "$choice", Op(ScalarOp.ToChoice(choiceMemberTypes(t)), Seq(Element("$choice", r.elem)), t), t)
     }
     else if (isCode(t) && isCoding(r.elem))
-      Rel.Map(r, "$code", Op(ScalarOp.CodeOfCoding, Seq(Element("$code", r.elem)), t), t)
+      Rel.Map(r, "$code", Op(ScalarOp.FhirCodeOfCoding, Seq(Element("$code", r.elem)), t), t)
     else refuse(at, s"a list of ${r.elem.show} where a list of ${t.show} is expected")
 
   /** LANG-INTERVAL: the query binders whose rows may be read from a stored define. A binder's name is unique within its
@@ -933,7 +941,7 @@ final class Planner(lib: Library) {
         choiceTags(s.tpe).forall(choiceTags(to).contains) =>
       Op(ScalarOp.ToChoice(choiceMemberTypes(to)), Seq(s), to)
     // LANG-TERMINOLOGY: a FHIR Coding as a System Code is the Code FHIRHelpers' ToCode makes of it.
-    case _ if isCode(to) && isCoding(s.tpe)     => Op(ScalarOp.CodeOfCoding, Seq(s), to)
+    case _ if isCode(to) && isCoding(s.tpe)     => Op(ScalarOp.FhirCodeOfCoding, Seq(s), to)
     case _ => refuse(at, s"a ${s.tpe.show} where a ${to.show} is expected")
   }
 
@@ -999,10 +1007,22 @@ final class Planner(lib: Library) {
     case _            => false
   }
 
+  /** A FHIR element `field` of `src` read as a FHIR quantity (FHIRHelpers ToQuantity) at path `read`: null where the
+    * bound view leaves the element out, as every row of it is (DATA-MODEL-SUBSET). */
+  private def fhirQuantityField(typeName: String, field: String, read: String, src: Scalar): Scalar =
+    if (ViewSlots.holds(typeName, field))
+      Op(ScalarOp.FhirQuantity, Seq(Op(ScalarOp.Field(read), Seq(src), AnyType)), QuantityType())
+    else Const(SqlExpr.Cast(SqlExpr.Null, QuantityForms.SqlType), QuantityType())
+
+  /** A FHIR element `field` of `src` read as a String at path `read`: null where the bound view leaves it out. */
+  private def fhirStringField(typeName: String, field: String, read: String, src: Scalar): Scalar =
+    if (ViewSlots.holds(typeName, field)) Op(ScalarOp.Field(read), Seq(src), StringType)
+    else Const(SqlExpr.Cast(SqlExpr.Null, "STRING"), StringType)
+
   /** FHIRHelpers 4.0.1, ToRatio: a null FHIR Ratio is null, else the System Ratio of its numerator and denominator, each
     * converted as ToQuantity converts a Quantity. `raw` is the FHIR Ratio. */
   private def fhirRatio(e: Expr, raw: Scalar): Scalar = {
-    def part(f: String): Scalar = Op(ScalarOp.FhirQuantity, Seq(Op(ScalarOp.Field(f), Seq(raw), AnyType)), QuantityType())
+    def part(f: String): Scalar = fhirQuantityField("Ratio", f, f, raw)
     Op(ScalarOp.CaseWhen, Seq(Op(ScalarOp.IsNull, Seq(raw), BooleanType), Const(SqlExpr.Cast(SqlExpr.Null,
       sqlTypeOf(RatioType, e)), RatioType), Op(ScalarOp.MakeTuple(Seq("numerator", "denominator")),
       Seq(part("numerator"), part("denominator")), RatioType)), RatioType)
@@ -1133,7 +1153,8 @@ final class Planner(lib: Library) {
   private def element(e: Expr, src: Scalar, path: String, typed: Boolean = true): Scalar = src.tpe match {
     // FHIRHelpers 4.0.1, ToConcept: a Concept's display is its CodeableConcept's text, and a CodeableConcept's display
     // read as its Concept's is that text (LANG-TERMINOLOGY).
-    case t if (isConcept(t) || isCodeable(t)) && path == "display" => Op(ScalarOp.Field("text"), Seq(src), StringType)
+    case t if isCodeable(t) && path == "display" => fhirStringField("CodeableConcept", "text", "text", src)
+    case t if isConcept(t) && path == "display" => Op(ScalarOp.Field("text"), Seq(src), StringType)
     // HL7 CQL 1.5.3 Reference, Types, Concept: the codes of a System.Concept, its coding array of Codes.
     case t if isConcept(t) && path == "codes" => Op(ScalarOp.Field("coding"), Seq(src), ListType(NamedType("Code")))
     case t if isConcept(t) => refuse(e, s"the element $path of a Concept")
@@ -1157,9 +1178,10 @@ final class Planner(lib: Library) {
         val present = Op(ScalarOp.Not, Seq(Op(ScalarOp.IsNull, Seq(Op(ScalarOp.Field(slot), Seq(res), AnyType)), BooleanType)),
           BooleanType)
         val value: Scalar = ft match {
-          case "Range" => Op(ScalarOp.FhirQuantity, Seq(Op(ScalarOp.Field(s"$slot.$path"), Seq(res), AnyType)), QuantityType())
-          case _ => Op(ScalarOp.FromText, Seq(Op(ScalarOp.Field(s"$slot.${if (path == "low") "start" else "end"}"), Seq(res),
-            StringType)), DateTimeType())
+          case "Range" => fhirQuantityField("Range", path, s"$slot.$path", res)
+          case _ =>
+            val bound = if (path == "low") "start" else "end"
+            Op(ScalarOp.FromText, Seq(fhirStringField("Period", bound, s"$slot.$bound", res)), DateTimeType())
         }
         Seq(present, value)
       }
@@ -1823,6 +1845,9 @@ final class Planner(lib: Library) {
     val s = scalar(inner)
     if (codes.isEmpty) refuse(e, "equivalence to a concept of no codes")
     s.tpe match {
+      // A code is matched by a coding's system and code: a view that leaves out any of them matches no coding.
+      case t if isCodeable(t) && !(ViewSlots.holds("CodeableConcept", "coding") && ViewSlots.holds("Coding", "system") &&
+          ViewSlots.holds("Coding", "code")) => Const(SqlExpr.bool(false), BooleanType)
       case t if isCodeableConcept(t) => Op(ScalarOp.ConceptHas(codes), Seq(s), BooleanType)
       case t if isCoding(t) || isCode(t) =>
         val one = Op(ScalarOp.MakeTuple(Seq("coding")), Seq(MakeList(Seq(s), ListType(t))),
@@ -1839,7 +1864,17 @@ final class Planner(lib: Library) {
       case FunctionRef("ToConcept" | "ToCode", Some("FHIRHelpers"), Seq(a), _) => a
       case other                                                             => other
     }
-    val s = scalar(inner)
+    val s0 = scalar(inner)
+    // DATA-MODEL-SUBSET: a CodeableConcept whose codings, system or code the bound data leaves out has no coding a code
+    // matches, so its membership reads a null of the codings' struct, which those fields are typed in.
+    val codedHeld = ViewSlots.holds("CodeableConcept", "coding") && ViewSlots.holds("Coding", "system") &&
+      ViewSlots.holds("Coding", "code")
+    val codedNull = s"STRUCT<coding: ARRAY<${SqlScalarForms.codeSparkType}>>"
+    val s: Scalar = s0.tpe match {
+      case NamedType(_) if isCodeable(s0.tpe) && !codedHeld => Const(SqlExpr.Cast(SqlExpr.Null, codedNull), s0.tpe)
+      case ListType(t) if isCodeable(t) && !codedHeld       => Const(SqlExpr.Cast(SqlExpr.Null, s"ARRAY<$codedNull>"), s0.tpe)
+      case _                                                => s0
+    }
     def kind(t: CqlType): Option[Boolean] = t match {
       case t if isCodeableConcept(t)                                   => Some(true)
       case NamedType(n) if FhirModel.localName(n) == "Coding"          => Some(false)
@@ -2025,7 +2060,7 @@ final class Planner(lib: Library) {
         // A Range is the interval of its two quantities, null for a null range.
         case "Range" =>
           val it = IntervalType(QuantityType())
-          def bound(f: String): Scalar = Op(ScalarOp.FhirQuantity, Seq(Op(ScalarOp.Field(f), Seq(raw), AnyType)), QuantityType())
+          def bound(f: String): Scalar = fhirQuantityField("Range", f, f, raw)
           Op(ScalarOp.CaseWhen, Seq(Op(ScalarOp.IsNull, Seq(raw), BooleanType), Const(SqlExpr.Cast(SqlExpr.Null,
             sqlTypeOf(it, e)), it), { val (lo, hi) = (bound("low"), bound("high")); makeInterval(it, lo, hi, lo, hi) }), it)
         case _ if FhirModel.primitiveType(ft).exists(isPlain) => coerceAny(raw, FhirModel.primitiveType(ft).get)
@@ -2040,7 +2075,7 @@ final class Planner(lib: Library) {
     * counts (Interval Operators, End). */
   private def periodInterval(e: Expr, period: Scalar): Scalar = {
     val t = IntervalType(DateTimeType())
-    def read(f: String) = Op(ScalarOp.FromText, Seq(Op(ScalarOp.Field(f), Seq(period), StringType)), DateTimeType())
+    def read(f: String) = Op(ScalarOp.FromText, Seq(fhirStringField("Period", f, f, period)), DateTimeType())
     val (start, end) = (read("start"), read("end"))
     Op(ScalarOp.CaseWhen, Seq(Op(ScalarOp.IsNull, Seq(period), BooleanType), Const(SqlExpr.Cast(SqlExpr.Null,
       sqlTypeOf(t, e)), t), makeInterval(t, start, end, start, closedBound(end, DateTimeType(),

@@ -340,6 +340,7 @@ object Corpus {
     scalar("DateTimeOffsetReturned", "DateTimeOffsetReturned: a date-time computed from an offset-less parameter is returned with the evaluation offset (LANG-DATETIME-OFFSET)"),
     scalar("QuantitySelectorUnit", "QuantitySelectorUnit: date-time arithmetic with a selector-built quantity of a literal unit inside a query diff clean (LANG-QUANTITY)"),
     scalar("ConvertQuantity", "ConvertQuantity: convert of a quantity to a commensurable unit, null for a null quantity, diff clean (LANG-QUANTITY)"),
+    scalar("ConvertCalendarLiterals", "ConvertCalendarLiterals: a conversion from a calendar keyword is null, as CQF's UCUM service rejects the name; a calendar target is written as its UCUM symbol (LANG-QUANTITY)"),
     scalar("QuantityEquivalence", "QuantityEquivalence: equivalence of quantities in a common unit, never null, and time-valued units by the CQL rules for durations, with units known statically and per row, diff clean (LANG-QUANTITY/LANG-EQUIV)"),
     scalar("DurationOrdering", "DurationOrdering: an ordering of quantities in time-valued units of one magnitude compares them by count, diff clean (LANG-QUANTITY)"),
     scalar("QuantityArithmeticEdges", "QuantityArithmeticEdges: negation, absolute value, steps, mod and div of quantities, and a number as a quantity, with nulls and units known per row, diff clean (LANG-QUANTITY)",

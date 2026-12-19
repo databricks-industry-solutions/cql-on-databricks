@@ -2,7 +2,7 @@ package com.databricks.cql.plan
 
 import com.databricks.cql.error.UnsupportedNode
 import com.databricks.cql.ir.{CodeRef, CqlType, ExpressionDef, Library, Retrieve, ToList, ValueSetRef}
-import com.databricks.cql.sema.FhirModel
+import com.databricks.cql.sema.{FhirModel, ViewSlots}
 import com.databricks.cql.ir.CqlType._
 import com.databricks.cql.plan.Scalar._
 import com.databricks.cql.spark.SystemColumns
@@ -548,6 +548,7 @@ object PlanEmit {
           case ScalarOp.DateFrom          => TemporalForms.dateFrom(a, cols.bind)
           case ScalarOp.Component(rank)   => TemporalForms.component(cols.bind(a), rank)
           case ScalarOp.CodeOfCoding => SqlScalarForms.codeOfCoding(a)
+          case ScalarOp.FhirCodeOfCoding => SqlScalarForms.codeOfCoding(a, ViewSlots.holds("Coding", _))
           case ScalarOp.ExpandPoints(date) =>
             val (start, end) = (iv.counted(high = false), iv.counted(high = true))
             val x = cols.bind(a)
@@ -1017,17 +1018,24 @@ object PlanEmit {
       }
       // LANG-TERMINOLOGY: one code is a pair the codings contain. A value set is the equi-semi-join both lowerings
       // share.
-      def hasCode(system: String, code: String): SqlExpr = {
-        val c = codings
-        Call("array_contains", Seq(Call("arrays_zip", Seq(Field(c, "system"), Field(c, "code"))),
-          Struct(Seq("system" -> str(system), "code" -> str(code)))))
-      }
+      // DATA-MODEL-SUBSET: a code property whose codings, system or code the bound data leaves out holds no code a
+      // retrieve matches: no row passes the test.
+      val codedHeld = ViewSlots.holds("CodeableConcept", "coding") && ViewSlots.holds("Coding", "system") &&
+        ViewSlots.holds("Coding", "code")
+      def hasCode(system: String, code: String): SqlExpr =
+        if (!codedHeld) bool(false) else {
+          val c = codings
+          Call("array_contains", Seq(Call("arrays_zip", Seq(Field(c, "system"), Field(c, "code"))),
+            Struct(Seq("system" -> str(system), "code" -> str(code)))))
+        }
       val codes = r.codes.map {
         case ToList(c) => c
         case c         => c
       }
       val (from, codeFilter) = codes match {
         case None => (mount, None)
+        // DATA-MODEL-SUBSET: with no codings the bound data holds, no row has a code in the value set.
+        case Some(ValueSetRef(_, _)) if !codedHeld => (mount, Some(bool(false)))
         case Some(ValueSetRef(n, _)) =>
           (SqlSites.valueSetSemiJoin(mount, resource, codings, SqlSites.valueSetId(lib, n), lib, env), None)
         case Some(CodeRef(n, _)) =>

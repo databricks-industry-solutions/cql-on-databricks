@@ -59,9 +59,11 @@ object SqlScalarForms {
   /** The System.Code of a FHIR Coding `c`, the struct a declared code lowers to, and null for a null Coding
     * (LANG-TERMINOLOGY). FHIRHelpers 4.0.1, ToCode keeps the code, system, version and display, so `userSelected` is
     * null, as the Java CQF reference returns it. */
-  private[cql] def codeOfCoding(c: SqlExpr): SqlExpr =
+  private[cql] def codeOfCoding(c: SqlExpr, held: String => Boolean = _ => true): SqlExpr =
     SqlExpr.Case(Seq(c.isNull -> Null), Some(Struct(codeFields.map {
       case ("userSelected", t) => "userSelected" -> Cast(Null, t.toUpperCase)
+      // DATA-MODEL-SUBSET: a Coding element the bound data leaves out is null on every row.
+      case (n, t) if !held(n) => n -> Cast(Null, t.toUpperCase)
       case (n, _)              => n -> c.getField(n)
     })))
 

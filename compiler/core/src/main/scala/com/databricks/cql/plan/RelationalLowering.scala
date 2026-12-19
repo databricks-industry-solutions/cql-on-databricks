@@ -1,8 +1,10 @@
 package com.databricks.cql.plan
 
 import com.databricks.cql.ir._
+import com.databricks.cql.passes.SchemaPaths
 import com.databricks.cql.sema.ViewSlots
 import com.databricks.cql.transpiler.lower.SqlEvalEnv
+import com.databricks.cql.transpiler.lower.SqlFrameLowering
 import com.databricks.cql.transpiler.lower.SqlFrameLowering.SqlLoweredLibrary
 
 /** EMIT-SQL-LOWERING-KEY, ARCH-PLAN-DAG: the relational lowering, chosen by `lowering = relational`. It plans the
@@ -12,6 +14,10 @@ import com.databricks.cql.transpiler.lower.SqlFrameLowering.SqlLoweredLibrary
   * DATA-MODEL-SUBSET: the planner reads a choice's slots the bound data holds ([[ViewSlots]]), as the array lowering
   * does, so the SQL names no field a view leaves out. */
 object RelationalLowering {
-  def lower(lib: Library, env: SqlEvalEnv, target: Option[String] = None): SqlLoweredLibrary =
+  def lower(lib: Library, env: SqlEvalEnv, target: Option[String] = None): SqlLoweredLibrary = {
+    // DATA-PATH-IN-SCHEMA, DATA-MODEL-SUBSET: the check the array lowering runs, before any planning, so a path the
+    // bound data's shape lacks fails here, naming it. The same check and the same typing, not a relational copy.
+    SchemaPaths.check(lib, SqlFrameLowering.typeOfLib(lib), env.shapes)
     ViewSlots.withShapes(env.shapes.map(_.values))(PlanEmit.emit(Planner.plan(lib), lib, env, target))
+  }
 }

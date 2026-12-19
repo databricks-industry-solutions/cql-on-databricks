@@ -9,8 +9,6 @@ differential:FhirChoiceIsInFluent
 differential:FhirChoiceTupleUnion
 differential:FhirExpandNestedList
 differential:FhirLetChainSize
-differential:FhirMessageNullBranch
-differential:FhirSubsetShape
 differential:FhirTimingBounds
 differential:FhirTupleChoiceUnion
 differential:FhirUnionListProperty

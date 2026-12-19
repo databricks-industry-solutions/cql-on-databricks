@@ -269,6 +269,9 @@ object ScalarOp {
   final case class Codings(concept: Boolean, list: Boolean) extends ScalarOp
   /** LANG-TERMINOLOGY: the System.Code of a FHIR Coding, as FHIRHelpers' ToCode makes it. */
   case object CodeOfCoding extends ScalarOp
+  /** The System.Code of a FHIR Coding element of FHIR data: the fields the bound view leaves out are null, as every row of
+    * them is (DATA-MODEL-SUBSET). A System Code or Concept the planner builds reads its fields as they are (`CodeOfCoding`). */
+  case object FhirCodeOfCoding extends ScalarOp
   /** HL7 CQL 1.5.3 Reference, Interval Operators, Expand: the points of an interval of Integers, or the days of an
     * interval of Dates as SQL dates (`date`), one unit apart from the low to the high. Null for a null interval. A
     * null bound has no end to expand to, so it raises an error, as the CQF reference does. */

@@ -183,6 +183,14 @@ object Ucum {
   /** An IMPRECISE duration unit's `(field, isCalendarKeyword)` (`None` for precise / non-duration). */
   def durationImprecise(unit: String): Option[(String, Boolean)] = durationImpreciseTable.get(unit)
 
+  /** The CQL calendar duration keywords, singular and plural. CQF's UCUM service rejects them, so a conversion to or from
+    * one is null (`QuantityForms.convert`). The UCUM symbols (`d`, `wk`, ...) are not among them. */
+  private val calendarKeywords: Set[String] = Set("millisecond", "milliseconds", "second", "seconds", "minute", "minutes",
+    "hour", "hours", "day", "days", "week", "weeks", "month", "months", "year", "years")
+
+  /** Is `unit` a CQL calendar duration keyword (`day`, `days`, `week`, ...)? */
+  def isCalendarName(unit: String): Boolean = calendarKeywords.contains(unit)
+
   /** Is `unit` any CQL duration unit (precise or imprecise, keyword or UCUM symbol)? */
   def isDurationUnit(unit: String): Boolean =
     durationPreciseMsTable.contains(unit) || durationImpreciseTable.contains(unit)

@@ -1,7 +1,7 @@
 package com.databricks.cql.plan
 
 import com.databricks.cql.error.UnsupportedNode
-import com.databricks.cql.sema.Ucum
+import com.databricks.cql.sema.{Ucum, ViewSlots}
 import com.databricks.cql.transpiler.emit.SqlExpr
 import com.databricks.cql.transpiler.emit.SqlExpr._
 import com.databricks.cql.transpiler.lower.SqlScalarForms._
@@ -112,24 +112,42 @@ object QuantityForms {
 
   /** HL7 CQL 1.5.3 Reference, Quantity Operators, ConvertQuantity: `q` in unit `target`, its value times its unit's
     * factor over the target's (`Ucum.baseFactors`). A null quantity gives null, and so does a unit known only per row
-    * that does not convert. A known unit that does not convert fails the compile. `bind` is as for [[compare]]. */
+    * that does not convert. A known unit that does not convert fails the compile. `bind` is as for [[compare]].
+    *
+    * A calendar keyword (`day`, `week`, ...) as the source is null, even the identity. CQF 4.8.0 gives null: FHIRHelpers'
+    * ToQuantity reads a UCUM duration code as its calendar name (`d` is `day`), and the UCUM service CQF converts with
+    * rejects a calendar name, so its convertQuantity returns null. The translator writes a calendar target as its UCUM
+    * symbol, so no keyword target reaches here. The Reference does not decide this for ConvertQuantity (it equates
+    * calendar and UCUM time units only for comparisons), so CQF decides. Comparisons, equivalence and arithmetic keep the
+    * calendar keywords. */
   def convert(q0: SqlExpr, target: String, bind: SqlExpr => SqlExpr): SqlExpr = {
     def in(v: SqlExpr): SqlExpr = Struct(Seq("value" -> Cast(v, "DECIMAL(28,8)"), "unit" -> str(target)))
-    (staticUnit(q0), Ucum.baseFactors(target)) match {
+    // The target's convertible units without the calendar keywords, as CQF's UCUM service sees them.
+    val convertible = Ucum.baseFactors(target).map { case (units, t) =>
+      units.filterNot { case (u, _) => Ucum.isCalendarName(u) } -> t }
+    (staticUnit(q0), convertible) match {
+      case (Some(u), _) if Ucum.isCalendarName(u) => Cast(Null, SqlType)
       case (Some(u), _) if u == target => q0
       case (Some(u), Some((units, t))) if units.exists(_._1 == u) =>
         SqlExpr.Case(Seq(Field(q0, "value").isNull -> Cast(Null, SqlType)),
           Some(in(Field(q0, "value") * decimal(units.find(_._1 == u).get._2) / decimal(t))))
       case (Some(u), _) =>
         throw UnsupportedNode("ConvertQuantity", s"a conversion of a quantity in '$u' to '$target', which do not convert")
-      case (None, Some(_)) =>
+      case (None, Some((units, t))) =>
         val q = bind(q0)
-        val v = bind(scaledTo(q, target))
+        val v = bind(convertedValue(q, units, t))
         SqlExpr.Case(Seq((Field(q, "unit") === str(target)) -> q, v.isNull -> Cast(Null, SqlType)), Some(in(v)))
       case (None, None) =>
         val q = bind(q0)
         SqlExpr.Case(Seq((Field(q, "unit") === str(target)) -> q), Some(Cast(Null, SqlType)))
     }
+  }
+
+  /** The value of `q` in the target whose convertible units and factor are `units` and `t`: its value times the factor
+    * of its unit among `units`, over `t`. Null for a unit `units` does not hold, which a calendar keyword is for `convert`. */
+  private def convertedValue(q: SqlExpr, units: Seq[(String, BigDecimal)], t: BigDecimal): SqlExpr = {
+    val factors = Call("map", units.flatMap { case (u, f) => Seq(str(u), decimal(f)) })
+    Field(q, "value") * Call("try_element_at", Seq(factors, Field(q, "unit"))) / decimal(t)
   }
 
   /** HL7 CQL 1.5.3 Reference, Arithmetic Operators, over quantities. `+` and `-` convert both to the coarser of two
@@ -281,16 +299,20 @@ object QuantityForms {
     * UCUM or calendar-unit system or none, and null for another system. `bind` is as for [[fromStored]]. */
   def fhirQuantity(q0: SqlExpr, bind: SqlExpr => SqlExpr): SqlExpr = {
     val q = bind(q0)
-    val code = bind(Call("coalesce", Seq(Field(q, "code"), Field(q, "unit"), str("1"))))
+    // A field the bound data's view leaves out holds no value, so it is read as null (DATA-MODEL-SUBSET).
+    val held = ViewSlots.heldFields("Quantity")
+    def field(name: String, sqlType: String): SqlExpr =
+      if (held.forall(_.contains(name))) Field(q, name) else Cast(Null, sqlType)
+    val code = bind(Call("coalesce", Seq(field("code", "STRING"), field("unit", "STRING"), str("1"))))
     val calendarUnit = SqlExpr.Case(Seq("ms" -> "millisecond", "s" -> "second", "min" -> "minute", "h" -> "hour",
       "d" -> "day", "wk" -> "week", "mo" -> "month", "a" -> "year").map { case (c, u) => (code === str(c)) -> str(u) },
       Some(code))
-    val system = Field(q, "system")
+    val system = field("system", "STRING")
     SqlExpr.Case(Seq(
-      (q.isNull || Field(q, "value").isNull || Field(q, "comparator").isNotNull) -> Cast(Null, SqlType),
+      (q.isNull || field("value", "DECIMAL(28,8)").isNull || field("comparator", "STRING").isNotNull) -> Cast(Null, SqlType),
       (system.isNull || system === str("http://unitsofmeasure.org") ||
         system === str("http://hl7.org/fhirpath/CodeSystem/calendar-units")) ->
-        Struct(Seq("value" -> Cast(Field(q, "value"), "DECIMAL(28,8)"), "unit" -> calendarUnit))),
+        Struct(Seq("value" -> Cast(field("value", "DECIMAL(28,8)"), "DECIMAL(28,8)"), "unit" -> calendarUnit))),
       Some(Cast(Null, SqlType)))
   }
 

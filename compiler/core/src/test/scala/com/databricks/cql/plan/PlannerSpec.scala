@@ -988,4 +988,38 @@ class PlannerSpec extends AnyFunSuite {
     val byName = Planner.plan(lib(edef("V", Message(int("3"))))).defines.map(d => d.name -> d.value).toMap
     assert(byName("V") == Planner.plan(lib(edef("V", int("3")))).defines.head.value)
   }
+
+  test("a FHIR Quantity field the bound view leaves out reads as null, the others as they are (DATA-MODEL-SUBSET)") {
+    // The view holds a valueQuantity of value, unit, system and code, and no comparator.
+    val shape = com.databricks.cql.sema.ResourceShape.parse("Observation",
+      "struct<resource:struct<id:string,valueQuantity:struct<value:double,unit:string,system:string,code:string>>,patient_id:string>")
+    val declared = SqlRender.expr(com.databricks.cql.plan.QuantityForms.fhirQuantity(SqlExpr.Col("q"), identity))
+    assert(declared.contains("q.comparator"), declared)
+    val held = com.databricks.cql.sema.ViewSlots.withShapes(Some(Seq(shape)))(
+      SqlRender.expr(com.databricks.cql.plan.QuantityForms.fhirQuantity(SqlExpr.Col("q"), identity)))
+    // The comparator is null (it is not in the view), and the value and system are still read.
+    assert(!held.contains("q.comparator") && held.contains("CAST(NULL AS STRING) IS NOT NULL"), held)
+    assert(held.contains("q.value") && held.contains("q.system"), held)
+  }
+
+  test("a conversion from a calendar keyword is null, and the per-row factors hold no calendar name (LANG-QUANTITY)") {
+    // CQF's UCUM service rejects `day` and `week`, so convertQuantity is null (QuantityForms.convert).
+    val days = SqlExpr.Struct(Seq("value" -> SqlExpr.decimal(BigDecimal(30)), "unit" -> SqlExpr.str("days")))
+    val known = SqlRender.expr(com.databricks.cql.plan.QuantityForms.convert(days, "d", identity))
+    assert(known.contains("CAST(NULL AS STRUCT") && !known.contains("86400000"), known)
+    val row = SqlRender.expr(com.databricks.cql.plan.QuantityForms.convert(SqlExpr.Col("q"), "d", identity))
+    assert(row.contains("'wk'") && !row.contains("'day'") && !row.contains("'days'") && !row.contains("'week'"), row)
+  }
+
+  test("a System Code or Concept the planner builds reads its fields as they are, under a view with no Coding (DATA-MODEL-SUBSET)") {
+    // ToConcept of a code is a planner value: its codes are the code it was given, not FHIR data the view holds.
+    val concept = ToConcept(CodeValue("http://example.org/cs", "code-a", None, None))
+    concept.elmResultType = Some(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Concept"))
+    val code = Property(Some(First(Property(Some(concept), None, "codes"))), None, "code")
+    // A narrow view: Observation holds a valueQuantity and no Coding anywhere, so no Coding field is held.
+    val shape = com.databricks.cql.sema.ResourceShape.parse("Observation",
+      "struct<resource:struct<id:string,valueQuantity:struct<value:double>>,patient_id:string>")
+    val sql = com.databricks.cql.sema.ViewSlots.withShapes(Some(Seq(shape)))(sqlOf(lib(edef("C", code)))).replaceAll("\\s+", " ")
+    assert(sql.contains("'code', 'code-a'") && !sql.contains("'code', CAST(NULL AS STRING)"), sql)
+  }
 }

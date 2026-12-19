@@ -35,6 +35,15 @@ object ViewSlots {
     }
   }
 
+  /** The fields the bound data holds for values of FHIR type `typeName`, in every shape in scope. A field outside them
+    * holds no value (DATA-MODEL-SUBSET), so a read of it is null. `None` when no shapes are in scope: every field is read. */
+  def heldFields(typeName: String): Option[Set[String]] =
+    current.value.map(byType => byType.getOrElse(FhirModel.localName(typeName), Set.empty))
+
+  /** Whether the bound data holds field `field` of FHIR type `typeName`; true when no shapes are in scope. A FHIR
+    * element the data leaves out is null on every row (FHIRHelpers reads an absent element as null). */
+  def holds(typeName: String, field: String): Boolean = heldFields(typeName).forall(_.contains(field))
+
   private def merge(shapes: Iterable[ResourceShape.Checked]): Map[String, Set[String]] =
     shapes.flatMap(_.fieldsByType).groupMapReduce(_._1)(_._2)(_ ++ _)
 }

@@ -92,17 +92,23 @@ object SqlFrameLowering {
     * its readers read it by `published`, the name of its own recipe. */
   final case class Cut(obj: String, published: Option[String], define: String)
 
-  /** Lower `lib` to a SQL script. `target` names the define the script produces (defaults to the last
-    * scheduled define); the runtime `SELECT`s it after running the statements. */
-  def lower(lib: Library, env0: SqlEvalEnv, target: Option[String] = None): SqlLoweredLibrary = {
-    val tctx   = TypeEncoding.ctxOf(lib)
+  /** The type of each expression of `lib` as the lowerings read it: the translator's types, with the FHIR types
+    * [[TypeEncoding]] reads from the model. Shared by the array and the relational lowerings. */
+  private[cql] def typeOfLib(lib: Library): Expr => CqlType = {
+    val tctx = TypeEncoding.ctxOf(lib)
     // ARCH-TYPE-ATTR, LANG-CHOICE-MODEL: a FHIR choice element read whole (`A.effective`) is the choice of its slots'
     // System types, and `ToValue` of it has its type, in a define as in a query scope, so a define that returns it in a
     // tuple types the tuple's element (a union of such tuples then types `is DateTime` on it).
-    val typeOf: Expr => CqlType = TypeEncoding.extend(TypeEncoding.extendNav(TypeEncoding.typer(tctx)) {
+    TypeEncoding.extend(TypeEncoding.extendNav(TypeEncoding.typer(tctx)) {
       case (CqlType.NamedType(n), p) if FhirModel.isModeled(n) => SqlQueryLowering.wholeChoiceType(FhirModel.localName(n), p)
       case _                                                    => None
     }) { case (FunctionRef("ToValue", Some("FHIRHelpers"), Seq(a), _), self) => Some(self(a)); case _ => None }
+  }
+
+  /** Lower `lib` to a SQL script. `target` names the define the script produces (defaults to the last
+    * scheduled define); the runtime `SELECT`s it after running the statements. */
+  def lower(lib: Library, env0: SqlEvalEnv, target: Option[String] = None): SqlLoweredLibrary = {
+    val typeOf = typeOfLib(lib)
     // DATA-PATH-IN-SCHEMA, DATA-MODEL-SUBSET: an element the bound data's shape leaves out fails here, not when
     // the SQL runs; choice dispatch below reads only the slots the shapes hold.
     SchemaPaths.check(lib, typeOf, env0.shapes)
