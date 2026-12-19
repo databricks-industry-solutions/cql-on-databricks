@@ -172,6 +172,10 @@ object PlanEmit {
 
   /** The Spark SQL type of a value of CQL type `t` in the result encoding: a Date or DateTime as its text. */
   private def storedType(t: CqlType)(implicit iv: Intervals): String = t match {
+    // A tagged choice: its tag and one field per member, each in its stored type.
+    case c @ ChoiceType(_) if Planner.isTaggedChoice(c) =>
+      (s"${SystemColumns.Choice}: STRING" +: Planner.choiceMemberTypes(c).filter(Planner.hasValueField).map(m =>
+        s"${SqlScalarForms.choiceSlotOf(Planner.tagOf(m))}: ${storedType(m)}")).mkString("STRUCT<", ", ", ">")
     case _ if Planner.isTemporal(t) => "STRING"
     case IntervalType(p)            => s"STRUCT<low: ${storedType(p)}, high: ${storedType(p)}>"
     case TupleType(es)              => es.map { case (n, et) => s"$n: ${storedType(et)}" }.mkString("STRUCT<", ", ", ">")
@@ -196,6 +200,12 @@ object PlanEmit {
       val v = bind(v0)
       SqlExpr.Case(Seq(v.isNull -> Null), Some(Struct(es.map { case (n, et) =>
         n -> toStored(et, Field(v, n), TemporalForms.Unknown, offset, bind) })))
+    // A tagged choice: its tag, and each member in its stored form.
+    case c @ ChoiceType(_) if Planner.isTaggedChoice(c) =>
+      val v = bind(v0)
+      SqlExpr.Case(Seq(v.isNull -> Null), Some(Struct((SystemColumns.Choice -> Field(v, SystemColumns.Choice)) +:
+        Planner.choiceMemberTypes(c).filter(Planner.hasValueField).map(m => SqlScalarForms.choiceSlotOf(Planner.tagOf(m)) ->
+          toStored(m, Field(v, SqlScalarForms.choiceSlotOf(Planner.tagOf(m))), TemporalForms.Unknown, offset, bind)))))
     case other => throw UnsupportedNode("List", s"a ${other.show} of Date or DateTime values inside a value")
   }
 
@@ -213,6 +223,12 @@ object PlanEmit {
     case TupleType(es) =>
       val v = bind(v0)
       SqlExpr.Case(Seq(v.isNull -> Null), Some(Struct(es.map { case (n, et) => n -> fromStored(et, Field(v, n), bind) })))
+    // A tagged choice: its tag, and each member read back from its field.
+    case c @ ChoiceType(_) if Planner.isTaggedChoice(c) =>
+      val v = bind(v0)
+      SqlExpr.Case(Seq(v.isNull -> Null), Some(Struct((SystemColumns.Choice -> Field(v, SystemColumns.Choice)) +:
+        Planner.choiceMemberTypes(c).filter(Planner.hasValueField).map(m => SqlScalarForms.choiceSlotOf(Planner.tagOf(m)) ->
+          fromStored(m, Field(v, SqlScalarForms.choiceSlotOf(Planner.tagOf(m))), bind)))))
     case other => throw UnsupportedNode("List", s"a ${other.show} of Date or DateTime values inside a value")
   }
 
@@ -528,7 +544,7 @@ object PlanEmit {
             val slot = (m: CqlType) => SqlScalarForms.choiceSlotOf(Planner.tagOf(m))
             val tag = if (choice) Field(a, SystemColumns.Choice) else str(from.head)
             // A plain member's null is typed, so the arms of a list or a `UNION ALL` have one struct type.
-            val fields = members.map { m =>
+            val fields = members.filter(Planner.hasValueField).map { m =>
               slot(m) -> (if (!from.contains(Planner.tagOf(m))) { if (typed(m)) Cast(Null, sqlType(m)) else Null }
                 else if (choice) Field(a, slot(m)) else a)
             }
@@ -846,7 +862,7 @@ object PlanEmit {
       case _: QuantityType => QuantityForms.canonical(x)
       case _ if Planner.isResource(t) => Seq(SqlSites.resourceIdOf(x))
       // LANG-CHOICE-RESOURCE: a value of a tagged choice is its member's tag and that member's identity or value.
-      case _ if Planner.isTaggedChoice(t) => (Field(x, SystemColumns.Choice): SqlExpr) +: Planner.choiceMemberTypes(t).flatMap { m =>
+      case _ if Planner.isTaggedChoice(t) => (Field(x, SystemColumns.Choice): SqlExpr) +: Planner.choiceMemberTypes(t).filter(Planner.hasValueField).flatMap { m =>
         sameness(Field(x, SqlScalarForms.choiceSlotOf(Planner.tagOf(m))), m)
       }
       // LANG-INTERVAL: two intervals are the same by their bounds as they count.

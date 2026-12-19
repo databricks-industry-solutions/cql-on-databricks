@@ -915,11 +915,14 @@ class PlannerSpec extends AnyFunSuite {
     assert(!sql.contains("->") && !sql.contains("transform("), sql)
   }
 
-  test("a list of lists of Date values fails, naming the define, until the relational lowering publishes it (LANG-INTERVAL)") {
-    val inner = ListExpr(Seq(date(2026, 3, 1))); inner.elmResultType = Some(listOf(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Date")))
-    val outer = ListExpr(Seq(inner)); outer.elmResultType = Some(listOf(listOf(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Date"))))
-    val e = intercept[UnsupportedNode](Planner.plan(lib(edef("Stay Points", outer))))
-    assert(e.getMessage.contains("define 'Stay Points'") && e.getMessage.contains("list of lists of Date"), e.getMessage)
+  test("a list of lists of Date values is stored element by element, each inner list collected back into its own row (EXEC-CANON-TYPE, LANG-INTERVAL)") {
+    val dateType = TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Date")
+    val inner = ListExpr(Seq(date(2026, 3, 1))); inner.elmResultType = Some(listOf(dateType))
+    val outer = ListExpr(Seq(inner)); outer.elmResultType = Some(listOf(listOf(dateType)))
+    val sql = sqlOf(lib(edef("Stay Points", outer))).replaceAll("\\s+", " ")
+    // The inner list is one reduction per outer row, joined back on the subject and that row's ordinal. No lambda.
+    assert(sql.contains("__k__outer") && sql.contains("USING (__subject_id, __ordinal)"), sql)
+    assert(!sql.contains("->") && !sql.contains("transform("), sql)
   }
 
   test("a Code is a Concept of that one code, and concepts are equivalent by a code of one equal to a code of the other (LANG-TERMINOLOGY)") {
@@ -1050,5 +1053,55 @@ class PlannerSpec extends AnyFunSuite {
     val sql = sqlOf(lib(edef("Long", UncertainEnd(DurationBetween(dateTime(2000, 1, 1, 0, 0, 0, 0),
       dateTime(9999, 12, 31, 23, 59, 59, 999), "Minute"), Some(true)))))
     assert(sql.contains("timestampdiff(MINUTE") && !sql.contains("CAST(timestampdiff(MINUTE"), sql)
+  }
+
+  test("a union of two tuple shapes, one holding a Concept, is a tagged choice of the tuples (LANG-CHOICE-RESOURCE, LANG-TERMINOLOGY)") {
+    val concept = { val c = ToConcept(CodeValue("http://example.org/cs", "a", None, None)); c.elmResultType = Some(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Concept")); c }
+    val left = ListExpr(Seq(TupleExpr(Seq(TupleElement("encounter", text("e1")), TupleElement("medication", concept)))))
+    val right = ListExpr(Seq(TupleExpr(Seq(TupleElement("encounter", text("e2")), TupleElement("procedure", concept),
+      TupleElement("medication", concept)))))
+    // The union's element is a choice of the two tuple shapes, as the translator types it.
+    val conceptSpec = TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Concept")
+    val shape = TypeSpecifier.ListOf(TypeSpecifier.ChoiceOf(Seq(
+      TypeSpecifier.TupleOf(Seq("encounter" -> TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}String"), "medication" -> conceptSpec)),
+      TypeSpecifier.TupleOf(Seq("encounter" -> TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}String"), "procedure" -> conceptSpec,
+        "medication" -> conceptSpec)))))
+    val union = Union(left, right)
+    union.elmResultType = Some(shape)
+    val library = lib(edef("Both", union))
+    val sql = sqlOf(library).replaceAll("\\s+", " ")
+    assert(sql.contains("__choice") && !sql.contains("->"), sql)
+  }
+
+  test("a union of tuples with the same element names and other types fails, since their tag cannot tell them apart (LANG-CHOICE-RESOURCE)") {
+    val strType = TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}String")
+    val intType = TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Integer")
+    val left = ListExpr(Seq(TupleExpr(Seq(TupleElement("v", text("a"))))))
+    val right = ListExpr(Seq(TupleExpr(Seq(TupleElement("v", int("1"))))))
+    val union = Union(left, right)
+    union.elmResultType = Some(TypeSpecifier.ListOf(TypeSpecifier.ChoiceOf(Seq(
+      TypeSpecifier.TupleOf(Seq("v" -> strType)), TypeSpecifier.TupleOf(Seq("v" -> intType))))))
+    val e = intercept[UnsupportedNode](sqlOf(lib(edef("Both", union))))
+    assert(e.getMessage.contains("List<Choice<Tuple{v: String}, Tuple{v: Integer}>>"), e.getMessage)
+  }
+
+  test("a Timing is a tagged member with no value field, and a define publishing a choice that holds one fails by name (LANG-CHOICE-MODEL)") {
+    val timing = NamedType("{http://hl7.org/fhir}Timing")
+    val choice = ChoiceType(Seq(timing, DateTimeType()))
+    assert(Planner.isTaggedChoice(choice) && !Planner.hasValueField(timing) && Planner.hasValueField(DateTimeType()))
+    val timingSpec = TypeSpecifier.Named("{http://hl7.org/fhir}Timing")
+    val empty = ListExpr(Nil)
+    empty.elmResultType = Some(TypeSpecifier.ListOf(TypeSpecifier.ChoiceOf(Seq(timingSpec,
+      TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}DateTime")))))
+    val e = intercept[UnsupportedNode](Planner.plan(lib(edef("Times", empty))))
+    assert(e.getMessage.contains("holds a Timing"), e.getMessage)
+  }
+
+  test("a null cast to Concept is a typed null of the one Concept layout, which a CodeableConcept shares (LANG-TERMINOLOGY)") {
+    val conceptSpec = TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Concept")
+    val nullConcept = As(NullExpr(), "{urn:hl7-org:elm-types:r1}Concept", false, Nil)
+    nullConcept.elmResultType = Some(conceptSpec)
+    val sql = sqlOf(lib(edef("N", nullConcept))).replaceAll("\\s+", " ")
+    assert(sql.contains("CAST(NULL AS STRUCT<coding: ARRAY<struct<system:string,version:string,code:string,display:string,userSelected:boolean>>, text: STRING>)"), sql)
   }
 }
