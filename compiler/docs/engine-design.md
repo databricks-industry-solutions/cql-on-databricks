@@ -161,8 +161,10 @@ being built construct by construct. A construct it does not plan yet fails the c
   null. A choice a conditional builds answers `is` and `as` branch by branch. A FHIR Quantity read this way is a
   struct of its value and calendar unit (FHIRHelpers `ToQuantity`). A date plus such a quantity reads the unit per row.
 - A relation that reads an enclosing query's row (a correlated `exists`, `First` or `Count`, a `with` or `without`)
-  is planned per row of that query. Its rows carry the subject, one key column per enclosing row (`__k_<binder>`,
-  that row's ordinal) and that row's value (`__v_<binder>`). A part that reads no enclosing row is planned alone and
+  is planned per row of that query. Its rows carry the subject, one key column per enclosing row it depends on (`__k_<binder>`,
+  that row's ordinal) and that row's value (`__v_<binder>`). The reduction depends on each row it reads, and on each row
+  that decides which value an ordinal of its input stands for, such as the row whose list an unnest reads. A row no part
+  depends on is no key, and the rows that then repeat are kept once. A part that reads no enclosing row is planned alone and
   joined to the enclosing rows on the subject. The reduction groups by the keys and joins back to its query's rows on
   the subject and the row's ordinal. This is decorrelation into joins: no correlated subquery and no lambda. `with`
   and `without` are an `exists` and a `not exists` per row. A code in a value set is its codings as rows,

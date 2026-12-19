@@ -109,6 +109,33 @@ class PlannerSpec extends AnyFunSuite {
     assert(sql.contains("USING (__subject_id, __ordinal)"), sql)
   }
 
+  test("a reduction whose frame input reads an enclosing row keeps that row's key, though it does not read it (ARCH-PLAN-DAG)") {
+    // Q's rows are the elements of each X row's list, so each X row numbers its Q rows from 0 again. The reduction over Q
+    // reads Q only, but its ordinal names a Q row of one X row, so it joins on that X row's key too.
+    val inner = Query(Seq(QuerySource("Y", ListExpr(Seq(int("1"), int("2"))))), where = Some(Equal(AliasRef("Y"), AliasRef("Q"))),
+      returnExpr = None)
+    val rows = Query(Seq(QuerySource("Q", AliasRef("X"))), where = Some(Exists(inner)), returnExpr = None)
+    val outer = Query(Seq(QuerySource("X", ListExpr(Seq(ListExpr(Seq(int("1"))), ListExpr(Seq(int("2"))))))),
+      where = Some(Exists(rows)), returnExpr = None)
+    val sql = sqlOf(lib(edef("C", Exists(outer)))).replaceAll("\\s+", " ")
+    assert(sql.contains("USING (__subject_id, __k_X, __ordinal)"), sql)
+    assert(!sql.contains("SELECT DISTINCT __subject_id, __ordinal AS __k_Q"), sql)
+  }
+
+  test("a reduction whose frame input reads no enclosing row drops that row's key, keeping each row once (ARCH-PLAN-DAG)") {
+    // Q's rows are the same under each X row, and the where only selects them, so the lift keeps each (subject, ordinal)
+    // row once, and the join is on the subject and the ordinal alone.
+    val inner = Query(Seq(QuerySource("Y", ListExpr(Seq(int("1"), int("2"))))), where = Some(Equal(AliasRef("Y"), AliasRef("Q"))),
+      returnExpr = None)
+    val rows = Query(Seq(QuerySource("Q", ListExpr(Seq(int("1"), int("2"))))), where = Some(Equal(AliasRef("Q"), AliasRef("X"))),
+      returnExpr = Some(Exists(inner)))
+    val outer = Query(Seq(QuerySource("X", ListExpr(Seq(int("1"), int("2"))))), where = Some(Exists(rows)), returnExpr = None)
+    val sql = sqlOf(lib(edef("C", Exists(outer)))).replaceAll("\\s+", " ")
+    // The lift keeps the subject and Q's ordinal alone, each row once: a binder-named key, renamed by content in a cut.
+    assert(sql.contains("SELECT DISTINCT __subject_id, __ordinal AS __k"), sql)
+    assert(sql.contains("USING (__subject_id, __ordinal)"), sql)
+  }
+
   test("a value bound by no query row in a list fails, naming it (EMIT-SQL-LOWERING-KEY)") {
     val inner = Query(Seq(QuerySource("Y", ListExpr(Seq(int("3"))))), where = Some(Equal(AliasRef("Y"), AliasRef("V"))),
       returnExpr = None)
