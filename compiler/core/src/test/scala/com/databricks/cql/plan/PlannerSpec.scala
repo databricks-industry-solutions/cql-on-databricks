@@ -8,7 +8,7 @@ import com.databricks.cql.passes.Pipeline
 import com.databricks.cql.translate.CqlToElmCli
 import com.databricks.cql.spark.SystemColumns
 import com.databricks.cql.ir.CqlType._
-import com.databricks.cql.transpiler.emit.{SqlExpr, SqlRender}
+import com.databricks.cql.transpiler.emit.{SqlExpr, SqlNames, SqlRender}
 import com.databricks.cql.transpiler.lower.SqlEvalEnv
 import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
@@ -1453,8 +1453,10 @@ class PlannerSpec extends AnyFunSuite {
   }
 
   /** `cql`, a library that includes FHIRHelpers, translated and normalized as the engine loads a measure. */
-  private def normalizedCql(cql: String): Library =
-    Pipeline().normalize(CqlToElmCli.translateText(cql, Seq(fhirHelpers)).elmJson.getOrElse(fail("no ELM")))
+  private def normalizedCql(cql: String): Library = {
+    val translated = CqlToElmCli.translateText(cql, Seq(fhirHelpers))
+    Pipeline().normalize(translated.elmJson.getOrElse(fail("no ELM: " + translated.errors.mkString("; "))))
+  }
 
   private val notDoneLibrary: String =
     """library NotDone version '1.0.0'
@@ -1512,6 +1514,166 @@ class PlannerSpec extends AnyFunSuite {
         |    return O.notDoneReason
         |""".stripMargin)))
     assert(e.getMessage.contains("NotDoneReason"), e.getMessage)
+  }
+
+  /** The statements `library` emits as the engine runs it for each patient, each by its name. */
+  private def patientSql(library: Library): Map[String, String] =
+    PlanEmit.emit(Planner.plan(library), library, SqlEvalEnv(Context.Patient).describing, None).script.statements
+      .map(s => s.name -> SqlRender.render(s)).toMap
+
+  /** The statements of the define `name`: its own and the cuts stored before it, in one text. */
+  private def statementOf(sql: Map[String, String], name: String): String = {
+    val n = SqlNames.sanitize(name)
+    val own = sql.filter { case (k, _) => k == n || k.startsWith(n + "_") }
+    if (!own.contains(n)) fail(s"no statement $name in ${sql.keys.mkString(", ")}")
+    own.toSeq.sortBy(_._1).map(_._2).mkString("\n")
+  }
+
+  private val choiceHelperLibrary: String =
+    """library PlainChoice version '1.0.0'
+      |using FHIR version '4.0.1'
+      |include FHIRHelpers version '4.0.1' called FHIRHelpers
+      |parameter "Measurement Period" Interval<DateTime>
+      |  default Interval[@2026-01-01T00:00:00.000, @2026-12-31T23:59:59.999]
+      |context Patient
+      |define fluent function toPeriod(choice Choice<DateTime, Quantity, Interval<DateTime>, Interval<Quantity>>):
+      |  case
+      |    when choice is DateTime then Interval[choice as DateTime, choice as DateTime]
+      |    when choice is Interval<DateTime> then choice as Interval<DateTime>
+      |    when choice is Interval<Quantity> then
+      |      Interval[@2000-01-01T00:00:00.0 + (choice.low as Quantity), @2000-01-01T00:00:00.0 + (choice.high as Quantity))
+      |    else null as Interval<DateTime>
+      |  end
+      |define "Requests In Period":
+      |  [DeviceRequest] R where R.authoredOn.toPeriod() during day of "Measurement Period"
+      |define "Conditions Recorded In Period":
+      |  [Condition] C where C.recordedDate.toPeriod() during day of "Measurement Period"
+      |define "Results In Period":
+      |  [Observation] O where O.effective.toPeriod() during day of "Measurement Period"
+      |""".stripMargin
+
+  test("a helper over a choice called with a plain dateTime plans no branch the dateTime never takes (LANG-CHOICE-MODEL, LANG-INTERVAL)") {
+    val sql = patientSql(normalizedCql(choiceHelperLibrary))
+    for (d <- Seq("Requests In Period", "Conditions Recorded In Period")) {
+      val stmt = statementOf(sql, d)
+      // The dateTime is never an Interval<Quantity>, so the branch that reads its bounds is not planned.
+      assert(!stmt.contains("cql_") && !stmt.contains("->") && !stmt.contains("2000-01-01"), stmt)
+    }
+    // A choice may be a Quantity range, so the Observation keeps the branch, with no lambda and no UDF.
+    val results = statementOf(sql, "Results In Period")
+    assert(results.contains("2000-01-01") && !results.contains("cql_") && !results.contains("->"), results)
+  }
+
+  /** A library of the one define `D`, over each Patient. */
+  private def patientDefine(expression: String): Library = normalizedCql(
+    s"""library Pruned version '1.0.0'
+       |using FHIR version '4.0.1'
+       |include FHIRHelpers version '4.0.1' called FHIRHelpers
+       |context Patient
+       |define "D": $expression
+       |""".stripMargin)
+
+  test("a branch whose condition is false for every value is not planned, and one that may be taken still is (LANG-CHOICE-MODEL, CORE-NO-SILENT-MISLOWER)") {
+    // `'b' in Interval['a', 'c')` is refused: a String interval with an open bound.
+    val refused = "('b' in Interval['a', 'c'))"
+    // birthDate is a Date, never a DateTime: the branch is never taken, so `if` and `case` are their else.
+    val Seq(ifDefine) = Planner.plan(patientDefine(s"if Patient.birthDate is DateTime then $refused else false")).defines
+    assert(ifDefine.value == Scalar.Const(SqlExpr.bool(false), BooleanType), ifDefine)
+    val Seq(caseDefine) = Planner.plan(patientDefine(
+      s"case when Patient.birthDate is DateTime then $refused when Patient.birthDate is Time then true else false end")).defines
+    assert(caseDefine.value == Scalar.Const(SqlExpr.bool(false), BooleanType), caseDefine)
+    // A branch that may be taken is planned: an `is` true for every value, or one read off the data, refuses.
+    for (cond <- Seq("Patient.birthDate is Date", "Patient.active")) {
+      val library = patientDefine(s"if $cond then $refused else false")
+      val e = intercept[UnsupportedNode](Planner.plan(library))
+      assert(e.getMessage.contains("(in define 'D')"), e.getMessage)
+    }
+    // A conditional the translator types a choice keeps every branch, which are the choice's members.
+    val Seq(choice) = Planner.plan(patientDefine("if false then 1 else 'x'")).defines
+    assert(choice.value.tpe == ChoiceType(Seq(IntegerType, StringType)), choice)
+    assert(choice.toString.contains("asInteger") && choice.toString.contains("asString"), choice)
+    val library = patientDefine(s"case when Patient.birthDate is DateTime then true when Patient.active.value then $refused else false end")
+    val e = intercept[UnsupportedNode](Planner.plan(library))
+    assert(e.getMessage.contains("(in define 'D')"), e.getMessage)
+  }
+
+  test("a refusal in a function a define calls names the define (EMIT-SQL-LOWERING-KEY)") {
+    val e = intercept[UnsupportedNode](Planner.plan(normalizedCql(
+      """library Calls version '1.0.0'
+        |using FHIR version '4.0.1'
+        |include FHIRHelpers version '4.0.1' called FHIRHelpers
+        |context Patient
+        |define function "Open String"(s String): s in Interval['a', 'c')
+        |define "Calls It": "Open String"('b')
+        |""".stripMargin)))
+    assert(e.getMessage.contains("(in define 'Calls It')"), e.getMessage)
+  }
+
+  private val uncastLibrary: String =
+    """library Uncast version '1.0.0'
+      |using QICore version '6.0.0'
+      |include FHIRHelpers version '4.0.1' called FHIRHelpers
+      |context Patient
+      |define function "Onset As Period"(C ConditionProblemsHealthConcerns):
+      |  if C.onset is DateTime then Interval[C.onset as DateTime, C.onset as DateTime]
+      |  else if C.onset is Interval<DateTime> then Interval[C.onset.low, C.onset.high)
+      |  else null as Interval<DateTime>
+      |define "Onset Period Ends":
+      |  [ConditionProblemsHealthConcerns] C return end of "Onset As Period"(C)
+      |""".stripMargin
+
+  test("an interval the translator promotes keeps its source's closedness, and the arrays lowering reads it closed (LANG-INTERVAL)") {
+    val elm = CqlToElmCli.translateText(uncastLibrary, Seq(fhirHelpers)).elmJson.getOrElse(fail("no ELM"))
+    assert(elm.contains("highClosedExpression"), "the translator gave no promotion")
+    val library = Pipeline().normalize(elm)
+    def promotions(x: com.databricks.cql.ir.IrNode): Int = x.collect { case p: IntervalPromotion => p }.size
+    assert(promotions(library) > 0, library)
+    // The arrays lowering reads each promotion as the closed interval it promotes.
+    assert(promotions(IntervalPromotion.closed(library)) == 0)
+    // ELM out and back keeps the promotion's closedness.
+    val emitted = com.databricks.cql.load.ElmCodec.emitString(library)
+    assert(emitted.contains("highClosedExpression"), emitted)
+    // The end of the promoted interval is the Period's end, as the Period holds it, with no lambda and no UDF.
+    val stmt = statementOf(patientSql(library), "Onset Period Ends")
+    assert(stmt.contains("onsetPeriod") && !stmt.contains("cql_") && !stmt.contains("->"), stmt)
+  }
+
+  test("an interval promotion whose bound is not read off its source is refused (LANG-INTERVAL, CORE-NO-SILENT-MISLOWER)") {
+    val src = interval(dateTime(2026, 1, 1), dateTime(2026, 2, 1))
+    val promoted = IntervalPromotion(src, interval(dateTime(2026, 1, 1), Property(Some(src), None, "high")))
+    promoted.elmResultType = Some(TypeSpecifier.IntervalOf(TypeSpecifier.Named(dateTimeType)))
+    val e = intercept[UnsupportedNode](Planner.plan(lib(edef("P", promoted))))
+    assert(e.getMessage.contains("whose low is not its source's low"), e.getMessage)
+  }
+
+  test("a resource cast to the profile it already has is the resource itself (LANG-CHOICE-MODEL)") {
+    val sql = patientSql(normalizedCql(
+      """library SelfCast version '1.0.0'
+        |using QICore version '6.0.0'
+        |include FHIRHelpers version '4.0.1' called FHIRHelpers
+        |context Patient
+        |define "Cast": [ObservationScreeningAssessment] O where (O as ObservationScreeningAssessment).value is not null
+        |define "Uncast": [ObservationScreeningAssessment] O where O.value is not null
+        |""".stripMargin))
+    // The cast define and the uncast define are one plan, so the uncast define reads the cast define's rows.
+    val uncast = statementOf(sql, "Uncast")
+    assert(uncast.contains("FROM `Cast`") && !uncast.contains("WHERE"), uncast)
+    assert(statementOf(sql, "Cast").contains("__val.valueQuantity IS NULL"), statementOf(sql, "Cast"))
+  }
+
+  test("a US Core vital sign's value converts as the choice it is, with no FHIRHelpers call left (LANG-CHOICE-MODEL)") {
+    val sql = patientSql(normalizedCql(
+      """library Vitals version '1.0.0'
+        |using QICore version '6.0.0'
+        |include FHIRHelpers version '4.0.1' called FHIRHelpers
+        |context Patient
+        |define "Tall": [USCoreBodyHeightProfile] H where H.value > 165 'cm'
+        |define "Values": [USCoreBodyHeightProfile] H return H.value
+        |""".stripMargin))
+    for (d <- Seq("Tall", "Values")) {
+      val stmt = statementOf(sql, d)
+      assert(stmt.contains("valueQuantity") && !stmt.contains("cql_") && !stmt.contains("->"), stmt)
+    }
   }
 }
 

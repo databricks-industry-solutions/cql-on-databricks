@@ -212,6 +212,10 @@ object Corpus {
     * components, unions of retrieves), apart from the other FHIR data. */
   def fhirCoverageDataDir: File = new File(Paths.dataDir.getParentFile, "fhir-coverage")
 
+  /** The data of `PlainArgumentToChoice`, apart from the other FHIR coverage data so its resources move no other
+    * fixture's answers. */
+  def fhirPlainChoiceDataDir: File = new File(Paths.dataDir.getParentFile, "fhir-plain-choice")
+
   /** A FHIR coverage fixture over [[fhirCoverageDataDir]]; `period`, for one that declares it, binds the measurement
     * period of the example measures. */
   private def coverage(library: String, label: String, period: Boolean = false,
@@ -711,6 +715,14 @@ object Corpus {
         "Communication Not Done Recorded In Period" -> Seq("cv-nd-same-day", "cv-nd-day-after")).flatMap { case (d, ss) =>
         ss.map(s => Differential.ValueFor(d, s, "the array lowering returns a NotDoneRecorded as its text with the offset " +
           "(plan 9.1y)", Some(Config.Lowering.Arrays))) }),
+    qicore("PlainArgumentToChoice", "PlainArgumentToChoice: a helper over a choice whose Interval<Quantity> branch reads the choice's bounds, called with a plain dateTime, a choice and a plain Period, beside the same helper with no such branch, diff clean (LANG-CHOICE/LANG-INTERVAL)",
+      dir = fhirPlainChoiceDataDir,
+      parameters = Map("Measurement Period" -> "Interval[@2026-01-01T00:00:00.000, @2026-12-31T23:59:59.999]"),
+      // Fix on main (plan 9.1y): the array lowering never takes the helper's `is DateTime` branch for a plain dateTime,
+      // so it gives an interval of null bounds and the `during` defines no rows. Over Observation.effective and
+      // Encounter.period its statement fails analysis.
+      knownFailure = Some(Differential.KnownFailure(Config.Lowering.Arrays, "FIELD_NOT_FOUND",
+        "the array lowering reads a plain dateTime passed to a choice helper as no member, and fails over a choice or Period (plan 9.1y)"))),
     coverage("UncastBounds", "UncastBounds: a conditional over Condition.onset whose interval branch rebuilds the interval from the choice's bounds with no cast, over one profile and a choice of two, its bounds and its overlap with the Measurement Period, beside the same with the bounds cast, diff clean (LANG-CHOICE-MODEL/LANG-INTERVAL)", period = true),
     coverage("ProfileSelfCast", "ProfileSelfCast: a QI-Core profile cast to its own type before its value is read, beside the same read with no cast, diff clean (LANG-RETRIEVE-PROFILE/LANG-CHOICE-RESOURCE)"),
     coverage("UsCoreProfile", "UsCoreProfile: the value, status and effective of a US Core vital-sign profile QI-Core uses, compared and in a fluent function, diff clean (DATA-MODEL-SCHEMA/LANG-FHIRHELPERS-FROM-CONTENT)", period = true),

@@ -239,6 +239,13 @@ the populated one is the value.
   translator types that `then` an interval of a choice: `Interval[C.onset.low, C.onset.high)` under
   `C.onset is Interval<DateTime>` is an `Interval<DateTime>`. The conditional is of its branches' one type. Any other
   `then` is planned as written.
+- A branch is not planned when its condition is false for every value its operand can hold. A helper over
+  `Choice<DateTime, Quantity, Interval<DateTime>, Interval<Quantity>>` called with a plain dateTime
+  (`DeviceRequest.authoredOn`) tests `choice is Interval<Quantity>`, which is false for any DateTime. CQL evaluates
+  that branch's `then` only when its condition is true (Conditional Operators), so its `choice.low` is never read. A
+  condition that may hold for some value keeps its branch, so a refusal there still stops the compile. A
+  conditional the translator types a choice (`if false then 1 else 'x'`) keeps every branch, as its branches are the
+  choice's members.
 - A profile that fixes a choice element to one type (US Core's body height `value`, a Quantity) has the translator
   convert the element itself, `FHIRHelpers.ToQuantity(H.value)`. The relational lowering reads that as the choice's
   member of the result type, as `as` does.

@@ -444,8 +444,8 @@ final class Planner(lib: Library) {
     * first condition that is true and none before it. The last branch is the `else`. */
   private def conditionalArms(e: Expr): Seq[(Scalar, Expr)] = {
     val (whens, els) = e match {
-      case If(c, t, f)                   => (Seq(coerce(scalar(c), BooleanType, c) -> t), f)
-      case CqlCase(None, items, f)       => (items.map(i => coerce(scalar(i.when), BooleanType, i.when) -> i.thenExpr), f)
+      case If(c, t, f)                   => (if (neverTaken(e, c)) Nil else Seq(coerce(scalar(c), BooleanType, c) -> t), f)
+      case CqlCase(None, items, f)       => (taken(e, items).map(i => coerce(scalar(i.when), BooleanType, i.when) -> i.thenExpr), f)
       case CqlCase(Some(cmp), items, f)  => (items.map(i => compare(ScalarOp.Equal, e, cmp, i.when) -> i.thenExpr), f)
       case other                         => refuse(other, "a conditional over lists of no known form")
     }
@@ -1488,10 +1488,23 @@ final class Planner(lib: Library) {
   private lazy val ConversionsOfChoice = Set("ToQuantity", "ToDateTime", "ToDate", "ToString", "ToBoolean", "ToInteger",
     "ToDecimal", "ToInterval", "ToRatio")
 
-  /** The branches of conditional `e`, each `then` narrowed by its condition ([[narrowed]]). */
+  /** HL7 CQL 1.5.3 Reference, Conditional Operators: a branch is taken only where its condition is true, so a branch
+    * whose condition the plan holds as false is never taken, and is not planned. An `is` of a value of one known type
+    * to another is such a condition (Type Operators, Is): a plain dateTime passed to a helper over a choice is never an
+    * `Interval<Quantity>`, so that branch's `choice.low` is never read. A conditional `e` the translator types a choice
+    * keeps every branch: its branches are the choice's members ([[choiceCase]]). */
+  private def neverTaken(e: Expr, condition: Expr): Boolean =
+    !e.elmResultType.exists(t => canon(TranslatorType.of(t)).isInstanceOf[ChoiceType]) &&
+      scalar(condition) == Const(SqlExpr.bool(false), BooleanType)
+
+  /** The items of case `e` whose condition may be true ([[neverTaken]]). */
+  private def taken(e: Expr, items: Seq[CaseItem]): Seq[CaseItem] = items.filterNot(i => neverTaken(e, i.when))
+
+  /** The branches of conditional `e`, each `then` narrowed by its condition ([[narrowed]]). A branch never taken is
+    * left out. */
   private def branchesOf(e: Expr): Seq[Expr] = e match {
-    case If(c, t, f)               => Seq(narrowed(c, t), f)
-    case CqlCase(None, items, els) => items.map(i => narrowed(i.when, i.thenExpr)) :+ els
+    case If(c, t, f)               => (if (neverTaken(e, c)) Nil else Seq(narrowed(c, t))) :+ f
+    case CqlCase(None, items, els) => taken(e, items).map(i => narrowed(i.when, i.thenExpr)) :+ els
     case CqlCase(_, items, els)    => items.map(_.thenExpr) :+ els
     case _                         => Nil
   }
@@ -1670,12 +1683,15 @@ final class Planner(lib: Library) {
     case HighBoundary(v, p) => boundary(e, v, p, high = true)
 
     // LANG-CHOICE: a conditional giving a choice builds one.
+    // A branch never taken is left out ([[neverTaken]]), and a conditional left with no branch but its `else` is that.
+    case If(c, _, f) if neverTaken(e, c) => branch(e, f)
+    case CqlCase(None, items, els) if taken(e, items).isEmpty => branch(e, els)
     case CqlCase(None, items, els) if typeOf(e).isInstanceOf[ChoiceType] =>
-      choiceCase(items.map(i => i.when -> i.thenExpr), els)
+      choiceCase(taken(e, items).map(i => i.when -> i.thenExpr), els)
     case If(c, t, f) if typeOf(e).isInstanceOf[ChoiceType] => choiceCase(Seq(c -> t), f)
     case If(c, t, f) => Op(ScalarOp.CaseWhen, Seq(scalar(c), branch(e, narrowed(c, t)), branch(e, f)), conditionalType(e))
     case CqlCase(None, items, els) =>
-      Op(ScalarOp.CaseWhen, items.flatMap(i => Seq(scalar(i.when), branch(e, narrowed(i.when, i.thenExpr)))) :+
+      Op(ScalarOp.CaseWhen, taken(e, items).flatMap(i => Seq(scalar(i.when), branch(e, narrowed(i.when, i.thenExpr)))) :+
         branch(e, els), conditionalType(e))
     // HL7 CQL 1.5.3 Reference, Conditional Operators, Case: with a comparand, an item matches when its value equals
     // the comparand.

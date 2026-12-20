@@ -1,0 +1,2 @@
+{"resourceType": "Condition", "id": "pc-c1", "code": {"coding": [{"system": "http://snomed.info/sct", "code": "44054006"}]}, "subject": {"reference": "Patient/pc-c-in"}, "recordedDate": "2026-06-01"}
+{"resourceType": "Condition", "id": "pc-c2", "code": {"coding": [{"system": "http://snomed.info/sct", "code": "44054006"}]}, "subject": {"reference": "Patient/pc-c-after"}, "recordedDate": "2027-01-02"}
