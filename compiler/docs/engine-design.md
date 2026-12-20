@@ -120,7 +120,7 @@ optimized path against the Java reference, which catches a wrong pushdown (`CONF
 
 - New data model: a new retrieve binding and model binding (`ARCH-SEAMS`, [data-model.md](data-model.md)).
 - New terminology source: a new value-set table. The compiler doesn't change.
-- New optimization: a rule added to a batch.
+- New optimization: an optional rewrite listed in section 11 (`ARCH-OPTIMIZATION-OPTIONAL`).
 - New operator: an IR node, its lowering and a conformance test.
 
 Spark SQL is the only lowering target (`ARCH-EXECUTE-NOT-TRANSPILE`).
@@ -215,3 +215,36 @@ being built construct by construct. A construct it does not plan yet fails the c
 
 `relational-ratchet.txt` lists the gate cases that still fail under `relational` (`CONF-RELATIONAL-RATCHET`). CI runs
 the gates under both lowerings.
+
+## 11. Optimizations — `ARCH-OPTIMIZATION-OPTIONAL`
+
+The base lowering emits plain SQL, one way per construct, as a person would write it: common table expressions read
+more than once, joins, GROUP BY. The SQL optimizer deduplicates scans and reuses work. The compiler does not.
+
+The base lowering changes for two reasons only:
+
+- Correctness: the result matches the HL7 CQL Reference.
+- Feasibility: a reproduction breaks a hard limit. The hard limits are the five-minute plan or run limit
+  (`CONF-RUN-TIME-LIMIT`), the analyzer bound (`CONF-GATE-STRUCTURE`) and the statement size. A feasibility fix is the
+  simplest general rule with margin. It is never tuned for speed or to one engine's current optimizer.
+
+A change made only for speed is an optimization. It is a separate, optional rewrite. Each optimization
+is listed in this section with:
+
+- its ID
+- the measured need: a real measure, at scale, on the warehouse, before and after
+- when it fires
+- when to drop it
+
+Dropping an optimization changes no result. The differential runs with the optimization list empty and passes within
+every limit (`CONF-GATE-NO-OPTIMIZATIONS`). If a fixture needs an optimization to pass, the fix belongs in the base
+lowering. That gate is not built yet.
+
+Gates check correctness and feasibility only. They report statement counts, bytes and duplicate statements. They do
+not pin them.
+
+A speed need is measured where the code ships: on the warehouse, at real size, run the way the client runs it. A
+difference on local Spark alone does not justify an optimization.
+
+No optimization is listed yet. Some forms that section 10 describes are optimizations by this rule and are not yet
+split out of the base lowering.

@@ -58,6 +58,27 @@ Commit messages:
 - One implementation path per feature. No silent fallbacks. Fail loud.
 - Do not regex-patch or string-patch output from an upstream dependency. Fix it upstream.
 
+## Optimization
+
+The rule is `ARCH-OPTIMIZATION-OPTIONAL`, with its gate `CONF-GATE-NO-OPTIMIZATIONS`
+([engine-design.md](compiler/docs/engine-design.md), section 11).
+
+- The lowering emits plain SQL, one way per construct, as a person would write it: CTEs read more than once,
+  joins, GROUP BY. The SQL optimizer deduplicates scans and reuses work. The compiler does not.
+- Change the base lowering only for correctness or feasibility. Correctness means a match to the CQL Reference.
+  Feasibility means a reproduction that breaks a hard limit: the 5-minute plan or run limit, the analyzer bound or
+  the statement size.
+- A feasibility fix is the simplest general rule with margin. Never tune it for speed or to one engine's current
+  optimizer.
+- A change made only for speed is an optimization. It is a separate, optional rewrite. List it with its ID, the
+  measured need, when it fires and when to drop it.
+- Dropping an optimization must not change a result. The differential runs with no optimizations and must pass
+  within every limit. If a fixture needs an optimization to pass, fix the base lowering.
+- Gates check correctness and feasibility only. They report statement counts, bytes and duplicate statements and
+  do not pin them.
+- Measure a speed need where the code ships: on the warehouse, at real size, run the way the client runs it. A
+  difference on local Spark alone does not justify an optimization.
+
 ## Commands
 
 | What | Command |

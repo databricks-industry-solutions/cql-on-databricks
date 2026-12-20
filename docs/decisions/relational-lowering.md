@@ -244,5 +244,8 @@ With an explicit evaluation offset of `+05:30`, the relational lowering passes a
 - No client code sets the `lowering` key yet. Client runs use the array lowering.
 - `compiler/conformance/src/test/resources/relational-ratchet.txt` lists the gate cases that still fail under
   relational. CI runs the gates under both lowerings.
+- A change to the lowering made only for speed is an optional optimization (`ARCH-OPTIMIZATION-OPTIONAL`,
+  [engine-design.md](../../compiler/docs/engine-design.md), section 11). The base lowering changes only for
+  correctness or feasibility. The differential must pass with no optimizations (`CONF-GATE-NO-OPTIMIZATIONS`).
 - The default changes when corpus parity and runtime parity pass. The array lowering, its carriers and the UDF catalog
   are removed in a later release. The `lowering` key goes with them.
