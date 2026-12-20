@@ -1497,6 +1497,27 @@ final class Planner(lib: Library) {
     !e.elmResultType.exists(t => canon(TranslatorType.of(t)).isInstanceOf[ChoiceType]) &&
       scalar(condition) == Const(SqlExpr.bool(false), BooleanType)
 
+  private val FhirNamespace = "{http://hl7.org/fhir}"
+
+  /** Whether `a` is of a System type: as the translator types it (`{urn:hl7-org:elm-types:r1}DateTime`, an interval or
+    * list of one), or, with no type given, as a FHIRHelpers conversion returns it (FHIRHelpers 4.0.1, the To*
+    * functions). A FHIR element the plan reads as a System value is not one: its translator type is the FHIR type. */
+  private def ofSystemType(a: Expr): Boolean = {
+    def system(t: TypeSpecifier): Boolean = t match {
+      case TypeSpecifier.Named(n)      => n.startsWith("{urn:hl7-org:elm-types:r1}")
+      case TypeSpecifier.IntervalOf(p) => system(p)
+      case TypeSpecifier.ListOf(x)     => system(x)
+      case _                           => false
+    }
+    a.elmResultType match {
+      case Some(t) => system(t)
+      case None    => a match {
+        case FunctionRef(fn, Some("FHIRHelpers"), Seq(_), _) => ConversionsOfChoice(fn)
+        case _                                               => false
+      }
+    }
+  }
+
   /** The items of case `e` whose condition may be true ([[neverTaken]]). */
   private def taken(e: Expr, items: Seq[CaseItem]): Seq[CaseItem] = items.filterNot(i => neverTaken(e, i.when))
 
@@ -1781,6 +1802,11 @@ final class Planner(lib: Library) {
       if (canon(s.tpe) == to || sameResource(s.tpe, to))
         Op(ScalarOp.Not, Seq(Op(ScalarOp.IsNull, Seq(s), BooleanType)), BooleanType)
       else Const(SqlExpr.bool(false), BooleanType)
+    // Type Operators, Is, of a value of a System type to a FHIR type: false. A System value is no instance of a FHIR
+    // type, as CQF's class test reads it: `FHIRHelpers.ToDateTime(R.authoredOn) is FHIR.Timing` is false for every
+    // value. The System type is the translator's or a FHIRHelpers conversion's, not the plan's reading of an element.
+    case Is(a, t) if t.startsWith(FhirNamespace) && ofSystemType(a) && !isChoice(scalar(a)) &&
+        !isTaggedChoice(scalar(a).tpe) => Const(SqlExpr.bool(false), BooleanType)
     // Type Operators, As, of a value of another known type: null. A FHIR Quantity is read as its System Quantity, so an
     // `as` to a FHIR Quantity of a DateTime is null (LANG-CHOICE-MODEL).
     case As(a, _, _, Nil) if staticType(scalar(a).tpe) && staticType(systemOf(typeOf(e))) &&

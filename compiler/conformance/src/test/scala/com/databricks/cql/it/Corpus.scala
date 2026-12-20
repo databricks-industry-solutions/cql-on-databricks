@@ -715,7 +715,7 @@ object Corpus {
         "Communication Not Done Recorded In Period" -> Seq("cv-nd-same-day", "cv-nd-day-after")).flatMap { case (d, ss) =>
         ss.map(s => Differential.ValueFor(d, s, "the array lowering returns a NotDoneRecorded as its text with the offset " +
           "(plan 9.1y)", Some(Config.Lowering.Arrays))) }),
-    qicore("PlainArgumentToChoice", "PlainArgumentToChoice: a helper over a choice whose Interval<Quantity> branch reads the choice's bounds, called with a plain dateTime, a choice and a plain Period, beside the same helper with no such branch, diff clean (LANG-CHOICE/LANG-INTERVAL)",
+    qicore("PlainArgumentToChoice", "PlainArgumentToChoice: a helper over a choice whose Interval<Quantity> branch reads the choice's bounds, called with a plain dateTime, a choice and a plain Period, beside the same helper with no such branch and one with a Timing branch, diff clean (LANG-CHOICE/LANG-INTERVAL)",
       dir = fhirPlainChoiceDataDir,
       parameters = Map("Measurement Period" -> "Interval[@2026-01-01T00:00:00.000, @2026-12-31T23:59:59.999]"),
       // Fix on main (plan 9.1y): the array lowering never takes the helper's `is DateTime` branch for a plain dateTime,

@@ -3,7 +3,9 @@ library PlainArgumentToChoice version '1.0.0'
 // LANG-CHOICE, LANG-INTERVAL: a helper over a choice, called with elements that are a plain dateTime (DeviceRequest
 // authoredOn, Condition recordedDate), a choice (Observation effective) and a plain Period (Encounter period). A plain
 // dateTime converts to the choice, and is never an Interval<Quantity>, so the branch that reads `choice.low` and
-// `choice.high` is never taken for it.
+// `choice.high` is never taken for it. F and G: a helper over a choice that also includes Timing, whose Timing branch
+// reports that a Timing has no single interval. A plain dateTime is never a Timing either. No resource here holds a
+// Timing, so the Message (severity Error, which CQF raises) is never reached.
 //
 // DATA (`data/fhir-plain-choice/`), Measurement Period 2026:
 // pc-dr-in: a DeviceRequest authored 2026-03-15. pc-dr-before: one authored 2025-12-31. pc-dr-none: one with no
@@ -54,6 +56,22 @@ define fluent function toPeriodNoQuantityBounds(choice Choice<DateTime, Quantity
 
 define "Requests In Period Without Bounds Branch":
   [DeviceRequest] R where R.authoredOn.toPeriodNoQuantityBounds() during day of "Measurement Period"
+
+// F. The helper over a choice that also includes Timing, with a Timing branch, called with the plain dateTime.
+define fluent function toPeriodWithTiming(choice Choice<DateTime, Quantity, Interval<DateTime>, Interval<Quantity>, Timing>):
+  case
+    when choice is DateTime then Interval[choice as DateTime, choice as DateTime]
+    when choice is Interval<DateTime> then choice as Interval<DateTime>
+    when choice is Timing then Message(null as Interval<DateTime>, true, 'NOT_IMPLEMENTED', 'Error', 'A Timing has no single interval')
+    else null as Interval<DateTime>
+  end
+
+define "Requests In Period With Timing Branch":
+  [DeviceRequest] R where R.authoredOn.toPeriodWithTiming() during day of "Measurement Period"
+
+// G. For contrast: the same helper called with a choice element.
+define "Results In Period With Timing Branch":
+  [Observation] O where O.effective.toPeriodWithTiming() during day of "Measurement Period"
 
 // The helper's values, for each kind of argument.
 define "Request Periods": [DeviceRequest] R return R.authoredOn.toPeriod()

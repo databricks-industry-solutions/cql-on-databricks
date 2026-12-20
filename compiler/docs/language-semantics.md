@@ -246,6 +246,11 @@ the populated one is the value.
   condition that may hold for some value keeps its branch, so a refusal there still stops the compile. A
   conditional the translator types a choice (`if false then 1 else 'x'`) keeps every branch, as its branches are the
   choice's members.
+- A value of a System type is of no FHIR type, so `is FHIR.Timing`, `is FHIR.Period` or `is FHIR.Quantity` of it is
+  false (Type Operators, Is). CQF tests the value's class, and a System DateTime is no FHIR Timing. The System type is
+  the translator's (`{urn:hl7-org:elm-types:r1}DateTime`) or a FHIRHelpers conversion's (`ToDateTime(R.authoredOn)`),
+  not the plan's reading of an element. `Patient.birthDate` is a FHIR date the plan reads as a Date, so
+  `Patient.birthDate is FHIR.Timing` is still refused.
 - A profile that fixes a choice element to one type (US Core's body height `value`, a Quantity) has the translator
   convert the element itself, `FHIRHelpers.ToQuantity(H.value)`. The relational lowering reads that as the choice's
   member of the result type, as `as` does.

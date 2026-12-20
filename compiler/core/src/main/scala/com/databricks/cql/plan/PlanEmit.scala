@@ -69,8 +69,11 @@ object PlanEmit {
         bodies.get(d.name).fold((false, "scalar"))(SqlMaterialization.decide(d.name, _, relDefs, env))
       val cols = d match { case _: RowsDefine => Seq(Subject, Ordinal, Value); case _ => Seq(Subject, Value) }
       val rel = emitted.get(computed) match {
-        case Some((first, firstObj)) =>
-          SqlRel.Select(cols.map(c => SqlRel.Proj(Col(c))), SqlRel.TableRef(ref(first, firstObj)))
+        // A define equal to earlier ones reads the latest of them, so no two read the same statement as their whole
+        // body: one computation, and one read of it per define (CONF-GATE-STRUCTURE).
+        case Some((last, lastObj)) =>
+          emitted(computed) = (d.name, obj)
+          SqlRel.Select(cols.map(c => SqlRel.Proj(Col(c))), SqlRel.TableRef(ref(last, lastObj)))
         case None =>
           emitted(computed) = (d.name, obj)
           // ARCH-STMT-CUT: a let chain an aggregate reads is stored first. A rows define that is not stored is read by

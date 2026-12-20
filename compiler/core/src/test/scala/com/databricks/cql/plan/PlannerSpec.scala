@@ -932,6 +932,17 @@ class PlannerSpec extends AnyFunSuite {
     assert(define.contains(names.find(_.startsWith("W_red_")).get), define)
   }
 
+  test("defines of one plan are one computation, each later define reading the one before it (CONF-GATE-STRUCTURE)") {
+    val library = lib(edef("A", retrieve("Encounter")), edef("B", retrieve("Encounter")), edef("C", retrieve("Encounter")))
+    val env = SqlEvalEnv(Context.Unfiltered, data = Some(com.databricks.cql.env.DataBinding(
+      Some(com.databricks.cql.env.DataBinding.Rule("s.data")), Map.empty, com.databricks.cql.TestFixtures.stockShapes)))
+    val stmts = PlanEmit.emit(Planner.plan(library), library, env, None).script.statements
+    def sql(n: String) = SqlRender.render(stmts.find(_.name == n).getOrElse(fail(stmts.map(_.name).toString)))
+    // B reads A and C reads B, so no two statements are one read of the same define.
+    assert(sql("B").contains("FROM A") && sql("C").contains("FROM B"), stmts.map(SqlRender.render).mkString("\n\n"))
+    assert(!sql("B").contains("s.data") && !sql("C").contains("s.data"), sql("C"))
+  }
+
   test("a cut reduction is one statement under every define that reads it, and a define that is another reads its rows (ARCH-STMT-CUT)") {
     def id(a: String) = Property(None, Some(a), "id")
     def withCut(): Query = {
@@ -1562,6 +1573,43 @@ class PlannerSpec extends AnyFunSuite {
     // A choice may be a Quantity range, so the Observation keeps the branch, with no lambda and no UDF.
     val results = statementOf(sql, "Results In Period")
     assert(results.contains("2000-01-01") && !results.contains("cql_") && !results.contains("->"), results)
+  }
+
+  test("a helper whose Timing branch a plain dateTime never takes plans with no lambda and no UDF (LANG-CHOICE-MODEL, LANG-INTERVAL)") {
+    val sql = patientSql(normalizedCql(
+      """library TimingBranch version '1.0.0'
+        |using FHIR version '4.0.1'
+        |include FHIRHelpers version '4.0.1' called FHIRHelpers
+        |parameter "Measurement Period" Interval<DateTime>
+        |  default Interval[@2026-01-01T00:00:00.000, @2026-12-31T23:59:59.999]
+        |context Patient
+        |define fluent function toPeriodWithTiming(choice Choice<DateTime, Quantity, Interval<DateTime>, Interval<Quantity>, Timing>):
+        |  case
+        |    when choice is DateTime then Interval[choice as DateTime, choice as DateTime]
+        |    when choice is Interval<DateTime> then choice as Interval<DateTime>
+        |    when choice is Timing then Message(null as Interval<DateTime>, true, 'NOT_IMPLEMENTED', 'Error', 'A Timing has no single interval')
+        |    else null as Interval<DateTime>
+        |  end
+        |define "Requests": [DeviceRequest] R where R.authoredOn.toPeriodWithTiming() during day of "Measurement Period"
+        |define "Results": [Observation] O where O.effective.toPeriodWithTiming() during day of "Measurement Period"
+        |""".stripMargin))
+    for (d <- Seq("Requests", "Results")) {
+      val stmt = statementOf(sql, d)
+      assert(!stmt.contains("cql_") && !stmt.contains("->"), stmt)
+    }
+    // The Observation's effective may be a Timing, so its branch is read.
+    assert(statementOf(sql, "Results").contains("effectiveTiming"), statementOf(sql, "Results"))
+  }
+
+  test("a System value is of no FHIR type, and a FHIR element the plan reads as a System value is not taken for one (LANG-CHOICE-MODEL, CORE-NO-SILENT-MISLOWER)") {
+    // A DateTime literal and a FHIRHelpers conversion are of System types: no FHIR type holds them.
+    for (x <- Seq("@2026-01-01T00:00:00.000", "FHIRHelpers.ToDate(Patient.birthDate)"); t <- Seq("Timing", "Period", "Range", "Quantity")) {
+      val Seq(d) = Planner.plan(patientDefine(s"$x is FHIR.$t")).defines
+      assert(d.value == Scalar.Const(SqlExpr.bool(false), BooleanType), s"$x is FHIR.$t: $d")
+    }
+    // Patient.birthDate is a FHIR date the plan reads as a Date. Its own type is FHIR's, so `is FHIR.Timing` stays refused.
+    val e = intercept[UnsupportedNode](Planner.plan(patientDefine("Patient.birthDate is FHIR.Timing")))
+    assert(e.getMessage.contains("Timing"), e.getMessage)
   }
 
   /** A library of the one define `D`, over each Patient. */
