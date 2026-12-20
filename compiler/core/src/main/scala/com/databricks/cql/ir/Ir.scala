@@ -360,6 +360,23 @@ final case class IntervalExpr(low: Option[Expr], high: Option[Expr],
   }
 }
 
+/** LANG-INTERVAL: an ELM `Interval` whose closedness is read off another interval, `source`
+  * (`lowClosedExpression: X.lowClosed`, `highClosedExpression: X.highClosed`). The translator writes this form to
+  * promote `X` to another point type (`Interval[ToDateTime(X.low), ToDateTime(X.high)]` with `X`'s closedness), or
+  * to convert an interval of a choice to an interval of one member type. It is `interval`'s bounds with `source`'s
+  * closedness. The array lowering reads it as `interval` (closed), as it did before the form had a node
+  * ([[IntervalPromotion.closed]]). */
+final case class IntervalPromotion(source: Expr, interval: Expr) extends Expr {
+  val elmType = "Interval"
+  def children: Seq[IrNode] = Seq(source, interval)
+  protected def rebuildChildren(n: Seq[IrNode]): IrNode = IntervalPromotion(Expr.coerce(n(0)), Expr.coerce(n(1)))
+}
+
+object IntervalPromotion {
+  /** `node` with each promotion read as its interval, closed. */
+  def closed[T <: IrNode](node: T): T = node.transformUp { case IntervalPromotion(_, iv) => iv }.asInstanceOf[T]
+}
+
 // Interval accessors (LANG-INTERVAL). ELM carries the interval in `operand` (unary shape).
 /** ELM `Start` — `start of <interval>`, the (boundary-normalized) low point. */
 final case class Start(operand: Expr) extends UnaryExpr {

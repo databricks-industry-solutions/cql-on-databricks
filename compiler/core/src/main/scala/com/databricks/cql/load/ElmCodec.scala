@@ -448,8 +448,11 @@ object ElmCodec {
         // intervals; the IR carries no dynamic closedness).
         val closedSrcs = Seq("lowClosedExpression", "highClosedExpression").flatMap(k => field(v, k)).map(loadExpr)
           .collect { case Property(Some(src), _, p) if p == "lowClosed" || p == "highClosed" => src }
+        // LANG-INTERVAL: with one source, the interval is the source's closedness over these bounds
+        // ([[IntervalPromotion]]); the array lowering reads it as the closed interval this was before.
         if (closedSrcs.isEmpty) iv
-        else If(closedSrcs.distinct.map(s => IsNull(s): Expr).reduce(Or(_, _)), NullExpr(), iv)
+        else If(closedSrcs.distinct.map(s => IsNull(s): Expr).reduce(Or(_, _)), NullExpr(),
+          closedSrcs.distinct match { case Seq(src) => IntervalPromotion(src, iv); case _ => iv })
 
       case "Query" =>
         val ret = field(v, "return")
@@ -951,6 +954,15 @@ object ElmCodec {
       o("lowClosed") = ujson.Bool(lowClosed)
       o("highClosed") = ujson.Bool(highClosed)
       ujson.Obj.from(o)
+
+    case IntervalPromotion(src, IntervalExpr(low, high, _, _)) =>
+      val o = scala.collection.mutable.LinkedHashMap[String, ujson.Value]("type" -> ujson.Str("Interval"))
+      low.foreach(l => o("low") = emitExpr(l))
+      high.foreach(h => o("high") = emitExpr(h))
+      o("lowClosedExpression") = emitExpr(Property(Some(src), None, "lowClosed"))
+      o("highClosedExpression") = emitExpr(Property(Some(src), None, "highClosed"))
+      ujson.Obj.from(o)
+    case IntervalPromotion(_, iv) => emitExpr(iv)
 
     case Query(sources, where, returnExpr, returnDistinct, sort, aggregate, relationships, lets) =>
       val o = scala.collection.mutable.LinkedHashMap[String, ujson.Value]("type" -> ujson.Str("Query"))

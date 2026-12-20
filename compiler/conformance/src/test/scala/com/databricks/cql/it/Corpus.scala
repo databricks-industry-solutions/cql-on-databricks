@@ -687,8 +687,9 @@ object Corpus {
       // CONF-REF-DEVIATION: the arrays lowering builds the interval of "Onset Rebuilt Known" as a struct of two null bounds,
       // and tests that struct for null. The struct is not null, so the lowering gives true where CQF gives null (a
       // declared deviation of the array lowering). The relational lowering gives null, as CQF does (LANG-CHOICE-MODEL).
+      // cv-ub-str (UncastBounds' Condition with a string onset) is read here too, with no bounds, as no onset is.
       deviations = Seq("cv-onset-datetime", "cv-onset-age", "cv-onset-range", "cv-nothing", "cv-cb-dt", "cv-cb-age",
-        "cv-cb-range", "cv-cb-none").map(s =>
+        "cv-cb-range", "cv-cb-none", "cv-ub-str").map(s =>
         Differential.ValueFor("Onset Rebuilt Known", s, "an interval of two null bounds is not null in the array lowering's " +
           "struct; CQF 4.8.0 gives null", Some(Config.Lowering.Arrays))) ++
       // Fix on main (plan 9.1y): the array lowering's `as Quantity` of a DateTime interval's bound is not null, so a
@@ -696,7 +697,7 @@ object Corpus {
       (for {
         d <- Seq("Onset Lower Bound Known", "Onset Upper Bound Known")
         s <- Seq("cv-onset-datetime", "cv-onset-period", "cv-onset-age", "cv-onset-range", "cv-nothing", "cv-cb-dt", "cv-cb-per",
-          "cv-cb-age", "cv-cb-range", "cv-cb-none")
+          "cv-cb-age", "cv-cb-range", "cv-cb-none", "cv-ub-str")
       } yield Differential.ValueFor(d, s, "the array lowering's `as Quantity` of a DateTime interval's bound is not null " +
         "(plan 9.1y)", Some(Config.Lowering.Arrays)))),
     coverage("ChoiceBoundsQICore", "ChoiceBoundsQICore: the fluent toInterval of QI-Core over Observation.effective, DiagnosticReport.effective and Condition.onset, and the low and high of Observation.effective and DiagnosticReport.effective read off the choice, diff clean (LANG-CHOICE-MODEL/LANG-INTERVAL)", period = true),
@@ -710,6 +711,9 @@ object Corpus {
         "Communication Not Done Recorded In Period" -> Seq("cv-nd-same-day", "cv-nd-day-after")).flatMap { case (d, ss) =>
         ss.map(s => Differential.ValueFor(d, s, "the array lowering returns a NotDoneRecorded as its text with the offset " +
           "(plan 9.1y)", Some(Config.Lowering.Arrays))) }),
+    coverage("UncastBounds", "UncastBounds: a conditional over Condition.onset whose interval branch rebuilds the interval from the choice's bounds with no cast, over one profile and a choice of two, its bounds and its overlap with the Measurement Period, beside the same with the bounds cast, diff clean (LANG-CHOICE-MODEL/LANG-INTERVAL)", period = true),
+    coverage("ProfileSelfCast", "ProfileSelfCast: a QI-Core profile cast to its own type before its value is read, beside the same read with no cast, diff clean (LANG-RETRIEVE-PROFILE/LANG-CHOICE-RESOURCE)"),
+    coverage("UsCoreProfile", "UsCoreProfile: the value, status and effective of a US Core vital-sign profile QI-Core uses, compared and in a fluent function, diff clean (DATA-MODEL-SCHEMA/LANG-FHIRHELPERS-FROM-CONTENT)", period = true),
     coverage("LetChainDepth", "LetChainDepth: lets that each read the let before them seven times, 8, 10, 12 and 16 deep, under a query's dedup and a `return all`, diff clean (ARCH-STMT-CUT/LANG-QUERY-LET)"),
     coverage("DateTimeFromComponents", "DateTimeFromComponents: a DateTime built from a component of another and from arithmetic on one, diff clean (LANG-DATETIME-COMPONENT/LANG-PARAMETER)", period = true),
     coverage("RetrieveUnion", "RetrieveUnion: one value-set retrieve and a union of six of one type, diff clean (DATA-RETRIEVER/LANG-LIST)",

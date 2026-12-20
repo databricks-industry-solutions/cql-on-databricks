@@ -135,7 +135,7 @@ def _run(query, targets, *, spark, run, results, mode, session_id, computed_sinc
         raise ValueError("materialize requires explicit definition targets")
     if len(set(targets)) != len(targets):
         raise ValueError("duplicate materialization targets")
-    compiled = query.compile_pipeline(durable=True)
+    compiled = _compile(query, targets)
     prepared = PreparedPlan(compiled)
     selected = _targets(compiled, targets)
     planned = _selected(prepared.definitions, tuple(selected.values()))
@@ -167,8 +167,18 @@ def request_key(query: CqlQuery | PreparedCalculation, *targets: str, destinatio
     """RUN-CLIENT-RESULT-SETS, APP-RESULT-RECORD — the identity of a requested closure, before it runs: the hash a
     completed selection's ``request_hash`` takes, over every planned definition's fingerprint, the targets and
     ``destination``. Two requests share it only if every result they need is the same calculation."""
-    compiled = query.compile_pipeline(durable=True)
+    compiled = _compile(query, targets)
     return request_identity(PreparedPlan(compiled).definitions, _targets(compiled, targets), tuple(destination))
+
+
+def _compile(query, targets):
+    """RUN-CLIENT-TARGET-CLOSURE: the durable plan of the defines ``targets`` read. A define no target reads is not
+    compiled, so one the compiler refuses fails no target. A target qualified by a library (``Lib.Define``) compiles the
+    whole library, which holds every library's defines. Each recipe is the one the whole library gives
+    (`EMIT-ROOT-INDEPENDENT`), so its fingerprint, and the result it names, do not depend on the targets."""
+    if targets and all(isinstance(target, str) and "." not in target for target in targets):
+        return query.compile_pipeline(durable=True, targets=tuple(targets))
+    return query.compile_pipeline(durable=True)
 
 
 def _targets(compiled, targets) -> dict[str, str]:

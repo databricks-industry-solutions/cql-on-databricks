@@ -281,7 +281,15 @@ final class Planner(lib: Library) {
     case RowsDefine(_, r)  => ListType(r.elem)
   }).getOrElse(AnyType)
 
-  lazy val library: LibraryPlan = LibraryPlan(defines.map(define), intervals)
+  lazy val library: LibraryPlan = LibraryPlan(defines.map(named), intervals)
+
+  /** CORE-NO-SILENT-MISLOWER: define `d`'s plan, a refusal naming the define it came from. */
+  private def named(d: ExpressionDef): DefinePlan =
+    try define(d)
+    catch {
+      case u: UnsupportedNode if !u.detail.contains(s"define '${d.name}'") =>
+        throw UnsupportedNode(u.elmType, s"${u.detail} (in define '${d.name}')")
+    }
 
   /** LANG-INTERVAL: the form this library's intervals take. They hold their bounds as given when the library reads a
     * `low` or `high`, of an interval or of a value the planner reads as one. */
@@ -448,6 +456,7 @@ final class Planner(lib: Library) {
   }
 
   private def typeOf(e: Expr): CqlType = (e match {
+    case _: If | _: CqlCase if intervalOfChoice(e) && narrowedBranchType(e).isDefined => narrowedBranchType(e).get
     case _: If | _: CqlCase if e.elmResultType.isEmpty && ownBranchChoice(e).isDefined => ownBranchChoice(e).get
     case _ => withStringEvidence(asList(canon(e.elmResultType.map(TranslatorType.of(_)).getOrElse(typer(e)))), e)
   }) match {
@@ -461,11 +470,7 @@ final class Planner(lib: Library) {
     * [[CqlType.join]], which gives Any for a mismatch and then takes the next branch's type, so a mismatch would type the
     * conditional as an arbitrary branch. Branches that join keep the typer's type (LANG-CHOICE). */
   private def ownBranchChoice(e: Expr): Option[CqlType] = {
-    val branches = e match {
-      case If(_, t, f)            => Seq(t, f)
-      case CqlCase(_, items, els) => items.map(_.thenExpr) :+ els
-      case _                      => Nil
-    }
+    val branches = branchesOf(e)
     if (branches.exists(isList)) return None
     val ts = branches.map(b => canon(scalar(b).tpe)).filter(_ != AnyType).distinct
     // A join holding an Any (an interval of two point types, say) does not join.
@@ -1451,10 +1456,8 @@ final class Planner(lib: Library) {
   private def conditionalType(e: Expr): CqlType = typeOf(e) match {
     case AnyType =>
       val branches = e match {
-        case If(_, t, f)            => Seq(t, f)
-        case CqlCase(_, items, els) => items.map(_.thenExpr) :+ els
-        case Coalesce(args)         => args
-        case _                      => Nil
+        case Coalesce(args) => args
+        case _              => branchesOf(e)
       }
       branches.map(b => canon(scalar(b).tpe)).filter(_ != AnyType).distinct match {
         case Seq(t) => t
@@ -1464,11 +1467,7 @@ final class Planner(lib: Library) {
     // System type, the interval of its quantities or its dates, or a Quantity. A conditional the translator types by one
     // is that System type when its branches all give it.
     case t @ NamedType(n) if FhirModel.isModeled(n) && systemOf(t) != t =>
-      val branches = e match {
-        case If(_, x, y)            => Seq(x, y)
-        case CqlCase(_, items, els) => items.map(_.thenExpr) :+ els
-        case _                      => Nil
-      }
+      val branches = branchesOf(e)
       branches.map(b => canon(scalar(b).tpe)).filter(_ != AnyType).distinct match {
         case Seq(one) if one == canon(systemOf(t)) => one
         case _                                     => t
@@ -1484,6 +1483,80 @@ final class Planner(lib: Library) {
     case NamedType(n) if FhirModel.isModeled(n) && FhirModel.localName(n) == "Period" => IntervalType(DateTimeType())
     case other => other
   }
+
+  /** The FHIRHelpers conversions of a FHIR element to one System type, which read a choice element by its member. */
+  private lazy val ConversionsOfChoice = Set("ToQuantity", "ToDateTime", "ToDate", "ToString", "ToBoolean", "ToInteger",
+    "ToDecimal", "ToInterval", "ToRatio")
+
+  /** The branches of conditional `e`, each `then` narrowed by its condition ([[narrowed]]). */
+  private def branchesOf(e: Expr): Seq[Expr] = e match {
+    case If(c, t, f)               => Seq(narrowed(c, t), f)
+    case CqlCase(None, items, els) => items.map(i => narrowed(i.when, i.thenExpr)) :+ els
+    case CqlCase(_, items, els)    => items.map(_.thenExpr) :+ els
+    case _                         => Nil
+  }
+
+  /** Whether the translator types conditional `e` an interval of a choice, which the plan does not hold: an interval's
+    * point is one type. */
+  private def intervalOfChoice(e: Expr): Boolean = givenType(e) match {
+    case IntervalType(ChoiceType(_)) => true
+    case _                           => false
+  }
+
+  /** The type the translator, or the IR typer where it gave none (a node a pass built), gives `e`. */
+  private def givenType(e: Expr): CqlType = canon(e.elmResultType.map(TranslatorType.of(_)).getOrElse(typer(e)))
+
+  /** LANG-CHOICE-MODEL: the one type the narrowed branches of conditional `e` plan to, when it is an interval of a
+    * scalar point. A null branch has no type of its own. */
+  private def narrowedBranchType(e: Expr): Option[CqlType] =
+    branchesOf(e).map(b => canon(scalar(b).tpe)).filter(_ != AnyType).distinct match {
+      case Seq(t) if isInterval(t) => Some(t)
+      case _                       => None
+    }
+
+  /** HL7 CQL 1.5.3 Reference, Type Operators, Is and As, and Conditional Operators: the `then` of a conditional runs
+    * only when its condition is true, so where the condition is `x is T` (or a conjunction holding it), `x` there is a
+    * T, and `x as T` is the same value. A `then` the translator types an interval of a choice reads `x` as `x as T`:
+    * the property of a choice is the choice of its alternatives' properties (`onset.low` of a dateTime, Age, Period,
+    * Range or string is a DateTime or a Quantity), and read off the T alone it is one type. Every other `then` is
+    * itself, so this changes no plan the conditional had. */
+  private lazy val narrowedThen = new java.util.IdentityHashMap[Expr, Expr]()
+  private def narrowed(condition: Expr, thenExpr: Expr): Expr = {
+    val hit = narrowedThen.get(thenExpr)
+    if (hit != null) hit
+    else {
+      val out = givenType(thenExpr) match {
+        case IntervalType(ChoiceType(_)) =>
+          def facts(c: Expr): Seq[(Expr, String)] = c match {
+            case Is(x, t)  => Seq(x -> t)
+            case And(a, b) => facts(a) ++ facts(b)
+            case _         => Nil
+          }
+          facts(condition).foldLeft(thenExpr) { case (acc, (x, t)) => readAs(acc, x, t) }
+        case _ => thenExpr
+      }
+      narrowedThen.put(thenExpr, out)
+      out
+    }
+  }
+
+  /** `e` with each `x` in it read as `x as t`. A node that holds one is rebuilt with no translator type, so the IR typer
+    * types it from what it now reads. */
+  private def readAs(e: Expr, x: Expr, t: String): Expr = substitute(e, x, As(x, t, strict = false))
+
+  /** `e` with each `x` in it replaced by `by`, each node that held one rebuilt with no translator type. */
+  private def substitute(e: Expr, x: Expr, by: Expr): Expr =
+    if (e == x) by
+    else {
+      val kids = e.children
+      val next = kids.map { case k: Expr => substitute(k, x, by); case k => k }
+      if (next.zip(kids).forall { case (a, b) => a eq b }) e
+      else {
+        val r = Expr.coerce(e.withNewChildren(next))
+        r.elmResultType = None
+        r
+      }
+    }
 
   /** The branches of a conditional, each as a value of the conditional's type. */
   private def branch(e: Expr, b: Expr): Scalar = {
@@ -1600,9 +1673,10 @@ final class Planner(lib: Library) {
     case CqlCase(None, items, els) if typeOf(e).isInstanceOf[ChoiceType] =>
       choiceCase(items.map(i => i.when -> i.thenExpr), els)
     case If(c, t, f) if typeOf(e).isInstanceOf[ChoiceType] => choiceCase(Seq(c -> t), f)
-    case If(c, t, f) => Op(ScalarOp.CaseWhen, Seq(scalar(c), branch(e, t), branch(e, f)), conditionalType(e))
+    case If(c, t, f) => Op(ScalarOp.CaseWhen, Seq(scalar(c), branch(e, narrowed(c, t)), branch(e, f)), conditionalType(e))
     case CqlCase(None, items, els) =>
-      Op(ScalarOp.CaseWhen, items.flatMap(i => Seq(scalar(i.when), branch(e, i.thenExpr))) :+ branch(e, els), conditionalType(e))
+      Op(ScalarOp.CaseWhen, items.flatMap(i => Seq(scalar(i.when), branch(e, narrowed(i.when, i.thenExpr)))) :+
+        branch(e, els), conditionalType(e))
     // HL7 CQL 1.5.3 Reference, Conditional Operators, Case: with a comparand, an item matches when its value equals
     // the comparand.
     case CqlCase(Some(comparand), items, els) =>
@@ -1658,6 +1732,11 @@ final class Planner(lib: Library) {
       Op(ScalarOp.Convert(to), Seq(scalar(a)), t)
     // LANG-CHOICE-MODEL: FHIRHelpers' ToValue of a choice element is the choice, and `is` and `as` read its slots.
     case FunctionRef("ToValue", Some("FHIRHelpers"), Seq(a), _) if isChoice(scalar(a)) => scalar(a)
+    // FHIRHelpers 4.0.1, the To* conversions: a profile that fixes a choice element to one type (US Core's body height
+    // `value`, a Quantity) has the translator convert the element itself. The element is a choice in the FHIR model, so
+    // the conversion reads its member of that type, as `as` does, and converts it. Another member is null.
+    case FunctionRef(fn, Some("FHIRHelpers"), Seq(a), _) if ConversionsOfChoice(fn) && isChoice(scalar(a)) =>
+      choiceAs(e, scalar(a), typeOf(e))
     case Is(a, t) if isChoice(scalar(a)) => choiceIs(e, scalar(a), CqlType.parse(t))
     case As(a, _, _, ms) if isChoice(scalar(a)) => if (ms.nonEmpty) scalar(a) else choiceAs(e, scalar(a), typeOf(e))
     // HL7 CQL 1.5.3 Reference, Type Operators, Is and As, over a tagged choice (LANG-CHOICE-RESOURCE): its tag names
@@ -1912,6 +1991,35 @@ final class Planner(lib: Library) {
         Op(ScalarOp.CaseWhen, Seq(and(Op(ScalarOp.IsNull, Seq(gl), BooleanType), Op(ScalarOp.IsNull, Seq(gh), BooleanType)),
           Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(t, e)), t), built), t)
       else built
+    // LANG-INTERVAL, HL7 CQL 1.5.3 Reference, Interval Operators: an interval with its source's closedness
+    // ([[IntervalPromotion]]). Its bounds as given are its own, a conversion of the source's (`X.low as DateTime`). As
+    // they count, they are the same conversion of the source's start and end, which hold the source's closedness: an
+    // open bound counts as its predecessor or successor.
+    case IntervalPromotion(src, IntervalExpr(Some(lo), Some(hi), _, _)) =>
+      // A promotion to an interval of a choice (the translator's conversion of a branch to a conditional typed so) is
+      // of its bounds' one planned type, as `Interval[low, high]` is ([[intervalTypeOf]]).
+      val t = typeOf(e) match {
+        case IntervalType(ChoiceType(_)) =>
+          Seq(lo, hi).map(b => canon(scalar(b).tpe)).filter(_ != AnyType).distinct match {
+            case Seq(one) if isScalar(one) => IntervalType(one)
+            case other => refuse(e, s"an interval promotion of type ${typeOf(e).show}, whose bounds have no one point " +
+              s"type (${other.map(_.show).mkString(", ")})")
+          }
+        case other => other
+      }
+      val p = t match {
+        case IntervalType(pt) if isScalar(pt) => pt
+        case other                            => refuse(e, s"an interval promotion of type ${other.show}")
+      }
+      def counted(b: Expr, field: String, of: Expr): Scalar = {
+        val read = Property(Some(src), None, field)
+        if (!b.exists { case x: Expr => x == read; case _ => false })
+          refuse(e, s"an interval promotion whose $field is not its source's $field")
+        coerce(scalar(substitute(b, read, of)), p, b)
+      }
+      val (gl, gh) = (coerce(scalar(lo), p, lo), coerce(scalar(hi), p, hi))
+      makeInterval(t, gl, gh, counted(lo, "low", Start(src)), counted(hi, "high", End(src)))
+    case IntervalPromotion(_, _) => refuse(e, "an interval promotion with a bound missing")
     case Start(iv) => boundOf(e, iv, high = false)
     case End(iv)   => boundOf(e, iv, high = true)
     case In(x, iv) if isInterval(typeOf(iv)) => inInterval(scalar(x), scalar(iv), None)
@@ -1967,9 +2075,14 @@ final class Planner(lib: Library) {
       val rank = DateTimePrecision.byName(p).getOrElse(refuse(e, s"the component $p"))
       Op(ScalarOp.Component(rank.rank), Seq(temporalArg(e, a)), IntegerType)
 
+    // HL7 CQL 1.5.3 Reference, Type Operators, As: an As to the type its operand has is the operand. A QI-Core profile
+    // is read as its FHIR resource type (`ObservationScreeningAssessment` as `Observation`).
+    case As(a, t, _, Nil) if isResource(scalar(a).tpe) && sameResource(scalar(a).tpe, CqlType.parse(t)) => scalar(a)
     // Named, so the refusal says which operand shape it does not plan.
     case Is(a, t) => refuse(e, s"an Is of a ${scalar(a).tpe.show} to $t")
     case As(a, t, _, _) => refuse(e, s"an As of a ${scalar(a).tpe.show} to $t")
+    case FunctionRef(fn, lib, args, _) =>
+      refuse(e, s"a call of ${lib.fold("")(_ + ".")}$fn(${args.map(a => scalar(a).tpe.show).mkString(", ")})")
     case other => refuse(other, "not yet planned")
   }
 

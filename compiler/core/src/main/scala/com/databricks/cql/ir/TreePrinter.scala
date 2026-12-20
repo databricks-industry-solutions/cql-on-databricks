@@ -55,6 +55,7 @@ object TreePrinter {
     case r: Retrieve            => s"Retrieve(${shortType(r.dataType)})"
     case u: UnknownExpr         => s"UnknownExpr(${u.elmType})"
     case i: IntervalExpr        => s"Interval(${if (i.lowClosed) "[" else "("}..${if (i.highClosed) "]" else ")"})"
+    case _: IntervalPromotion   => "IntervalPromotion(closedness of the source)"
     case fr: FunctionRef        => s"FunctionRef(${fr.name})"
     case e: Expr                => e.elmType
   }

@@ -26,3 +26,10 @@
 {"resourceType": "Patient", "id": "cv-ld-p1", "gender": "female", "birthDate": "1980-01-01"}
 {"resourceType": "Patient", "id": "cv-ld-p2", "gender": "female", "birthDate": "1980-01-01"}
 {"resourceType": "Patient", "id": "cv-ld-p3", "gender": "female", "birthDate": "1980-01-01"}
+{"resourceType": "Patient", "id": "cv-ub-str", "gender": "female", "birthDate": "1980-01-01"}
+{"resourceType": "Patient", "id": "cv-psc-value", "gender": "female", "birthDate": "1980-01-01"}
+{"resourceType": "Patient", "id": "cv-psc-none", "gender": "female", "birthDate": "1980-01-01"}
+{"resourceType": "Patient", "id": "cv-us-final", "gender": "female", "birthDate": "1980-01-01"}
+{"resourceType": "Patient", "id": "cv-us-amended", "gender": "female", "birthDate": "1980-01-01"}
+{"resourceType": "Patient", "id": "cv-us-prelim", "gender": "female", "birthDate": "1980-01-01"}
+{"resourceType": "Patient", "id": "cv-us-novalue", "gender": "female", "birthDate": "1980-01-01"}

@@ -293,6 +293,7 @@ object TypeEncoding {
       case Except(a, b)           => ListType(CqlType.join(elementOf(go(a)), elementOf(go(b))))
       case IntervalExpr(low, high, _, _) =>
         IntervalType((low.toSeq ++ high.toSeq).map(go).reduceOption(CqlType.join).getOrElse(AnyType))
+      case IntervalPromotion(_, iv) => go(iv)
       // Interval accessors: start/end yield the point type; width yields the point's
       // difference type (Integer for an integer interval — CQL Reference) (LANG-INTERVAL).
       case Start(o)               => intervalPointOf(go(o))

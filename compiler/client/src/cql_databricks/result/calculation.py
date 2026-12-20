@@ -1,7 +1,7 @@
 """RUN-CLIENT-MIGRATION — shared caller preparation for interactive and scheduled calculations."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
 from collections.abc import Mapping
@@ -35,8 +35,9 @@ class PreparedCalculation:
     request: dict | None = None
     identities: Mapping[str, str] | None = None
 
-    def compile_pipeline(self, *, durable: bool = False) -> PipelinePlan:
-        """RUN-CLIENT-DURABLE — feed the ordinary durable executor without recompiling."""
+    def compile_pipeline(self, *, durable: bool = False, targets=None) -> PipelinePlan:
+        """RUN-CLIENT-DURABLE — feed the ordinary durable executor without recompiling. The plan was compiled for this
+        calculation's targets already (RUN-CLIENT-TARGET-CLOSURE), so ``targets`` changes nothing."""
         if not durable:
             raise ValueError("prepared calculations support durable execution only")
         return self.plan
@@ -50,6 +51,22 @@ def bind_resolvers(request: CompileRequest, *, compiler, resolvers: Resolvers, r
     return bind_request(request, lambda: compiler.describe(request), data=resolvers.data,
                         terminology=resolvers.terminology, run=run, schemas=compiler.resource_schemas,
                         durable=durable)
+
+
+def _root_local(targets, library: str) -> tuple[str, ...] | None:
+    """RUN-CLIENT-TARGET-CLOSURE: ``targets`` as names of the root library's defines (``Lib.Define`` of the root, or a
+    plain name), or ``None`` when there are none or one names an included library's define."""
+    if not targets:
+        return None
+    local = []
+    for target in targets:
+        if target.startswith(f"{library}."):
+            local.append(target[len(library) + 1:])
+        elif "." in target:
+            return None
+        else:
+            local.append(target)
+    return tuple(local)
 
 
 def prepare_calculation(*, content, run, compiler, resolvers: Resolvers,
@@ -87,6 +104,11 @@ def prepare_calculation(*, content, run, compiler, resolvers: Resolvers,
         overrides={config.OVERRIDE_LOWERING: chosen} if chosen else {},
         deps=tuple(LibrarySource(name=inc.id.name, version=inc.id.version, cql=inc.source)
                    for inc in resolution.includes))
+    # RUN-CLIENT-TARGET-CLOSURE: targets of the root library compile only the defines they read, so a define no target
+    # reads cannot fail the compile. A target of an included library compiles the whole closure.
+    local = _root_local(targets, resolution.name)
+    if local is not None:
+        request = replace(request, targets=local)
     request, bound = bind_resolvers(request, compiler=compiler, resolvers=resolvers, run=run, durable=True)
     plan = complete_fingerprints(compiler.compile_pipeline(request), bound.terminology_tables, run)
     PreparedPlan(plan)  # Validate the compiler contract before any caller provisions storage.

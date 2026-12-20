@@ -16,6 +16,17 @@ final class DurablePlanSpec extends AnyFunSuite {
   /** EMIT-SQL-LOWERING-KEY: each case runs under both lowerings. */
   Seq("arrays", "relational").foreach(cases)
 
+  test("[relational] RUN-CLIENT-TARGET-CLOSURE: a define no target reads, which the lowering refuses, fails no target") {
+    val refused = source + "define Refused: 'b' in Interval['a', 'c')\n"
+    def request(targets: Option[Seq[String]]) = CompileRequest(cql = Some(refused), durable = true,
+      overrides = Map("materialize.mode" -> "all", "lowering" -> "relational"), targets = targets)
+    val error = intercept[com.databricks.cql.error.UnsupportedNode](CompileService.compilePipeline(request(None)))
+    // CORE-NO-SILENT-MISLOWER: the refusal names the define it came from.
+    assert(error.getMessage.contains("(in define 'DurableExample.Refused')"), error.getMessage)
+    val pruned = CompileService.compilePipeline(request(Some(Seq("Output"))))
+    assert(pruned.datasets.map(_.define).toSet == Set("Base", "Output"))
+  }
+
   private def cases(lowering: String): Unit = {
     /** `r` compiled to a pipeline plan under `lowering`. */
     def pipeline(r: CompileRequest): PipelinePlan =
@@ -50,6 +61,15 @@ final class DurablePlanSpec extends AnyFunSuite {
         assert(recipe(initial, name).durable == recipe(extended, name).durable)
       }
       assert(recipe(extended, "Added").reads.contains(recipe(extended, "Output").name))
+    }
+
+    test(s"[$lowering] RUN-CLIENT-TARGET-CLOSURE: a compile pruned to targets gives each define they read the whole library's recipe") {
+      val extended = source + "define Added: Output + 5\n"
+      val whole = compile(extended)
+      val pruned = pipeline(CompileRequest(cql = Some(extended), durable = true,
+        overrides = Map("materialize.mode" -> "all"), targets = Some(Seq("Output"))))
+      assert(pruned.datasets.map(_.define).toSet == Set("Base", "Output"))
+      Seq("Base", "Output").foreach(name => assert(recipe(pruned, name) == recipe(whole, name)))
     }
 
     test(s"[$lowering] RUN-CLIENT-RESULT-IDENTITY: an upstream change invalidates its dependent even across a cut") {

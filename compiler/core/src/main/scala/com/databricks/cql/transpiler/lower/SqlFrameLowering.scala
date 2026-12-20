@@ -107,7 +107,10 @@ object SqlFrameLowering {
 
   /** Lower `lib` to a SQL script. `target` names the define the script produces (defaults to the last
     * scheduled define); the runtime `SELECT`s it after running the statements. */
-  def lower(lib: Library, env0: SqlEvalEnv, target: Option[String] = None): SqlLoweredLibrary = {
+  def lower(lib0: Library, env0: SqlEvalEnv, target: Option[String] = None): SqlLoweredLibrary = {
+    // LANG-INTERVAL: the array lowering reads an interval promoted with its source's closedness as the closed interval
+    // of its bounds ([[IntervalPromotion]]).
+    val lib = IntervalPromotion.closed(lib0)
     val typeOf = typeOfLib(lib)
     // DATA-PATH-IN-SCHEMA, DATA-MODEL-SUBSET: an element the bound data's shape leaves out fails here, not when
     // the SQL runs; choice dispatch below reads only the slots the shapes hold.

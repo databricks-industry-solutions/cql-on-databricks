@@ -79,6 +79,11 @@ list gives null, unless the whole list shares it. `Product` and `GeometricMean` 
   (`during`, `overlaps`, `meets`, `before`/`after`, `same X as`, `included in` and the rest) itself, in
   SQL and the runtime UDFs. It doesn't map them onto native Spark date operators.
 - Intervals are typed and can be open or closed at either end.
+- The translator converts an interval `X` to another point type, or an interval of a choice to an interval of one
+  member, as `Interval[f(X.low), f(X.high)]` with `X`'s closedness (`lowClosedExpression: X.lowClosed`). The IR holds
+  that as `IntervalPromotion(X, interval)`. The relational lowering keeps `X`'s closedness: the promoted bounds count
+  as `f` of `X`'s start and end. The array lowering reads it as the closed interval of those bounds, as before the
+  node existed; its `X.high` already reads the bound as it counts.
 - `collapse` merges the intervals of a list that overlap or meet, in order of their starts. Without `per`, two
   intervals meet when the next start is on or before the successor of the last merged end, at the point's own
   unit. With `per`, the next start and the last merged end are first cut to the `per` unit's precision, and they
@@ -230,6 +235,15 @@ the populated one is the value.
   says (`quantity` is a choice of ServiceRequest but a plain Quantity of MedicationDispense). A choice a profile fixes
   to one primitive type, read for its `value` (`O.effective.value`), is the one of its primitive slots present.
   On a single-type element (`Encounter.status`), `as` and `is` are ordinary navigation.
+- In the relational lowering, the `then` of a conditional whose condition is `x is T` reads `x` as `x as T`, where the
+  translator types that `then` an interval of a choice: `Interval[C.onset.low, C.onset.high)` under
+  `C.onset is Interval<DateTime>` is an `Interval<DateTime>`. The conditional is of its branches' one type. Any other
+  `then` is planned as written.
+- A profile that fixes a choice element to one type (US Core's body height `value`, a Quantity) has the translator
+  convert the element itself, `FHIRHelpers.ToQuantity(H.value)`. The relational lowering reads that as the choice's
+  member of the result type, as `as` does.
+- An `as` to the type its operand already has is the operand. A QI-Core profile reads as its FHIR resource type, so
+  `(O as ObservationScreeningAssessment)` of an `ObservationScreeningAssessment` is `O`.
 - `LANG-CHOICE-RESOURCE`: a choice member can be a whole resource. `[Encounter] union [Condition]` stays
   relation-encoded with tagged rows.
 

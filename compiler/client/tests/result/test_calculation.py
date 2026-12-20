@@ -79,6 +79,16 @@ def prepare(compiler, **changes):
         runtime_catalog="synthetic_runtime", period=("2026-01-01", "2026-12-31")) | changes))
 
 
+def test_preparation_compiles_only_what_root_targets_read():
+    """RUN-CLIENT-TARGET-CLOSURE — root targets prune the compile; a target of an included library compiles the whole
+    library, and no targets compile every define."""
+    compiler = Compiler()
+    prepare(compiler, targets=("Synthetic.Output",))
+    prepare(compiler, targets=("Helper.Base", "Synthetic.Output"))
+    prepare(compiler)
+    assert [request.targets for request in compiler.requests] == [("Output",), None, None]
+
+
 def test_preparation_binds_actual_addresses_typed_period_and_include_closure_once():
     """RUN-CLIENT-RESULT-IDENTITY — compiler contracts supply targets and identity; no SQL string patches."""
     compiler = Compiler()

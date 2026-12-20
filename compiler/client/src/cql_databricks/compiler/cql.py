@@ -135,11 +135,16 @@ class CqlQuery:
         return self.populations() or self.defines()
 
     def compile_pipeline(self, *, boundaries: Optional[Iterable[str]] = None,
-                         grain_first: bool = False, durable: bool = False) -> PipelinePlan:
+                         grain_first: bool = False, durable: bool = False,
+                         targets: Optional[Iterable[str]] = None) -> PipelinePlan:
         """The compile-once :class:`~.providers.PipelinePlan` (`PIPE-SQL-DAG-REUSE`) — one dataset recipe per
-        materialized define. What the reference SDP turns into ``@dp.materialized_view`` bodies."""
+        materialized define. What the reference SDP turns into ``@dp.materialized_view`` bodies.
+
+        RUN-CLIENT-TARGET-CLOSURE: with ``targets`` (defines of this library), only the defines they read are compiled,
+        so a define no target reads cannot fail the compile. Each recipe is the one the whole library gives
+        (`EMIT-ROOT-INDEPENDENT`)."""
         return _pipeline(self._lib, boundaries=boundaries,
-                         grain_first=grain_first, durable=durable)
+                         grain_first=grain_first, durable=durable, targets=targets)
 
     # -- terminal execution ----------------------------------------------------------------------
     def exec(self, *targets: str, boundaries: Optional[Iterable[str]] = None,
@@ -360,18 +365,23 @@ def describe(library: Library, boundaries: Optional[Iterable[str]] = None,
 
 
 def compile_pipeline(library: Library, boundaries: Optional[Iterable[str]] = None,
-                     grain_first: bool = False, *, durable: bool = False) -> PipelinePlan:
+                     grain_first: bool = False, *, durable: bool = False,
+                     targets: Optional[Iterable[str]] = None) -> PipelinePlan:
     """Return the library's compile-once :class:`PipelinePlan` (`PIPE-SQL-DAG-REUSE`) via the active
     provider — one dataset recipe per materialized define, cut from a single whole-library lowering. What
     the reference pipeline turns into one ``@dp.materialized_view`` per recipe (no per-node ``cql()``). No
     Spark session or execution needed (pure compile). The library's binder binds its call sites
     (`BIND-CALL-SITE`)."""
-    return _pipeline(library, boundaries=boundaries, grain_first=grain_first, durable=durable)
+    return _pipeline(library, boundaries=boundaries, grain_first=grain_first, durable=durable, targets=targets)
 
 
-def _pipeline(library, *, boundaries, grain_first: bool, durable: bool) -> PipelinePlan:
-    """The one pipeline compile, bound by the library's binder (`BIND-CALL-SITE`)."""
+def _pipeline(library, *, boundaries, grain_first: bool, durable: bool,
+              targets: Optional[Iterable[str]] = None) -> PipelinePlan:
+    """The one pipeline compile, bound by the library's binder (`BIND-CALL-SITE`). ``targets`` prunes it to the defines
+    they read (RUN-CLIENT-TARGET-CLOSURE)."""
     request = _request(library, boundaries=boundaries, grain_first=grain_first, durable=durable)
+    if targets is not None:
+        request = replace(request, targets=tuple(targets))
     return library.provider.compile_pipeline(bound_request(library, request, durable=durable))
 
 
