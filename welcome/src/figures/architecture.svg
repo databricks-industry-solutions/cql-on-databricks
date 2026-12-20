@@ -105,10 +105,10 @@
 <text x="1863" y="163" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" fill="#C9D3D6" text-anchor="middle">agents</text>
 <rect x="1575" y="206" width="378" height="117" rx="14" fill="#1B3139" stroke="#FF3621" stroke-width="3"/>
 <text x="1764" y="258" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#FFFFFF" text-anchor="middle">Tools &amp; skills (MCP)</text>
-<text x="1764" y="291" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" fill="#C9D3D6" text-anchor="middle">run CQL · explain · query results</text>
+<text x="1764" y="291" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" fill="#C9D3D6" text-anchor="middle">run · explain · compare · what-if</text>
 <rect x="1575" y="349" width="378" height="327" rx="22" fill="#FFFFFF"/>
 <text x="1600" y="394" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#FF3621">SEMANTIC LAYER</text>
-<text x="1600" y="433" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="32" font-weight="700" fill="#1B3139">Genie Ontology</text>
+<text x="1600" y="433" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="32" font-weight="700" fill="#1B3139">Unity Ontology</text>
 <text x="1600" y="470" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="22" fill="#1B3139">Clinical concepts defined once</text>
 <text x="1600" y="498" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="22" fill="#1B3139">in CQL, so Genie answers with</text>
 <text x="1600" y="526" font-family="DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="22" fill="#1B3139">the measure's own logic</text>
