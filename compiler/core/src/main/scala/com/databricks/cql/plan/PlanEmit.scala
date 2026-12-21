@@ -28,6 +28,10 @@ object PlanEmit {
   private val Subject = SystemColumns.SubjectId
   private val Ordinal = SystemColumns.Ordinal
   private val Value   = SystemColumns.Val
+  /** ARCH-STMT-CUT, depth: the most analyzer iterations a frame's levels may stack before the levels below are stored.
+    * Spark analyses N nested levels in about N + 3 iterations, and the bound is 25, so a statement holds about 22
+    * levels. The 6 left over are for what the statement's readers add on top. */
+  private val MaxDepth = 16
 
   def emit(plan: LibraryPlan, lib: Library, env: SqlEvalEnv, target: Option[String]): SqlLoweredLibrary = {
     val prefix = env.config.objectPrefix
@@ -443,6 +447,33 @@ object PlanEmit {
       SqlRel.TableRef(readAs)
     }
 
+    /** ARCH-STMT-CUT, depth: the analyzer iterations `rel` costs, by the weights `MEASURE-SPARK-SHAPES` measured. A
+      * nested SELECT costs 1, a posexplode or explode 2 and another generator 3. A join in a flat FROM costs nothing more
+      * than its deeper side, and a common table expression costs what its body costs. */
+    private def depthOf(rel: SqlRel): Int = {
+      val known = depths.get(rel)
+      if (known != null) known.intValue
+      else {
+        val d = rel match {
+          case s: SqlRel.Select           => 1 + depthOf(s.from)
+          case SqlRel.AliasRel(r, _)      => depthOf(r)
+          case SqlRel.Join(l, r, _, _, _) => math.max(depthOf(l), depthOf(r))
+          case SqlRel.UnionAll(parts)     => parts.map(depthOf).max
+          case lv: SqlRel.LateralView =>
+            depthOf(lv.input) + (lv.generator match {
+              case Call("posexplode" | "explode" | "posexplode_outer" | "explode_outer", _) => 2
+              case _                                                                         => 3
+            })
+          case SqlRel.With(ctes, body) => (body +: ctes.map(_._2)).map(depthOf).max
+          case SqlRel.TableRef(n)      => cteInputs.get(n).fold(0)(depthOf)
+          case SqlRel.OneRow           => 0
+        }
+        depths.put(rel, d)
+        d
+      }
+    }
+    private val depths = new java.util.IdentityHashMap[SqlRel, Integer]()
+
     /** The statements cut since the last call, in dependency order. */
     def takeCuts(): Seq[SqlStmt] = { val out = cuts.toList; cuts.clear(); out }
 
@@ -575,7 +606,9 @@ object PlanEmit {
         val leveled =
           if (levels.isEmpty) joined
           else SqlRel.AliasRel(levels.zipWithIndex.foldLeft((joined, columnsOf(joined))) { case ((rel, below), (level, k)) =>
-            val in = if (k == 0) rel else SqlRel.AliasRel(rel, s"__l$k")
+            // ARCH-STMT-CUT, depth: a level that would take the relation past `MaxDepth` reads the levels below it
+            // stored. The first level reads the input's joins by their aliases, so the cut starts at the second.
+            val in = if (k == 0) rel else SqlRel.AliasRel(if (depthOf(rel) >= MaxDepth) cut("deep", rel) else rel, s"__l$k")
             val passed = gives(k + 1).fold(below)(g => below.filter(g.contains))
             (SqlRel.Select(passed.map(c => SqlRel.Proj(Col(c))) ++ level.map { case (n, e) => proj(e, n) }, in),
               passed ++ level.map(_._1))

@@ -163,10 +163,13 @@ object GrowthFamilies {
       s"define \"Result\":\n  \"Mixed\" M\n    return ${(1 to n).map(k =>
         s"(if M is Integer then (M as Integer) + $k else $k)").mkString(" + ")}\n")
 
+  /** The tuple is written inside the define that reads it. A define's result is read back over Spark Connect, and a
+    * value whose type is 2N levels deep fails the transport's protobuf nesting limit from N = 24 on, whatever SQL
+    * computes it. A view of the value and a read of its path down to `v` pass at N = 32. */
   val nestedLists = GrowthFamily("nested-lists", "tuples holding lists, N deep", n => {
     val value = (1 to n).foldLeft("Tuple { v: 1 }")((inner, _) => s"Tuple { l: { $inner } }")
-    val read = (1 to n).foldLeft("\"Top\"")((e, _) => s"(singleton from ($e).l)")
-    header + s"define \"Top\": $value\n\ndefine \"Result\": $read.v\n"
+    val read = (1 to n).foldLeft(s"($value)")((e, _) => s"(singleton from ($e).l)")
+    header + s"define \"Result\": $read.v\n"
   })
 
   /** LANG-QUERY: a query over one value, N deep, inside a query over a list. The first level reads the row through a

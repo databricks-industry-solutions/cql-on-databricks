@@ -1793,6 +1793,15 @@ class LetChainCutSpec extends AnyFunSuite {
     assert(statements(chained(4, distinct = false)).exists(_.takeWhile(_ != '\n').contains("_let_")))
   }
 
+  test("a frame whose levels stack past the depth bound reads the levels below it stored (ARCH-STMT-CUT)") {
+    def selects(s: String): Int = "SELECT".r.findAllMatchIn(s).size
+    val deep = statements(chained(40, distinct = true))
+    // Without the cut one statement holds all 40 levels. With it no statement holds more than the bound allows.
+    assert(deep.count(_.takeWhile(_ != '\n').contains("_deep_")) >= 2, deep.mkString("\n\n"))
+    assert(deep.forall(selects(_) <= 20), deep.map(s => s"${selects(s)} ${s.takeWhile(_ != '\n')}").mkString("\n"))
+    assert(!statements(chained(8, distinct = true)).exists(_.contains("_deep_")))
+  }
+
   test("one let under a dedup, or a chain whose lets read the one before once, is not cut (ARCH-STMT-CUT)") {
     assert(!statements(chained(1, distinct = true)).exists(_.contains("_let_")))
     assert(!statements(chained(4, distinct = true, once = true)).exists(_.contains("_let_")))

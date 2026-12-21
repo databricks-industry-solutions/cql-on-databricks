@@ -144,16 +144,18 @@ stopping N, go to `build/growth-report.txt`. The families report and do not asse
 early on several by design. `-Dcqldatabricks.growthGate=true` makes a family that stops, or whose statements or bytes
 grow more than 2.5 times when N doubles, fail.
 
-Under the relational lowering the gate fails on two families, known failures kept as they are. `nested-lists` reaches
-N = 16 and stops at N = 32 on the analyzer bound. Each `singleton from` reads its array twice, so each is a level, and
-no Spark array function gives a singleton from one read without a lambda. Every other family but
-`nested-single-value` reaches N = 32.
+Under the relational lowering every family reaches N = 32 and passes the gate.
 
+`nested-lists` and `nested-single-value` are each a column one SELECT level below the next, so a statement would be N
+levels deep. The depth cut (`ARCH-STMT-CUT`) stores the levels below once a frame would pass 16 analyzer iterations.
+At N = 32 `nested-lists` is 3 statements and 7,288 bytes, and `nested-single-value` is 6 statements and 8,027 bytes.
 `nested-single-value` reads each level's source twice, in its null test and in its return (`LANG-QUERY`). The IR keeps
-that source one node (`ARCH-IR`), so the relational lowering's SQL grows linearly (5,165 bytes at N = 16). Each level is
-a column one SELECT level below the next, so the statement is N levels deep and stops at N = 32 on the analyzer bound.
-No cut bounds that depth yet. The array lowering writes the source as text at each read, so its SQL doubles at each
-level and it stops at N = 16 on the statement limit.
+that source one node (`ARCH-IR`), so its SQL grows linearly. The array lowering writes the source as text at each
+read, so its SQL doubles at each level and it stops at N = 16 on the statement limit.
+
+`nested-lists` writes its tuple inside the define that reads it. A define's result is read back over Spark Connect,
+and a value whose type is 2N levels deep fails the transport's protobuf nesting limit from N = 24 on, whatever SQL
+computes it. A view of that value and a read of its path pass at N = 32.
 
 ## Warehouse planning time — `CONF-GATE-WAREHOUSE-PLAN`
 
