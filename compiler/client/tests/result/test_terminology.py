@@ -115,7 +115,7 @@ class TestExtractionSql:
         # String building around user-supplied names is how an injection lands; `relation.literal`
         # is the one escaper on every metric path.
         sql = extraction_sql(self.REL, "O'Brien", (Element("code", "Code", KIND_CODING, "{r}.code.coding"),))
-        assert "'O''Brien'" in sql
+        assert "'O\\'Brien'" in sql
 
     def test_resource_types_are_read_from_the_data(self):
         # Not assumed from the define's reads: a define may return something other than what it
