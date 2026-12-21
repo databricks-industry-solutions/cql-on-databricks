@@ -17,14 +17,24 @@ import com.databricks.cql.ir._
   * capture it; when `A` and `L` are the same name (an inlined fluent filter often reuses it), the rename is a no-op. */
 object CorrelatedSourceFusion {
 
-  def normalize(lib: Library): Library =
+  def normalize(lib: Library): Library = {
+    // ARCH-IR: a node read in several places is one node. Its rewrite is a function of the node and the aliases in
+    // scope around it, so each node is rewritten once per scope and every place that reads it in that scope reads
+    // that one rewrite. Rewriting each place apart would copy the node once per path to it.
+    val done = new java.util.IdentityHashMap[Expr, java.util.HashMap[Set[String], Expr]]()
+    def rewrite(expr: Expr, enclosing: Set[String]): Expr = {
+      val byScope = done.computeIfAbsent(expr, _ => new java.util.HashMap[Set[String], Expr]())
+      val hit = byScope.get(enclosing)
+      if (hit != null) hit else { val out = rewriteNode(expr, enclosing, rewrite); byScope.put(enclosing, out); out }
+    }
     lib.copy(statements = lib.statements.map {
       case e: ExpressionDef => e.copy(expression = rewrite(e.expression, Set.empty))
       case other            => other
     })
+  }
 
-  /** Rewrite bottom-up. `enclosing` is the aliases in scope around `expr`. */
-  private def rewrite(expr: Expr, enclosing: Set[String]): Expr = expr match {
+  /** Rewrite bottom-up, the children through `rewrite`. `enclosing` is the aliases in scope around `expr`. */
+  private def rewriteNode(expr: Expr, enclosing: Set[String], rewrite: (Expr, Set[String]) => Expr): Expr = expr match {
     case q: Query =>
       // Sources and relationship sources see the enclosing scope; every other clause also sees this query's
       // aliases and lets.

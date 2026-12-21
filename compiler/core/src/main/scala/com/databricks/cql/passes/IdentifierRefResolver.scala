@@ -18,14 +18,25 @@ import com.databricks.cql.ir._
   * loudly (`UnsupportedNode`, CORE-NO-SILENT-MISLOWER) rather than silently mis-bound. */
 object IdentifierRefResolver {
 
-  def normalize(lib: Library): Library =
+  def normalize(lib: Library): Library = {
+    // ARCH-IR: a node read in several places is one node (a `let`, an inlined argument, the source of a query over one
+    // value that its null test reads too). The rewrite is a function of the node alone, so each node is rewritten once
+    // and every place that reads it reads that one rewrite, as `TreeNode.transformDown` does. Rewriting each place
+    // apart would copy the node once per path to it, which doubles with each level of such reads.
+    val done = new java.util.IdentityHashMap[Expr, Expr]()
+    def rewrite(expr: Expr): Expr = {
+      val hit = done.get(expr)
+      if (hit != null) hit else { val out = rewriteNode(expr, rewrite); done.put(expr, out); out }
+    }
     lib.copy(statements = lib.statements.map {
       case e: ExpressionDef => e.copy(expression = rewrite(e.expression))
       case f: FunctionDef   => f.copy(body = rewrite(f.body))
       case other            => other
     })
+  }
 
-  private def rewrite(expr: Expr): Expr = expr match {
+  /** `expr` rewritten, its children through `rewrite`. */
+  private def rewriteNode(expr: Expr, rewrite: Expr => Expr): Expr = expr match {
     case q: Query =>
       // Rewrite children first (nested queries resolve THEIR own sort identifiers against their own
       // aliases); then bind any IdentifierRef remaining directly in THIS query's sort keys.

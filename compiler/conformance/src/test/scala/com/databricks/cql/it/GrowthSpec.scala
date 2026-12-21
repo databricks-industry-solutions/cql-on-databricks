@@ -169,6 +169,17 @@ object GrowthFamilies {
     header + s"define \"Top\": $value\n\ndefine \"Result\": $read.v\n"
   })
 
+  /** LANG-QUERY: a query over one value, N deep, inside a query over a list. The first level reads the row through a
+    * fluent function, so after inlining each level's source reads the enclosing alias, as a function body does. Each
+    * level's source is the level before, and its return reads its alias once, so the text grows only where a level's
+    * source is written more than once. */
+  val nestedSingleValue = GrowthFamily("nested-single-value", "queries over one value nested N deep", n => {
+    val chain = (1 to n).foldLeft("X.value()")((source, k) => s"($source) A$k return A$k + 1")
+    header + items +
+      "define fluent function value(T Tuple { id Integer, v Integer, code Integer }):\n  T.v\n\n" +
+      s"define \"Result\":\n  \"Items\" X\n    return ($chain)\n"
+  })
+
   val all: Seq[GrowthFamily] =
-    Seq(letChain, sharedWhere, sharedWith, nestedFirst, functionCalls, choiceReads, nestedLists)
+    Seq(letChain, sharedWhere, sharedWith, nestedFirst, functionCalls, choiceReads, nestedLists, nestedSingleValue)
 }

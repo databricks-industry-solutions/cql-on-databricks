@@ -76,7 +76,12 @@ object Verifier {
         lib.statements.foreach {
           case d: ExpressionDef =>
             val byName = scala.collection.mutable.Map.empty[String, List[Query]].withDefaultValue(Nil)
-            def walk(e: Expr, bound: Set[String]): Unit = e match {
+            // ARCH-IR: a node read in several places is one node, so it is checked once for each set of enclosing
+            // binders it is read under. Walking every path to it would take time that doubles with each level.
+            val checked = new java.util.IdentityHashMap[Expr, java.util.HashSet[Set[String]]]()
+            def walk(e: Expr, bound: Set[String]): Unit =
+              if (checked.computeIfAbsent(e, _ => new java.util.HashSet[Set[String]]()).add(bound)) walkNode(e, bound)
+            def walkNode(e: Expr, bound: Set[String]): Unit = e match {
               case q: Query =>
                 val own = BinderNames.bindersOf(q)
                 own.find(bound.contains).foreach { n =>

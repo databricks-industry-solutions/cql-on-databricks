@@ -136,16 +136,24 @@ iterations, the bound the growth families run under.
 
 `GrowthSpec` writes CQL whose size grows with N and runs it with no data, in the Unfiltered context, for N = 1, 2, 4,
 8, 16 and 32: a `let` chain, lets read several times under a `where` and under a `with`, nested correlated `First`, a
-list function called N times, a choice read N times, and tuples holding lists N deep. Each run sets the session's
+list function called N times, a choice read N times, tuples holding lists N deep, and queries over one value nested N
+deep. Each run sets the session's
 `spark.sql.analyzer.maxIterations` to the bound. A family stops at the first N that reaches the bound, the statement
 limit or the run limit, and that N is its result. Each N's statements, bytes, largest statement and times, and the
 stopping N, go to `build/growth-report.txt`. The families report and do not assert, because today's lowering stops
 early on several by design. `-Dcqldatabricks.growthGate=true` makes a family that stops, or whose statements or bytes
 grow more than 2.5 times when N doubles, fail.
 
-Under the relational lowering the gate fails on one family, a known failure kept as it is: `nested-lists` reaches
+Under the relational lowering the gate fails on two families, known failures kept as they are. `nested-lists` reaches
 N = 16 and stops at N = 32 on the analyzer bound. Each `singleton from` reads its array twice, so each is a level, and
-no Spark array function gives a singleton from one read without a lambda. Every other family reaches N = 32.
+no Spark array function gives a singleton from one read without a lambda. Every other family but
+`nested-single-value` reaches N = 32.
+
+`nested-single-value` reads each level's source twice, in its null test and in its return (`LANG-QUERY`). The IR keeps
+that source one node (`ARCH-IR`), so the relational lowering's SQL grows linearly (5,165 bytes at N = 16). Each level is
+a column one SELECT level below the next, so the statement is N levels deep and stops at N = 32 on the analyzer bound.
+No cut bounds that depth yet. The array lowering writes the source as text at each read, so its SQL doubles at each
+level and it stops at N = 16 on the statement limit.
 
 ## Warehouse planning time — `CONF-GATE-WAREHOUSE-PLAN`
 
