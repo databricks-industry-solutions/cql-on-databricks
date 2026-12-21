@@ -216,13 +216,16 @@ object Corpus {
     * fixture's answers. */
   def fhirPlainChoiceDataDir: File = new File(Paths.dataDir.getParentFile, "fhir-plain-choice")
 
-  /** A FHIR coverage fixture over [[fhirCoverageDataDir]]; `period`, for one that declares it, binds the measurement
-    * period of the example measures. */
+  /** The measurement period a coverage fixture that declares one runs over, the period of the example measures. */
+  private[it] val coveragePeriod: String = "Interval[@2026-01-01T00:00:00.000, @2026-12-31T23:59:59.999]"
+
+  /** A FHIR coverage fixture over [[fhirCoverageDataDir]]; `period`, for one that declares it, binds
+    * [[coveragePeriod]]. */
   private def coverage(library: String, label: String, period: Boolean = false,
                        deviations: Seq[Differential.Deviation] = Nil,
                        knownFailure: Option[Differential.KnownFailure] = None): Entry =
     qicore(library, label, deviations = deviations, dir = fhirCoverageDataDir, knownFailure = knownFailure,
-      parameters = if (period) Map("Measurement Period" -> "Interval[@2026-01-01T00:00:00.000, @2026-12-31T23:59:59.999]")
+      parameters = if (period) Map("Measurement Period" -> coveragePeriod)
                    else Map.empty)
 
   /** A QICore construct fixture over [[qicoreConstructsDataDir]]. */
@@ -718,7 +721,7 @@ object Corpus {
           "(plan 9.1y)", Some(Config.Lowering.Arrays))) }),
     qicore("PlainArgumentToChoice", "PlainArgumentToChoice: a helper over a choice whose Interval<Quantity> branch reads the choice's bounds, called with a plain dateTime, a choice and a plain Period, beside the same helper with no such branch and one with a Timing branch, diff clean (LANG-CHOICE/LANG-INTERVAL)",
       dir = fhirPlainChoiceDataDir,
-      parameters = Map("Measurement Period" -> "Interval[@2026-01-01T00:00:00.000, @2026-12-31T23:59:59.999]"),
+      parameters = Map("Measurement Period" -> coveragePeriod),
       // Fix on main (plan 9.1y): the array lowering never takes the helper's `is DateTime` branch for a plain dateTime,
       // so it gives an interval of null bounds and the `during` defines no rows. Over Observation.effective and
       // Encounter.period its statement fails analysis.

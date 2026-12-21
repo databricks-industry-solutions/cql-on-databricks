@@ -390,7 +390,7 @@ object SqlDifferential {
         case e: UnsupportedNode if e.elmType == "SqlScript" =>
           dumpSizeBlocked(c, optimized, boundEnv, e); cancel(s"[${c.library}] SQL lowering not yet supported: ${e.getMessage}")
         // CONF-RELATIONAL-RATCHET: under the relational lowering a refused construct is a failure the ratchet counts.
-        case e: UnsupportedNode if Ratchet.active => throw e
+        case e: UnsupportedNode if !Ratchet.refusalSkips(Differential.harnessDefaults.lowering) => throw e
         case e: UnsupportedNode => cancel(s"[${c.library}] SQL lowering not yet supported: ${e.getMessage}")
       }
     val cpuT1 = ThreadCpu.nanos()

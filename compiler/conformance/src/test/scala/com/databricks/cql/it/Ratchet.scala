@@ -15,6 +15,11 @@ object Ratchet {
   /** Whether the gates run under the relational lowering. */
   val active: Boolean = Differential.harnessDefaults.lowering == Config.Lowering.Relational
 
+  /** Whether a construct `lowering` refuses (`UnsupportedNode`) skips the case: under `arrays` it does, since the array
+    * lowering does not cover that construct yet. Under `relational` it is a failure. The differential and the emit
+    * invariant ([[TemporalLoweringInvariantSpec]]) share this rule. */
+  def refusalSkips(lowering: Config.Lowering): Boolean = lowering != Config.Lowering.Relational
+
   /** The checked-in list: one case key per line, `#` comments and blank lines ignored. */
   lazy val listed: Set[String] = {
     val in = getClass.getResourceAsStream("/relational-ratchet.txt")
