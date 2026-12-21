@@ -108,6 +108,12 @@ compiler then builds a define of that name that applies the function to each mem
 less the Measure Population Exclusions (`BUILD-CLIENT-OBSERVATION`). When context and data model are unset, the compiler applies `LANG-CONTEXT-DEFAULT`. The emitted SQL
 is internal.
 
+`exec()` runs the compiled statements only on a session with ANSI mode on (`EMIT-SQL-ANSI-MODE`). It reads
+`spark.sql.ansi.enabled` before the first statement and refuses with an error that names the setting when it is not
+`true`. Without ANSI mode Spark turns an integer overflow or a failed cast into a wrong value with no error. Spark 4 and
+Databricks turn ANSI mode on by default. A pipeline's recipes run on the pipeline's own session, which the client does
+not check.
+
 The session picks how the compiler stores each barrier (`DATA-MATERIALIZE-STORAGE`, [data-format.md](data-format.md)
 section 6.0). The client carries both settings in the request's overrides. Unset, the compiler stores temporary
 tables.

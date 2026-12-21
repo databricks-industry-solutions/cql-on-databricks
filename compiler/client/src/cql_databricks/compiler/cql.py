@@ -451,10 +451,27 @@ def _ship_udf_catalog(spark, lib) -> None:
     _SHIPPED_UDF_JARS.add(key)
 
 
+#: EMIT-SQL-ANSI-MODE: the Spark setting a run needs on.
+_ANSI_KEY = "spark.sql.ansi.enabled"
+
+
+def _require_ansi(spark) -> None:
+    """EMIT-SQL-ANSI-MODE: refuse to run unless the session has ANSI mode on. Without it Spark turns an integer
+    overflow or a failed cast into a wrong value with no error, where the compiled SQL relies on the error."""
+    # With no default, Spark returns the setting's effective value, its own default included. A default here would be
+    # returned whenever the session never set the key.
+    value = spark.conf.get(_ANSI_KEY)
+    if str(value).strip().lower() != "true":
+        raise CompileError(f"the compiled SQL needs ANSI mode: set {_ANSI_KEY} to true on the session "
+                           f"(it is {value!r})")
+
+
 def _run_statements(spark, result: SqlCompileResult) -> None:
     """Run a compiled SQL script (EMIT-SQL-EXECUTE): execute each statement via ``spark.sql`` in dependency
     order (each view, temporary table or table registers a name, `DATA-MATERIALIZE-STORAGE`). The script itself is an
-    internal detail and is never returned; only the resulting DataFrames are exposed."""
+    internal detail and is never returned; only the resulting DataFrames are exposed. A session without ANSI mode is
+    refused before the first statement (EMIT-SQL-ANSI-MODE)."""
+    _require_ansi(spark)
     for stmt in result.statements:
         spark.sql(stmt.sql)
 

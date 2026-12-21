@@ -305,6 +305,7 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 | `EMIT-DUAL-BACKEND` | Lowering produces one shared dataset graph; one execution path and reference pipeline is deployment wrapper. | `pipeline-runtime.md` |
 | `MATERIALIZE-SINK` | Cost model decides what to materialize; pluggable sink seam decides where. | `pipeline-runtime.md` |
 | `EMIT-SQL-EXECUTE` | The SQL run path: execute each compiled statement via `spark.sql` in dependency order. | `pipeline-runtime.md` |
+| `EMIT-SQL-ANSI-MODE` | The client runs compiled statements only on a session with ANSI mode on. It reads `spark.sql.ansi.enabled` before the first statement and refuses, naming the setting, when it is not `true`. | `pipeline-runtime.md` |
 | `EMIT-SQL-LITERAL` | A string the compiler or the client writes into SQL is one single-quoted literal holding the same characters: a backslash is written `\\` and a quote `\'`, since Spark reads backslash escapes and reads a doubled quote as two adjacent literals joined (`'it''s'` is `its`). This holds for a CQL string literal with any of its escapes, a code, a display, a parameter value, a tuple element name, a define name and a tag value. | `pipeline-runtime.md` |
 | `EMIT-DATAFRAME` | Optional engine-free export (native Python DataFrame code) for consumers running without compiler. | `pipeline-runtime.md` |
 | `EMIT-API` | Light programmatic library + CLI (`transpile`/`emit`/`apply`/`dryRun`). | `pipeline-runtime.md` |

@@ -223,6 +223,7 @@ class SessionExecTest(unittest.TestCase):
         library = replace(load_library(cql='define "foo": 1\ndefine "bar": 2', provider=provider, conf={}),
                           fragment_defines=("bar",))
         spark = mock.Mock()
+        spark.conf.get.return_value = "true"  # EMIT-SQL-ANSI-MODE
 
         CqlQuery(library, spark=spark).exec("bar")
 
