@@ -7,7 +7,8 @@ import com.databricks.cql.lower.Encoding
 /** Normalize step: eliminate a CORRELATED scalar-source "let-query" by substitution (LANG-QUERY).
   *
   * CQL uses a single-source query with only a `return` as a let-binding: `(e) a return body`. When the
-  * source `e` is SINGULAR (not a list), it binds `a = e` once and yields `body` — exactly `body[a := e]`.
+  * source `e` is SINGULAR (not a list), it binds `a = e` once and yields `body`, or null when `e` is null — exactly
+  * `if e is null then null else body[a := e]`.
   * A helper fluent that builds an onset-to-abatement interval uses this idiom (`(end of condition.abatementSpan())
   * abatementDate return …`); after [[FunctionInliner]] substitutes `condition` with the CALLER's query
   * alias `C`, the let-query's source references that OUTER alias, so lowering the nested query fails
@@ -67,7 +68,9 @@ object LetQueryInliner {
       }).asInstanceOf[Expr]
   }
 
-  /** If `q` is a CORRELATED scalar-source let-query, return `body[alias := source]`; else `None`. */
+  /** If `q` is a CORRELATED scalar-source let-query, return `if source is null then null else body[alias := source]`;
+    * else `None`. CQL Developer's Guide, Non-Retrieve Queries: "If all the sources of a query evaluate to null, the
+    * result is null", so the return clause runs only for a value that is not null. */
   private def inlineLet(q: Query, ctx: TypeCtx): Option[Expr] =
     q.returnExpr.filter(_ =>
       q.sources.size == 1 && q.where.isEmpty && q.sort.isEmpty && q.aggregate.isEmpty &&
@@ -76,7 +79,8 @@ object LetQueryInliner {
         val src = q.sources.head
         val correlated = referencesEnclosingAlias(src.expr, ctx.aliases.keySet)
         encodingOf(typeOf(src.expr, ctx)) match {
-          case Encoding.Scalar if correlated => Some(substituteAlias(body, src.alias, src.expr))
+          case Encoding.Scalar if correlated =>
+            Some(Expr.carry(q, If(IsNull(src.expr), Expr.carry(q, NullExpr()), substituteAlias(body, src.alias, src.expr))))
           case _                             => None
         }
       }

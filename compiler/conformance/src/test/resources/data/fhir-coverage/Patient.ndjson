@@ -35,3 +35,6 @@
 {"resourceType": "Patient", "id": "cv-us-novalue", "gender": "female", "birthDate": "1980-01-01"}
 {"resourceType": "Patient", "id": "cv-ql-quote", "gender": "female", "birthDate": "1980-01-01"}
 {"resourceType": "Patient", "id": "cv-ql-plain", "gender": "female", "birthDate": "1980-01-01"}
+{"resourceType": "Patient", "id": "cv-ns-none", "gender": "female", "birthDate": "1980-01-01"}
+{"resourceType": "Patient", "id": "cv-ns-dt", "gender": "male", "birthDate": "1975-06-01"}
+{"resourceType": "Patient", "id": "cv-ns-str", "gender": "female", "birthDate": "1990-03-12"}
