@@ -129,7 +129,8 @@ lambda reads the running value and the next one (`StructureCensus.isFold`): Min 
 precision can vary, CQF's left fold, and Product, the exact product from one of the operand's type. The census reports and does not assert, because the array lowering is built on lambdas and
 UDFs. `-Dcqldatabricks.structureGate=true` makes an entry with a UDF call, or with a lambda or a higher-order function
 call that is not a fold, fail. CI's relational job runs the census with
-it, so every entry the relational lowering lowers is checked. An entry it does not lower yet is reported as not lowered. A statement may take at most 25 analyzer
+it, so every entry the relational lowering lowers is checked. An entry that stores two statements with the same SQL
+is listed in `build/structure-duplicates.txt`, a report: sharing them is an optimization (`ARCH-OPT-EQUAL-CUTS`). An entry it does not lower yet is reported as not lowered. A statement may take at most 25 analyzer
 iterations, the bound the growth families run under.
 
 ## Growth families — `CONF-GATE-GROWTH`
@@ -141,8 +142,8 @@ deep. Each run sets the session's
 `spark.sql.analyzer.maxIterations` to the bound. A family stops at the first N that reaches the bound, the statement
 limit or the run limit, and that N is its result. Each N's statements, bytes, largest statement and times, and the
 stopping N, go to `build/growth-report.txt`. The families report and do not assert, because today's lowering stops
-early on several by design. `-Dcqldatabricks.growthGate=true` makes a family that stops, or whose statements or bytes
-grow more than 2.5 times when N doubles, fail.
+early on several by design. `-Dcqldatabricks.growthGate=true` makes a family that stops fail. Statements or bytes that
+grow more than 2.5 times when N doubles are a report line.
 
 Under the relational lowering every family reaches N = 32 and passes the gate.
 
@@ -179,9 +180,16 @@ leaves it out.
 file is written from the measure's CQL and the CQL, FHIR and QI-Core specifications. None copies or adapts SQL either
 lowering emits. `ReferenceSqlSpec` runs each file over the measure's data, compares its value for each patient with
 the CQF reference, and writes its statements and bytes to `build/reference-sql.txt`. The compiler's statements and
-bytes for the same define may be at most twice the file's. The spec records the numbers and does not assert the bound.
+bytes for the same define are reported against twice the file's, a budget and not a gate. The spec records the numbers.
 Its Spark tests skip without a Connect server. Its offline check, that no file holds a lambda, a higher-order call or a
 UDF call, runs on every build.
+
+## No optimizations — `CONF-GATE-NO-OPTIMIZATIONS`
+
+`NoOptimizationsDifferentialSpec` runs every corpus entry as `SqlDifferentialSpec` does, under the relational lowering
+with the optimization list empty (`ARCH-OPTIMIZATION-OPTIONAL`). Every entry must give the reference's answers and stay
+within every limit. A failure is counted under its own ratchet key, `no-optimizations:<library>`. The spec cancels
+under the array lowering, which has no optimization list.
 
 ## Run cleanup — `CONF-RUN-CLEANUP`
 

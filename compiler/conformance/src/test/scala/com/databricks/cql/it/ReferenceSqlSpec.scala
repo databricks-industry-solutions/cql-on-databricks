@@ -14,7 +14,7 @@ import scala.collection.mutable
 
 /** CONF-REFERENCE-SQL: the hand-written reference SQL for four defines of the stress measure `StressPatterns`
   * (`data/measures/StressPatterns/`). Each file under `src/test/resources/reference-sql/` is the yardstick the
-  * compiler is measured against: the compiler's statements and bytes for the same define may be at most twice the
+  * compiler is measured against: the compiler's statements and bytes for the same define are reported against twice the
   * file's. This spec records the file's statements and bytes. It does not assert that bound.
   *
   * CLEAN ROOM. Each file is written by hand from the CQL of `cql/measures/StressPatterns.cql`, the FHIR R4 data

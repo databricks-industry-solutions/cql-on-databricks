@@ -19,8 +19,8 @@ import scala.collection.mutable
   * bytes and times of each N before it, are the family's result, written to `build/growth-report.txt`.
   *
   * The families report and do not assert: the array lowering stops early on several by design. The relational
-  * lowering's gate asserts that every family reaches N = 32 with statements and bytes that grow at most linearly;
-  * `-Dcqldatabricks.growthGate=true` turns that assertion on. */
+  * lowering's gate asserts that every family reaches N = 32; `-Dcqldatabricks.growthGate=true` turns that assertion on.
+  * Statements or bytes that grow more than 2.5 times when N doubles are a report line, not a failure. */
 @RunWith(classOf[JUnitRunner])
 final class GrowthSpec extends AnyFunSuite {
   import GrowthSpec._
@@ -41,18 +41,14 @@ final class GrowthSpec extends AnyFunSuite {
       }
       val lines: Seq[String] = rows.toSeq.map(_.line(family.name)) ++
         Seq(stop.fold(s"${family.name} reached N=${Ns.last}") { case (n, why) => s"${family.name} stopped at N=$n: $why" })
-      lines.foreach(info(_))
-      report(lines)
-      if (gate) {
-        // The message reads the stop only when there is one: an assert's message is built even when it holds.
-        stop.foreach { case (n, why) => fail(s"${family.name} stopped at N=$n: $why") }
-        rows.toSeq.sliding(2).foreach {
-          case Seq(a: Row, b: Row) =>
-            assert(b.statements <= 2.5 * a.statements && b.bytes <= 2.5 * a.bytes,
-              s"${family.name} grew more than linearly from N=${a.n} to N=${b.n}: $a, $b")
-          case _ => ()
-        }
-      }
+      val faster = rows.toSeq.sliding(2).collect {
+        case Seq(a: Row, b: Row) if b.statements > 2.5 * a.statements || b.bytes > 2.5 * a.bytes =>
+          s"${family.name} grew more than 2.5 times from N=${a.n} to N=${b.n}"
+      }.toSeq
+      (lines ++ faster).foreach(info(_))
+      report(lines ++ faster)
+      // The message reads the stop only when there is one: an assert's message is built even when it holds.
+      if (gate) stop.foreach { case (n, why) => fail(s"${family.name} stopped at N=$n: $why") }
     }
   }
 

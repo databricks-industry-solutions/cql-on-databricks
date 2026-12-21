@@ -1,5 +1,6 @@
 package com.databricks.cql.plan
 
+import com.databricks.cql.env.Config
 import com.databricks.cql.error.UnsupportedNode
 import com.databricks.cql.ir.{CodeRef, CqlType, ExpressionDef, Library, Retrieve, ToList, ValueSetRef}
 import com.databricks.cql.sema.{FhirModel, ViewSlots}
@@ -33,7 +34,11 @@ object PlanEmit {
     * levels. The 6 left over are for what the statement's readers add on top. */
   private val MaxDepth = 16
 
+  /** ARCH-OPTIMIZATION-OPTIONAL: whether the run applies optimization `o`. */
+  private def on(o: Config.Optimization)(implicit env: SqlEvalEnv): Boolean = env.config.optimizations.contains(o)
+
   def emit(plan: LibraryPlan, lib: Library, env: SqlEvalEnv, target: Option[String]): SqlLoweredLibrary = {
+    implicit val runEnv: SqlEvalEnv = env
     val prefix = env.config.objectPrefix
     val base = SqlSites.baseView(prefix)
     val stmts = mutable.ArrayBuffer[SqlStmt](SqlStmt.CreateView(base, SqlSites.baseRel(env, lib)))
@@ -72,7 +77,7 @@ object PlanEmit {
       val (materialize, reason) =
         bodies.get(d.name).fold((false, "scalar"))(SqlMaterialization.decide(d.name, _, relDefs, env))
       val cols = d match { case _: RowsDefine => Seq(Subject, Ordinal, Value); case _ => Seq(Subject, Value) }
-      val rel = emitted.get(computed) match {
+      val rel = emitted.get(computed).filter(_ => on(Config.Optimization.EqualDefines)) match {
         // A define equal to earlier ones reads the latest of them, so no two read the same statement as their whole
         // body: one computation, and one read of it per define (CONF-GATE-STRUCTURE).
         case Some((last, lastObj)) =>
@@ -84,7 +89,7 @@ object PlanEmit {
           // its readers' aggregates.
           val own = emitter.cutChains(computed, underAggregate = d.isInstanceOf[RowsDefine] && !materialize)
           // A stored define whose relation an earlier cut stores reads that cut.
-          emitter.storedAs(own).filter(_ => materialize)
+          emitter.storedAs(own).filter(_ => materialize && on(Config.Optimization.EqualDefines))
             .fold(own)(n => SqlRel.Select(cols.map(c => SqlRel.Proj(Col(c))), SqlRel.TableRef(n)))
       }
       val (out, kind) = SqlMaterialization.stored(obj, rel, materialize, env)
@@ -351,6 +356,7 @@ object PlanEmit {
   /** `ref(define, object)` is the name a reader reads define `define`'s object by. */
   private final class Emitter(prefix: String, base: String, lib: Library, env: SqlEvalEnv,
                               ref: (String, String) => String)(implicit iv: Intervals) {
+    private implicit val runEnv: SqlEvalEnv = env
     /** LANG-EVALUATION-OFFSET: the run's evaluation offset in minutes, a literal in the SQL. */
     private val offset = env.config.evaluationOffset.minutes
     /** The define being emitted, which names the statements cut below it. */
@@ -417,7 +423,10 @@ object PlanEmit {
       tableColumns.getOrElseUpdate(name, columnsOf(rel))
     }
 
-    private def storedCut(kind: String, rel0: SqlRel): SqlRel = cutNames.getOrElseUpdate(rel0, {
+    private def storedCut(kind: String, rel0: SqlRel): SqlRel =
+      if (on(Config.Optimization.EqualCuts)) cutNames.getOrElseUpdate(rel0, storeCut(kind, rel0)) else storeCut(kind, rel0)
+
+    private def storeCut(kind: String, rel0: SqlRel): SqlRel = {
       // A cut statement holds the common table expressions it reads, so it stands alone.
       def closure(names: Set[String]): Set[String] = {
         val next = names ++ names.flatMap(n => cteInputs.get(n).toSeq.flatMap(com.databricks.cql.transpiler.emit.SqlRender.tableRefs))
@@ -428,11 +437,12 @@ object PlanEmit {
       val rel = if (needed.isEmpty) rel0
         else SqlRel.With(cteInputs.toSeq.filter(c => needed(c._1)), SqlRel.Select(Seq(SqlRel.Proj(Col("*"))), rel0))
       // A relation a stored define already stores is read from it: one computation is one statement.
-      storedRels.get(rel).map(SqlRel.TableRef).getOrElse(newCut(kind, rel))
-    })
+      storedRels.get(rel).filter(_ => on(Config.Optimization.EqualDefines)).map(SqlRel.TableRef).getOrElse(newCut(kind, rel))
+    }
 
     private def newCut(kind: String, rel: SqlRel): SqlRel = {
-      val hash = contentHash(rel)
+      // Without ARCH-OPT-EQUAL-CUTS two cuts may have equal SQL, so each is numbered too.
+      val hash = contentHash(rel) + (if (on(Config.Optimization.EqualCuts)) "" else s"_${cutsMade.size}")
       val name = (if (prefix.isEmpty) "" else prefix + "__") + s"${SqlNames.sanitize(define)}_${kind}_$hash"
       val (out, _) = SqlMaterialization.stored(name, rel, materialize = true, env)
       cuts ++= out
@@ -665,7 +675,7 @@ object PlanEmit {
         case MakeList(es, _)   => Call("array", es.map(sql))
         // ARCH-PLAN-DAG: a reduction of the elements of an array this frame can read is an array function of it, with
         // no rows to unnest, group and join back.
-        case r @ Reduce(_, Rel.Unnest(list, elem), _, _) if onArray(r.kind, elem) => reduced(r, overArray(r, list, elem))
+        case r @ Reduce(_, Rel.Unnest(list, elem), _, _) if on(Config.Optimization.ArrayReduction) && onArray(r.kind, elem) => reduced(r, overArray(r, list, elem))
         case r: Reduce         =>
           val name = reductions.getOrElseUpdate(r, {
             val n = s"__r$tag${reductions.size}"
@@ -675,7 +685,7 @@ object PlanEmit {
           reduced(r, Col(name))
         // A value with several readers is one column below them.
         // A field of a computed value that two readers share is one column, so the computation is written once.
-        case Op(op: ScalarOp.Field, args, _) if shared.contains(s) && !isPath(sql(args(0))) => cols.bind(this.op(s, op, args))
+        case Op(op: ScalarOp.Field, args, _) if on(Config.Optimization.SharedField) && shared.contains(s) && !isPath(sql(args(0))) => cols.bind(this.op(s, op, args))
         case Op(op, args, _) if shared.contains(s) && bindable(op) => cols.bind(this.op(s, op, args))
         case Op(op, args, _)   => this.op(s, op, args)
       }
@@ -984,7 +994,8 @@ object PlanEmit {
             // dropped. The input's rows are the same under each value of a dropped binder, so the lift keeps each row once
             // (DISTINCT). A kept binder stays a key, or the lift would join rows of different enclosing rows that share an
             // ordinal (ARCH-PLAN-DAG).
-            val relevant = scope.binders.filter(m => free.contains(m) || reads.contains(m))
+            val relevant = if (!on(Config.Optimization.LiftReadBinders)) scope.binders
+              else scope.binders.filter(m => free.contains(m) || reads.contains(m))
             val dropped = relevant.size < scope.binders.size
             val keys = Subject +: relevant.map(keyOf)
             val relevantCols = keys.map(c => SqlRel.Proj(Col(c))) ++ relevant.map(v => SqlRel.Proj(Col(valueOf(v))))

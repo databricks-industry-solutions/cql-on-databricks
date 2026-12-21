@@ -1807,3 +1807,38 @@ class LetChainCutSpec extends AnyFunSuite {
     assert(!statements(chained(4, distinct = true, once = true)).exists(_.contains("_let_")))
   }
 }
+
+/** ARCH-OPTIMIZATION-OPTIONAL: the optimization list. Without it the plan is the plain form: each define and each cut is
+  * its own statement, named apart. */
+@RunWith(classOf[JUnitRunner])
+class OptimizationListSpec extends AnyFunSuite {
+  private def chain: Query = {
+    val lets = (1 to 4).map { k =>
+      val prev: Expr = if (k == 1) AliasRef("X") else QueryLetRef(s"L${k - 1}")
+      LetClause(s"L$k", If(Greater(prev, int("5")), Subtract(prev, int("1")), Add(prev, int("1"))))
+    }
+    Query(Seq(QuerySource("X", ListExpr(Seq(int("3"), int("9"), int("9"))))), None, Some(QueryLetRef("L4")),
+      returnDistinct = true, lets = lets)
+  }
+  private def statements(optimizations: Set[com.databricks.cql.env.Config.Optimization]): Seq[(String, String)] = {
+    val library = lib(edef("A", chain), edef("B", chain))
+    val env = SqlEvalEnv(Context.Unfiltered, com.databricks.cql.env.Config.defaults.copy(optimizations = optimizations))
+    PlanEmit.emit(Planner.plan(library), library, env, None).script.statements
+      .filterNot(_.isInstanceOf[com.databricks.cql.transpiler.emit.SqlStmt.DropTable]).map(s => s.name -> SqlRender.render(s))
+  }
+
+  test("with every optimization one cut is stored and an equal define reads the first (ARCH-OPT-EQUAL-CUTS, ARCH-OPT-EQUAL-DEFINES)") {
+    val all = statements(com.databricks.cql.env.Config.Optimization.all)
+    assert(all.count(_._1.contains("_let_")) == 1, all.map(_._1))
+    val b = all.find(_._1 == "B").getOrElse(fail(all.map(_._1).toString))._2
+    assert(!b.contains("GROUP BY"), b)
+  }
+
+  test("with none each define computes its rows and stores its own cut under its own name (CONF-GATE-NO-OPTIMIZATIONS)") {
+    val none = statements(Set.empty)
+    val cuts = none.map(_._1).filter(_.contains("_let_"))
+    assert(cuts.size == 2 && cuts.distinct.size == 2, none.map(_._1))
+    val b = none.find(_._1 == "B").getOrElse(fail(none.map(_._1).toString))._2
+    assert(b.contains("GROUP BY"), b)
+  }
+}

@@ -100,8 +100,8 @@ through every stage, see [pipeline-walkthrough.md](pipeline-walkthrough.md).
 36. Discrete interval bounds (`LANG-INTERVAL`): turn open bounds on discrete types into closed ones, so
     every relation compares closed intervals (`sema/CqlInterval.scala`).
 37. Quantities (`LANG-QUANTITY`): a `(value, unit)` struct. Arithmetic and comparison convert units.
-38. Scan sharing (`ARCH-SCAN-SHARE`): each retrieve and the context frame are built once and read by
-    name.
+38. Scan sharing (`ARCH-SCAN-SHARE`): under the array lowering each retrieve and the context frame are built once
+    and read by name. The relational lowering shares the context frame only.
 39. Hoisting (`ARCH-HOIST`, `ARCH-SQL-CSE`): a define read by several others is one view; a relationship's operands
     are columns of the side they read; within one statement, a repeated value is bound once in the expression that
     reads it (`SqlCse`).

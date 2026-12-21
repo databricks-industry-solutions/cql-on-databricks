@@ -351,12 +351,15 @@ object SqlDifferential {
 
   /** Lower `c` to SQL, mount + run it on `spark`, and diff per (subject, define) vs the Java reference.
     * A not-yet-ported lowering CANCELS the test (skip); a diff mismatch or exec error FAILS it. */
-  def run(spark: SparkSession, c: Differential.Case): Unit = RunTimeLimit.run(spark, s"run of ${c.library}") {
+  def run(spark: SparkSession, c: Differential.Case,
+          optimizations: Set[Config.Optimization] = Config.Optimization.all): Unit =
+    RunTimeLimit.run(spark, s"run of ${c.library}") {
     Differential.onlyFilter(c.library)
 
     val cqlText = Paths.read(Paths.cql(c.library))
     val lib     = Differential.buildLibrary(c)
-    val config  = Differential.evalConfig(c.library)
+    // ARCH-OPTIMIZATION-OPTIONAL: a gate may pass fewer optimizations (CONF-GATE-NO-OPTIMIZATIONS).
+    val config  = Differential.evalConfig(c.library).copy(optimizations = optimizations)
     val optimized = Optimize.run(lib, config)
     val env = SqlEvalEnv(c.context, config)
     // BIND-CALL-SITE: binding registers the relations, so it runs on the server; it is timed with the

@@ -104,7 +104,14 @@ class ConfigSpec extends AnyFunSuite {
       "materialize.boundaries", "terminology.adapter", "emit.object_prefix", "verifiers.enabled",
       "debug.dump_dir", "lower.grain_first",
       "optimize.conditional_union", "optimize.conditional_union_max_depth",
-      "lower.cte_defs", "lowering", "evaluation.offset"))
+      "lower.cte_defs", "lowering", "evaluation.offset", "optimizations"))
+  }
+
+  test("a run applies every optimization, and no key turns one off (ARCH-OPTIMIZATION-OPTIONAL)") {
+    assert(Config.defaults.optimizations == Config.Optimization.all)
+    assert(Config.resolve(Map("optimizations" -> "")).optimizations == Config.Optimization.all)
+    assert(Config.defaults.recordedView.toMap.get("optimizations")
+      .contains("array_reduction,equal_cuts,equal_defines,lift_read_binders,shared_field"))
   }
 
   test("lowering picks arrays by default or relational, and a bad value fails (EMIT-SQL-LOWERING-KEY)") {

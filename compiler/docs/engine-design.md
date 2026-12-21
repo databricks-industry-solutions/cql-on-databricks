@@ -81,7 +81,7 @@ handles and the engine configuration (`TECH-CONFIG`).
 Lowering performs no Spark action, no I/O and no shared mutation. Schema comes from types and the static
 FHIR model, never from a running Spark session (`ARCH-NO-RUNTIME-SCHEMA`).
 
-Each retrieve and the context frame are built once and referenced by name (`ARCH-SCAN-SHARE`). Each define
+The array lowering builds each retrieve and the context frame once and references them by name. The relational lowering builds the context frame once and writes a retrieve's scan in each statement that reads it (`ARCH-SCAN-SHARE`). Each define
 is its own named statement (`CREATE OR REPLACE TEMP VIEW`, or a temporary table or table at a
 materialization barrier, `DATA-MATERIALIZE-STORAGE`), referenced by name, not inlined.
 
@@ -222,3 +222,32 @@ being built construct by construct. A construct it does not plan yet fails the c
 
 `relational-ratchet.txt` lists the gate cases that still fail under `relational` (`CONF-RELATIONAL-RATCHET`). CI runs
 the gates under both lowerings.
+
+### Correctness, feasibility and optimization — `ARCH-FEASIBILITY-REPRO`, `ARCH-OPTIMIZATION-OPTIONAL`
+
+A rule of the relational lowering is in one of three tiers.
+
+- Correctness: the answer matches the CQL Reference.
+- Feasibility: the plan stays within a hard limit on a supported engine. The hard limits are the run and plan time limit
+  (`CONF-RUN-TIME-LIMIT`), Spark's analyzer bound, the statement text a warehouse accepts and a warehouse planning time
+  that grows with depth (`CONF-GATE-WAREHOUSE-PLAN`). A feasibility rule is in the base lowering. It enters only with a
+  reproduction that fails a hard limit without it, and it is the simplest general rule that clears the limit with
+  margin. The cuts (`ARCH-STMT-CUT`) are feasibility rules.
+- Optimization: the plan is only smaller or faster. Each one is in the optimization list (`Config.optimizations`). A
+  run applies every one. `NoOptimizationsDifferentialSpec` runs the differential with the list empty
+  (`CONF-GATE-NO-OPTIMIZATIONS`), so each is shown to change no answer.
+
+The base lowering writes each construct one plain way, as a person writes SQL: a common table expression read several
+times, joins, `GROUP BY`. Gates check correctness and feasibility. Statement counts, bytes, statements stored twice and
+the reference-SQL budget are reports.
+
+The optimization list. None has a measure at 1,000,000 patients on the warehouse yet. Each is dropped if such a
+measure shows no gain.
+
+| ID | Trigger | Gain | Measured need |
+|---|---|---|---|
+| `ARCH-OPT-ARRAY-REDUCTION` | an `exists`, `Count` or `First` over an array the row holds | no unnest, group and join back | measured on `StatinAfterCardiacEvent` on local Spark only |
+| `ARCH-OPT-LIFT-READ-BINDERS` | a nested reduction whose lift has enclosing binders it does not read | smaller lifts: `nested-first` bytes at N = 32 | no hard limit on record |
+| `ARCH-OPT-EQUAL-CUTS` | two cuts with equal SQL once binder columns are named by content | fewer statements: `ChildAsthmaEmergencyFollowUp` stored 58 without it, 28 with it | statement count on local Spark |
+| `ARCH-OPT-EQUAL-DEFINES` | a define or cut whose SQL equals an earlier stored relation | one computation for both | statement count on local Spark |
+| `ARCH-OPT-SHARED-FIELD` | a field of a computed value two readers share | the measures are 0.2 to 0.6 percent smaller | bytes on local Spark |

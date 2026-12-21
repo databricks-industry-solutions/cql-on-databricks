@@ -115,7 +115,10 @@ final case class Config(
     /** EMIT-SQL-LOWERING-KEY: which SQL lowering compiles the library, `arrays` (the default) or `relational`. */
     lowering: Config.Lowering = Config.Lowering.Arrays,
     /** LANG-EVALUATION-OFFSET: the evaluation request's offset, `+00:00` unless the run sets one. */
-    evaluationOffset: Config.EvaluationOffset = Config.EvaluationOffset.Utc
+    evaluationOffset: Config.EvaluationOffset = Config.EvaluationOffset.Utc,
+    /** ARCH-OPTIMIZATION-OPTIONAL: the optimizations the relational lowering applies, every one unless a test passes
+      * fewer (CONF-GATE-NO-OPTIMIZATIONS). No key sets it, so a run applies every one. */
+    optimizations: Set[Config.Optimization] = Config.Optimization.all
 ) {
 
   /** A stable, ordered key/value view of the resolved config, recorded with output for
@@ -142,7 +145,8 @@ final case class Config(
     "optimize.conditional_union_max_depth"  -> conditionalUnionMaxDepth.toString,
     "lower.cte_defs"                        -> cteDefs.toString,
     "lowering"                              -> lowering.key,
-    "evaluation.offset"                     -> evaluationOffset.text
+    "evaluation.offset"                     -> evaluationOffset.text,
+    "optimizations"                         -> optimizations.toSeq.map(_.key).sorted.mkString(",")
   )
 }
 
@@ -226,6 +230,24 @@ object Config {
       case "relational" => Some(Relational)
       case _            => scala.None
     }
+  }
+
+  /** ARCH-OPTIMIZATION-OPTIONAL: a rewrite of the relational plan that only makes it smaller or faster. The plan is
+    * correct without it. Each one's need, trigger, gain and drop condition are in `engine-design.md`, Optimizations. */
+  sealed abstract class Optimization(val key: String)
+  object Optimization {
+    /** ARCH-OPT-ARRAY-REDUCTION: a reduction over an array a row holds is an array function of it. */
+    case object ArrayReduction extends Optimization("array_reduction")
+    /** ARCH-OPT-LIFT-READ-BINDERS: a nested reduction's lift keeps only the enclosing binders it reads. */
+    case object LiftReadBinders extends Optimization("lift_read_binders")
+    /** ARCH-OPT-EQUAL-CUTS: equal cuts are one statement. */
+    case object EqualCuts extends Optimization("equal_cuts")
+    /** ARCH-OPT-EQUAL-DEFINES: a define or cut equal to an earlier stored relation reads it. */
+    case object EqualDefines extends Optimization("equal_defines")
+    /** ARCH-OPT-SHARED-FIELD: a field of a computed value two readers share is one column. */
+    case object SharedField extends Optimization("shared_field")
+
+    val all: Set[Optimization] = Set(ArrayReduction, LiftReadBinders, EqualCuts, EqualDefines, SharedField)
   }
 
   /** LANG-EVALUATION-OFFSET: an offset from UTC, `minutes` east, written `+hh:mm` or `-hh:mm`. HL7 CQL 1.5.3

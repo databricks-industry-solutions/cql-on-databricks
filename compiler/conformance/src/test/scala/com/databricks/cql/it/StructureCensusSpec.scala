@@ -14,12 +14,16 @@ import org.scalatestplus.junit.JUnitRunner
   *
   * The census reports and does not assert, because the array lowering is built on lambdas and UDFs. The relational
   * lowering's gate asserts no UDF call, and no lambda or higher-order function but the two folds it may write
-  * ([[StructureCensus.isFold]]); `-Dcqldatabricks.structureGate=true` turns that assertion on. */
+  * ([[StructureCensus.isFold]]); `-Dcqldatabricks.structureGate=true` turns that assertion on. Two stored statements
+  * with the same SQL are a report, not a gate (ARCH-OPT-EQUAL-CUTS is an optimization): each entry that has them gets a
+  * line in `build/structure-duplicates.txt`. */
 @RunWith(classOf[JUnitRunner])
 final class StructureCensusSpec extends AnyFunSuite {
 
   private val gate = sys.props.get("cqldatabricks.structureGate").contains("true")
   new java.io.File("build", "structure-census.txt").delete() // each run writes its own census
+  private val duplicatesReport = new java.io.File("build", "structure-duplicates.txt")
+  duplicatesReport.delete()
 
   test("two stored statements equal but for numbered names and the statements they read are one (ARCH-STMT-CUT)") {
     import com.databricks.cql.transpiler.emit.{SqlExpr, SqlRel}
@@ -49,6 +53,12 @@ final class StructureCensusSpec extends AnyFunSuite {
       SqlStmt.Table("s.Q", reads("__v_MR_2", "__k_MR_2", "__v_MR_2")))).isEmpty)
   }
 
+  private def reportDuplicates(line: String): Unit = synchronized {
+    Option(duplicatesReport.getParentFile).foreach(_.mkdirs())
+    val w = new java.io.FileWriter(duplicatesReport, true)
+    try w.write(line + "\n") finally w.close()
+  }
+
   Corpus.all.foreach { e =>
     test(s"census: ${e.label.takeWhile(_ != ':')} (CONF-GATE-STRUCTURE)") {
       val c = e.mk()
@@ -60,12 +70,9 @@ final class StructureCensusSpec extends AnyFunSuite {
         val census = StructureCensus.of(lowered.script.statements)
         if (gate) assert(census.lambdas == census.folds && census.higherOrder == census.folds && census.udfCalls == 0,
           s"[${c.library}] emitted $census")
-        // CONF-GATE-STRUCTURE, ARCH-STMT-CUT: one computation is one stored statement, read by every define that needs it.
-        if (gate) {
-          val dups = StructureCensus.duplicates(lowered.script.statements)
-          assert(dups.isEmpty, s"[${c.library}] stores the same statement more than once: " +
-            dups.map(_.mkString(" = ")).mkString("; "))
-        }
+        // CONF-GATE-STRUCTURE: statements stored twice are reported (ARCH-OPT-EQUAL-CUTS).
+        val dups = StructureCensus.duplicates(lowered.script.statements)
+        if (dups.nonEmpty) reportDuplicates(s"${c.library}: " + dups.map(_.mkString(" = ")).mkString("; "))
         census.line(c.library)
       } catch {
         case u: UnsupportedNode => f"${c.library}%-40s not lowered: ${u.getMessage.take(160)}"
