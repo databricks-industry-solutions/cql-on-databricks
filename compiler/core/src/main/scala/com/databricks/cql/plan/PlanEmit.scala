@@ -114,7 +114,7 @@ object PlanEmit {
     case _                                   => false
   })
 
-  /** The parameters of the Min and Max fold: the running value and the next one. */
+  /** The parameters of the Min and Max fold and of the Product fold: the running value and the next one. */
   private val FoldAcc = "__acc"
   private val FoldNext = "__x"
 
@@ -1329,8 +1329,8 @@ object PlanEmit {
         // the CQF reference folds the list from the left and takes the next value only when it is certainly greater
         // (less, for Min), so an uncertain order (`@2012` against `@2012-05-01`) keeps the running value. That answer
         // depends on the order, and an uncertain comparison is no total order, so no aggregate without a lambda gives
-        // it. The fold is the one lambda the relational lowering writes (CONF-GATE-STRUCTURE): a leaf over two
-        // scalars, the running value and the next one, over the values in list order.
+        // it. The fold is one of the two lambdas the relational lowering writes, beside Product (CONF-GATE-STRUCTURE):
+        // a leaf over two scalars, the running value and the next one, over the values in list order.
         case Reduction.Min | Reduction.Max if foldsMinMax(r) =>
           val values = Field(Call("sort_array", Seq(Call("collect_list", Seq(Struct(Seq("o" -> o, "v" -> v)))))), "v")
           val (acc, x) = (Col(FoldAcc), Col(FoldNext))
@@ -1372,33 +1372,21 @@ object PlanEmit {
         case Reduction.StdDev             => Cast(Call("sqrt", Seq(Call("round", Seq(Call("var_samp", Seq(v)), int(8))))), sqlType(r.tpe))
         case Reduction.PopulationVariance => Cast(Call("var_pop", Seq(v)), sqlType(r.tpe))
         case Reduction.PopulationStdDev   => Cast(Call("sqrt", Seq(Call("round", Seq(Call("var_pop", Seq(v)), int(8))))), sqlType(r.tpe))
-        // Spark SQL has no product aggregate, so the product is the sign of the negative values' count times the
-        // exponent of the sum of the logarithms, rounded to the type's places. That is exact only where the true
-        // product lies on the type's grid (its operands' places sum to at most the type's) and the DOUBLE error bound
-        // is under half a unit in the last place: each logarithm is within one unit in the last place of its value,
-        // the sum of n of them within (n+1)^2 of the largest, and the exponent within one more. Any other product
-        // fails loudly (HL7 CQL 1.5.3 Reference, Aggregate Functions, Product: the exact product).
+        // HL7 CQL 1.5.3 Reference, Aggregate Functions, Product: the exact product of the values, nulls ignored, and
+        // null when no value is left. Spark SQL has no exact product aggregate, so it is a left fold in the operand's
+        // exact type (Integer, Long or Decimal) over the values in list order, a null item a factor of one. It is the
+        // second fold the relational lowering writes beside Min and Max (CONF-GATE-STRUCTURE).
+        // Spark keeps at most 6 places of a DECIMAL(28,8) times a DECIMAL(28,8). A Decimal item is held as
+        // DECIMAL(17,8), so the running DECIMAL(28,8) times it is a DECIMAL(38,8) and keeps all 8 places. An item of
+        // 10^9 or more fails that cast loudly rather than lose places.
         case Reduction.Product            =>
-          val negatives = Call("sum", Seq(SqlExpr.Case(Seq((v < int(0)) -> int(1)), Some(int(0)))))
-          val sign = SqlExpr.Case(Seq((Infix("%", negatives, int(2)) === int(1)) -> int(-1)), Some(int(1)))
-          val magnitude = Call("exp", Seq(Call("sum", Seq(Call("ln", Seq(Call("abs", Seq(Cast(v, "DOUBLE")))))))))
-          val places = if (r.tpe == IntegerType || r.tpe == LongType) 0 else 8
-          val n = Call("count", Seq(v))
-          val largestLog = Call("coalesce", Seq(Call("max", Seq(Call("abs", Seq(Call("ln", Seq(Call("abs",
-            Seq(Cast(v, "DOUBLE"))))))))), Lit("0D")))
-          val bound = Lit("2D") * magnitude * Lit("2.220446049250313E-16") * (Lit("1D") + (n + int(1)) * (n + int(1)) * largestLog)
-          // The places of a Decimal: 8 less its scaled value's trailing zeros.
-          val operandPlaces = if (places == 0) int(0) else {
-            val scaled = Cast(Call("abs", Seq(v)) * Lit("100000000"), "DECIMAL(38,0)")
-            Call("sum", Seq(SqlExpr.Case((0 to 7).map(k => (Infix("%", scaled, Lit("1" + "0" * (8 - k))) === int(0)) -> int(k)),
-              Some(int(8)))))
-          }
-          val exact = (operandPlaces <= int(places)) && (bound < Lit(s"0.5E-${places}D"))
-          Cast(SqlExpr.Case(Seq((n === int(0)) -> Null,
-            Call("bool_or", Seq(v === int(0))) -> int(0),
-            Prefix("NOT", exact) -> Call("raise_error", Seq(str("Product of these values is beyond the exact range " +
-              "of its DOUBLE form")))), Some(Call("round", Seq(sign * magnitude, int(places))))),
-            sqlType(r.tpe))
+          val t = sqlType(r.tpe)
+          val item = if (r.tpe == DecimalType) "DECIMAL(17,8)" else t
+          val values = Field(Call("sort_array", Seq(Call("collect_list", Seq(Struct(Seq("o" -> o,
+            "v" -> Call("coalesce", Seq(Cast(v, item), Cast(int(1), item))))))))), "v")
+          val (acc, x) = (Col(FoldAcc), Col(FoldNext))
+          SqlExpr.Case(Seq((Call("count", Seq(v)) === int(0)) -> Cast(Null, t)), Some(
+            Call("aggregate", Seq(values, Cast(int(1), t), Lambda(Seq(FoldAcc, FoldNext), Cast(acc * x, t))))))
         // The product to the power of one over the count: the exponent of the mean logarithm.
         case Reduction.GeometricMean      =>
           Cast(Call("round", Seq(Call("exp", Seq(Call("avg", Seq(Call("ln", Seq(Cast(v, "DOUBLE"))))))), int(8))),

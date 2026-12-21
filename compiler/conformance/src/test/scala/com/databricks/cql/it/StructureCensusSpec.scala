@@ -13,7 +13,7 @@ import org.scalatestplus.junit.JUnitRunner
   * per entry goes to `build/structure-census.txt`.
   *
   * The census reports and does not assert, because the array lowering is built on lambdas and UDFs. The relational
-  * lowering's gate asserts no UDF call, and no lambda or higher-order function but the one fold it may write
+  * lowering's gate asserts no UDF call, and no lambda or higher-order function but the two folds it may write
   * ([[StructureCensus.isFold]]); `-Dcqldatabricks.structureGate=true` turns that assertion on. */
 @RunWith(classOf[JUnitRunner])
 final class StructureCensusSpec extends AnyFunSuite {
@@ -106,12 +106,16 @@ object StructureCensus {
       folds = kept.map(foldsIn).sum)
   }
 
-  /** CONF-GATE-STRUCTURE: the one lambda the relational lowering may write, the Min and Max fold of Dates or DateTimes
-    * whose precision can vary (HL7 CQL 1.5.3 Reference, Aggregate Functions, Min and Max): `aggregate` over the values in
-    * list order (`sort_array(collect_list(named_struct('o', ordinal, 'v', value))).v`), from a typed null, with a lambda
-    * of the running value and the next one whose body reads only those two and holds no lambda, window,
-    * higher-order function or UDF call. The fold's answer depends on the order and its uncertain comparison is no total order, so it has no
-    * form without a lambda. It is a leaf over scalars, so it adds no nesting and no plan growth. */
+  /** CONF-GATE-STRUCTURE: the two folds the relational lowering may write (HL7 CQL 1.5.3 Reference, Aggregate Functions),
+    * each an `aggregate` over the values in list order (`sort_array(collect_list(named_struct('o', ordinal, 'v',
+    * value))).v`) with a lambda of the running value and the next one:
+    *  - Min and Max of Dates or DateTimes whose precision can vary: from a typed null, whose body reads only those two
+    *    and holds no lambda, window, higher-order function or UDF call. Its answer depends on the order and its uncertain
+    *    comparison is no total order.
+    *  - Product: from one of the operand's type, whose body is exactly the running value times the next, cast to that
+    *    type. Each item is one type, the operand's or for a Decimal the narrower DECIMAL(17,8). Spark SQL has no exact
+    *    product aggregate.
+    * Each is a leaf over scalars, so it adds no nesting and no plan growth. */
   def isFold(e: SqlExpr): Boolean = {
     import SqlExpr._
     e match {
@@ -122,6 +126,10 @@ object StructureCensus {
           case Call(fn, _)             => HigherOrder.contains(fn) || fn.startsWith("cql_")
           case _                       => false
         }
+      case Call("aggregate", Seq(Field(Call("sort_array", Seq(Call("collect_list", Seq(Struct(Seq(("o", Col(_)),
+          ("v", Call("coalesce", Seq(Cast(_, t0), Cast(Lit("1"), t1)))))))))), "v"),
+          Cast(Lit("1"), t), Lambda(Seq(acc, next), Cast(Infix("*", Col(a), Col(x)), t2)))) =>
+        a == acc && x == next && t0 == t1 && t2 == t
       case _ => false
     }
   }

@@ -583,19 +583,22 @@ class PlannerSpec extends AnyFunSuite {
     assert(sql.contains("SELECT __subject_id, __ordinal, __val, CASE WHEN (__c0 > 100)"), sql)
   }
 
-  test("Product fails outside the exact range of its DOUBLE form, and Max of dates of varying precision folds them in order (LANG-AGGREGATE-FUNCTIONS)") {
+  test("Product and Max of dates of varying precision are left folds over the values in list order (LANG-AGGREGATE-FUNCTIONS)") {
     val decimals = ListExpr(Seq(Literal("{urn:hl7-org:elm-types:r1}Decimal", Some("1.5")), Literal("{urn:hl7-org:elm-types:r1}Decimal", Some("2.0"))))
     val dates = ListExpr(Seq(date(2012), date(2012, 5, 1)))
     val product = AggregateFunction(AggregateOp.Product, decimals)
     product.elmResultType = Some(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Decimal"))
     val sql = sqlOf(lib(edef("P", product), edef("M", AggregateFunction(AggregateOp.Max, dates))))
-    // The operands' places and the error bound decide whether the product is exact.
-    assert(sql.contains("raise_error('Product of these values is beyond the exact range"), sql)
-    assert(sql.contains("DECIMAL(38,0)") && sql.contains("2.220446049250313E-16"), sql)
-    // Max of dates whose precision varies is CQF's left fold over the values in list order: the one lambda, a leaf over
-    // the running value and the next (CONF-GATE-STRUCTURE).
+    // The exact product is a left fold in the Decimal type from one, a null item a factor of one, and null when no value
+    // is left (CONF-GATE-STRUCTURE). An item is a DECIMAL(17,8), so the running value times it keeps 8 places.
+    assert(sql.contains("aggregate(sort_array(collect_list(named_struct('o', __ordinal, 'v', coalesce(CAST(__val AS " +
+      "DECIMAL(17,8)), CAST(1 AS DECIMAL(17,8)))))).v, CAST(1 AS DECIMAL(28,8)), (__acc, __x) -> CAST((__acc * __x) AS " +
+      "DECIMAL(28,8)))"), sql)
+    assert(!sql.contains("exp(") && !sql.contains("raise_error('Product"), sql)
+    // Max of dates whose precision varies is CQF's left fold over the values in list order, a leaf over the running
+    // value and the next (CONF-GATE-STRUCTURE).
     assert(sql.contains("aggregate(sort_array(collect_list(named_struct('o', __ordinal, 'v', __val))).v, CAST(NULL AS"), sql)
-    assert("->".r.findAllMatchIn(sql).size == 1 && !sql.contains("AS __mm"), sql)
+    assert("->".r.findAllMatchIn(sql).size == 2 && !sql.contains("AS __mm"), sql)
     // A Time keeps the greatest by instant, and fails on an uncertain order.
     val times = ListExpr(Seq(time(10), time(10, 30)))
     val timeSql = sqlOf(lib(edef("T", AggregateFunction(AggregateOp.Max, times))))
@@ -867,7 +870,7 @@ class PlannerSpec extends AnyFunSuite {
     assert(key.tpe == StringType, key)
   }
 
-  test("Median, Mode, the variances, Product and GeometricMean reduce with native aggregates and no lambda (LANG-AGGREGATE-FUNCTIONS)") {
+  test("Median, Mode, the variances and GeometricMean reduce with native aggregates, and Product with one fold (LANG-AGGREGATE-FUNCTIONS)") {
     val values = ListExpr(Seq(int("3"), int("1"), int("2")))
     val ops = Seq(AggregateOp.Median, AggregateOp.Mode, AggregateOp.Variance, AggregateOp.StdDev,
       AggregateOp.PopulationVariance, AggregateOp.PopulationStdDev, AggregateOp.Product, AggregateOp.GeometricMean)
@@ -876,9 +879,9 @@ class PlannerSpec extends AnyFunSuite {
     assert(kinds.toSet == Set(Reduction.Median, Reduction.Mode, Reduction.Variance, Reduction.StdDev,
       Reduction.PopulationVariance, Reduction.PopulationStdDev, Reduction.Product, Reduction.GeometricMean))
     val sql = sqlOf(library)
-    // Spark SQL has no `product` aggregate: the product is a sum of logarithms.
-    assert(sql.contains("array_sort(collect_list(") && sql.contains("var_samp(") && sql.contains("exp(sum(ln(abs("), sql)
-    assert(!sql.contains("product(") && !sql.contains("->"), sql)
+    // Spark SQL has no exact `product` aggregate: the product is the one fold, and nothing else writes a lambda.
+    assert(sql.contains("array_sort(collect_list(") && sql.contains("var_samp(") && !sql.contains("exp(sum(ln(abs("), sql)
+    assert(!sql.contains("product(") && "->".r.findAllMatchIn(sql).size == 1 && sql.contains("aggregate(sort_array("), sql)
   }
 
   test("quantities add in the coarser unit, convert by the UCUM table and aggregate in the coarsest unit (LANG-QUANTITY, LANG-AGGREGATE-FUNCTIONS)") {
