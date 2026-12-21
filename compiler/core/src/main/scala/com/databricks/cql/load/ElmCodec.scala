@@ -120,7 +120,8 @@ object ElmCodec {
   private def loadInclude(d: ujson.Value): IncludeDef =
     IncludeDef(str(d, "localIdentifier").getOrElse(""), str(d, "path").getOrElse(""), str(d, "version"))
   private def loadParameter(d: ujson.Value): ParameterDef = {
-    val typeName = field(d, "parameterTypeSpecifier").flatMap(s => str(s, "name"))
+    // LANG-PARAMETER: an interval or list parameter's type is a composite specifier with no name of its own.
+    val typeName = field(d, "parameterTypeSpecifier").map(typeSpecName).filter(_.nonEmpty)
       .orElse(str(d, "parameterType"))
     ParameterDef(str(d, "name").getOrElse(""), typeName, field(d, "default").map(loadExpr))
   }

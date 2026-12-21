@@ -361,6 +361,9 @@ object PlanEmit {
     private val offset = env.config.evaluationOffset.minutes
     /** The define being emitted, which names the statements cut below it. */
     var define: String = ""
+    /** BIND-CALL-SITE, BIND-RETRIEVE-REQUEST: the env a site of [[define]] is recorded under, so the site names its
+      * define and library and carries the parameters the define reads, as under the array lowering. */
+    private def siteEnv: SqlEvalEnv = env.copy(currentDefine = Some(define))
     /** The values of [[define]]'s plan with two or more readers there ([[PlanEmit.shared]]). */
     var shared: Set[Scalar] = Set.empty
     private val cuts = mutable.ArrayBuffer[SqlStmt]()
@@ -1212,7 +1215,7 @@ object PlanEmit {
           SqlRel.AliasRel(islands, "__m"))
       case Rel.InValueSet(in, vsId) =>
         SqlRel.Select(keys ++ Seq(ordinalCol, valueCol), SqlRel.Join(SqlRel.AliasRel(relation(in, scope), "__i"),
-          SqlRel.AliasRel(SqlSites.valueSetMount(vsId, lib, env), "__vs"), SqlRel.JoinKind.LeftSemi,
+          SqlRel.AliasRel(SqlSites.valueSetMount(vsId, lib, siteEnv), "__vs"), SqlRel.JoinKind.LeftSemi,
           on = Some((Field(Col(Value), "system") === Field(Col("__vs"), "system")) && (Field(Col(Value), "code") === Field(Col("__vs"), "code")))))
       }
     }
@@ -1231,7 +1234,7 @@ object PlanEmit {
       * per row against the value set's one row of codes, so the rows are read once and not joined back by id. */
     private def scanFrom(r: Retrieve): (SqlRel, Option[SqlExpr]) = {
       val rt = FhirModel.localName(r.dataType)
-      val mount = SqlRel.AliasRel(SqlSites.retrieveMount(Some(r), rt, lib, env), "__m")
+      val mount = SqlRel.AliasRel(SqlSites.retrieveMount(Some(r), rt, lib, siteEnv), "__m")
       val resource = Col(SystemColumns.Resource)
       def codings: SqlExpr = {
         val cp = SqlSites.resolveCodeSlot(rt, r.codeProperty.getOrElse(
@@ -1260,7 +1263,7 @@ object PlanEmit {
         case Some(ValueSetRef(_, _)) if !codedHeld => (mount, Some(bool(false)))
         case Some(ValueSetRef(n, _)) =>
           val c = codings
-          val codes = SqlRel.AliasRel(SqlSites.valueSetCodes(SqlSites.valueSetId(lib, n), lib, env), "__vsc")
+          val codes = SqlRel.AliasRel(SqlSites.valueSetCodes(SqlSites.valueSetId(lib, n), lib, siteEnv), "__vsc")
           (SqlRel.Join(mount, codes, SqlRel.JoinKind.Cross), Some(Call("arrays_overlap", Seq(
             Call("arrays_zip", Seq(Field(c, "system"), Field(c, "code"))), Field(Col("__vsc"), "__codes")))))
         case Some(CodeRef(n, _)) =>

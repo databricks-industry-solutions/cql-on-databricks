@@ -220,8 +220,9 @@ being built construct by construct. A construct it does not plan yet fails the c
 - Both lowerings share the SQL forms of scalar operators (`SqlScalarForms`) and the data and value-set sites
   (`SqlSites`), so each operator has one form.
 
-`relational-ratchet.txt` lists the gate cases that still fail under `relational` (`CONF-RELATIONAL-RATCHET`). CI runs
-the gates under both lowerings.
+The relational lowering is the default (`EMIT-SQL-LOWERING-KEY`). `relational-ratchet.txt` lists the gate cases that
+still fail under it (`CONF-RELATIONAL-RATCHET`), and the list is empty. CI runs the gates under the default, and again
+under `arrays` until the array lowering is removed.
 
 ### Correctness, feasibility and optimization — `ARCH-FEASIBILITY-REPRO`, `ARCH-OPTIMIZATION-OPTIONAL`
 

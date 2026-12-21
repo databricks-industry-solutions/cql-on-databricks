@@ -36,4 +36,11 @@ final class ElmResultTypeSpec extends AnyFunSuite {
     twin.elmResultType = None
     assert(twin == add, "the type takes no part in equality")
   }
+
+  test("Load keeps an interval or list parameter's declared type, which has no name of its own (LANG-PARAMETER)") {
+    val elm = CqlToElmCli.translateText("library T version '1.0.0'\n\nparameter P Interval<DateTime>\nparameter Q List<Integer>\n")
+      .elmJson.getOrElse(fail("no ELM"))
+    val types = ElmCodec.loadString(elm).parameters.map(p => p.name -> p.parameterTypeName.map(CqlType.parse)).toMap
+    assert(types == Map("P" -> Some(IntervalType(DateTimeType(None))), "Q" -> Some(ListType(IntegerType))), types)
+  }
 }

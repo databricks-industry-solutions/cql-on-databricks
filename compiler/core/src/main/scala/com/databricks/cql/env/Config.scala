@@ -112,8 +112,8 @@ final case class Config(
       * ([[materializeMode]]) only decides which CTE-defs are additionally `localCheckpoint`-materialized
       * (kept temp/session-scoped, never persisted). Set `-Dcqldatabricks.cteDefs=false` to force inlining. */
     cteDefs: Boolean = true,
-    /** EMIT-SQL-LOWERING-KEY: which SQL lowering compiles the library, `arrays` (the default) or `relational`. */
-    lowering: Config.Lowering = Config.Lowering.Arrays,
+    /** EMIT-SQL-LOWERING-KEY: which SQL lowering compiles the library, `relational` (the default) or `arrays`. */
+    lowering: Config.Lowering = Config.Lowering.Relational,
     /** LANG-EVALUATION-OFFSET: the evaluation request's offset, `+00:00` unless the run sets one. */
     evaluationOffset: Config.EvaluationOffset = Config.EvaluationOffset.Utc,
     /** ARCH-OPTIMIZATION-OPTIONAL: the optimizations the relational lowering applies, every one unless a test passes

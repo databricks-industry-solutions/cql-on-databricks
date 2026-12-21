@@ -236,6 +236,8 @@ tasks.named('test') {
      'cqldatabricks.refDebug', 'cqldatabricks.refDebugSubject',
      // CONF-RUN-TIME-LIMIT lowered for the limit's own test; CONF-GATE-GROWTH and CONF-GATE-STRUCTURE assertions.
      'cqldatabricks.runTimeLimitMs', 'cqldatabricks.growthGate', 'cqldatabricks.structureGate',
+     // CONF-GATE-NO-OPTIMIZATIONS: the second differential, with the optimization list empty.
+     'cqldatabricks.noOptimizationsGate',
      // Opt-in measurement of SQL shapes' analyzer and plan cost (SparkShapesSpec).
      'cqldatabricks.sparkShapes', 'cqldatabricks.sparkShapesOnly',
      // EMIT-SQL-LOWERING-KEY: the lowering every gate compiles with.

@@ -241,7 +241,7 @@ With an explicit evaluation offset of `+05:30`, the relational lowering passes a
 
 ## Where it stands
 
-- The `lowering` key picks the SQL lowering: `arrays` (the default) or `relational` (`EMIT-SQL-LOWERING-KEY`).
+- The `lowering` key picks the SQL lowering: `relational` (the default) or `arrays` (`EMIT-SQL-LOWERING-KEY`).
   `Config.Lowering` has both values. Any other value is a config error.
 - `Lowering.lower` is the one entry every caller uses. It calls one lowering only. Neither lowering falls back to the
   other.
@@ -249,8 +249,8 @@ With an explicit evaluation offset of `+05:30`, the relational lowering passes a
   with `UnsupportedNode`.
 - Cuts are recipes on the pipeline cut only (`EMIT-SQL-CUT-RECIPE`). The inline warehouse path and the
   session result store do not yet run under relational.
-- No client code sets the `lowering` key yet. Client runs use the array lowering.
+- No client code sets the `lowering` key. Client runs use the default, the relational lowering.
 - `compiler/conformance/src/test/resources/relational-ratchet.txt` lists the gate cases that still fail under
-  relational. CI runs the gates under both lowerings.
-- The default changes when corpus parity and runtime parity pass. The array lowering, its carriers and the UDF catalog
-  are removed in a later release. The `lowering` key goes with them.
+  relational, and it is empty. CI runs the gates under the default and again under `arrays`.
+- The relational lowering is the default. The array lowering, its carriers and the UDF catalog are removed in a later
+  release. The `lowering` key goes with them.

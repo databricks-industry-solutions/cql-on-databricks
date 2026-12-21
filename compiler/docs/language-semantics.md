@@ -383,3 +383,19 @@ The compiler differs from the reference in two cases, and the `Strings` fixture 
 Not built: `LastPositionOf`, `Combine`, `Matches`, `ReplaceMatches` and `SplitOnMatches` fail at Normalize
 (`UnknownExpr`), loudly. Indexing a string (`'abc'[0]`) fails in Spark at run time (`DATATYPE_MISMATCH`). `Split`
 takes only a constant separator. `Length` of a list fails at lowering (`UnsupportedNode`).
+
+## 14. Results that change with the relational lowering — `EMIT-SQL-LOWERING-KEY`
+
+The relational lowering is the default. Where it gives another result than the array lowering did, it gives the CQL
+Reference's or the CQF engine's. Every kept result is recomputed once when a run first uses it.
+
+- A closed null interval bound is the point type's minimum or maximum (Interval Operators, Start and End). The end of
+  a FHIR Period with no end is `9999-12-31T23:59:59.999`, and a duration to it is a number, where the array lowering
+  gave null. `FhirOpenPeriodEnd` pins it.
+- An open null bound (a Period with no start) is unknown, so `collapse` keeps such an interval apart.
+  `FhirUnknownStartCollapse` pins it.
+- An interval whose low and high are both null is null, as in CQF (section 3). The array lowering kept the interval.
+- The offset cells of `DateTimeOffsetPrecision` and `FhirDateTimeOffsetData` follow the evaluation offset
+  (`LANG-EVALUATION-OFFSET`).
+- `materialize.retrieves` other than `none` fails the compile (`DATA-RETRIEVE-BARRIER-OPT`). The relational lowering
+  stores no retrieve barrier.

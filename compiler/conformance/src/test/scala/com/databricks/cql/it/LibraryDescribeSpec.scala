@@ -48,10 +48,14 @@ final class LibraryDescribeSpec extends AnyFunSuite {
     assert(g.defineKinds.values.forall(_ == "scalar"), s"kinds: ${g.defineKinds}")
   }
 
-  test("a list define describes as a grain-first relation, under the SAME value column as a scalar") {
-    // The fixture uses a value set, so describe it as the runtime would — with terminology mounted.
-    val rel = describe("FhirNumerator", Context.Patient, Map.empty, hasTerminology = true)
+  test("a list define describes by its lowering's row shape, under the SAME value column as a scalar") {
+    // The fixture uses a value set, so describe it as the runtime would — with terminology mounted. The array
+    // lowering stores every list grain-first, as rows. The relational lowering stores a list of resources as rows and a
+    // list of values, as `DiabetesInMP` is, as one array per subject.
+    val rel = describe("FhirNumerator", Context.Patient, Map("lowering" -> "arrays"), hasTerminology = true)
     assert(rel.defineKinds("DiabetesInMP") == "relation", s"kinds: ${rel.defineKinds}")
+    val values = describe("FhirNumerator", Context.Patient, Map.empty, hasTerminology = true)
+    assert(values.defineKinds("DiabetesInMP") == "scalar", s"kinds: ${values.defineKinds}")
 
     // The contract that matters: a relation-shaped library and a scalar-shaped one publish their payload
     // under the SAME column, so a reader is kind-agnostic and only the ROW shape differs.

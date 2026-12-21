@@ -16,10 +16,16 @@ class LoweringSpec extends AnyFunSuite {
 
   private val library = lib(edef("One", int("1")))
 
-  test("the default lowering is the array lowering (EMIT-SQL-LOWERING-KEY)") {
+  test("the default lowering is the relational lowering (EMIT-SQL-LOWERING-KEY)") {
     val env = SqlEvalEnv(Context.Unfiltered)
     assert(SqlRender.render(Lowering.lower(library, env).script) ==
-      SqlRender.render(SqlFrameLowering.lower(library, env).script))
+      SqlRender.render(com.databricks.cql.plan.RelationalLowering.lower(library, env).script))
+  }
+
+  test("the relational lowering refuses retrieve barriers, which it does not store (DATA-RETRIEVE-BARRIER-OPT)") {
+    val env = SqlEvalEnv(Context.Unfiltered, Config.defaults.copy(materializeRetrieves = Config.RetrieveMode.All))
+    val e = intercept[com.databricks.cql.error.ConfigError](Lowering.lower(library, env))
+    assert(e.getMessage.contains("materialize.retrieves"), e.getMessage)
   }
 
   private val relational = SqlEvalEnv(Context.Unfiltered, Config.defaults.copy(lowering = Config.Lowering.Relational))

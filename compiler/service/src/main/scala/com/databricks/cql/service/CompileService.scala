@@ -1,7 +1,7 @@
 package com.databricks.cql.service
 
 import com.databricks.cql.env.{Config, Context, DataBinding, RetrieveRelation, TerminologyBinding}
-import com.databricks.cql.ir.{Expr, ExpressionDef, Library}
+import com.databricks.cql.ir.{Expr, ExpressionDef, Library, ParameterDef}
 import com.databricks.cql.meta.{LibraryDescribe, LibraryGraph}
 import com.databricks.cql.passes.{BuildInfo, LibraryLinker, Optimize, ParameterScope, Pipeline, RetrieveCatalog, RetrieveReads}
 import com.databricks.cql.retrieve.TerminologyProvider
@@ -838,28 +838,39 @@ object CompileService {
         throw new IllegalArgumentException(
           s"parameter override(s) name undeclared parameter(s): ${unknown.toSeq.sorted.mkString(", ")} " +
             s"(declared: ${declared.toSeq.sorted.mkString(", ")})")
-      val overrides = overrideExprs(parameters)
+      val overrides = overrideExprs(parameters, lib.parameters.map(p => p.name -> p.parameterTypeName).toMap)
       lib.copy(parameters = lib.parameters.map(p =>
         overrides.get(p.name).map(e => p.copy(default = Some(e))).getOrElse(p)))
     }
   }
 
   /** Translate each `name -> CQL-expression-text` override into a LOADED IR [[Expr]] (the form parameter
-    * defaults hold) by translating a synthetic one-define-per-parameter library and extracting each body.
-    * Reuses the front end, so every CQL literal type (numbers, dates, intervals, quantities, codes) is
-    * handled without hand-building IR literals. */
-  private def overrideExprs(parameters: Map[String, String]): Map[String, Expr] = {
+    * defaults hold) by translating a synthetic library and extracting each value. Reuses the front end, so every CQL
+    * literal type (numbers, dates, intervals, quantities, codes) is handled without hand-building IR literals.
+    *
+    * LANG-PARAMETER: a value is translated as the default of a parameter of its declared type, so the translator
+    * converts it to that type as it converts a default in the source (HL7 CQL 1.5.3 Author's Guide, Implicit
+    * Conversions: a Date where a DateTime is expected). A declared type that has no CQL text here (a model type, a
+    * tuple) is translated as a define of the value. */
+  private def overrideExprs(parameters: Map[String, String], declared: Map[String, Option[String]]): Map[String, Expr] = {
     val names = parameters.keys.toSeq
-    val defines = names.zipWithIndex
-      .map { case (n, i) => s"""define "__p$i": ${parameters(n)}""" }.mkString("\n")
-    val cql = s"library __CqlParamOverrides version '1.0.0'\n\n$defines\n"
+    val typed: Map[String, String] = names.flatMap { n =>
+      declared.get(n).flatten.map(t => com.databricks.cql.ir.CqlType.parse(t).show).filter(cqlTypeText).map(n -> _)
+    }.toMap
+    val statements = names.zipWithIndex.map { case (n, i) =>
+      typed.get(n).fold(s"""define "__p$i": ${parameters(n)}""")(t => s"""parameter "__p$i" $t default ${parameters(n)}""")
+    }.mkString("\n")
+    val cql = s"library __CqlParamOverrides version '1.0.0'\n\n$statements\n"
     val elm = CqlToElmCli.translateText(cql).elmJson.getOrElse(
       throw new IllegalArgumentException(
         s"could not translate parameter override value(s): " +
           CqlToElmCli.translateText(cql).errors.mkString("; ")))
-    val byDefine = Pipeline().load(elm).statements.collect {
-      case e: ExpressionDef => e.name -> e.expression
-    }.toMap
-    names.zipWithIndex.map { case (n, i) => n -> byDefine(s"__p$i") }.toMap
+    val loaded = Pipeline().load(elm)
+    val byName: Map[String, Expr] = loaded.statements.collect { case e: ExpressionDef => e.name -> e.expression }.toMap ++
+      loaded.parameters.collect { case ParameterDef(n, _, Some(d)) => n -> d }.toMap
+    names.zipWithIndex.map { case (n, i) => n -> byName(s"__p$i") }.toMap
   }
+
+  /** A type written as CQL text a parameter declaration accepts: System types, and intervals and lists of them. */
+  private def cqlTypeText(t: String): Boolean = t.matches("[A-Za-z]+(<[A-Za-z<>, ]+>)?") && !t.contains("Any")
 }

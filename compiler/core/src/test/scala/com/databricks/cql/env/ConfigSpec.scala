@@ -114,10 +114,10 @@ class ConfigSpec extends AnyFunSuite {
       .contains("array_reduction,equal_cuts,equal_defines,lift_read_binders,shared_field"))
   }
 
-  test("lowering picks arrays by default or relational, and a bad value fails (EMIT-SQL-LOWERING-KEY)") {
-    assert(Config.defaults.lowering == Config.Lowering.Arrays)
-    assert(Config.resolve(Map("lowering" -> "relational")).lowering == Config.Lowering.Relational)
-    assert(Config.resolve(Map("lowering" -> "relational")).recordedView.toMap.get("lowering").contains("relational"))
+  test("lowering picks relational by default or arrays, and a bad value fails (EMIT-SQL-LOWERING-KEY)") {
+    assert(Config.defaults.lowering == Config.Lowering.Relational)
+    assert(Config.resolve(Map("lowering" -> "arrays")).lowering == Config.Lowering.Arrays)
+    assert(Config.resolve(Map("lowering" -> "arrays")).recordedView.toMap.get("lowering").contains("arrays"))
     val e = intercept[com.databricks.cql.error.ConfigError](Config.resolve(Map("lowering" -> "lambdas")))
     assert(e.getMessage.contains("lowering"))
   }

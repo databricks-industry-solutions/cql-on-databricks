@@ -128,8 +128,8 @@ is one of the two lambdas the relational lowering may write, each an `aggregate`
 lambda reads the running value and the next one (`StructureCensus.isFold`): Min and Max of Dates or DateTimes whose
 precision can vary, CQF's left fold, and Product, the exact product from one of the operand's type. The census reports and does not assert, because the array lowering is built on lambdas and
 UDFs. `-Dcqldatabricks.structureGate=true` makes an entry with a UDF call, or with a lambda or a higher-order function
-call that is not a fold, fail. CI's relational job runs the census with
-it, so every entry the relational lowering lowers is checked. An entry that stores two statements with the same SQL
+call that is not a fold, fail. CI's build job runs the census with
+it under the default lowering, relational, so every entry the relational lowering lowers is checked. An entry that stores two statements with the same SQL
 is listed in `build/structure-duplicates.txt`, a report: sharing them is an optimization (`ARCH-OPT-EQUAL-CUTS`). An entry it does not lower yet is reported as not lowered. A statement may take at most 25 analyzer
 iterations, the bound the growth families run under.
 
