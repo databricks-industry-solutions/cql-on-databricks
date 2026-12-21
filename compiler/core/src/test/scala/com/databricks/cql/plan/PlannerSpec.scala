@@ -590,11 +590,13 @@ class PlannerSpec extends AnyFunSuite {
     product.elmResultType = Some(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Decimal"))
     val sql = sqlOf(lib(edef("P", product), edef("M", AggregateFunction(AggregateOp.Max, dates))))
     // The exact product is a left fold in the Decimal type from one, a null item a factor of one, and null when no value
-    // is left (CONF-GATE-STRUCTURE). An item is a DECIMAL(17,8), so the running value times it keeps 8 places.
-    assert(sql.contains("aggregate(sort_array(collect_list(named_struct('o', __ordinal, 'v', coalesce(CAST(__val AS " +
-      "DECIMAL(17,8)), CAST(1 AS DECIMAL(17,8)))))).v, CAST(1 AS DECIMAL(28,8)), (__acc, __x) -> CAST((__acc * __x) AS " +
-      "DECIMAL(28,8)))"), sql)
-    assert(!sql.contains("exp(") && !sql.contains("raise_error('Product"), sql)
+    // is left (CONF-GATE-STRUCTURE). An item is a DECIMAL(17,8), so the running value times it keeps 8 places, and an
+    // item of 10^9 or more raises an error before that cast, whether or not ANSI mode would fail the cast.
+    assert(sql.contains("aggregate(sort_array(collect_list(named_struct('o', __ordinal, 'v', coalesce(CAST(CASE WHEN " +
+      "(abs(__val) >= 1000000000) THEN raise_error('Product of a Decimal of 10^9 or more: its exact form holds a value " +
+      "under 10^9') ELSE __val END AS DECIMAL(17,8)), CAST(1 AS DECIMAL(17,8)))))).v, CAST(1 AS DECIMAL(28,8)), " +
+      "(__acc, __x) -> CAST((__acc * __x) AS DECIMAL(28,8)))"), sql)
+    assert(!sql.contains("exp("), sql)
     // Max of dates whose precision varies is CQF's left fold over the values in list order, a leaf over the running
     // value and the next (CONF-GATE-STRUCTURE).
     assert(sql.contains("aggregate(sort_array(collect_list(named_struct('o', __ordinal, 'v', __val))).v, CAST(NULL AS"), sql)

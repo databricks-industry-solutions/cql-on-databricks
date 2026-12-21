@@ -1378,12 +1378,16 @@ object PlanEmit {
         // second fold the relational lowering writes beside Min and Max (CONF-GATE-STRUCTURE).
         // Spark keeps at most 6 places of a DECIMAL(28,8) times a DECIMAL(28,8). A Decimal item is held as
         // DECIMAL(17,8), so the running DECIMAL(28,8) times it is a DECIMAL(38,8) and keeps all 8 places. An item of
-        // 10^9 or more fails that cast loudly rather than lose places.
+        // 10^9 or more raises an error before the cast (CORE-NO-SILENT-MISLOWER). The cast alone would give null with
+        // ANSI mode off, and the null would count as a factor of one.
         case Reduction.Product            =>
           val t = sqlType(r.tpe)
           val item = if (r.tpe == DecimalType) "DECIMAL(17,8)" else t
+          val held = if (r.tpe != DecimalType) v else SqlExpr.Case(Seq((Call("abs", Seq(v)) >= Lit("1000000000")) ->
+            Call("raise_error", Seq(str("Product of a Decimal of 10^9 or more: its exact form holds a value under 10^9")))),
+            Some(v))
           val values = Field(Call("sort_array", Seq(Call("collect_list", Seq(Struct(Seq("o" -> o,
-            "v" -> Call("coalesce", Seq(Cast(v, item), Cast(int(1), item))))))))), "v")
+            "v" -> Call("coalesce", Seq(Cast(held, item), Cast(int(1), item))))))))), "v")
           val (acc, x) = (Col(FoldAcc), Col(FoldNext))
           SqlExpr.Case(Seq((Call("count", Seq(v)) === int(0)) -> Cast(Null, t)), Some(
             Call("aggregate", Seq(values, Cast(int(1), t), Lambda(Seq(FoldAcc, FoldNext), Cast(acc * x, t))))))

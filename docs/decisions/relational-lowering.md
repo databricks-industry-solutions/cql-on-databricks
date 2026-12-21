@@ -28,7 +28,7 @@ A second exception: Product is a left fold, one `aggregate` from one of the oper
 whose lambda is the running value times the next. The CQL Reference gives the exact product, and Spark SQL has no exact
 product aggregate: a product by logarithms in DOUBLE loses the last digits of a wide product. A Decimal item is held
 as `DECIMAL(17,8)`, because Spark keeps at most 6 places of a `DECIMAL(28,8)` times a `DECIMAL(28,8)`. An item of
-10^9 or more then fails loudly. Null items are a factor
+10^9 or more raises an error before that cast, with ANSI mode on or off. Null items are a factor
 of one, and a list with no value left gives null. The structure census allows exactly these two shapes.
 
 A list that a computation iterates is a relation. Its key is the parent's key plus an ordinal. A list that is only
