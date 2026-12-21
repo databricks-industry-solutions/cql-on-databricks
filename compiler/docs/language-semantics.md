@@ -79,6 +79,12 @@ list gives null, unless the whole list shares it. `Product` and `GeometricMean` 
   (`during`, `overlaps`, `meets`, `before`/`after`, `same X as`, `included in` and the rest) itself, in
   SQL and the runtime UDFs. It doesn't map them onto native Spark date operators.
 - Intervals are typed and can be open or closed at either end.
+- An interval whose low and high are both null is null, as the CQF reference reads it. The rule reads the interval's
+  own bounds and never the translator type, so it holds for a selector, an interval rebuilt from a choice's bounds and
+  an interval built from data alike. The Reference's Point From calls `Interval[null, null]` "the maximum interval".
+  The compiler follows CQF so that its results match the reference engine the measures are tested with. A single
+  closed null bound still counts as the point type's minimum or maximum (Interval Operators, Start and End), where
+  the Reference and CQF agree.
 - The translator converts an interval `X` to another point type, or an interval of a choice to an interval of one
   member, as `Interval[f(X.low), f(X.high)]` with `X`'s closedness (`lowClosedExpression: X.lowClosed`). The IR holds
   that as `IntervalPromotion(X, interval)`. The relational lowering keeps `X`'s closedness: the promoted bounds count

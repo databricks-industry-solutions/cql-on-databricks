@@ -878,6 +878,7 @@ final class Planner(lib: Library) {
     case Element(a, _)                      => storedBinders(a)
     case Reduce(_, r, args, _)              => fromStorage(r) || args.exists(fromStorage)
     case Op(ScalarOp.MakeInterval, _, _)    => false
+    case NullBoundsGuard(_, _)              => false
     case Op(_, args, _)                     => args.exists(fromStorage)
     case MakeList(es, _)                    => es.exists(fromStorage)
     case _                                  => false
@@ -2054,13 +2055,14 @@ final class Planner(lib: Library) {
       }
       val ((gl, el), (gh, eh)) = (bound(low, lowClosed, minus = false), bound(high, highClosed, minus = true))
       val built = makeInterval(t, gl, gh, el, eh)
-      // LANG-CHOICE-MODEL: `Interval[c.low, c.high]` of one choice-typed interval `c` is null when both bounds are null,
-      // which is when the member `c` takes has no bounds (a DateTime, a Quantity, an Age or a null). The CQF reference
-      // gives null there. An interval of two null bounds written as literals keeps the CQL Reference's unbounded reading.
-      if (readsChoiceBounds(low, high))
-        Op(ScalarOp.CaseWhen, Seq(and(Op(ScalarOp.IsNull, Seq(gl), BooleanType), Op(ScalarOp.IsNull, Seq(gh), BooleanType)),
-          Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(t, e)), t), built), t)
-      else built
+      // LANG-INTERVAL: an interval whose low and high are both null is null, as the CQF reference reads it. The rule
+      // reads the bounds as given and never the translator type. A single closed null bound still counts as the point
+      // type's minimum or maximum (HL7 CQL 1.5.3 Reference, Interval Operators, Start and End). A bound the plan holds
+      // as a value that is not null needs no test.
+      if (Seq(gl, gh).exists(knownNotNull)) built
+      else if (heldNull(gl) && heldNull(gh)) Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(t, e)), t)
+      else Op(ScalarOp.CaseWhen, Seq(and(Op(ScalarOp.IsNull, Seq(gl), BooleanType), Op(ScalarOp.IsNull, Seq(gh), BooleanType)),
+        Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(t, e)), t), built), t)
     // LANG-INTERVAL, HL7 CQL 1.5.3 Reference, Interval Operators: an interval with its source's closedness
     // ([[IntervalPromotion]]). Its bounds as given are its own, a conversion of the source's (`X.low as DateTime`). As
     // they count, they are the same conversion of the source's start and end, which hold the source's closedness: an
@@ -2595,12 +2597,10 @@ final class Planner(lib: Library) {
     case other => other
   }
 
-  /** Whether the bounds of `Interval[low, high]` are `low` and `high` of one interval the translator types a choice, as
-    * `value.low` and `value.high` are in a function over a choice of intervals (LANG-CHOICE-MODEL). */
-  private def readsChoiceBounds(low: Option[Expr], high: Option[Expr]): Boolean = (low, high) match {
-    case (Some(l @ Property(Some(a), None, "low")), Some(h @ Property(Some(b), None, "high"))) =>
-      a == b && typeOf(l).isInstanceOf[ChoiceType] && typeOf(h).isInstanceOf[ChoiceType]
-    case _ => false
+  /** Whether the plan holds `s` as a constant that is not null. */
+  private def knownNotNull(s: Scalar): Boolean = s match {
+    case Const(_, _) => !heldNull(s)
+    case _           => false
   }
 
   /** The point type of interval `t`. */
@@ -2622,7 +2622,21 @@ final class Planner(lib: Library) {
     * column a step, not two (ARCH-PLAN-DAG). */
   private def bound(s: Scalar, high: Boolean, pt: CqlType): Scalar = s match {
     case Op(ScalarOp.MakeInterval, args, _) => args(args.size - (if (high) 1 else 2))
+    case NullBoundsGuard(test, built)       =>
+      // The CASE takes its type from the bound, so its null needs no cast.
+      Op(ScalarOp.CaseWhen, Seq(test, Const(SqlExpr.Null, pt), bound(built, high, pt)), pt)
     case _                                  => Op(ScalarOp.Bound(high), Seq(s), pt)
+  }
+
+  /** LANG-INTERVAL: an interval built here, held as null when both its bounds as given are null: the test of those
+    * bounds and the built interval. Its start and end are read off the build under the same test, so no interval
+    * struct is written to read them. */
+  private object NullBoundsGuard {
+    def unapply(s: Scalar): Option[(Scalar, Scalar)] = s match {
+      case Op(ScalarOp.CaseWhen, Seq(test @ Op(ScalarOp.And, Seq(Op(ScalarOp.IsNull, _, _), Op(ScalarOp.IsNull, _, _)), _),
+          nul, built @ Op(ScalarOp.MakeInterval, _, _)), _) if heldNull(nul) => Some((test, built))
+      case _ => None
+    }
   }
 
   /** Comparison `o` of points `x` and `y`, at precision `p` (a rank) when they are temporal. */
@@ -2638,6 +2652,8 @@ final class Planner(lib: Library) {
     val within = and(pointCompare(ScalarOp.LessOrEqual, p)(lo, x), pointCompare(ScalarOp.LessOrEqual, p)(x, hi))
     iv match {
       case Op(ScalarOp.MakeInterval, _, _) => within
+      case NullBoundsGuard(test, _) => Op(ScalarOp.CaseWhen, Seq(test, Const(SqlExpr.bool(false), BooleanType), within),
+        BooleanType)
       case _ => Op(ScalarOp.CaseWhen, Seq(Op(ScalarOp.IsNull, Seq(iv), BooleanType), Const(SqlExpr.bool(false), BooleanType),
         within), BooleanType)
     }

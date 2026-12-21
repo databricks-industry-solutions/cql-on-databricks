@@ -813,9 +813,9 @@ class PlannerSpec extends AnyFunSuite {
     assert(e.getMessage.contains("an interval of type") && e.getMessage.contains("no one point type"), e.getMessage)
   }
 
-  test("`Interval[x.low, x.high]` of a choice-typed interval is null when both bounds are null (LANG-CHOICE-MODEL, CORE-NO-SILENT-MISLOWER)") {
-    // A null source gives two null bounds, which is the member with no bounds: the interval is null, as CQF gives. A
-    // pair of null literals is an interval of two null bounds, which the CQL Reference reads as unbounded.
+  test("an interval whose low and high are both null is null, decided from its bounds and not the translator type (LANG-INTERVAL, LANG-CHOICE-MODEL)") {
+    // A null source gives two null bounds: the interval is null, as CQF gives. A pair of null literals is null too, a
+    // null constant with no test.
     // The conditional that tests both bounds for null: its test is an And, and it gives an interval of DateTimes.
     def nullBoundsTests(p: Scalar): Int = opsOf(p).count(o => o.op == ScalarOp.CaseWhen && (o.tpe match {
       case IntervalType(_: DateTimeType) => true
@@ -837,6 +837,14 @@ class PlannerSpec extends AnyFunSuite {
     literal.elmResultType = Some(TypeSpecifier.IntervalOf(TypeSpecifier.Named(dateTimeType)))
     val literalValue = Planner.plan(lib(edef("Literal", Exists(procedures(Not(IsNull(literal))))))).defines.head.value
     assert(nullBoundsTests(literalValue) == 0, literalValue)
+    val Scalar.Op(ScalarOp.Stored, Seq(Scalar.Const(nul, _)), _) = Planner.plan(lib(edef("L", literal))).defines.head.value
+    assert(SqlRender.expr(nul).contains("NULL"), nul)
+    // The same bounds typed DateTime, with no choice translator type, are tested the same way.
+    def dateTimeBound(path: String) = { val b = Property(Some(iv), None, path); b.elmResultType = Some(TypeSpecifier.Named(dateTimeType)); b }
+    val plain = IntervalExpr(Some(dateTimeBound("low")), Some(dateTimeBound("high")), true, true)
+    plain.elmResultType = Some(TypeSpecifier.IntervalOf(TypeSpecifier.Named(dateTimeType)))
+    val plainValue = Planner.plan(lib(edef("Plain", Exists(procedures(Not(IsNull(plain))))))).defines.head.value
+    assert(nullBoundsTests(plainValue) == 1, plainValue)
   }
 
   test("coalesce of nulls only is null, and ToQuantity of a value already a System Quantity is that value (LANG-3VL, LANG-QUANTITY)") {
