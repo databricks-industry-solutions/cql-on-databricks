@@ -33,3 +33,5 @@
 {"resourceType": "Patient", "id": "cv-us-amended", "gender": "female", "birthDate": "1980-01-01"}
 {"resourceType": "Patient", "id": "cv-us-prelim", "gender": "female", "birthDate": "1980-01-01"}
 {"resourceType": "Patient", "id": "cv-us-novalue", "gender": "female", "birthDate": "1980-01-01"}
+{"resourceType": "Patient", "id": "cv-ql-quote", "gender": "female", "birthDate": "1980-01-01"}
+{"resourceType": "Patient", "id": "cv-ql-plain", "gender": "female", "birthDate": "1980-01-01"}

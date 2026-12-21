@@ -49,7 +49,10 @@ class SqlRenderSpec extends AnyFunSuite {
   }
 
   test("string literals are SQL-escaped by doubling the single quote") {
-    assert(SqlRender.expr(str("O'Brien")) == "'O''Brien'")
+    assert(SqlRender.expr(str("O'Brien")) == "'O\\'Brien'")
+    // EMIT-SQL-LITERAL: a doubled quote would be two adjacent literals, which Spark joins without the quote.
+    assert(SqlRender.expr(str("a\\b'c")) == "'a\\\\b\\'c'")
+    Seq("it's", "a\\'b", "'", "\\", "", "x\\", "\\'").foreach(t => assert(SqlExpr.unquote(SqlExpr.quote(t)).contains(t), t))
   }
 
   test("CASE, HOF lambda, and named_struct render natively (no UDF)") {
@@ -96,6 +99,6 @@ class SqlRenderSpec extends AnyFunSuite {
     val spaced = Call("replace", Seq(Call("date_format", Seq(ts, str("yyyy-MM-dd HH:mm:ss.SSS"))), str(" "), str("T")))
     assert(SqlRender.expr(spaced) == "replace(date_format(ts, 'yyyy-MM-dd HH:mm:ss.SSS'), ' ', 'T')")
     // A quote outside the pattern argument is a value, not a pattern.
-    assert(SqlRender.expr(Call("concat", Seq(str("a'b"), str("c")))) == "concat('a''b', 'c')")
+    assert(SqlRender.expr(Call("concat", Seq(str("a'b"), str("c")))) == "concat('a\\'b', 'c')")
   }
 }

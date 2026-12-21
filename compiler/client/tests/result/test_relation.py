@@ -8,7 +8,7 @@ column is called ``__val``.
 from __future__ import annotations
 
 from cql_databricks.result.relation import (
-    element_count_expr, element_grain_available, met_expr, value_column)
+    element_count_expr, element_grain_available, literal, met_expr, value_column)
 
 
 # --- value_column: the three live relation shapes ----------------------------
@@ -145,3 +145,15 @@ def test_a_patient_view_without_resource_fails_naming_it():
 
     with pytest.raises(ValueError, match="c.data.patient returns no `resource` column"):
         patient_rows("c.data.patient", lambda sql: [("__subject_id", "string"), ("__resource", "struct<id:string>")])
+
+
+# --- literal: EMIT-SQL-LITERAL ------------------------------------------------
+
+def test_literal_escapes_a_quote_with_a_backslash():
+    """Spark reads `'it''s'` as two literals it joins into `its`. The quote is escaped with a backslash."""
+    assert literal("it's") == "'it\\'s'"
+
+
+def test_literal_escapes_a_backslash_first():
+    """A backslash in the text is doubled before the quote is escaped, so `\\'` cannot end the literal."""
+    assert literal("a\\'b") == "'a\\\\\\'b'"

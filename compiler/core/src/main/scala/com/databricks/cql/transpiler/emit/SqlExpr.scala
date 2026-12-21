@@ -93,11 +93,30 @@ object SqlExpr {
   def int(n: Long): SqlExpr = Lit(n.toString)
   /** A decimal literal rendered exactly (no float formatting), cast to DECIMAL so Spark keeps precision. */
   def decimal(d: BigDecimal): SqlExpr = Cast(Lit(d.bigDecimal.toPlainString), "DECIMAL(38,8)")
-  /** A single-quoted string literal with Spark SQL escaping. Spark processes backslash escapes inside
-    * string literals by default (`\n`, `\t`, `\\`, and an unknown `\x` drops the backslash), so a literal
-    * BACKSLASH must be doubled FIRST (else a regex like `Split`'s `\Q/\E` quote, or any data string with a
-    * `\`, is silently mangled), then the single quote is doubled. */
-  def str(s: String): SqlExpr = Lit("'" + s.replace("\\", "\\\\").replace("'", "''") + "'")
+  /** A single-quoted string literal with Spark SQL escaping (`str`). */
+  def str(s: String): SqlExpr = Lit(quote(s))
+
+  /** EMIT-SQL-LITERAL: the SQL text of string `s` as a single-quoted literal. Spark reads backslash escapes inside a
+    * literal (`\n`, `\t`, `\\`; an unknown `\x` drops the backslash), so a backslash is written `\\` first, and a
+    * quote is written `\'`. A doubled quote is not an escape there: `'it''s'` is two adjacent literals, `'it'` and
+    * `'s'`, which Spark joins into `its`. */
+  def quote(s: String): String = "'" + s.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+  /** The string a literal [[quote]] wrote, or `None` when `token` is not one. */
+  def unquote(token: String): Option[String] =
+    if (token.length < 2 || !token.startsWith("'") || !token.endsWith("'")) None
+    else {
+      val b = new StringBuilder
+      var i = 1
+      var ok = true
+      while (ok && i < token.length - 1) {
+        val c = token.charAt(i)
+        if (c == '\\' && i + 1 < token.length - 1) { b.append(token.charAt(i + 1)); i += 2 }
+        else if (c == '\'') ok = false
+        else { b.append(c); i += 1 }
+      }
+      if (ok) Some(b.toString) else None
+    }
 
   def col(name: String): SqlExpr = Col(name)
   def call(fn: String, args: SqlExpr*): SqlExpr = Call(fn, args)

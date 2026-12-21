@@ -64,8 +64,12 @@ def quote(identifier: str) -> str:
 
 
 def literal(text: str) -> str:
-    """Single-quote a string literal. Define names are author-given text and reach SQL as literals."""
-    return "'" + text.replace("'", "''") + "'"
+    """Single-quote a string literal. Define names are author-given text and reach SQL as literals.
+
+    EMIT-SQL-LITERAL: Spark reads backslash escapes in a literal, so a backslash is written ``\\\\`` and a quote
+    ``\\'``. A doubled quote is not an escape there: ``'it''s'`` is two literals that Spark joins into ``its``.
+    """
+    return "'" + text.replace("\\", "\\\\").replace("'", "\\'") + "'"
 
 
 def value_column(columns: Iterable[str]) -> str | None:

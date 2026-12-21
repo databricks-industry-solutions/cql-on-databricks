@@ -155,7 +155,7 @@ object SqlRender {
       val hd = if (ps.size == 1) ps.head else ps.mkString("(", ", ", ")")
       s"$hd -> ${expr(body)}"
     case SqlExpr.Struct(fields) =>
-      val args = fields.flatMap { case (n, v) => Seq(s"'${n.replace("'", "''")}'", expr(v)) }
+      val args = fields.flatMap { case (n, v) => Seq(SqlExpr.quote(n), expr(v)) }
       s"named_struct(${args.mkString(", ")})"
     case SqlExpr.Over(fn, part, ord) =>
       val p = if (part.isEmpty) "" else part.map(expr).mkString("PARTITION BY ", ", ", "")

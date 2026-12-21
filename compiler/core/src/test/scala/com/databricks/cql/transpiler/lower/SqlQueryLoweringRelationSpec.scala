@@ -125,7 +125,7 @@ class SqlQueryLoweringRelationSpec extends AnyFunSuite {
       out)
     assert(!out.contains("filter(collect_list"), out)
     assert(out.contains("count_if((version = '2025'))"), out)
-    assert(out.contains("has no version ''2025''"), out)
+    assert(out.contains("has no version \\'2025\\'"), out)
     assert(out.contains("raise_error("), out)
   }
 

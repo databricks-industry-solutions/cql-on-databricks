@@ -22,7 +22,7 @@ object QuantityForms {
 
   /** The unit of `q` when the compiler knows it: a literal's. */
   def staticUnit(q: SqlExpr): Option[String] = q match {
-    case Struct(fs) => fs.collectFirst { case ("unit", Lit(t)) if t.startsWith("'") => t.drop(1).dropRight(1).replace("''", "'") }
+    case Struct(fs) => fs.collectFirst { case ("unit", Lit(t)) if SqlExpr.unquote(t).isDefined => SqlExpr.unquote(t).get }
     case _          => None
   }
 
