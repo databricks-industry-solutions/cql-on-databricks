@@ -77,10 +77,28 @@ object FunctionInliner {
 
     case other =>
       // Structural recursion: inline every Expr child, preserving node shape.
-      other.withNewChildren(other.children.map {
+      val rebuilt = other.withNewChildren(other.children.map {
         case e: Expr => inline(e, functions, site, bindings)
         case c       => c
       }).asInstanceOf[Expr]
+      // ARCH-TYPE-DIRECTED-LOWER: a body's translator type holding a choice was derived from its children's types,
+      // such as a choice-typed operand. When an argument of one member replaces that operand, the choice no longer
+      // describes the node (`value.low` over `Choice<Interval<DateTime>, Interval<Quantity>>`, bound to an
+      // Interval<DateTime>, is a DateTime). Such a node keeps no translator type, so the typer types it.
+      val childTypeChanged = other.children.zip(rebuilt.children).exists {
+        case (a: Expr, b: Expr) => a.elmResultType != b.elmResultType
+        case _                  => false
+      }
+      if (!(rebuilt eq other) && childTypeChanged && rebuilt.elmResultType.exists(holdsChoice)) rebuilt.elmResultType = None
+      rebuilt
+  }
+
+  private def holdsChoice(t: TypeSpecifier): Boolean = t match {
+    case _: TypeSpecifier.ChoiceOf   => true
+    case TypeSpecifier.ListOf(e)     => holdsChoice(e)
+    case TypeSpecifier.IntervalOf(p) => holdsChoice(p)
+    case TypeSpecifier.TupleOf(es)   => es.exists { case (_, e) => holdsChoice(e) }
+    case _: TypeSpecifier.Named      => false
   }
 
   /** Inline functions across a whole library and DROP the now-eliminated `FunctionDef`s
