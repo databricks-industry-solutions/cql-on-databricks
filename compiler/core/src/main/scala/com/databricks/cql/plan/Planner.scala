@@ -1255,8 +1255,30 @@ final class Planner(lib: Library) {
     case _                          => Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(t, at)), t)
   }
 
-  /** Element `seg` of `s` on the way along a dotted path, typed from the FHIR model. */
-  private def step(e: Expr, s: Scalar, seg: String): Scalar = s.tpe match {
+  /** Element `seg` of `s` on the way along a dotted path, typed from the FHIR model. An element of a value the plan holds
+    * as null (an `as` to a member a row is not) is a null of the element's type, so no field is read off a bare NULL. */
+  private def step(e: Expr, s: Scalar, seg: String): Scalar = {
+    val read = stepOf(e, s, seg)
+    if (heldNull(s)) typedNull(read.tpe, e) else read
+  }
+
+  /** Whether the plan holds `s` as null: a null constant, typed or not. */
+  private def heldNull(s: Scalar): Boolean = s match {
+    case Const(SqlExpr.Null, _) | Const(SqlExpr.Cast(SqlExpr.Null, _), _) => true
+    case _                                                                 => false
+  }
+
+  /** A null of the codings' struct for a CodeableConcept or Coding the plan holds as null, so the codings it is matched by
+    * are typed (DATA-MODEL-SUBSET reads the same struct when the view leaves the codings out). */
+  private def codeableHeldNull(s: Scalar): Scalar = s.tpe match {
+    case NamedType(_) if isCodeable(s.tpe) && heldNull(s) =>
+      Const(SqlExpr.Cast(SqlExpr.Null, s"STRUCT<coding: ARRAY<${SqlScalarForms.codeSparkType}>>"), s.tpe)
+    case ListType(t) if isCodeable(t) && heldNull(s) =>
+      Const(SqlExpr.Cast(SqlExpr.Null, s"ARRAY<STRUCT<coding: ARRAY<${SqlScalarForms.codeSparkType}>>>"), s.tpe)
+    case _ => s
+  }
+
+  private def stepOf(e: Expr, s: Scalar, seg: String): Scalar = s.tpe match {
     case t if isResourceChoice(t) => memberProperty(e, s, seg, typed = false)
     case NamedType(n) if FhirModel.isModeled(n) && FhirModel.choiceSlots(n, seg).nonEmpty =>
       Op(ScalarOp.Choice(FhirModel.localName(n), seg), Seq(s), ChoiceType(Nil))
@@ -1270,7 +1292,13 @@ final class Planner(lib: Library) {
     case other => refuse(e, s"the element $seg of a ${other.show}")
   }
 
-  private def element(e: Expr, src: Scalar, path: String, typed: Boolean = true): Scalar = src.tpe match {
+  /** Element `path` of `src`. An element of a value the plan holds as null is a null of the element's type ([[step]]). */
+  private def element(e: Expr, src: Scalar, path: String, typed: Boolean = true): Scalar = {
+    val read = elementRead(e, src, path, typed)
+    if (heldNull(src)) typedNull(read.tpe, e) else read
+  }
+
+  private def elementRead(e: Expr, src: Scalar, path: String, typed: Boolean): Scalar = src.tpe match {
     // LANG-CHOICE-RESOURCE: a tuple's element read from a tagged choice of tuples, from the member the value is.
     case t if isTaggedChoice(t) && choiceMemberTypes(t).exists(m => m.isInstanceOf[TupleType] && tupleField(m, path).isDefined) =>
       val reads = choiceMemberTypes(t).collect { case m: TupleType if tupleField(m, path).isDefined =>
@@ -2164,7 +2192,7 @@ final class Planner(lib: Library) {
       case FunctionRef("ToConcept" | "ToCode", Some("FHIRHelpers"), Seq(y), _) => y
       case other                                                             => other
     }
-    val s = scalar(inner)
+    val s = codeableHeldNull(scalar(inner))
     s.tpe match {
       case t if isCodeableConcept(t)    => s
       case t if isCode(t) || isCoding(t) => singleCoding(s, t)
@@ -2181,7 +2209,7 @@ final class Planner(lib: Library) {
       case FunctionRef("ToConcept" | "ToCode", Some("FHIRHelpers"), Seq(x), _) => x
       case other                                                             => other
     }
-    val s = scalar(inner)
+    val s = codeableHeldNull(scalar(inner))
     if (codes.isEmpty) refuse(e, "equivalence to a concept of no codes")
     s.tpe match {
       // A code is matched by a coding's system and code: a view that leaves out any of them matches no coding.
@@ -2212,7 +2240,7 @@ final class Planner(lib: Library) {
     val s: Scalar = s0.tpe match {
       case NamedType(_) if isCodeable(s0.tpe) && !codedHeld => Const(SqlExpr.Cast(SqlExpr.Null, codedNull), s0.tpe)
       case ListType(t) if isCodeable(t) && !codedHeld       => Const(SqlExpr.Cast(SqlExpr.Null, s"ARRAY<$codedNull>"), s0.tpe)
-      case _                                                => s0
+      case _                                                => codeableHeldNull(s0)
     }
     def kind(t: CqlType): Option[Boolean] = t match {
       case t if isCodeableConcept(t)                                   => Some(true)

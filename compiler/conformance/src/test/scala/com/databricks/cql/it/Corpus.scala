@@ -692,9 +692,9 @@ object Corpus {
       // and tests that struct for null. The struct is not null, so the lowering gives true where CQF gives null (a
       // declared deviation of the array lowering). The relational lowering gives null, as CQF does (LANG-CHOICE-MODEL).
       // cv-ub-str (UncastBounds' Condition with a string onset) is read here too, with no bounds, as no onset is. The
-      // Conditions of NullSourceQuery (cv-ns-*) hold a dateTime onset, as cv-cb-dt does.
+      // Conditions of NullSourceQuery and OverloadOnChoice (cv-ns-*, cv-oc-cond) hold a dateTime onset, as cv-cb-dt does.
       deviations = Seq("cv-onset-datetime", "cv-onset-age", "cv-onset-range", "cv-nothing", "cv-cb-dt", "cv-cb-age",
-        "cv-cb-range", "cv-cb-none", "cv-ub-str", "cv-ns-none", "cv-ns-dt", "cv-ns-str").map(s =>
+        "cv-cb-range", "cv-cb-none", "cv-ub-str", "cv-ns-none", "cv-ns-dt", "cv-ns-str", "cv-oc-cond").map(s =>
         Differential.ValueFor("Onset Rebuilt Known", s, "an interval of two null bounds is not null in the array lowering's " +
           "struct; CQF 4.8.0 gives null", Some(Config.Lowering.Arrays))) ++
       // Fix on main (plan 9.1y): the array lowering's `as Quantity` of a DateTime interval's bound is not null, so a
@@ -702,7 +702,7 @@ object Corpus {
       (for {
         d <- Seq("Onset Lower Bound Known", "Onset Upper Bound Known")
         s <- Seq("cv-onset-datetime", "cv-onset-period", "cv-onset-age", "cv-onset-range", "cv-nothing", "cv-cb-dt", "cv-cb-per",
-          "cv-cb-age", "cv-cb-range", "cv-cb-none", "cv-ub-str", "cv-ns-none", "cv-ns-dt", "cv-ns-str")
+          "cv-cb-age", "cv-cb-range", "cv-cb-none", "cv-ub-str", "cv-ns-none", "cv-ns-dt", "cv-ns-str", "cv-oc-cond")
       } yield Differential.ValueFor(d, s, "the array lowering's `as Quantity` of a DateTime interval's bound is not null " +
         "(plan 9.1y)", Some(Config.Lowering.Arrays)))),
     coverage("ChoiceBoundsQICore", "ChoiceBoundsQICore: the fluent toInterval of QI-Core over Observation.effective, DiagnosticReport.effective and Condition.onset, and the low and high of Observation.effective and DiagnosticReport.effective read off the choice, diff clean (LANG-CHOICE-MODEL/LANG-INTERVAL)", period = true),
@@ -729,6 +729,10 @@ object Corpus {
     coverage("UsCoreProfile", "UsCoreProfile: the value, status and effective of a US Core vital-sign profile QI-Core uses, compared and in a fluent function, diff clean (DATA-MODEL-SCHEMA/LANG-FHIRHELPERS-FROM-CONTENT)", period = true),
     coverage("QuotedLiteral", "QuotedLiteral: string literals holding an apostrophe and the other CQL escapes, read by position and length, compared with a unit read off data, and reached through a code, a display, a parameter default and a tuple element name, diff clean (EMIT-SQL-LITERAL)"),
     coverage("NullSourceQuery", "NullSourceQuery: a query over a single value that is null, from data, in a function and inline, gives null without running its return, diff clean (LANG-QUERY)"),
+    coverage("OverloadOnChoice", "OverloadOnChoice: an as to one member of a choice-typed value on a row of another member, a CodeableConcept read off it and ~ against a code, through an overload and written out, diff clean (LANG-CHOICE-MODEL/LANG-EQUIV)",
+      deviations = Seq(Differential.ValueFor("Conditions With Status Via As", "cv-oc-cond", "the array lowering reads an " +
+        "as to another member of a choice as the row itself, so a Condition's verificationStatus is read where the CQL " +
+        "Reference's As gives null (plan 9.1y)", Some(Config.Lowering.Arrays)))),
     coverage("LetChainDepth", "LetChainDepth: lets that each read the let before them seven times, 8, 10, 12 and 16 deep, under a query's dedup and a `return all`, diff clean (ARCH-STMT-CUT/LANG-QUERY-LET)"),
     coverage("DateTimeFromComponents", "DateTimeFromComponents: a DateTime built from a component of another and from arithmetic on one, diff clean (LANG-DATETIME-COMPONENT/LANG-PARAMETER)", period = true),
     coverage("RetrieveUnion", "RetrieveUnion: one value-set retrieve and a union of six of one type, diff clean (DATA-RETRIEVER/LANG-LIST)",
@@ -743,6 +747,7 @@ object Corpus {
       deviations = Seq("qq1", "qq2", "qq3").map(s => Differential.ValueFor("Daily Rates", s,
         "a quotient of quantities keeps the quotient of its units (CQL Reference, Divide); CQF 4.8.0 converts it to base units rounded to 8 places"))),
     construct("FhirChoiceTupleUnion", "FhirChoiceTupleUnion: is DateTime inside a fluent function on a tuple element filled from two resources' choice elements in a union of tuple queries diff clean (LANG-CHOICE/LANG-LIST)"),
+    construct("ChoiceBranchCodings", "ChoiceBranchCodings: a fluent function over a choice of two resource types and a list of visits, called with a union of two retrieves of one type, whose branch for the other type tests a coding with is null or ~ and is never taken, diff clean (LANG-CHOICE-MODEL/LANG-FUNCTION)"),
     construct("FhirChoiceIsNarrow", "FhirChoiceIsNarrow: an element read off a choice-typed fluent parameter in the branch whose is test picks the type that has it, over a union and over one type, diff clean (LANG-CHOICE-MODEL/LANG-FUNCTION)"),
     construct("FhirTupleChoiceUnion", "FhirTupleChoiceUnion: a union of tuple lists of different shapes, and of strings with tuples, read for an element, diff clean (LANG-LIST/LANG-CHOICE)"),
     construct("FhirTupleUnionScalar", "FhirTupleUnionScalar: a union of two lists of tuples of scalars and dates whose arms overlap, a read of one element and the first sorted by two elements, diff clean (LANG-LIST/LANG-QUERY-SORT)"),

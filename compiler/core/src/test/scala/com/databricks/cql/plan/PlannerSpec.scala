@@ -1612,6 +1612,31 @@ class PlannerSpec extends AnyFunSuite {
     assert(e.getMessage.contains("Timing"), e.getMessage)
   }
 
+  test("an element read off an as to another member of a choice is a typed null, and ~ of it is planned on typed codings (LANG-CHOICE-MODEL, LANG-EQUIV)") {
+    val library = normalizedCql(
+      """library OverloadOnChoice version '1.0.0'
+        |using FHIR version '4.0.1'
+        |include FHIRHelpers version '4.0.1' called FHIRHelpers
+        |codesystem "AllergyVerification": 'http://terminology.hl7.org/CodeSystem/allergyintolerance-verification'
+        |code "Allergy Confirmed": 'confirmed' from "AllergyVerification"
+        |context Patient
+        |define fluent function confirmedViaAs(Event Choice<AllergyIntolerance, Condition>):
+        |  (Event as AllergyIntolerance).verificationStatus ~ "Allergy Confirmed"
+        |define fluent function hasStatusViaAs(Event Choice<AllergyIntolerance, Condition>):
+        |  (Event as AllergyIntolerance).verificationStatus is not null
+        |define "Conditions Confirmed Via As": [Condition] C where C.confirmedViaAs()
+        |define "Conditions With Status Via As": [Condition] C where C.hasStatusViaAs()
+        |""".stripMargin)
+    val sql = patientSql(library)
+    for (d <- Seq("Conditions Confirmed Via As", "Conditions With Status Via As")) {
+      val text = statementOf(sql, d).replaceAll("\\s+", " ")
+      // A Condition is never an AllergyIntolerance: its verificationStatus there is a null of the codings' struct,
+      // never a field read off a bare NULL, which Spark refuses to analyze.
+      assert(!text.contains("NULL.") && !text.contains("arrays_zip(NULL"), s"$d: $text")
+    }
+    assert(statementOf(sql, "Conditions Confirmed Via As").contains("CAST(NULL AS STRUCT<coding: ARRAY<"))
+  }
+
   /** A library of the one define `D`, over each Patient. */
   private def patientDefine(expression: String): Library = normalizedCql(
     s"""library Pruned version '1.0.0'
