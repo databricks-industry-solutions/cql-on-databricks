@@ -235,6 +235,9 @@ the populated one is the value.
   says (`quantity` is a choice of ServiceRequest but a plain Quantity of MedicationDispense). A choice a profile fixes
   to one primitive type, read for its `value` (`O.effective.value`), is the one of its primitive slots present.
   On a single-type element (`Encounter.status`), `as` and `is` are ordinary navigation.
+- An `as` to another member of a choice is null (Type Operators, As): `(E as AllergyIntolerance)` where `E`, a
+  `Choice<AllergyIntolerance, Condition>`, holds a Condition. An element read off it is a null of the element's type,
+  so `(E as AllergyIntolerance).verificationStatus ~ c` is false and `... is not null` is false.
 - In the relational lowering, the `then` of a conditional whose condition is `x is T` reads `x` as `x as T`, where the
   translator types that `then` an interval of a choice: `Interval[C.onset.low, C.onset.high)` under
   `C.onset is Interval<DateTime>` is an `Interval<DateTime>`. The conditional is of its branches' one type. Any other
@@ -306,6 +309,9 @@ aggregation. Every clause lowers to set-at-a-time operations that keep `__ordina
 - `aggregate` (`LANG-QUERY-AGGREGATE`): a fold over the ordered elements with an accumulator.
 - Multiple sources (`LANG-QUERY-MULTISOURCE`): a Cartesian combination keyed by `__subject_id`.
 - `let` (`LANG-QUERY-LET`): a value scoped to one source row, inlined at each reference.
+- A query whose one source is a single value is null when that value is null, and its `where` and `return` are not
+  evaluated (CQL Developer's Guide, Non-Retrieve Queries: "If all the sources of a query evaluate to null, the result
+  is null"). A query that inlines to its `return` with the source substituted reads `if S is null then null else ...`.
 
 ## 10. Functions — `LANG-FUNCTION`
 

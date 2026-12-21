@@ -42,6 +42,14 @@ Scalars publish `(__subject_id, __val)`. Relations publish `(__subject_id, __ord
 lower-cased and sanitized. `paramHash` is the first 8 hex digits of a SHA-256 over the parameters, so the
 same measure with different parameters publishes different datasets.
 
+### String literals — `EMIT-SQL-LITERAL`
+
+Spark reads backslash escapes inside a SQL string literal, and it reads `'it''s'` as two adjacent literals, `'it'`
+and `'s'`, joined into `its`. So a string goes into SQL as one literal with each backslash written `\\` and each
+quote written `\'` (`SqlExpr.quote` in the compiler, `relation.literal` in the client). A CQL string arrives
+unescaped from the translator, so `'kg\'m'` in CQL is the four characters `kg'm` and reaches SQL as `'kg\'m'`.
+The fixture `QuotedLiteral` covers each CQL escape, and a code, display, parameter and tuple element name.
+
 ### Shared reads as datasets — `PIPE-READ-DATASET`
 
 `materialize.retrieves` (default `none`) can publish filtered retrieves as their own recipes: `costly`

@@ -10,8 +10,8 @@ define "MinMixedPrecisionUncertain": Min({ @2012-05-01, @2012 })                
 define "MaxMixedPrecisionUncertainReversed": Max({ @2012-05-01, @2012 })
 define "MinMixedPrecisionUncertainReversed": Min({ @2012, @2012-05-01 })
 
-// The CumulativeMedicationDuration shape, `Max({ end of Last(R) + 1 day, start of X })`: where a supply period starts,
-// the later of the day after the previous supply ends and its own start. Of one precision it is the later value.
+// A rolling supply start, `Max({ end of Last(R) + 1 day, start of X })`: where a supply period starts, the later of the
+// day after the previous supply ends and its own start. Of one precision it is the later value.
 define "RollingStart": Max({ end of Last({ Interval[@2024-01-01, @2024-01-10], Interval[@2024-01-05, @2024-01-20] }) + 1 day,
   start of Interval[@2024-01-15, @2024-02-01] })                                    // @2024-01-21
 define "RollingStartLater": Max({ end of Last({ Interval[@2024-01-01, @2024-01-10] }) + 1 day,

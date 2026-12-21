@@ -143,6 +143,10 @@ stopping N, go to `build/growth-report.txt`. The families report and do not asse
 early on several by design. `-Dcqldatabricks.growthGate=true` makes a family that stops, or whose statements or bytes
 grow more than 2.5 times when N doubles, fail.
 
+Under the relational lowering the gate fails on one family, a known failure kept as it is: `nested-lists` reaches
+N = 16 and stops at N = 32 on the analyzer bound. Each `singleton from` reads its array twice, so each is a level, and
+no Spark array function gives a singleton from one read without a lambda. Every other family reaches N = 32.
+
 ## Warehouse planning time — `CONF-GATE-WAREHOUSE-PLAN`
 
 A Databricks SQL warehouse can take a time to plan a statement that grows with the depth of a shape that OSS Spark plans
