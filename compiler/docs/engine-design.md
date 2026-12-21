@@ -54,7 +54,7 @@ Rewrites are grouped into batches run to a fixpoint with an iteration cap (`rule
 A `let`, an inlined function argument or the source of a query over one value (which its null test reads too,
 `LANG-QUERY`) is one IR node at every use, so an expression is a graph whose tree can be exponentially larger than it.
 Each transform rewrites a node once per call and every path to it reads that rewrite (`ARCH-IR`). A pass that carries
-a scope rewrites a node once per scope, and a check visits it once per scope. Typing (`ARCH-TYPE-ATTR`) and lowering do the same per node object, so the compile is linear in the graph.
+a scope rewrites a node once per scope, and a check visits it once per scope. Typing (`ARCH-TYPE-ATTR`) and lowering do the same per node object, so the compile is linear in the graph. Describe's walks do too: the retrieve demand, the retrieve catalog and the define graph.
 
 ### Common subexpressions in a statement — `ARCH-SQL-CSE`
 

@@ -135,7 +135,8 @@ object RetrieveCatalog {
     val codeFilterOf = RetrieveCatalog.codeFilterOf(lib)
 
     val retrieves = lib.statements.collect { case d: ExpressionDef => d }.flatMap { d =>
-      d.expression.collect {
+      // ARCH-IR: a retrieve read in several places is one node, visited once.
+      d.expression.collectOnce {
         case r: Retrieve =>
           RetrieveInfo(
             define       = d.name,

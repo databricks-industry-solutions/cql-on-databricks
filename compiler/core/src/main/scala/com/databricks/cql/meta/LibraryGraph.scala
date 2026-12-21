@@ -108,7 +108,7 @@ object LibraryDescribe {
     val nodeSet = nodes.toSet
     // Edges among the executable defines only (a reference to the context resource is not a node).
     val deps = lib.statements.collect { case e: ExpressionDef if nodeSet.contains(e.name) => e }
-      .map(d => d.name -> d.expression.collect { case ExpressionRef(n, _) if nodeSet.contains(n) => n }.distinct)
+      .map(d => d.name -> d.expression.collectOnce { case ExpressionRef(n, _) if nodeSet.contains(n) => n }.distinct)
       .toMap
     // The RAW-name boundary contract (`rel_`/`def_` seam keys over Config.materializeBoundaries): a
     // grain-first Relation define keys `rel_<name>`, a subject-grained scalar define `def_<name>`.
