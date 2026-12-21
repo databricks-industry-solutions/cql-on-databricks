@@ -207,6 +207,8 @@ class CqlQuery:
         # built on a name a later fragment redefined is never stale (SVC-NOTEBOOK-SESSION-SCOPE).
         result = self._compile(None, boundaries, targets=tset)
         _run_statements(sp, result)
+        if session and not _request(self._lib).object_prefix:
+            _publish_session_views(sp, result, tset)
         if single:
             return _select(sp, _object_for(tset[0], result), persist_as, _shape_for(tset[0], result))
         return {t: _select(sp, _object_for(t, result), None, _shape_for(t, result)) for t in tset}
@@ -474,6 +476,16 @@ def _run_statements(spark, result: SqlCompileResult) -> None:
     _require_ansi(spark)
     for stmt in result.statements:
         spark.sql(stmt.sql)
+
+
+def _publish_session_views(spark, result: SqlCompileResult, defines: Iterable[str]) -> None:
+    """SVC-NOTEBOOK-SESSION-SCOPE: a run of the session library under a prefix of its own (EMIT-SQL-OBJECT-PREFIX)
+    also lands each define it ran as a temporary view named after the define, so a ``%sql`` cell reads it by name. The
+    view reads the run's own object. A later run replaces the view, never the objects an earlier frame reads."""
+    for define in defines:
+        obj = _object_for(define, result)
+        if obj != define:
+            spark.sql(f"CREATE OR REPLACE TEMP VIEW {quote_name(define)} AS SELECT * FROM {quote_name(obj)}")
 
 
 def _select(spark, target: str, persist_as: Optional[str], shape: DefineShape):
