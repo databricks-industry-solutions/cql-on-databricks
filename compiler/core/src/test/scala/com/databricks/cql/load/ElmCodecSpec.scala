@@ -202,6 +202,21 @@ class ElmCodecSpec extends AnyFunSuite {
     assert(ElmCodec.loadString(ElmCodec.emitString(ir1)) == ir1)
   }
 
+  test("an Interval selector with closedness expressions loads as a guarded promotion and round-trips (LANG-INTERVAL)") {
+    def read(p: String) = s"""{"type":"Property","path":"$p","source":{"type":"ExpressionRef","name":"X"}}"""
+    val elm =
+      s"""{"library":{"identifier":{"id":"P","version":"1"},
+         | "statements":{"def":[
+         |   {"type":"ExpressionDef","name":"E","context":"Unfiltered",
+         |    "expression":{"type":"Interval","low":${read("low")},"high":${read("high")},
+         |     "lowClosedExpression":${read("lowClosed")},"highClosedExpression":${read("highClosed")}}}
+         | ]}}}""".stripMargin
+    val ir1 = ElmCodec.loadString(elm)
+    val e = ir1.statements.collectFirst { case d: ExpressionDef => d.expression }.get
+    assert(e.isInstanceOf[If] && e.asInstanceOf[If].elseExpr.isInstanceOf[IntervalPromotion], e)
+    assert(ElmCodec.loadString(ElmCodec.emitString(ir1)) == ir1)
+  }
+
   /** The ELM of `<codes> in "VS"` for a list `codes`, with the value set by name. */
   private def anyInValueSet(codes: String): Expr = {
     val elm =

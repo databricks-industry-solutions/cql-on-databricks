@@ -1005,6 +1005,9 @@ object ElmCodec {
       }
       ujson.Obj.from(o)
 
+    // Load reads an Interval selector with closedness expressions over one source as this null guard around its
+    // promotion, so the guard emits as that selector and loads back as itself.
+    case If(IsNull(s), NullExpr(), p @ IntervalPromotion(src, _: IntervalExpr)) if s == src => emitExpr(p)
     case If(condition, thenExpr, elseExpr) =>
       ujson.Obj("type" -> ujson.Str("If"), "condition" -> emitExpr(condition),
         "then" -> emitExpr(thenExpr), "else" -> emitExpr(elseExpr))
