@@ -230,6 +230,14 @@ given to every replica of that subject, and the scale run compares results as th
 scale differs from its differential run only in the number of patients. One test in `FixtureScaleSpec` checks this
 at factor 2 on every run. The sweep itself runs only with `-Dcqldatabricks.scale=true`.
 
+## Comparing a FHIR Quantity
+
+The reference returns a choice `as Quantity` under the FHIR model as a FHIR Quantity. The compiler publishes the
+System Quantity FHIRHelpers 4.0.1 ToQuantity makes of it (`LANG-CHOICE-MODEL`). The differential compares the
+reference's value in that form, `{value, unit}`, with the unit its `code`, else its `unit`, as ToCalendarUnit maps it
+(`JsonNormalize`). A FHIR Quantity ToQuantity does not read, one with a comparator or another system, renders as before
+and does not compare equal.
+
 ## Declared deviations — `CONF-REF-DEVIATION`
 
 The reference is the oracle. A difference from it is allowed only when declared on the fixture with a

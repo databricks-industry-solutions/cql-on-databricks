@@ -241,6 +241,11 @@ the populated one is the value.
   says (`quantity` is a choice of ServiceRequest but a plain Quantity of MedicationDispense). A choice a profile fixes
   to one primitive type, read for its `value` (`O.effective.value`), is the one of its primitive slots present.
   On a single-type element (`Encounter.status`), `as` and `is` are ordinary navigation.
+- The relational lowering reads a FHIR Quantity as the System Quantity FHIRHelpers makes of it. A value the
+  translator types as a FHIR Quantity and the plan already reads as a System Quantity keeps the System type through a
+  query's `return`, a `First` and a define, and in the defines that read it. Range and Period keep the translator's
+  type. So `C.value as Quantity` under the FHIR model, returned from a query over components and compared with
+  `130 'mm[Hg]'`, is read once, as a System Quantity. `FhirComponentValueAsQuantity` pins it.
 - An `as` to another member of a choice is null (Type Operators, As): `(E as AllergyIntolerance)` where `E`, a
   `Choice<AllergyIntolerance, Condition>`, holds a Condition. An element read off it is a null of the element's type,
   so `(E as AllergyIntolerance).verificationStatus ~ c` is false and `... is not null` is false.

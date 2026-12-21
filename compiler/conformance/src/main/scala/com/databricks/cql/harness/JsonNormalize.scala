@@ -53,8 +53,22 @@ object JsonNormalize {
     case (r: org.apache.spark.sql.Row, _) if r.schema != null =>
       ujson.Obj.from(r.schema.fieldNames.toSeq.zip(r.toSeq).map { case (n, fv) => n -> value(fv, AnyType, zone) })
     case (xs: scala.collection.Seq[_], ListType(element)) => ujson.Arr.from(xs.map(value(_, element, zone)))
+    // LANG-CHOICE-MODEL: a FHIR Quantity the reference returns (a choice `as Quantity` under the FHIR model) is
+    // compared as the System Quantity FHIRHelpers 4.0.1 ToQuantity makes of it, the form the compiler publishes.
+    case (q: org.hl7.fhir.r4.model.Quantity, _) if fhirQuantityReads(q) =>
+      val unit = Option(q.getCode).orElse(Option(q.getUnit)).getOrElse("1")
+      ujson.Obj("value" -> value(q.getValue, AnyType, zone), "unit" -> ujson.Str(CalendarUnits.getOrElse(unit, unit)))
     case (other, _) => com.databricks.cql.cqf.CqfJson.render(other, x => value(x, AnyType, zone), zone)
   }
+
+  /** FHIRHelpers 4.0.1 ToQuantity reads a FHIR Quantity with a value, no comparator and a UCUM or calendar system. */
+  private def fhirQuantityReads(q: org.hl7.fhir.r4.model.Quantity): Boolean =
+    q.getValue != null && !q.hasComparator &&
+      Option(q.getSystem).forall(s => s == "http://unitsofmeasure.org" || s == "http://hl7.org/fhirpath/CodeSystem/calendar-units")
+
+  /** FHIRHelpers 4.0.1 ToCalendarUnit: a UCUM time unit as its CQL calendar unit. */
+  private val CalendarUnits = Map("ms" -> "millisecond", "s" -> "second", "min" -> "minute", "h" -> "hour", "d" -> "day",
+    "wk" -> "week", "mo" -> "month", "a" -> "year")
 
   /** The engine's own handle for a resource in a mixed list carries its identity (`__resource_type`/`__resource_id`,
     * ARCH-RESOURCE-HANDLE); a resource itself carries none (DATA-EXPORT). */

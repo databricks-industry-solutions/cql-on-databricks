@@ -276,10 +276,12 @@ final class Planner(lib: Library) {
   }
 
   /** ARCH-TYPE-DIRECTED-LOWER: the type define `name`'s plan gives it, for a reader the translator types `Any`. */
-  private def plannedType(name: String): CqlType = defines.find(_.name == name).map(define(_) match {
-    case ValueDefine(_, v) => v.tpe
-    case RowsDefine(_, r)  => ListType(r.elem)
-  }).getOrElse(AnyType)
+  private def plannedType(name: String): CqlType = plannedTypes.getOrElseUpdate(name,
+    defines.find(_.name == name).map(define(_) match {
+      case ValueDefine(_, v) => v.tpe
+      case RowsDefine(_, r)  => ListType(r.elem)
+    }).getOrElse(AnyType))
+  private val plannedTypes = scala.collection.mutable.HashMap[String, CqlType]()
 
   lazy val library: LibraryPlan = LibraryPlan(defines.map(named), intervals)
 
@@ -362,7 +364,8 @@ final class Planner(lib: Library) {
             nested.tpe)
         })
       case _ =>
-        val v = coerce(scalar(d.expression), t, d.expression)
+        val planned = scalar(d.expression)
+        val v = coerce(planned, readType(t, planned.tpe), d.expression)
         if (published(v.tpe)) ValueDefine(d.name, Op(ScalarOp.Stored, Seq(v), v.tpe)) else ValueDefine(d.name, v)
     }
   }
@@ -581,8 +584,14 @@ final class Planner(lib: Library) {
   /** The type of one element of list `e`. A list the translator types `List<Any>` has its rows' type. */
   private def rowType(e: Expr): CqlType = elementOf(e) match {
     case AnyType => rel(e).elem
-    case t       => t
+    case t       => readType(t, rel(e).elem)
   }
+
+  /** LANG-CHOICE-MODEL: the type of a value the translator types `known` and the plan reads as `planned`. A FHIR
+    * Quantity the plan already reads as a System Quantity (a choice's slot `as Quantity`) keeps that type, so each later
+    * step reads it as the System value it holds. Any other value takes the translator's type. */
+  private def readType(known: CqlType, planned: CqlType): CqlType =
+    if (isFhirQuantity(known) && planned.isInstanceOf[QuantityType]) planned else known
 
   /** ARCH-LIST-NULL-SIDECAR: list `e` as one value, its array, null when `e` is null ([[nullSource]]). */
   private def listValue(e: Expr): Scalar = {
@@ -988,7 +997,7 @@ final class Planner(lib: Library) {
                 case ListType(c: ChoiceType) if !isTaggedChoice(c) => v.tpe
                 case _ => elementOf(q) match {
                   case AnyType => v.tpe
-                  case known   => known
+                  case known   => readType(known, v.tpe)
                 }
               }
               (t, coerce(v, t, r))
@@ -1859,6 +1868,9 @@ final class Planner(lib: Library) {
     case FunctionRef("ToRatio", Some("FHIRHelpers"), Seq(a), _) if isFhirRatio(scalar(a).tpe) => fhirRatio(e, scalar(a))
     case As(a, _, _, Nil) if typeOf(e).isInstanceOf[QuantityType] && isFhirQuantity(scalar(a).tpe) =>
       Op(ScalarOp.FhirQuantity, Seq(scalar(a)), QuantityType())
+    // An `As` to a FHIR Quantity of a value already read as a System Quantity (a choice slot, LANG-CHOICE-MODEL) is
+    // it, as FHIRHelpers' ToQuantity of one is.
+    case As(a, _, _, Nil) if isFhirQuantity(typeOf(e)) && scalar(a).tpe.isInstanceOf[QuantityType] => scalar(a)
     // An `As` to a scalar or interval type keeps a value of that type and types a null.
     // HL7 CQL 1.5.3 Reference, Types, Concept (FHIRHelpers ToConcept): a CodeableConcept is the Concept of its codings. Both
     // have the one layout (`coding` of Codings, then `text`), so the value is the same.
@@ -1872,7 +1884,12 @@ final class Planner(lib: Library) {
     case As(a, _, _, Nil) if typeOf(e) == RatioType => coerce(scalar(a), RatioType, a)
 
     case ExpressionRef(name, None) if defineNames.contains(name) && !isList(e) =>
-      DefineValue(name, typeOf(e) match { case AnyType => plannedType(name); case known => known })
+      DefineValue(name, typeOf(e) match {
+        case AnyType => plannedType(name)
+        // LANG-CHOICE-MODEL: only a FHIR Quantity can be read as another type than the translator's.
+        case known if isFhirQuantity(known) => readType(known, plannedType(name))
+        case known => known
+      })
     case ExpressionRef(name, None) if contextNames.contains(name) => Context(name, typeOf(e))
     // TYPE-FHIR-MODEL: a FHIR primitive is its value, so its `value` is itself, and FHIRHelpers' conversion of one
     // to a System type reads it as it is.
