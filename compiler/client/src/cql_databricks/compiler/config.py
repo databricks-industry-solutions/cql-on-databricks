@@ -59,7 +59,7 @@ CONF_MATERIALIZE_AS = "spark.cqldatabricks.materializeAs"
 CONF_MATERIALIZE_SCHEMA = "spark.cqldatabricks.materializeSchema"
 CONF_EVALUATION_OFFSET = "spark.cqldatabricks.evaluationOffset"
 # EMIT-SQL-LOWERING-KEY: the SQL lowering, `arrays` or `relational`. Unset, the client sends nothing and the compiler
-# uses `arrays`. The compiler refuses any other value.
+# uses `relational`. The compiler refuses any other value.
 CONF_LOWERING = "spark.cqldatabricks.lowering"
 
 # Auth (all standard; the provider is auth-mechanism-agnostic — it just gets headers).

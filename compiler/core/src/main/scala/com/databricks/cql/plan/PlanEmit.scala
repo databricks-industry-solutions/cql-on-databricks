@@ -472,7 +472,7 @@ object PlanEmit {
       SqlRel.TableRef(readAs)
     }
 
-    /** ARCH-STMT-CUT, depth: the analyzer iterations `rel` costs, by the weights `MEASURE-SPARK-SHAPES` measured. A
+    /** ARCH-STMT-CUT, depth: the analyzer iterations `rel` costs, by the weights measured on Spark. A
       * nested SELECT costs 1, a posexplode or explode 2 and another generator 3. A join in a flat FROM costs nothing more
       * than its deeper side, and a common table expression costs what its body costs. */
     private def depthOf(rel: SqlRel): Int = {

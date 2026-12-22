@@ -26,7 +26,7 @@ same code the laptop deploy runs:
 
 - the preflight, `scripts/deploy/preflight.py` (`DEPLOY-PREFLIGHT`)
 - staging, `scripts/deploy/stage-compiler.sh` and `stage-app.sh`
-- the Volume, `runtime_artifacts.py`; the base environment, `base_environment.py`; the functions, `register_uc_udfs.py`
+- the Volume, `runtime_artifacts.py`; the base environment, `base_environment.py`; the functions the arrays lowering calls, `register_uc_udfs.py`
 - the App grants, `app_grants.py`; the notebooks, `publish_examples.py`; the skills, `publish_skills.py`
 - the default environment, `provision-examples.py`; the first run, `first_run.py`, through the notebook's token exchange
 

@@ -402,5 +402,8 @@ Reference's or the CQF engine's. Every kept result is recomputed once when a run
 - An interval whose low and high are both null is null, as in CQF (section 3). The array lowering kept the interval.
 - The offset cells of `DateTimeOffsetPrecision` and `FhirDateTimeOffsetData` follow the evaluation offset
   (`LANG-EVALUATION-OFFSET`).
+- Seconds and milliseconds compare as one precision, as a decimal (Comparison Operators, Equal). A value to the second
+  equals a value to the millisecond with the same seconds, where CQF and the array lowering give null.
+  `FhirDateTimeOffsetData` declares it for the relational lowering.
 - `materialize.retrieves` other than `none` fails the compile (`DATA-RETRIEVE-BARRIER-OPT`). The relational lowering
   stores no retrieve barrier.

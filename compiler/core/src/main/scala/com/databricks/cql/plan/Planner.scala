@@ -15,8 +15,8 @@ import com.databricks.cql.transpiler.lower.{SqlScalarForms, SqlSites}
   * lower. A construct it does not plan yet fails the compile, naming it (EMIT-SQL-LOWERING-KEY).
   *
   * A list a computation iterates is a relation ([[Rel]]), and a list define's value is its array. A query binds its
-  * alias to the element of the relation it iterates. A query that reads a binder of an enclosing query is not planned
-  * yet.
+  * alias to the element of the relation it iterates. A query that reads a binder of an enclosing query is planned per
+  * row of that query and written as joins (EMIT-SQL-CORRELATED-JOIN).
   *
   * ARCH-TYPE-DIRECTED-LOWER: a node's type is the translator's result type where Load kept one, else the IR typer's
   * (a node a pass built). Each operator takes its form from its operands' types. */

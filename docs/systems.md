@@ -40,8 +40,7 @@ An arrow means "depends on". The UI App serves the UIs without importing them: i
 `compiler/{core,service,server,runtime,client,conformance,cqf}`.
 
 - **Owns:** CQL to ELM to typed IR to Spark SQL, and CQL semantics. The data contract: what each per-type data
-  view must return (`DATA-CONTRACT`), and the optional change log. The runtime `cql_*` functions,
-  registered for open-source Spark (`udf`) or Unity Catalog (`uc`). The Python client (below). The conformance
+  view must return (`DATA-CONTRACT`), and the optional change log. The `cql_*` runtime functions the arrays lowering calls, registered for open-source Spark (`udf`) or Unity Catalog (`uc`). The Python client (below). The conformance
   suite, and `cqf`, the reference engine conformance checks against.
 - **Doesn't own:** state or scheduling. Results belong to the client, never the service. Any Databricks
   dependency in `core` or `runtime/udf`

@@ -46,15 +46,13 @@ through every stage, see [pipeline-walkthrough.md](pipeline-walkthrough.md).
 
 13. Schema from the model (`ARCH-NO-RUNTIME-SCHEMA`): every schema comes from types and the FHIR model,
     never from Spark.
-14. Relation or array (`DATA-LIST-ENCODING`, `ARCH-GRAIN`): keep lists as rows with `__ordinal`. Box to
-    an array only at forced boundaries.
-15. Boxing boundaries (`ARCH-CONDITIONAL`): convert between relation and array where the type forces it.
-16. Empty, not null, by default (`LANG-LIST-NULL`): a list with no rows is empty. The `__is_null` sidecar
-    marks a null list where it can be observed.
+14. Relation or array (`DATA-LIST-ENCODING`, `ARCH-GRAIN`): the relational lowering keeps lists as rows with `__ordinal`. It boxes to an array only at forced boundaries. The arrays lowering boxes each list define unless `lower.grain_first` is on.
+15. Boxing boundaries (`ARCH-CONDITIONAL`): convert between relation and array where the type forces it. The relational lowering does this with `collect_list` and `posexplode`.
+16. Empty, not null, by default (`LANG-LIST-NULL`): a list with no rows is empty. Under the arrays lowering, the `__is_null` sidecar marks a null list where it can be observed.
 17. Multi-source order (`LANG-QUERY-MULTISOURCE`): carry `__ordinal` through joins and unions.
 18. 3VL (`LANG-3VL`): boolean operations follow CQL's three-valued logic. `WHERE null` drops the row.
-19. Conditionals (`ARCH-CONDITIONAL`): `if` and `case` lower to `UNION ALL` of branches filtered by
-    `cqlTrue(condition)` and `not cqlTrue(condition)`.
+19. Conditionals (`ARCH-CONDITIONAL`): under the relational lowering, a list-valued `if` or `case` lowers to `UNION ALL` of branches filtered by
+    `cqlTrue(condition)` and `not cqlTrue(condition)`. A scalar one lowers to `CASE`.
 20. Singleton query source (`LANG-QUERY`): a query over a one-row source (the context resource)
     projects columns, with no scan or join. A query over one value that is null returns null.
 21. Choice type (`LANG-CHOICE`): typed slots, as in FHIR `value[x]`. A FHIR choice element used whole (passed
@@ -73,7 +71,7 @@ through every stage, see [pipeline-walkthrough.md](pipeline-walkthrough.md).
 26. Static type tests (`LANG-CHOICE-MODEL`): resolve `as` and `is` on `value[x]` against the model and
     fold the resulting literal tests, so no dead branch reaches the SQL.
 27. Conditional as union over relations (`ARCH-COND-UNION`): a list-valued conditional with
-    relation-valued branches lowers to `UNION ALL` of filtered branches, with no boxing.
+    relation-valued branches lowers to `UNION ALL` of filtered branches, with no boxing. The relational lowering always does this. The arrays lowering does it only when `optimize.conditional_union` is on.
 28. Value-set membership (`LANG-TERMINOLOGY`, `DATA-ENVIRONMENT-LAYOUT`): `in ValueSet(…)` is a semi-join
     against the value-set table. A list in a value set (ELM `AnyInValueSet`) is true when any element is. A list
     property returned as itself (`Encounter.type in "VS"`) is one membership test over the property. Any other list
@@ -84,14 +82,11 @@ through every stage, see [pipeline-walkthrough.md](pipeline-walkthrough.md).
     `userSelected` null, as FHIRHelpers does. `~` and `in ValueSet` read it as a Concept of its one coding
     (`asConcept`). `=` compares the code, system, version and display: null on both sides is equal, null on one
     side makes the answer null (`codeEq`).
-30. `with` and `without` (`LANG-QUERY-WITH`): a semi-join or anti-join filtered by `cqlTrue(such that)`. On the
-    Array path (a query over one value, or a list held in a row) each is `exists` or `not exists` of the related
+30. `with` and `without` (`LANG-QUERY-WITH`): a semi-join or anti-join filtered by `cqlTrue(such that)`. Under the arrays lowering, on the array path (a query over one value, or a list held in a row), each is `exists` or `not exists` of the related
     query filtered by `such that`.
-31. `let` (`LANG-QUERY-LET`): on the Array path a carrier field per element. On the relation path each let is
-    inlined into the clauses that read it.
+31. `let` (`LANG-QUERY-LET`): under the arrays lowering, a carrier field per element on the array path. Under the relational lowering, a `let` is one value that its clauses read, written once as a column.
 32. `return distinct` (`LANG-QUERY-RETURN`): dedupe with equality semantics.
-33. `aggregate` (`LANG-QUERY-AGGREGATE`): fold the starting, step and result expressions in `__ordinal`
-    order.
+33. `aggregate` (`LANG-QUERY-AGGREGATE`): fold the starting, step and result expressions in `__ordinal` order. The relational lowering plans only a running sum of numbers. It refuses any other fold, a `distinct` aggregate and a query with `let`s, and names each.
 34. Mixed-precision comparison (`LANG-INTERVAL`): two dates or times compare at the precision both have. Equal
     there, and different in precision, is null (CQL Reference, Date and Time Operators).
 35. Named precision (`LANG-INTERVAL-PRECISION`): a relation or point comparison that names a precision (`during
@@ -102,9 +97,7 @@ through every stage, see [pipeline-walkthrough.md](pipeline-walkthrough.md).
 37. Quantities (`LANG-QUANTITY`): a `(value, unit)` struct. Arithmetic and comparison convert units.
 38. Scan sharing (`ARCH-SCAN-SHARE`): under the array lowering each retrieve and the context frame are built once
     and read by name. The relational lowering shares the context frame only.
-39. Hoisting (`ARCH-HOIST`, `ARCH-SQL-CSE`): a define read by several others is one view; a relationship's operands
-    are columns of the side they read; within one statement, a repeated value is bound once in the expression that
-    reads it (`SqlCse`).
+39. Hoisting (`ARCH-HOIST`, `ARCH-SQL-CSE`): a define read by several others is one view. A relationship's operands are columns of the side they read. The arrays lowering binds a repeated value once in the expression that reads it (`SqlCse`). The relational lowering makes a repeated value a column one level below its readers.
 40. Context frame projection (`ARCH-GRAIN`): a define that reads the context resource projects only the
     fields it needs.
 41. List membership (`LANG-LIST`): `in` and `contains` on a list are `exists` over it, with `<=>` for a primitive
@@ -116,7 +109,7 @@ through every stage, see [pipeline-walkthrough.md](pipeline-walkthrough.md).
     it, at its own precision. A value at hour precision or finer is moved from its own offset to the evaluation
     offset. The model info reads some elements this way (`AdverseEvent.date`).
 44. `collapse ... per` (`LANG-INTERVAL`): cut the next start and the last merged end to the `per` unit's precision,
-    and join when the start is on or before the end plus the quantity (`make_interval`). Only a DateTime list
+    and join when the start is on or before the end plus the quantity. Both lowerings accept the same `per` forms. The arrays lowering computes the join with `make_interval`. Only a DateTime list
     `per 1 <unit>` and a Date list `per 1 day` lower. Every other `per` is refused.
 46. `expand ... per` (`LANG-INTERVAL`): each point from an interval's low to its high, one unit apart, as a unit
     interval, over a list deduplicated and in order (`sequence`). Only a Date interval `per 1 day` and an Integer

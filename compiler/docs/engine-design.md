@@ -1,7 +1,11 @@
 # Engine design
 
 The compiler is a multi-pass optimizer over a typed intermediate representation (IR). It emits a Spark SQL
-script.
+script. [cql-to-sql-guide.md](cql-to-sql-guide.md) walks through the transform on a worked example.
+
+The compiler has two lowerings, chosen by `lowering` (`EMIT-SQL-LOWERING-KEY`). The relational lowering (section 10)
+is the default. The array lowering holds lists as arrays and computes over them with lambdas and `cql_*` functions. It
+is selectable until it is removed.
 
 ## 1. Set-at-a-time evaluation
 
@@ -22,13 +26,13 @@ ELM JSON
 → Normalize: inline functions, bind parameters, resolve codes and concepts, inline let-queries, fuse correlated
   filter sources
 → Optimize: retrieve pushdown (terminology, date range, Period range)
-→ Lower: one SQL statement per define; native SQL first, opaque UDF where needed
-→ Schedule: order the define graph, pick materialization cut points, assemble the script
+→ Lower, relational: plan the library (`plan/Planner.scala`), then write the SQL of the plan (`plan/PlanEmit.scala`)
+→ Lower, arrays: one SQL statement per define (`transpiler/lower/`), ordered and cut by `passes/Schedule.scala`
 → SQL script
 ```
 
 Load (ELM to IR) and Lower (IR to SQL) are the only steps that cross a representation. The rest are IR to
-IR. Code: `passes/Pipeline.scala`, `passes/Optimize.scala`, `transpiler/lower/`, `passes/Schedule.scala`.
+IR. Code: `passes/Pipeline.scala`, `passes/Optimize.scala`, `plan/RelationalLowering.scala`, `transpiler/lower/`.
 
 The result type of every node is computed on demand (`TypeEncoding.typeOf`, `ARCH-TYPE-ATTR`), not
 stored, so it can't go stale after a rewrite.
@@ -57,6 +61,8 @@ Each transform rewrites a node once per call and every path to it reads that rew
 a scope rewrites a node once per scope, and a check visits it once per scope. Typing (`ARCH-TYPE-ATTR`) and lowering do the same per node object, so the compile is linear in the graph. Describe's walks do too: the retrieve demand, the retrieve catalog and the define graph.
 
 ### Common subexpressions in a statement — `ARCH-SQL-CSE`
+
+This section is the array lowering's. The relational lowering writes a value read twice as one column (section 10).
 
 The lowering inlines a function at every call and a relation query's `let` at every reference, so one SELECT can hold
 many copies of one value. The statement pass `SqlCse` binds each repeated value once, inside the expression that reads
@@ -128,8 +134,8 @@ Spark SQL is the only lowering target (`ARCH-EXECUTE-NOT-TRANSPILE`).
 
 ## 10. The relational lowering — `ARCH-PLAN-DAG`
 
-`lowering = relational` (`EMIT-SQL-LOWERING-KEY`) lowers through a logical plan instead of the array lowering. It is
-being built construct by construct. A construct it does not plan yet fails the compile with `UnsupportedNode`.
+`lowering = relational` (`EMIT-SQL-LOWERING-KEY`), the default, lowers through a logical plan. A construct it does not
+plan fails the compile with `UnsupportedNode`, naming the define. It never falls back to the array lowering.
 
 - `plan/Planner.scala` builds the plan. It is a pure function of the normalized library. It plans each IR node once,
   so a node read twice is one plan node, and plans nothing it does not lower. A node's type is the translator's
@@ -137,8 +143,7 @@ being built construct by construct. A construct it does not plan yet fails the c
 - `plan/Plan.scala` holds the plan nodes. Each is an immutable value, so two equal nodes are one node. A scalar is a
   value per subject. A list a computation iterates is a relation (`Rel`): rows of an ordinal and a value per subject.
   A reduction (`Reduce`: `exists`, `Count`, `First`, `in`, an aggregate) turns a relation into a scalar. A query
-  binds its alias to the element of the relation it iterates. A query that reads an enclosing query's binder is not
-  planned yet. A retrieve is a `Scan` of its mount, filtered by its codes and profile. A list of resources is
+  binds its alias to the element of the relation it iterates. A retrieve is a `Scan` of its mount, filtered by its codes and profile. A list of resources is
   stored as its rows, as the array lowering stores it, and a reader reads those rows (`Rows`).
 - `plan/PlanEmit.scala` writes the SQL from the finished plan: the base view of the subjects, then one view per
   define with its value as `__val`. A list define's value is its array. Each statement computes its values over one
@@ -167,7 +172,8 @@ being built construct by construct. A construct it does not plan yet fails the c
   that decides which value an ordinal of its input stands for, such as the row whose list an unnest reads. A row no part
   depends on is no key, and the rows that then repeat are kept once. A part that reads no enclosing row is planned alone and
   joined to the enclosing rows on the subject. The reduction groups by the keys and joins back to its query's rows on
-  the subject and the row's ordinal. This is decorrelation into joins: no correlated subquery and no lambda. `with`
+  the subject and the row's ordinal. This is decorrelation into joins: no correlated subquery and no lambda
+  (`EMIT-SQL-CORRELATED-JOIN`). `with`
   and `without` are an `exists` and a `not exists` per row. A code in a value set is its codings as rows,
   semi-joined to the expansion. `union`, `except` and `distinct` of resources compare them by identity, and
   `flatten` unnests each row's list in order.
@@ -196,7 +202,7 @@ being built construct by construct. A construct it does not plan yet fails the c
 - A statement is cut by its analyzer depth too (`ARCH-STMT-CUT`). Spark analyses N nested levels in about N + 3
   iterations, and the bound is 25. Where a frame's next bound-column level would take its relation past 16 iterations,
   the levels below are stored as `<define>_deep_<hash>` and the level reads them. The estimate weighs 1 per nested
-  SELECT, 2 per explode or posexplode and 3 per other generator (`MEASURE-SPARK-SHAPES`). The 6 iterations left over
+  SELECT, 2 per explode or posexplode and 3 per other generator, as measured on Spark. The 6 iterations left over
   are for what a statement's readers add on top. Without the cut, `nested-single-value` stopped at N = 32 on the
   analyzer bound (`CONF-GATE-GROWTH`). A frame input a deep cut reads as a common table expression is stored first,
   `<define>_in_<hash>`, and the cuts and the define's statement read it. Inlined, it was computed once per level
@@ -221,6 +227,9 @@ being built construct by construct. A construct it does not plan yet fails the c
   input is read once. A null list gives null.
 - Both lowerings share the SQL forms of scalar operators (`SqlScalarForms`) and the data and value-set sites
   (`SqlSites`), so each operator has one form.
+- The relational lowering calls no `cql_` function and writes no lambda, but for the fold that takes the Min or Max of
+  Dates or DateTimes (`EMIT-SQL-RELATIONAL`). `StructureCensusSpec` checks it on every fixture when
+  `-Dcqldatabricks.structureGate=true`.
 
 The relational lowering is the default (`EMIT-SQL-LOWERING-KEY`). `relational-ratchet.txt` lists the gate cases that
 still fail under it (`CONF-RELATIONAL-RATCHET`), and the list is empty. CI runs the gates under the default, and again

@@ -34,7 +34,7 @@ Each recipe (`DatasetRecipe`, Python `DatasetRecipe` in `providers.py`) has:
 
 The row shape travels with the recipe, so a reader never probes the schema (`ARCH-NO-RUNTIME-SCHEMA`).
 Scalars publish `(__subject_id, __val)`. Relations publish `(__subject_id, __ordinal, __val)`
-(`EMIT-SQL-VALUE-COLUMN`). Null sidecars are views that re-inline in each consumer.
+(`EMIT-SQL-VALUE-COLUMN`). Under the arrays lowering, null sidecars are views that re-inline in each consumer.
 
 ### Dataset names
 
@@ -56,7 +56,7 @@ The fixture `QuotedLiteral` covers each CQL escape, and a code, display, paramet
 publishes reads used at `materialize.retrieve_min_reuse` (default 2) or more call sites, `all` publishes
 every filtered read. Bare retrieves are never published. A read recipe has `kind = "resource"`, payload
 `__resource`, no `reads`, and a content-addressed name `read_<type>[_<filter>]_<hash8>`
-(`passes/RetrieveReads.scala`). It is ordered before the define recipes.
+(`passes/RetrieveReads.scala`). It is ordered before the define recipes. The relational lowering accepts only `none` and refuses any other value.
 
 ## 3. Libraries
 
@@ -129,7 +129,7 @@ The session sets the evaluation offset the same way (`LANG-EVALUATION-OFFSET`). 
 |---|---|---|---|
 | `evaluation_offset("+05:30")` | `spark.cqldatabricks.evaluationOffset` | `CQL_DATABRICKS_EVALUATION_OFFSET` | `evaluation.offset` |
 
-The session picks the SQL lowering the same way (`EMIT-SQL-LOWERING-KEY`). Unset, the compiler uses `arrays`. The
+The session picks the SQL lowering the same way (`EMIT-SQL-LOWERING-KEY`). Unset, the compiler uses `relational`. The
 compiler refuses any value but `arrays` or `relational`, and the run fails with its message.
 
 | Builder | Conf | Env | Override |

@@ -346,7 +346,7 @@ class CqlClientBuilder:
 
     def lowering(self, name: str) -> "CqlClientBuilder":
         """EMIT-SQL-LOWERING-KEY: the SQL lowering (the ``lowering`` override), ``arrays`` or ``relational``. Unset,
-        the compiler uses ``arrays``. The compiler refuses any other value, and the run fails with its message."""
+        the compiler uses ``relational``. The compiler refuses any other value, and the run fails with its message."""
         return self._set(config.CONF_LOWERING, name)
 
     # -- determinism pins (single version — KISS) ------------------------------------------------

@@ -2,7 +2,7 @@
 
 Two small CQL programs traced through the passes in [engine-design.md](engine-design.md) section 2, from
 CQL to emitted Spark SQL. The SQL below is the output of the local compile host
-(`./gradlew :compiler:service:runCompileHost`) for `POST /compile-sql`.
+(`./gradlew :compiler:service:runCompileHost`) for `POST /compile-sql` with the override `lowering` set to `arrays`.
 
 Only two steps cross a representation: Load (ELM to IR) and Lower (IR to SQL). The rest are IR to IR.
 
@@ -13,7 +13,7 @@ Only two steps cross a representation: Load (ELM to IR) and Lower (IR to SQL). T
 | Resolve | IR → IR | [`Pipeline.resolve`](../core/src/main/scala/com/databricks/cql/passes/Pipeline.scala), [`DefineGraph`](../core/src/main/scala/com/databricks/cql/verify/Verifier.scala) |
 | Normalize | IR → IR | [`FunctionInliner`](../core/src/main/scala/com/databricks/cql/passes/FunctionInliner.scala), [`ParameterResolver`](../core/src/main/scala/com/databricks/cql/passes/ParameterResolver.scala) and others in `Pipeline.runNormalize` |
 | Optimize | IR → IR | [`Optimize`](../core/src/main/scala/com/databricks/cql/passes/Optimize.scala) |
-| Lower | IR → Spark SQL | [`SqlFrameLowering`](../core/src/main/scala/com/databricks/cql/transpiler/lower/SqlFrameLowering.scala), [`SqlColumnLowering`](../core/src/main/scala/com/databricks/cql/transpiler/lower/SqlColumnLowering.scala), [`SqlQueryLowering`](../core/src/main/scala/com/databricks/cql/transpiler/lower/SqlQueryLowering.scala) |
+| Lower | IR → Spark SQL | Relational (default): [`RelationalLowering`](../core/src/main/scala/com/databricks/cql/plan/RelationalLowering.scala), [`Planner`](../core/src/main/scala/com/databricks/cql/plan/Planner.scala), [`PlanEmit`](../core/src/main/scala/com/databricks/cql/plan/PlanEmit.scala). Arrays: [`SqlFrameLowering`](../core/src/main/scala/com/databricks/cql/transpiler/lower/SqlFrameLowering.scala), [`SqlColumnLowering`](../core/src/main/scala/com/databricks/cql/transpiler/lower/SqlColumnLowering.scala), [`SqlQueryLowering`](../core/src/main/scala/com/databricks/cql/transpiler/lower/SqlQueryLowering.scala) |
 | Schedule | order the define graph | [`Schedule`](../core/src/main/scala/com/databricks/cql/passes/Schedule.scala) |
 
 The IR is the case classes in [`Ir.scala`](../core/src/main/scala/com/databricks/cql/ir/Ir.scala). Load
@@ -136,8 +136,7 @@ CASE WHEN (CAST(7 AS DECIMAL(28,8)) = 0) THEN NULL
      ELSE round((CAST(22 AS DECIMAL(28,8)) / CAST(7 AS DECIMAL(28,8))), 8) END AS __val
 ```
 
-See the `Divide` case in `SqlColumnLowering.scala`. A repeated pure-scalar operator instead lowers to an
-opaque UDF (`EXEC-UDF-FIRST`, [execution-model.md](execution-model.md)).
+See `SqlScalarForms.divide` (`SqlScalarForms.scala`), which both lowerings use. Under the arrays lowering, a repeated pure-scalar operator instead lowers to an opaque UDF (`EXEC-UDF-FIRST`, [execution-model.md](execution-model.md)). The relational lowering writes it in native SQL.
 
 ## Example B: a FHIR retrieve
 
@@ -172,7 +171,7 @@ Resolve, Normalize and Schedule change nothing: no references, functions or para
 
 ### Lower
 
-The Patient context becomes a base frame over the relation bound to the `[Patient]` call site. Each retrieve
+The SQL below is arrays lowering output. The Patient context becomes a base frame over the relation bound to the `[Patient]` call site. Each retrieve
 reads its bound relation's `resource` struct, untouched, as the engine's `__resource`, and its patient_id as `__subject_id`
 ([data-binding.md](data-binding.md)). Each `<… mount>` below stands for that read of the table its call site is
 bound to. `exists` is a left join to
@@ -208,7 +207,7 @@ FROM (
 `exists [Condition: "Diabetes"]` differs only in how the subjects with a match are found. The retrieve
 request carries the value set as `value_set`, and the lowering adds a semi-join of each
 Condition's codings against the value-set table, filtered to that set
-(`SqlQueryLowering.membershipSemiJoin`, `LANG-TERMINOLOGY`). The local compile host has no terminology, so
+(`LANG-TERMINOLOGY`). The relational lowering uses a `LeftSemi` join on the value-set table (`plan/PlanEmit.scala`). The arrays lowering uses `SqlQueryLowering.membershipSemiJoin`. The local compile host has no terminology, so
 it rejects this example; the Compiler Service App compiles it.
 
 ## What each step guarantees

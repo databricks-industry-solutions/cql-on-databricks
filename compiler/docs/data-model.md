@@ -103,7 +103,7 @@ The shape decides two things:
 - Which paths compile (`DATA-PATH-IN-SCHEMA`, 4.2).
 - Which `value[x]` slots lowering reads. A path is a requirement the shape must meet; the slot a value is in is
   not, since CQL tests the types a choice may hold (FHIRHelpers tests every one). A slot the shape leaves out
-  holds no value on any row, so `value is null`, a type test, a cast and a choice carrier read only the slots
+  holds no value on any row, so `value is null`, a type test, a cast and a choice read only the slots
   the shape holds (`sema.ViewSlots`), and the SQL names no field the relation does not return. `value is Ratio`
   on a view with no `valueRatio` is false. Lowering knows a value's FHIR type where it dispatches, not its path, so a nested type's slots are
   those its values carry anywhere in the request's shapes; on a resource they are exact.
@@ -178,8 +178,7 @@ types every path from the model either way, and a struct lets the reshape check 
 instead of a measure meeting it at run time. [docs/decisions/resource-schema.md](../../docs/decisions/resource-schema.md)
 records the comparison.
 
-`VARIANT` is not part of the encoding. The heterogeneous-choice `VARIANT` encoding is not used either; the flat
-carrier (`EMIT-SQL-FLAT-CHOICE`) replaces it.
+`VARIANT` is not part of the encoding. The heterogeneous-choice `VARIANT` encoding is not used either. The flat choice encoding (`EMIT-SQL-FLAT-CHOICE`) replaces it.
 
 ### 4.5 Demand-pruned resources — `ARCH-RETRIEVE-PROJECT`, `ARCH-RESOURCE-HANDLE`
 

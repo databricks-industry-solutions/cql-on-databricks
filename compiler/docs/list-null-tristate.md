@@ -7,6 +7,8 @@ This doc is the source for three requirements:
 - `ARCH-LIST-NULL-SIDECAR`: the per-subject `__is_null` sidecar.
 - `ARCH-RELATION-REDUCE`: whole-list reductions at relation grain, without an array box.
 
+Sections 4 to 6 describe the arrays lowering. The relational lowering emits no `__is_null` sidecar.
+
 ## 1. The problem
 
 A relation-encoded list (rows keyed by `__subject_id` and `__ordinal`, `DATA-LIST-ENCODING`) shows two
@@ -49,8 +51,7 @@ Every other list consumer treats them the same and ignores the sidecar: `exists`
 A list define's nullity is a narrow per-subject view, `null_<define>`, with columns
 `(__subject_id, __is_null)`. The element relation is never reshaped. Three gates keep it cheap:
 
-1. Static nullability (`passes/ListNullability.scala`, a recomputed attribute like `ARCH-TYPE-ATTR`). A
-   define gets a sidecar only if its body can be null. Retrieves, `union`, a query with a `return`,
+1. Static nullability (`passes/ListNullability.scala`) is meant to tell which defines can be null. No lowering calls it yet. The intended rule: a define gets a sidecar only if its body can be null. Retrieves, `union`, a query with a `return`,
    `ToList` and list literals are never null and get none.
 2. Lazy join. The sidecar is joined only by a consumer from section 3.
 3. Built from the condition. `__is_null` comes from the define's gating condition, so it never forces a
@@ -78,7 +79,7 @@ list into an array. A box is still needed for a list inside a tuple, a nested li
 
 Built and tested:
 
-- Static nullability, sidecar production and the `IsNull` consumer (`SqlFrameLowering`). Fixture
+- Sidecar production and the `IsNull` consumer (`SqlFrameLowering`). Fixture
   `FhirNullableList` covers all three states and matches the Java reference.
 - `Count` at relation grain. Fixture `FhirListCount` matches the reference and pins `Count` of an empty and
   a null list at 0.

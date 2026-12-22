@@ -4,8 +4,9 @@ import com.databricks.cql.ir.{CqlType, Retrieve}
 import com.databricks.cql.transpiler.emit.SqlExpr
 
 /** ARCH-PLAN-DAG: the relational lowering's logical plan. Each node is an immutable value whose identity is its kind,
-  * its parameters and its children, so two equal nodes are one node. The plan holds no statement, no encoding choice
-  * and no cut: `PlanEmit` writes SQL from the finished plan. */
+  * its parameters and its children, so two equal nodes are one node. The plan holds no statement and no cut:
+  * `PlanEmit` writes SQL from the finished plan and places the cuts. Two nodes hold an encoding: a [[Scalar.Const]] is
+  * a literal in the value encoding, and [[ScalarOp.Stored]] is a value in the result encoding. */
 sealed trait Scalar extends Product {
   /** The node's CQL type, the translator's where it gave one (ARCH-TYPE-DIRECTED-LOWER). */
   def tpe: CqlType

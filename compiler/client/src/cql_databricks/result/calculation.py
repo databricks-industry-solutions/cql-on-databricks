@@ -86,7 +86,7 @@ def prepare_calculation(*, content, run, compiler, resolvers: Resolvers,
     ``location`` (RUN-ADDRESS-LOCATION) is where the library and its includes are read first, and it is recorded in
     the request so a reopen resolves from the same place. ``files`` reads a folder location; it is not recorded.
     ``lowering`` is the SQL lowering (EMIT-SQL-LOWERING-KEY): explicit, else ``CQL_DATABRICKS_LOWERING``, else the
-    compiler's ``arrays``.
+    compiler's ``relational``.
     """
     if not runtime_catalog.strip() or not runtime_schema.strip():
         raise ValueError("runtime catalog and schema must be configured")

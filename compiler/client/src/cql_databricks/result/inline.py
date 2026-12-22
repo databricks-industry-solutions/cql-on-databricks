@@ -136,7 +136,7 @@ def run_inline(*, content, run, compiler, resolvers: Resolvers, cql: str, runtim
     ``files``. ``resolvers`` give the data and value sets, and, when ``resolvers.results`` is set, the kept results
     the run reads in place of computing (`CLIENT-RESULT-RESOLVER`). The period defaults to the current calendar year.
     ``lowering`` is the SQL lowering (EMIT-SQL-LOWERING-KEY): explicit, else ``CQL_DATABRICKS_LOWERING``, else the
-    compiler's ``arrays``.
+    compiler's ``relational``.
     """
     if not runtime_catalog.strip() or not runtime_schema.strip():
         raise ValueError("runtime catalog and schema must be configured")

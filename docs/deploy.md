@@ -95,7 +95,7 @@ cp databricks.local.yml.example databricks.local.yml
 | `environment_readers`, `run_log_readers` | The principals the default environment's and the run log's Unity Catalog grants name. They default to `app_users_group` and `run_log_readers_group`. A sandbox sets both to you, and the installer writes them (`DEPLOY-SANDBOX`) |
 | `workspace.host`, `workspace.profile` | Your workspace and CLI profile. Scripts read the profile from here |
 | `uc_catalog` | The catalog for the runtime schema and the Volume. The deploy builds the default environment in it: its schemas, the example measures and patients, its tags (`DEPLOY-DEFAULT-ENVIRONMENT`). Required |
-| `warehouse_id` | The serverless SQL warehouse. The deploy registers the runtime functions with it, and the Apps run on it. Required |
+| `warehouse_id` | The serverless SQL warehouse. The deploy registers the runtime functions with it for the arrays lowering, and the Apps run on it. Required |
 | `app_users_group` | The account group allowed to use the Apps. It gets read access to the default environment and `CREATE TABLE` on its draft schema, `draft_results`. Unity Catalog grants take account groups only, so a workspace-local group such as `users` fails the deploy. Required |
 | `admins` | Optional. The project's admins besides you: users by email, service principals by application ID, or groups, as a list. Every deploy adds each to the workspace and its `admins` group (`DEPLOY-PROJECT-ADMINS`), and lets each assign the environment tags (`DEPLOY-ENVIRONMENT-TAG-POLICIES`). Empty by default |
 | `default_base_environment` | Optional, `false` by default: `true` makes the "CQL on Databricks" base environment the workspace default for new serverless notebooks (`DEPLOY-BASE-ENVIRONMENT`). It is workspace-wide, for every user. `false` leaves the default as it is; users then pick the base environment in a notebook's Environment pane |
@@ -157,7 +157,7 @@ The script, in order:
    Then publishes the "CQL on Databricks" base environment over the client wheel and waits for Databricks to build
    it (`scripts/deploy/base-environment.sh`, `DEPLOY-BASE-ENVIRONMENT`). With `default_base_environment` true it
    becomes the workspace default for new serverless notebooks.
-6. Registers the `cql_*` runtime functions in Unity Catalog (`scripts/deploy/register-uc-udfs.sh`).
+6. Registers the `cql_*` runtime functions in Unity Catalog for the arrays lowering (`scripts/deploy/register-uc-udfs.sh`).
 7. Grants the UI App's and the agent's service principals `USE CATALOG` on `uc_catalog`, which the Apps
    platform needs to install the client wheel from the Volume, and the UI App's on `explorer_catalog` too in
    a shared deploy. Revokes the catalog-wide `USE SCHEMA` and `SELECT` an earlier deploy granted
@@ -334,7 +334,7 @@ No App uses a database. Data sources, content and results are Unity Catalog tabl
 
 ## Runtime functions
 
-The compiled SQL calls `cql_*` runtime functions by name (`SVC-RUNTIME-UDF`). The deploy registers them as
+The compiled SQL under the arrays lowering calls `cql_*` runtime functions by name (`SVC-RUNTIME-UDF`). The relational lowering calls none. The deploy registers them as
 Unity Catalog Scala functions in `<uc_catalog>.runtime`, through `warehouse_id` (`SVC-RUNTIME-UDF-UC`).
 They then resolve on every compute type, including serverless. `scripts/deploy/register-uc-udfs.sh` run on its
 own skips registration when `warehouse_id` is empty; `scripts/deploy/deploy.sh` stops instead.
@@ -351,7 +351,7 @@ The Apps act as the signed-in user, so users need their own grants. The deploy g
 | On | Grant | Why |
 |---|---|---|
 | The SQL warehouse | `CAN_USE` | Every App query runs on it as the user |
-| `<uc_catalog>.runtime` | `USE SCHEMA`, `EXECUTE` | The `cql_*` functions |
+| `<uc_catalog>.runtime` | `USE SCHEMA`, `EXECUTE` | The `cql_*` functions the arrays lowering calls |
 | Volume `<uc_catalog>.runtime.artifacts` | `READ VOLUME` | Notebooks install the client wheel from it, through the base environment or a `%pip` cell |
 | Each other environment's catalog | The same grants the deploy makes in the default one | Its data, value sets, libraries and results |
 | `system.ai.genie_one_mcp` | `EXECUTE`, with `USE CATALOG` on `system` and `USE SCHEMA` on `system.ai` | The Genie panel, when `genie_panel` is `true` |

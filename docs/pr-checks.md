@@ -70,7 +70,7 @@ endpoint, a new `cql_*` function name, a new bundle variable with a default.
 
 | Contract | Where | Level if broken | How to change it compatibly |
 |---|---|---|---|
-| `cql_*` runtime functions: names, signatures, results | `UcFunctionManifest.scala` | `COMPAT-SILENT` | New behaviour gets a new name. A fingerprint doesn't cover the functions, so a kept result is never recomputed |
+| `cql_*` runtime functions the arrays lowering calls: names, signatures, results | `UcFunctionManifest.scala` | `COMPAT-SILENT` | New behaviour gets a new name. A fingerprint doesn't cover the functions, so a kept result is never recomputed |
 | How a retrieve, value-set membership or `__subject_id` resolves | `SqlEvalEnv.scala`, `reshape.py` | `COMPAT-SILENT` | Never change it in place. Membership keys on `valueset_id` alone |
 | `RetrieveRequest` filters are advisory; the plan re-applies them (`BIND-CAPABILITY`) | `resolvers/interfaces.py` | `COMPAT-SILENT` | Never let the compiler trust a resolver's filtering |
 | Translator, FHIR and FHIRHelpers versions | `gradle.properties`, `data-model.md` | `COMPAT-SILENT` | Upgrade with a conformance run and a release note |

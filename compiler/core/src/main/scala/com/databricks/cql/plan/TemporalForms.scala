@@ -13,8 +13,8 @@ import com.databricks.cql.transpiler.lower.SqlScalarForms._
   *    or a value read from a define's result, which holds no offset.
   *
   * A null value is a null struct, never a struct with a null `ts`. Every form reads only `TIMESTAMP_NTZ` functions
-  * that do not read the session time zone (`MEASURE-SPARK-SHAPES`: casts to and from text and dates, the component
-  * functions, `timestampadd`). The evaluation offset is the run's (`evaluation.offset`, LANG-EVALUATION-OFFSET), a
+  * that do not read the session time zone, as measured on Spark: casts to and from text and dates, the component
+  * functions, `timestampadd`. The evaluation offset is the run's (`evaluation.offset`, LANG-EVALUATION-OFFSET), a
   * literal in minutes, so no form reads the session time zone or the clock.
   *
   * HL7 CQL 1.5.3 Reference, Types, DateTime, and Date and Time Operators, as checked against the CQF reference by the
