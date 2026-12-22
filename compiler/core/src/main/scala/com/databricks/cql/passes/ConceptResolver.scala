@@ -30,6 +30,20 @@ object ConceptResolver {
     val codeValue: Map[String, CodeValue] = lib.codes.map(cd => cd.name -> CodeValue(
       cd.codeSystem.flatMap(csUrl.get).getOrElse(""), cd.id, cd.display, cd.codeSystem.flatMap(csVersion.get))).toMap
 
+    // ARCH-IR: a node read in several places is one node (an inlined function's argument read in several places of
+    // its body). Each rewrite is a function of the node alone, so each node is rewritten once per rewrite and every
+    // place that reads it reads that one rewrite. Rewriting each place apart would copy the node once per path to it.
+    val rewritten = new java.util.IdentityHashMap[Expr, Expr]()
+    val rewrittenKeepingCodeRefs = new java.util.IdentityHashMap[Expr, Expr]()
+    def rw(e: Expr): Expr = {
+      val hit = rewritten.get(e)
+      if (hit != null) hit else { val out = rwNode(e); rewritten.put(e, out); out }
+    }
+    def rwKeepingCodeRefs(e: Expr): Expr = {
+      val hit = rewrittenKeepingCodeRefs.get(e)
+      if (hit != null) hit else { val out = keepingCodeRefsNode(e); rewrittenKeepingCodeRefs.put(e, out); out }
+    }
+
     /** The literal concept a (possibly `ToConcept`-wrapped) code/concept reference denotes, if known. */
     def resolved(e: Expr): Option[ConceptValue] = e match {
       case CodeRef(n, _)    => codePair.get(n).map(p => ConceptValue(Seq(p)))
@@ -47,7 +61,7 @@ object ConceptResolver {
       case _                                                                  => rw(x)
     }
 
-    def rw(e: Expr): Expr = e match {
+    def rwNode(e: Expr): Expr = e match {
       case (_: ToConcept | _: ConceptRef) if resolved(e).isDefined => resolved(e).get
       case Equivalent(l, r)                                        => Equivalent(rwCodeOperand(l), rwCodeOperand(r))
       // A retrieve's code filter and a value-set membership test read the code by reference, as their lowering does.
@@ -63,7 +77,7 @@ object ConceptResolver {
       case other =>
         other.withNewChildren(other.children.map { case c: Expr => rw(c); case c => c }).asInstanceOf[Expr]
     }
-    def rwKeepingCodeRefs(e: Expr): Expr = e match {
+    def keepingCodeRefsNode(e: Expr): Expr = e match {
       case c: CodeRef                                              => c
       case (_: ToConcept | _: ConceptRef) if resolved(e).isDefined => resolved(e).get
       case other =>

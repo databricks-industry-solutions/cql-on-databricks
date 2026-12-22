@@ -26,6 +26,17 @@ object LetQueryInliner {
 
   def normalize(lib: Library): Library = {
     val ctx = ctxOf(lib)
+    // ARCH-IR: a node read in several places is one node (an inlined function's argument read in several places of
+    // its body). The rewrite is a function of the node and the aliases in scope around it, so each node is rewritten
+    // once per scope and every place that reads it in that scope reads that one rewrite. Every context of a run grows
+    // from `ctx` by its aliases alone, so the aliases are the scope. Rewriting each place apart would copy the node
+    // once per path to it.
+    val done = new java.util.IdentityHashMap[Expr, java.util.HashMap[Map[String, CqlType], Expr]]()
+    def rewrite(expr: Expr, c: TypeCtx): Expr = {
+      val byScope = done.computeIfAbsent(expr, _ => new java.util.HashMap[Map[String, CqlType], Expr]())
+      val hit = byScope.get(c.aliases)
+      if (hit != null) hit else { val out = rewriteNode(expr, c, rewrite); byScope.put(c.aliases, out); out }
+    }
     lib.copy(statements = lib.statements.map {
       case e: ExpressionDef => e.copy(expression = rewrite(e.expression, ctx))
       case other            => other
@@ -39,7 +50,8 @@ object LetQueryInliner {
     case t           => t
   }
 
-  private def rewrite(expr: Expr, ctx: TypeCtx): Expr = expr match {
+  /** `expr` rewritten in `ctx`, its children through `rewrite`. */
+  private def rewriteNode(expr: Expr, ctx: TypeCtx, rewrite: (Expr, TypeCtx) => Expr): Expr = expr match {
     case q: Query =>
       // Sources type in the ENCLOSING scope; the rest see the aliases this query introduces.
       val innerCtx = q.sources.foldLeft(ctx) { (c, s) => c.withAlias(s.alias, aliasType(typeOf(s.expr, c))) }
@@ -93,14 +105,27 @@ object LetQueryInliner {
   /** Replace every read of `alias` with `replacement`, stopping at any nested query that re-binds `alias`. A read is
     * an `AliasRef` or a property read scoped to the alias (`P.rank`, which the translator emits as a `Property`
     * with the alias as its scope); the latter becomes the same property read off `replacement`. */
-  private def substituteAlias(expr: Expr, alias: String, replacement: Expr): Expr = expr match {
-    case AliasRef(`alias`) => replacement
-    case p @ Property(None, Some(`alias`), path) => Expr.carry(p, Property(Some(replacement), None, path))
-    case q: Query if (q.sources.map(_.alias) ++ q.relationships.map(_.alias) ++ q.lets.map(_.identifier)).contains(alias) => q
-    case other =>
-      other.withNewChildren(other.children.map {
-        case e: Expr => substituteAlias(e, alias, replacement)
-        case c       => c
-      }).asInstanceOf[Expr]
+  private def substituteAlias(expr: Expr, alias: String, replacement: Expr): Expr = {
+    // ARCH-IR: each node of `expr` is substituted once, so a node read in several places stays one node.
+    val done = new java.util.IdentityHashMap[Expr, Expr]()
+    def go(e: Expr): Expr = {
+      val hit = done.get(e)
+      if (hit != null) hit
+      else {
+        val out = e match {
+          case AliasRef(`alias`) => replacement
+          case p @ Property(None, Some(`alias`), path) => Expr.carry(p, Property(Some(replacement), None, path))
+          case q: Query if (q.sources.map(_.alias) ++ q.relationships.map(_.alias) ++ q.lets.map(_.identifier)).contains(alias) => q
+          case other =>
+            other.withNewChildren(other.children.map {
+              case c: Expr => go(c)
+              case c       => c
+            }).asInstanceOf[Expr]
+        }
+        done.put(e, out)
+        out
+      }
+    }
+    go(expr)
   }
 }

@@ -21,14 +21,25 @@ object ExtensionValueResolver {
     def identity: String = parent.fold(url)(p => s"$p|$url")
   }
 
-  def normalize(lib: Library): Library =
+  def normalize(lib: Library): Library = {
+    // ARCH-IR: a node read in several places is one node (an inlined function's argument read in several places of
+    // its body). The rewrite is a function of the node and the extension urls in scope around it, so each node is
+    // rewritten once per scope and every place that reads it in that scope reads that one rewrite. Rewriting each
+    // place apart would copy the node once per path to it.
+    val done = new java.util.IdentityHashMap[Expr, java.util.HashMap[Map[String, String], Expr]]()
+    def rewrite(e: Expr, scope: Map[String, String]): Expr = {
+      val byScope = done.computeIfAbsent(e, _ => new java.util.HashMap[Map[String, String], Expr]())
+      val hit = byScope.get(scope)
+      if (hit != null) hit else { val out = rewriteNode(e, scope, rewrite); byScope.put(scope, out); out }
+    }
     lib.copy(statements = lib.statements.map {
       case e: ExpressionDef => e.copy(expression = rewrite(e.expression, Map.empty))
       case other            => other
     })
+  }
 
   /** `scope`: the absolute url each enclosing alias or `let` is bound to an extension of. */
-  private def rewrite(e: Expr, scope: Map[String, String]): Expr = e match {
+  private def rewriteNode(e: Expr, scope: Map[String, String], rewrite: (Expr, Map[String, String]) => Expr): Expr = e match {
     case q: Query =>
       val bound = q.sources.flatMap(s => absoluteUrl(s.expr, scope).map(s.alias -> _)).toMap
       val lets = q.lets.foldLeft(Map.empty[String, String]) { (m, l) =>
@@ -46,7 +57,8 @@ object ExtensionValueResolver {
         relationships = q.relationships.map(r => r.copy(expr = rewrite(r.expr, scope), suchThat = rewrite(r.suchThat, inner)))))
       extensionOf(q, scope).flatMap(x => ExtensionModel.valueSlots(x.parent, x.url).map(x -> _)) match {
         case Some((_, slots)) =>
-          def rd(x: Expr): Expr = readSlots(x, q.sources.head.alias, slots)
+          val read = new java.util.IdentityHashMap[Expr, Expr]()
+          def rd(x: Expr): Expr = readSlots(x, q.sources.head.alias, slots, read)
           rest.copy(
             lets          = rest.lets.map(l => l.copy(expr = rd(l.expr))),
             where         = rest.where.map(rd),
@@ -103,14 +115,24 @@ object ExtensionValueResolver {
   }
 
   /** `alias.value…` read from the slots, the first set one where there are several. A nested query that binds the
-    * same alias name shadows it. */
-  private def readSlots(e: Expr, alias: String, slots: Seq[String]): Expr = e match {
-    case Property(src, sc, path) if (path == "value" || path.startsWith("value.")) &&
-        (sc.contains(alias) || src.contains(AliasRef(alias))) =>
-      val reads = slots.map(s => Property(src, sc, s + path.drop("value".length)): Expr)
-      if (reads.size == 1) reads.head else Coalesce(reads)
-    case q: Query if q.sources.exists(_.alias == alias) || q.lets.exists(_.identifier == alias) => q
-    case other =>
-      other.withNewChildren(other.children.map { case c: Expr => readSlots(c, alias, slots); case c => c }).asInstanceOf[Expr]
+    * same alias name shadows it. `done` holds each node's rewrite for this alias and these slots, so a node read in
+    * several places is rewritten once (ARCH-IR). */
+  private def readSlots(e: Expr, alias: String, slots: Seq[String], done: java.util.IdentityHashMap[Expr, Expr]): Expr = {
+    val hit = done.get(e)
+    if (hit != null) hit
+    else {
+      val out = e match {
+        case Property(src, sc, path) if (path == "value" || path.startsWith("value.")) &&
+            (sc.contains(alias) || src.contains(AliasRef(alias))) =>
+          val reads = slots.map(s => Property(src, sc, s + path.drop("value".length)): Expr)
+          if (reads.size == 1) reads.head else Coalesce(reads)
+        case q: Query if q.sources.exists(_.alias == alias) || q.lets.exists(_.identifier == alias) => q
+        case other =>
+          other.withNewChildren(other.children.map { case c: Expr => readSlots(c, alias, slots, done); case c => c })
+            .asInstanceOf[Expr]
+      }
+      done.put(e, out)
+      out
+    }
   }
 }

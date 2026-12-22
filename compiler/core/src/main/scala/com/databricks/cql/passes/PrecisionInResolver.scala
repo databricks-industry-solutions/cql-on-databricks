@@ -18,6 +18,17 @@ object PrecisionInResolver {
 
   def normalize(lib: Library): Library = {
     val ctx = ctxOf(lib)
+    // ARCH-IR: a node read in several places is one node (an inlined function's argument read in several places of
+    // its body). The rewrite is a function of the node and the aliases in scope around it, so each node is rewritten
+    // once per scope and every place that reads it in that scope reads that one rewrite. Every context of a run grows
+    // from `ctx` by its aliases alone, so the aliases are the scope. Rewriting each place apart would copy the node
+    // once per path to it.
+    val done = new java.util.IdentityHashMap[Expr, java.util.HashMap[Map[String, CqlType], Expr]]()
+    def rewrite(expr: Expr, c: TypeCtx): Expr = {
+      val byScope = done.computeIfAbsent(expr, _ => new java.util.HashMap[Map[String, CqlType], Expr]())
+      val hit = byScope.get(c.aliases)
+      if (hit != null) hit else { val out = rewriteNode(expr, c, rewrite); byScope.put(c.aliases, out); out }
+    }
     lib.copy(statements = lib.statements.map {
       case e: ExpressionDef => e.copy(expression = rewrite(e.expression, ctx))
       case other            => other
@@ -29,7 +40,8 @@ object PrecisionInResolver {
     case t           => t
   }
 
-  private def rewrite(expr: Expr, ctx: TypeCtx): Expr = expr match {
+  /** `expr` rewritten in `ctx`, its children through `rewrite`. */
+  private def rewriteNode(expr: Expr, ctx: TypeCtx, rewrite: (Expr, TypeCtx) => Expr): Expr = expr match {
     case InAtPrecision(element, container, precision, typedInterval) =>
       val (l, r) = (rewrite(element, ctx), rewrite(container, ctx))
       val interval = typedInterval || (typeOf(r, ctx) match { case IntervalType(_) => true; case _ => false })

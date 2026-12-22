@@ -26,11 +26,19 @@ object UncertaintyResolver {
   /** `one` is the value read where one value is wanted: null when an operand is coarser than the unit. */
   private final case class Range(low: Expr, high: Expr, one: Expr) extends Value
 
-  def normalize(lib: Library): Library =
+  /** Each node's value, by node. */
+  private type Done = java.util.IdentityHashMap[Expr, Value]
+
+  def normalize(lib: Library): Library = {
+    // ARCH-IR: a node read in several places is one node (an inlined function's argument read in several places of
+    // its body). A node's value is a function of the node alone, so each node is evaluated once and every place that
+    // reads it reads that one value. Evaluating each place apart would copy the node once per path to it.
+    implicit val done: Done = new java.util.IdentityHashMap[Expr, Value]()
     lib.copy(statements = lib.statements.map {
       case e: ExpressionDef => e.copy(expression = plain(e.expression))
       case other            => other
     })
+  }
 
   private val True: Expr  = Literal("{urn:hl7-org:elm-types:r1}Boolean", Some("true"))
   private val False: Expr = Literal("{urn:hl7-org:elm-types:r1}Boolean", Some("false"))
@@ -50,7 +58,7 @@ object UncertaintyResolver {
     case _                          => None
   }
 
-  private def plain(e: Expr): Expr = collapse(eval(e))
+  private def plain(e: Expr)(implicit done: Done): Expr = collapse(eval(e))
 
   /** A value read by an operator that takes one value: the one value when the operands are precise enough for the
     * unit, and null otherwise. A range moved by `+` or `-` moves its one value too, so its ends are never built here. */
@@ -80,7 +88,12 @@ object UncertaintyResolver {
 
   private def uncertain(v: Value): Boolean = v.isInstanceOf[Range]
 
-  private def eval(e: Expr): Value = e match {
+  private def eval(e: Expr)(implicit done: Done): Value = {
+    val hit = done.get(e)
+    if (hit != null) hit else { val out = evalNode(e); done.put(e, out); out }
+  }
+
+  private def evalNode(e: Expr)(implicit done: Done): Value = e match {
     // Already an end: a library normalized again keeps it as it is (the step is idempotent).
     case u: UncertainEnd                => One(u)
     case DurationBetween(a, b, p)       => range(DurationBetween(plain(a), plain(b), p))
@@ -120,7 +133,7 @@ object UncertaintyResolver {
       One(other.withNewChildren(other.children.map { case c: Expr => plain(c); case c => c }).asInstanceOf[Expr])
   }
 
-  private def comparison(a: Expr, b: Expr, op: String)(rebuild: (Expr, Expr) => Expr): Value = {
+  private def comparison(a: Expr, b: Expr, op: String)(rebuild: (Expr, Expr) => Expr)(implicit done: Done): Value = {
     val (x, y) = (eval(a), eval(b))
     if (uncertain(x) || uncertain(y)) One(compare(x, y, op)) else One(rebuild(collapse(x), collapse(y)))
   }
