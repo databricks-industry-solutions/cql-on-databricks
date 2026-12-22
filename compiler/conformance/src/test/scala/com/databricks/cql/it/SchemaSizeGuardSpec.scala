@@ -22,16 +22,22 @@ final class SchemaSizeGuardSpec extends AnyFunSuite {
     case _                => 1
   }
 
-  /** A sane upper bound. The widest modeled resource has several hundred leaves; the expansion this
-    * guards against is thousands. */
+  /** A sane upper bound. Every modeled resource but Task has under 1,000 leaves. A full `Extension.value[x]`
+    * adds about 640 leaves per extension level, so it lifts even a bare DomainResource (205) past this. */
   private val Bound = 1500
+
+  /** Task's own bound. `Task.input` and `Task.output` each hold FHIR's open `value[x]`, one slot per type
+    * (`DATA-MODEL-SCHEMA`), at 665 leaves each, so the stock Task has 1,831. Raising [[Bound]] to fit it would
+    * let a full `Extension.value[x]` past it on most resources, so Task alone gets this one. */
+  private val Bounds: Map[String, Int] = Map("Task" -> 2000).withDefaultValue(Bound)
 
   for (rt <- FhirModel.resourceTypes.toSeq.sorted) {
     test(s"$rt raw schema stays bounded") {
       val n = leafCount(FhirSchema.rawResourceSchema(rt))
+      val bound = Bounds(rt)
       info(s"$rt leaf fields: $n")
       assert(n > 5, s"$rt schema is implausibly small ($n leaves) — model regression?")
-      assert(n < Bound, s"$rt schema exploded to $n leaf fields (bound $Bound) — schema-size regression")
+      assert(n < bound, s"$rt schema exploded to $n leaf fields (bound $bound) — schema-size regression")
     }
   }
 }
