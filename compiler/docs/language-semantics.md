@@ -166,24 +166,40 @@ environment variable `CQL_DATABRICKS_EVALUATION_OFFSET`. The compiler writes it 
 compiler stores a date-time with no offset, as a plain value in the evaluation offset. A define that reads another
 reads that plain value, and so does a stored result, which is an input to later runs.
 
-A FHIR date-time read from data with an offset of its own is moved to the evaluation offset when it is read at
-hour precision or finer: `2024-07-01T23:30:00-05:00` reads as `2024-07-02T04:30:00` in UTC. So two values in
-different offsets compare, order and subtract by instant, as the reference does. Text converted to a date-time
-(`ToDateTime` of a String) and a date-time literal with an offset (`@2024-03-01T23:30:00.000-05:00`) read the same
-way. A literal whose offset is computed, not written, fails the compile. The relational lowering reads each value's own time and
-offset, and moves it by the evaluation offset with `timestampadd`, so no form reads the session time zone. The
-array lowering's native read casts the value with its offset to a timestamp and formats it in the session time
-zone. Its `cql_to_interval` function, which reads a Period's bounds, uses its JVM's default zone, since a function
-does not see the session. It also reads a `Z` literal as a value with no offset. So the array lowering's answers
-hold only at the evaluation offset `+00:00` in a UTC session, which is the default on Databricks and on the
-conformance server. `DateTimeEvaluationOffset` runs at `+05:30`, and declares the array lowering's answers there as
-deviations.
+A date-time can carry an offset of its own: a FHIR date-time read from data, text converted to a date-time
+(`ToDateTime` of a String), and a date-time literal with an offset (`@2024-03-01T23:30:00.000-05:00`). A literal
+whose offset is computed, not written, fails the compile. A comparison, an ordering and a duration move such a value
+to the evaluation offset first when it is of hour precision or finer: `2024-07-01T23:30:00-05:00` is
+`2024-07-02T04:30:00` in UTC. So two values in different offsets compare, order and subtract by instant, as the
+reference does. A value of day precision or coarser is never moved.
 
-The value keeps no record of its own offset after that. So `date from`, the component extractors and a
-named-precision comparison below hour (`same day as`) read the normalized date, while the reference reads each
-value's own calendar date. They differ only for a value whose offset moves it across midnight.
-`FhirDateTimeOffsetData` checks both over data, and `DateTimeOffsetPrecision` over literals, each with the second as
-declared deviations.
+The relational lowering, the default, holds a Date or DateTime as `STRUCT<ts, p, off>` (`plan/TemporalForms.scala`,
+`EXEC-CANON-TYPE`). `ts` is the value's own wall-clock time and `off` its own offset, null for the evaluation
+offset. The value keeps them while its define computes it:
+
+- A comparison at a named precision below hour (`same day as`, `before day of`) compares each value in its own
+  offset. So it compares each value's own calendar date, as the reference does.
+- `date from` and the component extractors read the value in its own offset, as the reference does.
+- Every other comparison, an ordering and a duration move a value of hour precision or finer to the evaluation offset
+  with `timestampadd`. So no form reads the session time zone.
+- A define stores a date-time as its text in the evaluation offset, with no offset. So a define that reads another
+  reads the moved value, and `date from` of it reads the date in the evaluation offset. No conformance test checks
+  that case against the reference.
+
+The array lowering's native read casts the value with its offset to a timestamp and formats it in the session time
+zone. Its `cql_to_interval` function, which reads a Period's bounds, uses its JVM's default zone, since a function
+does not see the session. It also reads a `Z` literal as a value with no offset. The value keeps no record of its
+own offset after that read. So `date from`, the component extractors and a named-precision comparison below hour read
+the normalized date, while the reference reads each value's own calendar date. They differ only for a value whose
+offset moves it across midnight. The array lowering's answers hold only at the evaluation offset `+00:00` in a UTC
+session, which is the default on Databricks and on the conformance server.
+
+`DateTimeOffsetPrecision` checks these rules over literals, and `FhirDateTimeOffsetData` over data. Both run under
+each lowering. The relational lowering matches the reference on every offset cell. Its one deviation in
+`FhirDateTimeOffsetData`, `Starts At 04:30 UTC`, is about seconds and milliseconds (section 14). The array lowering declares its
+own-calendar cells as deviations: twelve in `DateTimeOffsetPrecision` and two in `FhirDateTimeOffsetData` (`Start
+Dates`, `Starts Same Day As July 1`). `DateTimeEvaluationOffset` runs at `+05:30`. The relational lowering matches
+the reference there, and the array lowering declares eight cells as deviations.
 
 A reader of a define's result reads its value through a read projection (`SqlValueRead`). Each define shape
 publishes it as `valueRead`: a SQL expression over `__val`. It appends the evaluation offset to each
