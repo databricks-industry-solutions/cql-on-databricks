@@ -30,9 +30,16 @@ object SchemaPaths {
     * its path from the resource, for the message. */
   private final case class At(fhirType: String, shape: Option[Shape], path: String)
 
+  /** The key a scope is matched by: each name's FHIR type, shape id and path ([[check]]). */
+  private type ScopeKey = Map[String, Option[(String, Option[Int], String)]]
+
+  /** ARCH-IR: the work one [[check]] did. `checks` counts the nodes it checked, each once for each scope it is read
+    * in. `shapes` counts the shape nodes it gave an id, each once. */
+  final case class Work(checks: Long, shapes: Long)
+
   /** Check every navigation in `lib`. `shapes` is the bound data's shape per resource type, or `None` when the
     * lowering binds no data. */
-  def check(lib: Library, typeOf: Expr => CqlType, shapes: Option[Map[String, ResourceShape.Checked]]): Unit = {
+  def check(lib: Library, typeOf: Expr => CqlType, shapes: Option[Map[String, ResourceShape.Checked]]): Work = {
     val defines = lib.statements.collect { case e: ExpressionDef => e.name -> e.expression }.toMap
     val defineShapes = mutable.Map.empty[String, Option[At]]
 
@@ -93,9 +100,41 @@ object SchemaPaths {
 
     // ARCH-IR: a node read in several places is one node. The walk only checks, so a node is checked once for each scope
     // it is read in. Walking every path to it would take time that doubles with each level of such reads.
-    val checked = new java.util.IdentityHashMap[IrNode, java.util.HashSet[Map[String, Option[At]]]]()
+    // A scope is matched by its key, made once per scope, of names, paths and shape ids. Equal shapes share an id, so
+    // two scopes match when they are equal. Matching a scope itself would hash the whole bound shape of each name in
+    // it, a resource's hundreds of shape nodes, at every node the walk checks.
+    val shapeIds = new java.util.IdentityHashMap[Shape, Integer]()
+    val idsByContent = mutable.HashMap[Any, Int]()
+    def shapeId(s: Shape): Int = {
+      val known = shapeIds.get(s)
+      if (known != null) known.intValue
+      else {
+        val content: Any = s match {
+          case Leaf(primitive) => primitive
+          case Struct(fields)  => fields.map(f => (f.name, shapeId(f.shape), f.isList))
+        }
+        val id = idsByContent.getOrElseUpdate(content, idsByContent.size)
+        shapeIds.put(s, id)
+        id
+      }
+    }
+    val scopeKeys = new java.util.IdentityHashMap[Map[String, Option[At]], ScopeKey]()
+    def scopeKey(env: Map[String, Option[At]]): ScopeKey = {
+      val known = scopeKeys.get(env)
+      if (known != null) known
+      else {
+        val key: ScopeKey = env.map { case (n, at) => n -> at.map(a => (a.fhirType, a.shape.map(shapeId), a.path)) }
+        scopeKeys.put(env, key)
+        key
+      }
+    }
+    val checked = new java.util.IdentityHashMap[IrNode, java.util.HashSet[ScopeKey]]()
+    var checks = 0L
     def walk(node: IrNode, env: Map[String, Option[At]]): Unit =
-      if (checked.computeIfAbsent(node, _ => new java.util.HashSet[Map[String, Option[At]]]()).add(env)) walkNode(node, env)
+      if (checked.computeIfAbsent(node, _ => new java.util.HashSet[ScopeKey]()).add(scopeKey(env))) {
+        checks += 1
+        walkNode(node, env)
+      }
 
     def walkNode(node: IrNode, env: Map[String, Option[At]]): Unit = node match {
       case q: Query =>
@@ -122,6 +161,7 @@ object SchemaPaths {
     }
 
     defines.values.foreach(walk(_, Map.empty))
+    Work(checks, shapeIds.size.toLong)
   }
 
   private def navigate(start: At, path: String): Option[At] =
