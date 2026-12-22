@@ -198,7 +198,9 @@ being built construct by construct. A construct it does not plan yet fails the c
   the levels below are stored as `<define>_deep_<hash>` and the level reads them. The estimate weighs 1 per nested
   SELECT, 2 per explode or posexplode and 3 per other generator (`MEASURE-SPARK-SHAPES`). The 6 iterations left over
   are for what a statement's readers add on top. Without the cut, `nested-single-value` stopped at N = 32 on the
-  analyzer bound (`CONF-GATE-GROWTH`).
+  analyzer bound (`CONF-GATE-GROWTH`). A frame input a deep cut reads as a common table expression is stored first,
+  `<define>_in_<hash>`, and the cuts and the define's statement read it. Inlined, it was computed once per level
+  cut: `EmergencyReturnWithin72Hours`'s `Return_Pairs` computed one input in five statements.
 - On the pipeline cut each cut is a recipe of its own, of kind `cut`, so it is stored before its readers run
   (`EMIT-SQL-CUT-RECIPE`). Folded into its reader's `WITH` query it would cut nothing, since Spark inlines a common
   table expression.

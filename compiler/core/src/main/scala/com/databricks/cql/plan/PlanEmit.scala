@@ -87,7 +87,8 @@ object PlanEmit {
           emitted(computed) = (d.name, obj)
           // ARCH-STMT-CUT: a let chain an aggregate reads is stored first. A rows define that is not stored is read by
           // its readers' aggregates.
-          val own = emitter.cutChains(computed, underAggregate = d.isInstanceOf[RowsDefine] && !materialize)
+          val own = emitter.cutChains(emitter.readingDeepInputs(computed),
+            underAggregate = d.isInstanceOf[RowsDefine] && !materialize)
           // A stored define whose relation an earlier cut stores reads that cut.
           emitter.storedAs(own).filter(_ => materialize && on(Config.Optimization.EqualDefines))
             .fold(own)(n => SqlRel.Select(cols.map(c => SqlRel.Proj(Col(c))), SqlRel.TableRef(n)))
@@ -410,11 +411,22 @@ object PlanEmit {
     /** ARCH-STMT-CUT: `rel` as a stored statement of its own, named by its define and its content, and the relation its
       * reader reads it by. Equal relations are one statement. */
     private def cut(kind: String, original: SqlRel): SqlRel = {
+      // ARCH-STMT-CUT, depth: a frame input a deep cut reads as a common table expression is stored first,
+      // `<define>_in_<hash>`, as for a let chain. The levels a define cuts deep read their input in several statements,
+      // and each would compute it again. The define's own statement reads it stored too ([[readingDeepInputs]]).
+      val read =
+        if (kind == "deep") { storeInputs(original, deepInputs); readingStored(original, deepInputs) } else original
       // A relation is stored under binder columns named by its content, so equal relations under other binder names
       // are one statement, and each reader reads it back under its own names.
-      val (rel0, renamed) = BinderColumns.canonical(cutChains(original, underAggregate = false))
+      val (rel0, renamed) = BinderColumns.canonical(cutChains(read, underAggregate = false))
       BinderColumns.readBack(storedCut(kind, rel0), columnsOf(original), renamed)
     }
+
+    /** The frame inputs the deep cuts of [[define]] store, by name. */
+    private val deepInputs = mutable.LinkedHashMap[String, SqlRel]()
+
+    /** `rel`, a relation of [[define]], reading each frame input a deep cut of it stores by its stored name. */
+    def readingDeepInputs(rel: SqlRel): SqlRel = if (deepInputs.isEmpty) rel else readingStored(rel, deepInputs)
 
     /** Each relation a statement stores, by the name its readers read: the cuts, and the stored defines. */
     private val storedRels = mutable.HashMap[SqlRel, String]()
@@ -488,7 +500,7 @@ object PlanEmit {
     private val depths = new java.util.IdentityHashMap[SqlRel, Integer]()
 
     /** The statements cut since the last call, in dependency order. */
-    def takeCuts(): Seq[SqlStmt] = { val out = cuts.toList; cuts.clear(); out }
+    def takeCuts(): Seq[SqlStmt] = { val out = cuts.toList; cuts.clear(); deepInputs.clear(); out }
 
     /** ARCH-STMT-CUT, a change of grain: `rel` with each let chain an aggregate reads stored first, the aggregate
       * reading the stored rows. A chain is two or more levels in a row that each read a column the level below computes
