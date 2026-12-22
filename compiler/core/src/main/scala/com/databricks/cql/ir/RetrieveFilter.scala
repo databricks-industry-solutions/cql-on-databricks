@@ -84,7 +84,9 @@ object RetrieveFilter {
 
   /** The (literal) year component of a date/dateTime expression — its first part. */
   private def yearOf(e: Expr): Option[Int] = e match {
-    case DateTimeExpr(parts) => parts.headOption.flatMap(litInt)
+    // LANG-DATETIME-OFFSET: a literal with an offset gives no year, so no window is built from its own calendar. The
+    // window serves the array lowering only, so a zero offset reads as none (`offsetAtUtc`).
+    case d @ DateTimeExpr(parts, _) if d.offsetAtUtc.isEmpty => parts.headOption.flatMap(litInt)
     case DateExpr(parts)     => parts.headOption.flatMap(litInt)
     case _                   => None
   }

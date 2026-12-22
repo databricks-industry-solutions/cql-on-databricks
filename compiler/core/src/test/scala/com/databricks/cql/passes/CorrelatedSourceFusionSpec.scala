@@ -36,6 +36,19 @@ class CorrelatedSourceFusionSpec extends AnyFunSuite {
       Not(IsNull(prop("Linked", "clinicalStatus"))))))
   }
 
+  test("a rebuilt query and a renamed alias read keep the translator's result type (ARCH-TYPE-DIRECTED-LOWER)") {
+    val read = prop("C", "encounter")
+    read.elmResultType = Some(TypeSpecifier.Named("{http://hl7.org/fhir}Reference"))
+    val correlated = Query(Seq(QuerySource("C", conditions)), where = Some(EndsWith(read, prop("Visit", "id"))), returnExpr = None)
+    val top = outer(correlated)
+    top.elmResultType = Some(TypeSpecifier.ListOf(TypeSpecifier.Named("{http://hl7.org/fhir}Encounter")))
+    val out = CorrelatedSourceFusion.normalize(lib(edef("D", top)))
+    val rebuilt = out.statements.collect { case e: ExpressionDef => e.expression }.head
+    assert(rebuilt.elmResultType == top.elmResultType)
+    val renamed = innerOf(out).collect { case p @ Property(None, Some("Linked"), "encounter") => p }.head
+    assert(renamed.elmResultType == read.elmResultType)
+  }
+
   test("a correlated filter source whose alias is the outer alias fuses, the rename a no-op") {
     val sameAlias = Query(Seq(QuerySource("Linked", conditions)),
       where = Some(EndsWith(prop("Linked", "encounter"), prop("Visit", "id"))), returnExpr = None)

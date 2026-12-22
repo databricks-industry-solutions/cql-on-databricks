@@ -17,10 +17,12 @@ from cql_databricks.compiler.config import ConfigResolutionError
 from cql_databricks.compiler.library import Library, load_library, _cql_literal
 from cql_databricks.compiler.providers import (
     SCALAR,
+    CompileError,
     CompileProvider,
     CompileRequest,
     DefineShape,
     LibraryGraph,
+    RemoteProvider,
     SqlCompileResult,
     SqlStatement,
 )
@@ -32,6 +34,11 @@ class _FakeDataFrame:
 
 
 class _FakeSpark:
+    class conf:  # EMIT-SQL-ANSI-MODE: a run reads the session's ANSI mode first.
+        @staticmethod
+        def get(key, default=None):
+            return "true" if key == "spark.sql.ansi.enabled" else default
+
     def __init__(self):
         self.calls = []
 
@@ -374,6 +381,93 @@ class BarrierStorageSettingTests(unittest.TestCase):
              .cql(cql='define "x": 1').exec("Numerator"))
         self.assertEqual(prov.seen.overrides[config.OVERRIDE_MATERIALIZE_AS], "table")
         self.assertEqual(prov.seen.overrides[config.OVERRIDE_MATERIALIZE_SCHEMA], "own_barriers")
+
+
+class EvaluationOffsetSettingTests(unittest.TestCase):
+    """LANG-EVALUATION-OFFSET: the session's evaluation offset reaches the compiler in the request's overrides, by the
+    BUILD-RESOLVE precedence, and is not sent when unset."""
+
+    def test_builder_offset_is_carried_in_the_overrides(self):
+        prov = _FakeProvider()
+        client = CqlClient.builder().provider(prov).spark(_FakeSpark()).evaluation_offset("+05:30").build()
+        client.cql(cql='define "x": 1').exec("Numerator")
+        self.assertEqual(prov.seen.to_json()["overrides"]["evaluation.offset"], "+05:30")
+
+    def test_unset_offset_is_not_sent(self):
+        prov = _FakeProvider()
+        with mock.patch.dict(os.environ, {}, clear=True):
+            _client(prov).cql(cql='define "x": 1').exec("Numerator")
+        self.assertNotIn(config.OVERRIDE_EVALUATION_OFFSET, prov.seen.overrides)
+
+    def test_the_environment_sets_it_below_the_builder(self):
+        prov = _FakeProvider()
+        with mock.patch.dict(os.environ, {config.ENV_EVALUATION_OFFSET: "-04:00"}, clear=True):
+            _client(prov).cql(cql='define "x": 1').exec("Numerator")
+        self.assertEqual(prov.seen.overrides[config.OVERRIDE_EVALUATION_OFFSET], "-04:00")
+
+
+class LoweringSettingTests(unittest.TestCase):
+    """EMIT-SQL-LOWERING-KEY, BUILD-RESOLVE: the SQL lowering reaches the compiler in the request's overrides from each
+    source, by the BUILD-RESOLVE precedence, and is not sent when unset. A value the compiler refuses fails the run."""
+
+    def test_builder_lowering_is_carried_in_the_overrides(self):
+        prov = _FakeProvider()
+        client = CqlClient.builder().provider(prov).spark(_FakeSpark()).lowering("relational").build()
+        client.cql(cql='define "x": 1').exec("Numerator")
+        self.assertEqual(prov.seen.overrides[config.OVERRIDE_LOWERING], "relational")
+        self.assertEqual(prov.seen.to_json()["overrides"]["lowering"], "relational")
+
+    def test_the_conf_key_is_carried_and_the_builder_beats_the_environment(self):
+        prov = _FakeProvider()
+        with mock.patch.dict(os.environ, {}, clear=True):
+            CqlClient({config.CONF_LOWERING: "relational"}, provider=prov, spark=_FakeSpark()).cql(
+                cql='define "x": 1').exec("Numerator")
+        self.assertEqual(prov.seen.overrides[config.OVERRIDE_LOWERING], "relational")
+        prov = _FakeProvider()
+        with mock.patch.dict(os.environ, {config.ENV_LOWERING: "relational"}, clear=True):
+            (CqlClient.builder().provider(prov).spark(_FakeSpark()).lowering("arrays").build()
+             .cql(cql='define "x": 1').exec("Numerator"))
+        self.assertEqual(prov.seen.overrides[config.OVERRIDE_LOWERING], "arrays")
+
+    def test_the_environment_is_carried_and_the_conf_key_beats_it(self):
+        prov = _FakeProvider()
+        with mock.patch.dict(os.environ, {config.ENV_LOWERING: "relational"}, clear=True):
+            _client(prov).cql(cql='define "x": 1').exec("Numerator")
+        self.assertEqual(prov.seen.overrides[config.OVERRIDE_LOWERING], "relational")
+        prov = _FakeProvider()
+        with mock.patch.dict(os.environ, {config.ENV_LOWERING: "relational"}, clear=True):
+            CqlClient({config.CONF_LOWERING: "arrays"}, provider=prov, spark=_FakeSpark()).cql(
+                cql='define "x": 1').exec("Numerator")
+        self.assertEqual(prov.seen.overrides[config.OVERRIDE_LOWERING], "arrays")
+
+    def test_unset_lowering_is_not_sent(self):
+        prov = _FakeProvider()
+        with mock.patch.dict(os.environ, {}, clear=True):
+            _client(prov).cql(cql='define "x": 1').exec("Numerator")
+        self.assertNotIn(config.OVERRIDE_LOWERING, prov.seen.overrides)
+        self.assertNotIn("lowering", prov.seen.to_json()["overrides"])
+
+    def test_resolution_takes_the_first_source_and_carries_a_value_as_set(self):
+        """The client checks no value: an unknown one is carried, and the compiler refuses it."""
+        with mock.patch.dict(os.environ, {config.ENV_LOWERING: "relational"}, clear=True):
+            self.assertEqual(config.lowering_setting(), "relational")
+            self.assertEqual(config.lowering_setting("arrays"), "arrays")
+            self.assertEqual(config.lowering_setting(conf={config.CONF_LOWERING: "arrays"}), "arrays")
+            self.assertEqual(config.lowering_setting(conf={config.CONF_LOWERING: ""}), "relational")
+            self.assertEqual(config.lowering_setting("bogus"), "bogus")
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertIsNone(config.lowering_setting())
+            self.assertIsNone(config.lowering_setting(conf={config.CONF_LOWERING: ""}))
+
+    def test_a_value_the_compiler_refuses_fails_the_run(self):
+        """The client sends a bad value, and the compiler's refusal reaches the caller. Nothing falls back."""
+        response = mock.Mock(status_code=400, text="lowering: unknown value 'bogus' (arrays or relational)")
+        with mock.patch("requests.post", return_value=response) as post, mock.patch.dict(os.environ, {}, clear=True):
+            client = (CqlClient.builder().provider(RemoteProvider("http://127.0.0.1:9")).spark(_FakeSpark())
+                      .lowering("bogus").build())
+            with self.assertRaisesRegex(CompileError, "unknown value 'bogus'"):
+                client.cql(cql='define "x": 1').exec("Numerator")
+        self.assertEqual(post.call_args.kwargs["json"]["overrides"]["lowering"], "bogus")
 
 
 class ArtifactTests(unittest.TestCase):

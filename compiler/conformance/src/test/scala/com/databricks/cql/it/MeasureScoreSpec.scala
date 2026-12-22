@@ -30,8 +30,11 @@ final class MeasureScoreSpec extends AnyFunSuite {
       * same path the differential gate ([[SqlDifferentialSpec]]) verifies: [[SqlDifferential.engineResults]]
       * lowers under the shared [[Differential.evalConfig]] (grain-first + materialization cut-point),
       * mounts the measure's data, executes the SQL script, and collects per (subject, define). */
-    lazy val engine: Map[String, Map[String, ujson.Value]] =
-      SqlDifferential.engineResults(SparkConnect.session(), md.entry.mk())
+    lazy val engineRun: scala.util.Try[Map[String, Map[String, ujson.Value]]] =
+      scala.util.Try(SqlDifferential.engineResults(SparkConnect.session(), md.entry.mk()))
+    // CONF-RUN-TIME-LIMIT: a run that fails, or reaches the limit, is run once. Each test reports the same failure,
+    // since a lazy val that throws would run the measure again for the next test.
+    def engine: Map[String, Map[String, ujson.Value]] = engineRun.get
 
     val measure = md.library
 
@@ -40,49 +43,53 @@ final class MeasureScoreSpec extends AnyFunSuite {
     // beside the dump artifacts. `-Dcqldatabricks.measureReportDetail=true` adds the per-patient 0/1 grid.
     test(s"$measure execution summary (pseudo measure report)") {
       assume(!Corpus.skipMeasures, "measures skipped (-Dcqldatabricks.skipMeasures=true)")
-      val eng = engine // forces the single execution (and the Connect skip)
-      val codeToDefine = md.populations.map(_.swap).toMap
-      val expectedByDefine: Map[String, Map[String, Int]] = expected.map { case (subj, counts) =>
-        subj -> counts.collect { case (code, n) if codeToDefine.contains(code) => codeToDefine(code) -> n }
+      Ratchet.check(s"measure:$measure/report") {
+        val eng = engine // forces the single execution (and the Connect skip)
+        val codeToDefine = md.populations.map(_.swap).toMap
+        val expectedByDefine: Map[String, Map[String, Int]] = expected.map { case (subj, counts) =>
+          subj -> counts.collect { case (code, n) if codeToDefine.contains(code) => codeToDefine(code) -> n }
+        }
+        MeasureSummary.emit(
+          measure = md.library,
+          defines = md.populations.map(_._1),
+          engine = eng,
+          expected = expectedByDefine,
+          detail = sys.props.get("cqldatabricks.measureReportDetail").contains("true"))
       }
-      MeasureSummary.emit(
-        measure = md.library,
-        defines = md.populations.map(_._1),
-        engine = eng,
-        expected = expectedByDefine,
-        detail = sys.props.get("cqldatabricks.measureReportDetail").contains("true"))
     }
 
     md.populations.foreach { case (define, code) =>
       test(s"$measure scorekey: '$define' matches the answer key per patient ($code) (CONF-GATE-SCOREKEY)") {
         assume(!Corpus.skipMeasures, "measures skipped (-Dcqldatabricks.skipMeasures=true)")
-        val eng = engine // forces the single execution (and the Connect skip) on first population
+        Ratchet.check(s"measure:$measure/$code") {
+          val eng = engine // forces the single execution (and the Connect skip) on first population
 
-        // Score every patient in the scorekey; a subject/define the engine did not compute scores 0.
-        val rows = expected.keys.toSeq.sorted.map { subj =>
-          val engCount = eng.get(subj).flatMap(_.get(define)).map(score).getOrElse(0)
-          val expCount = expected(subj).getOrElse(code, 0)
-          (subj, engCount, expCount)
+          // Score every patient in the scorekey; a subject/define the engine did not compute scores 0.
+          val rows = expected.keys.toSeq.sorted.map { subj =>
+            val engCount = eng.get(subj).flatMap(_.get(define)).map(score).getOrElse(0)
+            val expCount = expected(subj).getOrElse(code, 0)
+            (subj, engCount, expCount)
+          }
+          val mismatches = rows.filter { case (_, e, x) => e != x }
+          val engTotal = rows.map(_._2).sum
+          val expTotal = rows.map(_._3).sum
+
+          // A population whose define the engine does not yet compute (not in the measure's roots) is a
+          // TRACKED FRONTIER, not a regression: enumerate it loudly and skip so the suite stays green,
+          // rather than wedge every other checkpoint on a known gap. Auto-promotes to the hard scorekey
+          // assertion the moment the define lowers and enters the roots — no edit here.
+          val computed = eng.values.exists(_.contains(define))
+          if (!computed)
+            cancel(s"[$code] '$define' not yet computed by the engine (not in the measure roots) — " +
+              s"tracked frontier; the scorekey expects $expTotal of ${rows.size} patients. " +
+              "This skip becomes a hard scorekey assertion once the define lowers and enters the roots.")
+
+          assert(mismatches.isEmpty,
+            s"[$code] engine total $engTotal != expected $expTotal across ${rows.size} patients; " +
+              s"${mismatches.size} per-patient mismatch(es): " +
+              mismatches.take(10).map { case (s, e, x) => s"$s engine=$e expected=$x" }.mkString("; ") +
+              (if (mismatches.size > 10) s" … (+${mismatches.size - 10} more)" else ""))
         }
-        val mismatches = rows.filter { case (_, e, x) => e != x }
-        val engTotal = rows.map(_._2).sum
-        val expTotal = rows.map(_._3).sum
-
-        // A population whose define the engine does not yet compute (not in the measure's roots) is a
-        // TRACKED FRONTIER, not a regression: enumerate it loudly and skip so the suite stays green,
-        // rather than wedge every other checkpoint on a known gap. Auto-promotes to the hard scorekey
-        // assertion the moment the define lowers and enters the roots — no edit here.
-        val computed = eng.values.exists(_.contains(define))
-        if (!computed)
-          cancel(s"[$code] '$define' not yet computed by the engine (not in the measure roots) — " +
-            s"tracked frontier; the scorekey expects $expTotal of ${rows.size} patients. " +
-            "This skip becomes a hard scorekey assertion once the define lowers and enters the roots.")
-
-        assert(mismatches.isEmpty,
-          s"[$code] engine total $engTotal != expected $expTotal across ${rows.size} patients; " +
-            s"${mismatches.size} per-patient mismatch(es): " +
-            mismatches.take(10).map { case (s, e, x) => s"$s engine=$e expected=$x" }.mkString("; ") +
-            (if (mismatches.size > 10) s" … (+${mismatches.size - 10} more)" else ""))
       }
     }
   }

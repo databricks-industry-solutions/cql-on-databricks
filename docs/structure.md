@@ -59,9 +59,7 @@ and each UI's web package.
 
 ## Compiler and client
 
-The compiler turns CQL into SQL. It also ships what that SQL needs (`runtime`, the `cql_*` functions) and
-what proves it right (`conformance`, and `cqf`, the reference engine). The runtime is part of the
-compiler because the functions and the SQL that calls them are one versioned contract.
+The compiler turns CQL into SQL. It also ships what proves it right (`conformance`, and `cqf`, the reference engine). It ships the `runtime` too, with the `cql_*` functions the arrays lowering calls. The runtime is part of the compiler because those functions and the SQL that calls them are one versioned contract.
 
 The client (`compiler/client`, the `cql-databricks` wheel) runs that SQL as the caller and keeps the results
 (`RESULT-INTO-CLIENT`):
@@ -107,4 +105,4 @@ loading. The client does not depend on it.
   `cql_databricks.result`, `cql_databricks.agent.server`).
 - Distributions are named `cql-databricks-<name>`. The client is `cql-databricks`.
 - The JVM namespace is `com.databricks.cql`. Spark configuration keys are `spark.cqldatabricks.*`.
-- Runtime functions keep their `cql_*` names and live in a `cql` schema.
+- Runtime functions keep their `cql_*` names. They live in `uc_schema` under `uc_catalog`, which defaults to `runtime`.

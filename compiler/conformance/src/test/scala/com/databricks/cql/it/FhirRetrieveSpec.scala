@@ -22,9 +22,9 @@ final class FhirRetrieveSpec extends AnyFunSuite {
 
     val ours = SqlDifferential.engineResults(spark, c)
     val result = ours.map { case (s, defs) => s -> (defs("HasAnyCondition") == ujson.Bool(true)) }
-    // The subject universe is every Patient (p1–p8); p8 has no Condition, so `exists` is false for it
+    // The subject universe is every Patient (p1–p9); p8 and p9 have no Condition, so `exists` is false for them
     // (DATA-RETRIEVER, ARCH-SET-EVAL).
     assert(result == Map("p1" -> true, "p2" -> true, "p3" -> false, "p4" -> true, "p5" -> true,
-      "p6" -> true, "p7" -> true, "p8" -> false), s"got $result")
+      "p6" -> true, "p7" -> true, "p8" -> false, "p9" -> false), s"got $result")
   }
 }

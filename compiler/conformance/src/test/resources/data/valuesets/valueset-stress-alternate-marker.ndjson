@@ -1,0 +1,1 @@
+{"valueset_id": "http://example.org/fhir/ValueSet/stress-alternate-marker", "system": "http://example.org/fhir/CodeSystem/stress", "code": "ST-3", "display": "Stress alternate marker"}

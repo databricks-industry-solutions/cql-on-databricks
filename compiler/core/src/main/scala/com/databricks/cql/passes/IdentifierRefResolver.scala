@@ -18,18 +18,29 @@ import com.databricks.cql.ir._
   * loudly (`UnsupportedNode`, CORE-NO-SILENT-MISLOWER) rather than silently mis-bound. */
 object IdentifierRefResolver {
 
-  def normalize(lib: Library): Library =
+  def normalize(lib: Library): Library = {
+    // ARCH-IR: a node read in several places is one node (a `let`, an inlined argument, the source of a query over one
+    // value that its null test reads too). The rewrite is a function of the node alone, so each node is rewritten once
+    // and every place that reads it reads that one rewrite, as `TreeNode.transformDown` does. Rewriting each place
+    // apart would copy the node once per path to it, which doubles with each level of such reads.
+    val done = new java.util.IdentityHashMap[Expr, Expr]()
+    def rewrite(expr: Expr): Expr = {
+      val hit = done.get(expr)
+      if (hit != null) hit else { val out = rewriteNode(expr, rewrite); done.put(expr, out); out }
+    }
     lib.copy(statements = lib.statements.map {
       case e: ExpressionDef => e.copy(expression = rewrite(e.expression))
       case f: FunctionDef   => f.copy(body = rewrite(f.body))
       case other            => other
     })
+  }
 
-  private def rewrite(expr: Expr): Expr = expr match {
+  /** `expr` rewritten, its children through `rewrite`. */
+  private def rewriteNode(expr: Expr, rewrite: Expr => Expr): Expr = expr match {
     case q: Query =>
       // Rewrite children first (nested queries resolve THEIR own sort identifiers against their own
       // aliases); then bind any IdentifierRef remaining directly in THIS query's sort keys.
-      val q2 = Query(
+      val q2 = Expr.carry(q, Query(
         sources        = q.sources.map(s => s.copy(expr = rewrite(s.expr))),
         where          = q.where.map(rewrite),
         returnExpr     = q.returnExpr.map(rewrite),
@@ -37,7 +48,7 @@ object IdentifierRefResolver {
         sort           = q.sort.map(si => si.copy(expr = si.expr.map(rewrite))),
         aggregate      = q.aggregate.map(a => a.copy(starting = rewrite(a.starting), body = rewrite(a.body))),
         relationships  = q.relationships.map(r => r.copy(expr = rewrite(r.expr), suchThat = rewrite(r.suchThat))),
-        lets           = q.lets.map(l => l.copy(expr = rewrite(l.expr))))
+        lets           = q.lets.map(l => l.copy(expr = rewrite(l.expr)))))
       bindSortIdentifiers(q2)
     case other =>
       other.withNewChildren(other.children.map {
@@ -56,10 +67,10 @@ object IdentifierRefResolver {
         // `$this` is the sort element itself (CQL Author's Guide, Queries, Sorting: `sort by $this.f()` sorts by a
         // function of the element), so it binds to the alias, which the sort-key lowering reads as the element.
         def bind(e: Expr): Expr = Expr.coerce(e.transformDown {
-          case IdentifierRef("$this") => AliasRef(single.alias)
-          case IdentifierRef(name)    => Property(None, Some(single.alias), name)
+          case i @ IdentifierRef("$this") => Expr.carry(i, AliasRef(single.alias))
+          case i @ IdentifierRef(name)    => Expr.carry(i, Property(None, Some(single.alias), name))
         })
-        q.copy(sort = q.sort.map(si => si.copy(expr = si.expr.map(bind))))
+        Expr.carry(q, q.copy(sort = q.sort.map(si => si.copy(expr = si.expr.map(bind)))))
       case _ =>
         throw UnsupportedNode("IdentifierRef",
           "sort-key identifier is only resolvable over a single-source query (the sort element is that " +

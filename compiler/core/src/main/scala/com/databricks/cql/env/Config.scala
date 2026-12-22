@@ -111,7 +111,14 @@ final case class Config(
       * plans stay byte-unchanged. The naming layer is always-on under the flag; the cost policy
       * ([[materializeMode]]) only decides which CTE-defs are additionally `localCheckpoint`-materialized
       * (kept temp/session-scoped, never persisted). Set `-Dcqldatabricks.cteDefs=false` to force inlining. */
-    cteDefs: Boolean = true
+    cteDefs: Boolean = true,
+    /** EMIT-SQL-LOWERING-KEY: which SQL lowering compiles the library, `relational` (the default) or `arrays`. */
+    lowering: Config.Lowering = Config.Lowering.Relational,
+    /** LANG-EVALUATION-OFFSET: the evaluation request's offset, `+00:00` unless the run sets one. */
+    evaluationOffset: Config.EvaluationOffset = Config.EvaluationOffset.Utc,
+    /** ARCH-OPTIMIZATION-OPTIONAL: the optimizations the relational lowering applies, every one unless a test passes
+      * fewer (CONF-GATE-NO-OPTIMIZATIONS). No key sets it, so a run applies every one. */
+    optimizations: Set[Config.Optimization] = Config.Optimization.all
 ) {
 
   /** A stable, ordered key/value view of the resolved config, recorded with output for
@@ -136,7 +143,10 @@ final case class Config(
     "lower.grain_first"                     -> grainFirst.toString,
     "optimize.conditional_union"            -> optimizeConditionalUnion.toString,
     "optimize.conditional_union_max_depth"  -> conditionalUnionMaxDepth.toString,
-    "lower.cte_defs"                        -> cteDefs.toString
+    "lower.cte_defs"                        -> cteDefs.toString,
+    "lowering"                              -> lowering.key,
+    "evaluation.offset"                     -> evaluationOffset.text,
+    "optimizations"                         -> optimizations.toSeq.map(_.key).sorted.mkString(",")
   )
 }
 
@@ -208,6 +218,57 @@ object Config {
     }
   }
 
+  /** EMIT-SQL-LOWERING-KEY: the SQL lowering. `relational` fails the compile on a construct it does not lower, naming
+    * it. Neither falls back to the other. */
+  sealed abstract class Lowering(val key: String)
+  object Lowering {
+    case object Arrays     extends Lowering("arrays")
+    case object Relational extends Lowering("relational")
+
+    def fromKey(k: String): Option[Lowering] = k.toLowerCase match {
+      case "arrays"     => Some(Arrays)
+      case "relational" => Some(Relational)
+      case _            => scala.None
+    }
+  }
+
+  /** ARCH-OPTIMIZATION-OPTIONAL: a rewrite of the relational plan that only makes it smaller or faster. The plan is
+    * correct without it. Each one's need, trigger, gain and drop condition are in `engine-design.md`, Optimizations. */
+  sealed abstract class Optimization(val key: String)
+  object Optimization {
+    /** ARCH-OPT-ARRAY-REDUCTION: a reduction over an array a row holds is an array function of it. */
+    case object ArrayReduction extends Optimization("array_reduction")
+    /** ARCH-OPT-LIFT-READ-BINDERS: a nested reduction's lift keeps only the enclosing binders it reads. */
+    case object LiftReadBinders extends Optimization("lift_read_binders")
+    /** ARCH-OPT-EQUAL-CUTS: equal cuts are one statement. */
+    case object EqualCuts extends Optimization("equal_cuts")
+    /** ARCH-OPT-EQUAL-DEFINES: a define or cut equal to an earlier stored relation reads it. */
+    case object EqualDefines extends Optimization("equal_defines")
+    /** ARCH-OPT-SHARED-FIELD: a field of a computed value two readers share is one column. */
+    case object SharedField extends Optimization("shared_field")
+
+    val all: Set[Optimization] = Set(ArrayReduction, LiftReadBinders, EqualCuts, EqualDefines, SharedField)
+  }
+
+  /** LANG-EVALUATION-OFFSET: an offset from UTC, `minutes` east, written `+hh:mm` or `-hh:mm`. HL7 CQL 1.5.3
+    * Reference, Types, DateTime: a date-time with no offset takes the offset of the evaluation request. */
+  final case class EvaluationOffset(minutes: Int) {
+    require(math.abs(minutes) <= EvaluationOffset.MaxMinutes, s"an offset is at most 14 hours from UTC, not $minutes minutes")
+    def text: String = f"${if (minutes < 0) "-" else "+"}${math.abs(minutes) / 60}%02d:${math.abs(minutes) % 60}%02d"
+  }
+  object EvaluationOffset {
+    val MaxMinutes: Int = 14 * 60
+    val Utc: EvaluationOffset = EvaluationOffset(0)
+    private val Form = "([+-])([0-9]{2}):([0-9]{2})".r
+
+    /** The offset `+hh:mm` or `-hh:mm` names, at most `14:00`, or `None`. */
+    def fromKey(k: String): Option[EvaluationOffset] = k.trim match {
+      case Form(sign, h, m) if m.toInt < 60 && h.toInt * 60 + m.toInt <= MaxMinutes =>
+        Some(EvaluationOffset((if (sign == "-") -1 else 1) * (h.toInt * 60 + m.toInt)))
+      case _ => scala.None
+    }
+  }
+
   /** The built-in defaults (the documented defaults in TECH-CONFIG). */
   val defaults: Config = Config()
 
@@ -262,7 +323,10 @@ object Config {
       optimizeConditionalUnion = bool("optimize.conditional_union", base.optimizeConditionalUnion),
       conditionalUnionMaxDepth = parsed("optimize.conditional_union_max_depth", "an integer")(v =>
           scala.util.Try(v.toInt).toOption).getOrElse(base.conditionalUnionMaxDepth),
-      cteDefs = bool("lower.cte_defs", base.cteDefs)
+      cteDefs = bool("lower.cte_defs", base.cteDefs),
+      lowering = parsed("lowering", "arrays or relational")(Lowering.fromKey).getOrElse(base.lowering),
+      evaluationOffset = parsed("evaluation.offset", "+hh:mm or -hh:mm, at most 14:00")(EvaluationOffset.fromKey)
+        .getOrElse(base.evaluationOffset)
     )
   }
 }

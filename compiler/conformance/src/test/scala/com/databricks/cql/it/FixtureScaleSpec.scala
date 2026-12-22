@@ -92,8 +92,8 @@ final class FixtureScaleSpec extends AnyFunSuite {
     val c = base.copy(
       data = Some(data.over(scaled.dir)),
       deviations = base.deviations.flatMap {
-        case Differential.ValueFor(d, subject, reason) =>
-          (0 until factor).map(k => Differential.ValueFor(d, ScaleData.replicaId(subject, k), reason))
+        case Differential.ValueFor(d, subject, reason, lowering) =>
+          (0 until factor).map(k => Differential.ValueFor(d, ScaleData.replicaId(subject, k), reason, lowering))
         case order: Differential.OrderOnly => Seq(order)
       },
       refEnv = base.refEnv.copy(
@@ -110,8 +110,8 @@ final class FixtureScaleSpec extends AnyFunSuite {
     // Throughput-only (experiment): force-materialize every view via count(*), no CQF, no driver collect —
     // the only path that survives 1M patients. Returns spark runtime as sparkMs; ref_ms=0.
     if (throughput) {
-      val (patients, lowerMs, runtimeMs) = SqlDifferential.runThroughput(spark, c)
-      return Row(c.library, factor, patients.toInt, lowerMs + runtimeMs, 0.0)
+      val t = SqlDifferential.runThroughput(spark, c)
+      return Row(c.library, factor, t.patients.toInt, t.lowerMs + t.runtimeMs, 0.0)
     }
 
     val cqlText = Paths.read(Paths.cql(c.library))

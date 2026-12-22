@@ -163,6 +163,36 @@ class TypeEncodingSpec extends AnyFunSuite {
     assert(typeOf(Is(hetIf, "System.String")) == BooleanType)
   }
 
+  test("As to a FHIR primitive types as the primitive's value, as navigation to it does (TYPE-FHIR-MODEL)") {
+    assert(typeOf(As(str("x"), "{http://hl7.org/fhir}dateTime", strict = false)) == DateTimeType())
+    assert(typeOf(As(str("x"), "{http://hl7.org/fhir}EncounterStatus", strict = false)) == StringType)
+    // A FHIR type that is not a primitive keeps its name.
+    assert(typeOf(As(str("x"), "{http://hl7.org/fhir}Encounter", strict = false)) == NamedType("Encounter"))
+    // A primitive as a choice member's list element.
+    val ints = ListExpr(Seq(int("1")))
+    assert(typeOf(As(ints, "", strict = false, choiceTypes = Seq("List<{http://hl7.org/fhir}EncounterStatus>",
+      "List<{urn:hl7-org:elm-types:r1}Integer>"))) == ChoiceType(Seq(ListType(StringType), ListType(IntegerType))))
+  }
+
+  test("As to a choice of lists is that choice, and a list cast to a choice of elements a list of it (LANG-CHOICE)") {
+    val ints = ListExpr(Seq(int("1")))
+    assert(typeOf(As(ints, "", strict = false, choiceTypes = Seq("List<System.Integer>", "List<System.String>"))) ==
+      ChoiceType(Seq(ListType(IntegerType), ListType(StringType))))
+    assert(typeOf(As(ints, "", strict = false, choiceTypes = Seq("Integer", "String"))) ==
+      ListType(ChoiceType(Seq(IntegerType, StringType))))
+  }
+
+  test("a typer reports each node's type in its own scope (ARCH-TYPE-DIRECTED-LOWER)") {
+    val ref = AliasRef("E")
+    val q = Query(Seq(QuerySource("E", ListExpr(Seq(int("1"), int("2"))))), None, Some(Add(ref, dec("1.5"))))
+    val typer = TypeEncoding.typer(ctx)
+    assert(typer(q) == ListType(DecimalType))
+    val inScope = typer.typedInScope
+    // Typed alone, the alias is unbound; in its scope it is the source's element.
+    assert(typeOf(ref) == AnyType)
+    assert(inScope.get(ref) == IntegerType)
+  }
+
   // -- Conversions carry their target type --
   test("Convert/As adopt the declared target type") {
     assert(typeOf(Convert(int("1"), "{urn:hl7-org:elm-types:r1}Decimal")) == DecimalType)

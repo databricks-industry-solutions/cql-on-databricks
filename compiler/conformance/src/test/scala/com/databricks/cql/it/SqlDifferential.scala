@@ -12,7 +12,7 @@ import com.databricks.cql.runtime.ExplainCapture
 import com.databricks.cql.service.{CompileService, PipelinePlan}
 import com.databricks.cql.spark.SystemColumns
 import com.databricks.cql.transpiler.emit.{SqlNames, SqlRender, SqlStmt}
-import com.databricks.cql.transpiler.lower.{CallSite, SqlEvalEnv, SqlFrameLowering}
+import com.databricks.cql.transpiler.lower.{CallSite, SqlEvalEnv, Lowering, SqlFrameLowering}
 import org.apache.spark.sql.{DataFrame, SparkSession, functions => F}
 import org.scalatest.Assertions._
 
@@ -63,7 +63,7 @@ object SqlDifferential {
       val key = "cqldatabricks.sqlMaxStmtBytes"; val prev = sys.props.get(key)
       try {
         sys.props(key) = Long.MaxValue.toString
-        val lowered = SqlFrameLowering.lower(optimized, env)
+        val lowered = Lowering.lower(optimized, env)
         writeArtifact(dir, c.library, "cql", Paths.read(Paths.cql(c.library)))
         writeArtifact(dir, c.library, "sql", renderScriptSafe(lowered))
         writeArtifact(dir, c.library, "diagnostics.txt",
@@ -78,8 +78,8 @@ object SqlDifferential {
   private def timeCount(spark: SparkSession, name: String): (Long, Double) = {
     val q = ident(name)
     val t0 = System.nanoTime()
-    val rows = try spark.sql(s"SELECT count(*) FROM $q").collect().head.getLong(0)
-               catch { case _: Throwable => -1L }
+    val rows = try RunTimeLimit.bounded(spark, s"count of $name")(spark.sql(s"SELECT count(*) FROM $q").collect().head.getLong(0))
+               catch { case e: RunTimeLimit.Exceeded => throw e; case _: Throwable => -1L }
     (rows, (System.nanoTime() - t0) / 1e6)
   }
 
@@ -150,7 +150,7 @@ object SqlDifferential {
     val loaded = Differential.loadedLibrary(c)
     val scoped = base.copy(defineParameters = ParameterScope.of(loaded))
     val probe = scoped.describing.copy(callSites = mutable.LinkedHashMap.empty)
-    SqlFrameLowering.lower(optimized, probe)
+    Lowering.lower(optimized, probe)
     val sites = probe.callSites.values.filter(_.kind == CallSite.Retrieve).toSeq
     sites.foreach(site => checkParameters(loaded, site))
     // EMIT-SQL-RETRIEVE-DEMAND-BOUND (opt-in `-Dcqldatabricks.demandMount=true`): mount each retrieve
@@ -324,10 +324,11 @@ object SqlDifferential {
     * failed with, or none when it read. A barrier (`CACHE TABLE`) runs when it is registered, so a define that
     * fails there is recorded there. For fixtures whose defines are expected to fail, which have no reference
     * answer to diff. */
-  def failures(spark: SparkSession, c: Differential.Case, defines: Seq[String]): Map[String, Option[String]] = {
+  def failures(spark: SparkSession, c: Differential.Case, defines: Seq[String]): Map[String, Option[String]] =
+    RunTimeLimit.run(spark, s"run of ${c.library}") {
     val config = Differential.evalConfig(c.library)
     val optimized = Optimize.run(Differential.buildLibrary(c), config)
-    val lowered = SqlFrameLowering.lower(optimized, providerEnv(spark, c, optimized, SqlEvalEnv(c.context, config)))
+    val lowered = Lowering.lower(optimized, providerEnv(spark, c, optimized, SqlEvalEnv(c.context, config)))
     def q(name: String) = "`" + name.replace("`", "``") + "`"
     // The Connect client wraps the server's error: its message is in the cause chain.
     def messages(e: Throwable): String =
@@ -335,12 +336,14 @@ object SqlDifferential {
     val failed = mutable.Map.empty[String, String]
     lowered.script.statements.foreach { s =>
       try spark.sql(s"DROP VIEW IF EXISTS ${q(s.name)}") catch { case _: Throwable => () }
-      try spark.sql(SqlRender.render(s)) catch { case e: Throwable => failed(s.name) = messages(e) }
+      try RunTimeLimit.bounded(spark, s"[${c.library}] statement '${s.name}'")(spark.sql(SqlRender.render(s)))
+      catch { case e: RunTimeLimit.Exceeded => throw e; case e: Throwable => failed(s.name) = messages(e) }
     }
     val out = defines.map { d =>
       val name = lowered.located(SqlNames.obj(d))
       d -> failed.get(name).orElse(
-        scala.util.Try(spark.sql(s"SELECT count(*) FROM ${ident(name)}").collect()).failed.toOption.map(messages))
+        try { RunTimeLimit.bounded(spark, s"reading define '$d'")(spark.sql(s"SELECT count(*) FROM ${ident(name)}").collect()); None }
+        catch { case e: RunTimeLimit.Exceeded => throw e; case e: Throwable => Some(messages(e)) })
     }.toMap
     dropObjects(spark, created(lowered.script.statements))
     out
@@ -348,12 +351,15 @@ object SqlDifferential {
 
   /** Lower `c` to SQL, mount + run it on `spark`, and diff per (subject, define) vs the Java reference.
     * A not-yet-ported lowering CANCELS the test (skip); a diff mismatch or exec error FAILS it. */
-  def run(spark: SparkSession, c: Differential.Case): Unit = {
+  def run(spark: SparkSession, c: Differential.Case,
+          optimizations: Set[Config.Optimization] = Config.Optimization.all): Unit =
+    RunTimeLimit.run(spark, s"run of ${c.library}") {
     Differential.onlyFilter(c.library)
 
     val cqlText = Paths.read(Paths.cql(c.library))
     val lib     = Differential.buildLibrary(c)
-    val config  = Differential.evalConfig(c.library)
+    // ARCH-OPTIMIZATION-OPTIONAL: a gate may pass fewer optimizations (CONF-GATE-NO-OPTIMIZATIONS).
+    val config  = Differential.evalConfig(c.library).copy(optimizations = optimizations)
     val optimized = Optimize.run(lib, config)
     val env = SqlEvalEnv(c.context, config)
     // BIND-CALL-SITE: binding registers the relations, so it runs on the server; it is timed with the
@@ -377,7 +383,7 @@ object SqlDifferential {
     // cover it yet) rather than failing, so the matrix separates "not ported" from "ported but wrong".
     val cpuT0 = ThreadCpu.nanos()
     val lowered =
-      try SqlFrameLowering.lower(optimized, bound())
+      try Lowering.lower(optimized, bound())
       catch {
         // The SQL size gate (a within-define inlining blowup) is exactly when a dump is most useful — but
         // it throws INSIDE `lower`, so `run` would cancel before ever writing artifacts. Re-lower with the
@@ -386,6 +392,8 @@ object SqlDifferential {
         // `.sql` (oversized statements elided), THEN re-throw the original gate so the fixture still cancels.
         case e: UnsupportedNode if e.elmType == "SqlScript" =>
           dumpSizeBlocked(c, optimized, boundEnv, e); cancel(s"[${c.library}] SQL lowering not yet supported: ${e.getMessage}")
+        // CONF-RELATIONAL-RATCHET: under the relational lowering a refused construct is a failure the ratchet counts.
+        case e: UnsupportedNode if !Ratchet.refusalSkips(Differential.harnessDefaults.lowering) => throw e
         case e: UnsupportedNode => cancel(s"[${c.library}] SQL lowering not yet supported: ${e.getMessage}")
       }
     val cpuT1 = ThreadCpu.nanos()
@@ -520,10 +528,12 @@ object SqlDifferential {
         x.arr.map(_.render()).sorted == y.arr.map(_.render()).sorted
       case _ => false
     }
+    // A deviation of one lowering applies only when the gate runs under it.
+    val deviations = c.deviations.filter(_.lowering.forall(_ == Differential.harnessDefaults.lowering))
     def declaredFor(key: String, n: String, sql: ujson.Value, ref: ujson.Value): Option[Differential.Deviation] =
-      c.deviations.find {
-        case Differential.OrderOnly(d, _)  => d == n && sameElements(sql, ref)
-        case Differential.ValueFor(d, s, _) => d == n && s == key
+      deviations.find {
+        case Differential.OrderOnly(d, _, _) => d == n && sameElements(sql, ref)
+        case Differential.ValueFor(d, s, _, _) => d == n && s == key
       }
     val (declared, mismatches) = raw.partition { case (k, n, sql, ref) => declaredFor(k, n, sql, ref).isDefined }
 
@@ -534,7 +544,7 @@ object SqlDifferential {
     // STALENESS: a declaration that never fired describes behaviour that no longer exists, so it must be
     // removed rather than left to silently widen what the gate tolerates.
     val fired = declared.flatMap { case (k, n, sql, ref) => declaredFor(k, n, sql, ref) }.toSet
-    val stale = c.deviations.filterNot(fired)
+    val stale = deviations.filterNot(fired)
     assert(stale.isEmpty,
       s"${stale.size} DECLARED deviation(s) did not occur — the behaviour they describe is gone, so delete " +
         s"them (`CONF-REF-DEVIATION` staleness check):\n" +
@@ -549,13 +559,14 @@ object SqlDifferential {
     * library build + `evalConfig` so it lowers the identical optimized IR the differential gate does.
     * Single-factor per call (the shared session's `CACHE TABLE` names would collide across concurrent
     * measures; the caller runs one measure at a time). */
-  def engineResults(spark: SparkSession, c: Differential.Case): Map[String, Map[String, ujson.Value]] = {
+  def engineResults(spark: SparkSession, c: Differential.Case): Map[String, Map[String, ujson.Value]] =
+    RunTimeLimit.run(spark, s"run of ${c.library}") {
     Differential.onlyFilter(c.library)
     val lib       = Differential.buildLibrary(c)
     val config    = Differential.evalConfig(c.library)
     val optimized = Optimize.run(lib, config)
     val env       = providerEnv(spark, c, optimized, SqlEvalEnv(c.context, config))
-    val lowered   = SqlFrameLowering.lower(optimized, env)
+    val lowered   = Lowering.lower(optimized, env)
     // Drop each object first (idempotent across fixtures in the memoized session; a barrier CACHE TABLE
     // is not "OR REPLACE"), then register/execute — mirroring [[run]].
     withCleanup(spark, created(lowered.script.statements)) {
@@ -581,7 +592,7 @@ object SqlDifferential {
     val dsCtx     = SqlNames.DatasetNameContext(lib.id, lib.version.getOrElse(""))
     val env       = SqlEvalEnv(c.context, config,
       cutSiblings = Some(mutable.Set.empty[String]), datasetNameCtx = Some(dsCtx)).describing
-    CompileService.cutPlan(SqlFrameLowering.lower(optimized, env),
+    CompileService.cutPlan(Lowering.lower(optimized, env),
       lib.id, lib.version.getOrElse(""), dsCtx = dsCtx)
   }
 
@@ -592,7 +603,8 @@ object SqlDifferential {
     * cross-dataset DAG cut driven in-JVM (the SDP node-body contract). Returns the per-(subject, define) map
     * off the produced objects — which must EQUAL the fully re-inlined [[engineResults]] (`CORE-NO-SILENT-MISLOWER`:
     * the cut is a structure change, not a semantic one). Single-factor per call (shared-session name reuse). */
-  def pipelineResults(spark: SparkSession, c: Differential.Case): Map[String, Map[String, ujson.Value]] = {
+  def pipelineResults(spark: SparkSession, c: Differential.Case): Map[String, Map[String, ujson.Value]] =
+    RunTimeLimit.run(spark, s"pipeline run of ${c.library}") {
     Differential.onlyFilter(c.library)
     val lib       = Differential.buildLibrary(c)
     val config    = Differential.evalConfig(c.library)
@@ -601,7 +613,7 @@ object SqlDifferential {
     val env       = providerEnv(spark, c, optimized, SqlEvalEnv(c.context, config,
       cutSiblings = Some(mutable.Set.empty[String]),
       datasetNameCtx = Some(dsCtx)))
-    val lowered   = SqlFrameLowering.lower(optimized, env)
+    val lowered   = Lowering.lower(optimized, env)
     val plan      = CompileService.cutPlan(lowered, dsCtx = dsCtx)
     def drop(name: String): Unit = {
       val q = "`" + name.replace("`", "``") + "`"
@@ -630,15 +642,16 @@ object SqlDifferential {
     * statement on `spark`, and collect per-(subject, define). The entry the property gate
     * ([[PropertyDifferentialSpec]]) uses for ad-hoc GENERATED libraries (no `Differential.Case`/file fixture),
     * so the property differential runs on the SAME primary back end as the corpus gate (two-layer eval S1).
-    * `Config.defaults` (no per-fixture grain-first/materialize wrappers), matching the property gate's
+    * `Differential.harnessDefaults` (no per-fixture grain-first/materialize wrappers), matching the property gate's
     * historical proto env. */
-  def runGenerated(spark: SparkSession, lib: Library, context: Context): Map[String, Map[String, ujson.Value]] = {
+  def runGenerated(spark: SparkSession, lib: Library, context: Context): Map[String, Map[String, ujson.Value]] =
+    RunTimeLimit.run(spark, s"run of generated ${lib.id}") {
     // DATA-MATERIALIZE-STORAGE: OSS Spark has no temporary tables, so a barrier is a table in this JVM's schema.
-    val config    = Config.defaults.copy(materializeAs = Config.MaterializeAs.Table,
+    val config    = Differential.harnessDefaults.copy(materializeAs = Config.MaterializeAs.Table,
       materializeSchema = Some(SparkConnect.barrierSchema))
     val optimized = Optimize.run(lib, config)
     val env       = SqlEvalEnv(context, config)
-    val lowered   = SqlFrameLowering.lower(optimized, env)
+    val lowered   = Lowering.lower(optimized, env)
     withCleanup(spark, created(lowered.script.statements)) {
       lowered.script.statements.foreach { s =>
         val q = "`" + s.name.replace("`", "``") + "`"
@@ -653,10 +666,12 @@ object SqlDifferential {
   /** THROUGHPUT-ONLY scale entry (no Java reference, no per-subject diff): lower via the SQL back end,
     * mount the (already-scaled) data, execute every statement, and FORCE full materialization of each view
     * with `count(*)` (minimal driver transfer, unlike `collect`). Correctness is vetted on the base deck
-    * ([[SqlDifferentialSpec]]); this measures wall time at scale ([[MeasureScaleSpec]]). Returns
-    * (patients, lowerMs, runtimeMs). Single-factor per call (CACHE TABLE names collide across factors in a
+    * ([[SqlDifferentialSpec]]); this measures wall time at scale ([[MeasureScaleSpec]]). Returns the patients,
+    * the lowering and run times, and the script's structure census (CONF-GATE-STRUCTURE: stored statements and bytes
+    * beside the wall time). Single-factor per call (CACHE TABLE names collide across factors in a
     * shared session; the caller uses a fresh factor per run or resets). */
-  def runThroughput(spark: SparkSession, c: Differential.Case): (Long, Double, Double) = {
+  def runThroughput(spark: SparkSession, c: Differential.Case): Throughput =
+    RunTimeLimit.run(spark, s"throughput run of ${c.library}") {
     val lib       = Differential.buildLibrary(c)
     val config    = Differential.evalConfig(c.library)
     val optimized = Optimize.run(lib, config)
@@ -664,7 +679,7 @@ object SqlDifferential {
       SqlEvalEnv(c.context, config))
 
     val lowerT0 = System.nanoTime()
-    val lowered = SqlFrameLowering.lower(optimized, env)
+    val lowered = Lowering.lower(optimized, env)
     val lowerMs = (System.nanoTime() - lowerT0) / 1e6
 
     val runT0 = System.nanoTime()
@@ -673,17 +688,21 @@ object SqlDifferential {
         val q = "`" + s.name.replace("`", "``") + "`"
         try spark.sql(s"DROP VIEW IF EXISTS $q") catch { case _: Throwable => () }
         try spark.sql(s"UNCACHE TABLE IF EXISTS $q") catch { case _: Throwable => () }
-        spark.sql(SqlRender.render(s))
+        RunTimeLimit.bounded(spark, s"[${c.library}] statement '${s.name}'")(spark.sql(SqlRender.render(s)))
       }
       // Force full execution of every materialized view — count, not collect (no 62k×N driver map).
       lowered.script.statements.foreach { s =>
-        if (!s.isInstanceOf[SqlStmt.DropTable]) spark.sql(s"SELECT count(*) FROM ${ident(s.name)}").collect()
+        if (!s.isInstanceOf[SqlStmt.DropTable])
+          RunTimeLimit.bounded(spark, s"[${c.library}] count of '${s.name}'")(spark.sql(s"SELECT count(*) FROM ${ident(s.name)}").collect())
       }
       val runtimeMs = (System.nanoTime() - runT0) / 1e6
       val patients  = spark.sql(s"SELECT count(*) FROM __frame_base").collect().head.getLong(0)
-      (patients, lowerMs, runtimeMs)
+      Throughput(patients, lowerMs, runtimeMs, StructureCensus.of(lowered.script.statements))
     }
   }
+
+  /** One throughput run: the patients counted, the lowering and run times in ms, and the script's census. */
+  final case class Throughput(patients: Long, lowerMs: Double, runtimeMs: Double, census: StructureCensus)
 
   /** CONF-PERF-STATEMENT-LIMIT: each statement's own run time, by name, for the diagnostics report. The suite runs
     * its cases one after another, and a name's newest time replaces the older one. */
@@ -700,7 +719,13 @@ object SqlDifferential {
     * [[maxStatementMs]]. Spark cannot be stopped mid-statement from here, so the check runs when it returns. */
   private[it] def execWithinLimit(spark: SparkSession, library: String, name: String, sql: String): Unit = {
     val t0 = System.nanoTime()
-    spark.sql(sql)
+    // CONF-GATE-STRUCTURE: a statement Spark refuses is named, so a depth failure points at its statement.
+    try RunTimeLimit.bounded(spark, s"[$library] statement '$name'")(spark.sql(sql))
+    catch {
+      case e: RunTimeLimit.Exceeded => throw e
+      case e: Exception if Option(e.getMessage).exists(_.contains("Max iterations")) =>
+        throw new RuntimeException(s"[$library] statement '$name': ${e.getMessage}", e)
+    }
     val ms = (System.nanoTime() - t0) / 1000000L
     statementMs(name) = ms
     if (ms > maxStatementMs)
@@ -713,7 +738,7 @@ object SqlDifferential {
     * Reading a define view plans it, so an exploded plan shows here as well as at a statement. */
   private def readWithinLimit(spark: SparkSession, define: String, sql: String): Array[org.apache.spark.sql.Row] = {
     val t0 = System.nanoTime()
-    val rows = spark.sql(sql).collect()
+    val rows = RunTimeLimit.bounded(spark, s"reading define '$define'")(spark.sql(sql).collect())
     val ms = (System.nanoTime() - t0) / 1000000L
     if (ms > maxStatementMs)
       fail(s"reading define '$define' took $ms ms, over the $maxStatementMs ms limit (CONF-PERF-STATEMENT-LIMIT). " +

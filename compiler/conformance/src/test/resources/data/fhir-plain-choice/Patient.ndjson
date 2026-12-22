@@ -1,0 +1,10 @@
+{"resourceType": "Patient", "id": "pc-dr-in", "gender": "female", "birthDate": "1980-01-01"}
+{"resourceType": "Patient", "id": "pc-dr-before", "gender": "female", "birthDate": "1980-01-01"}
+{"resourceType": "Patient", "id": "pc-dr-none", "gender": "female", "birthDate": "1980-01-01"}
+{"resourceType": "Patient", "id": "pc-c-in", "gender": "female", "birthDate": "1980-01-01"}
+{"resourceType": "Patient", "id": "pc-c-after", "gender": "female", "birthDate": "1980-01-01"}
+{"resourceType": "Patient", "id": "pc-o-dt", "gender": "female", "birthDate": "1980-01-01"}
+{"resourceType": "Patient", "id": "pc-o-per", "gender": "female", "birthDate": "1980-01-01"}
+{"resourceType": "Patient", "id": "pc-o-none", "gender": "female", "birthDate": "1980-01-01"}
+{"resourceType": "Patient", "id": "pc-e-span", "gender": "female", "birthDate": "1980-01-01"}
+{"resourceType": "Patient", "id": "pc-e-before", "gender": "female", "birthDate": "1980-01-01"}

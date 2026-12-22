@@ -92,8 +92,13 @@ final class TemporalOpsSpec extends AnyFunSuite {
   test("cql_to_interval: {low,high} normalized endpoints, always a non-null struct") {
     assert(CqlOps.toInterval("2013-01-01", "2013-12-31") == CqlInterval("2013-01-01", "2013-12-31"))
     assert(CqlOps.toInterval(null, "2013-12-31") == CqlInterval(null, "2013-12-31"))
-    // a timezone suffix beyond millisecond width is capped at 23 (fhirTemporal)
+    // LANG-DATETIME-OFFSET: an endpoint with an offset moves to the evaluation offset, the JVM's zone, UTC in this
+    // harness; one with `Z` or no offset reads as it is; text that is no date-time is null.
     assert(CqlOps.toInterval("2013-01-01T00:00:00.000+05:00", null) ==
-      CqlInterval("2013-01-01T00:00:00.000", null))
+      CqlInterval("2012-12-31T19:00:00.000", null))
+    assert(CqlOps.toInterval("2013-01-01T00:00:00Z", "2013-01-01T08:00:00") ==
+      CqlInterval("2013-01-01T00:00:00", "2013-01-01T08:00:00"))
+    assert(CqlOps.toInterval("2013-01-01T00:00:00.5-05:00", null) == CqlInterval("2013-01-01T05:00:00.500", null))
+    assert(CqlOps.toInterval("2013-13-01T00:00:00+05:00", null) == CqlInterval(null, null))
   }
 }

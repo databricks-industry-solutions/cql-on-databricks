@@ -33,7 +33,7 @@ An automated reviewer reports. It never gives an `APPROVAL` itself.
 
 | ID | Check | On fail |
 |---|---|---|
-| `CHECK-CI` | CI is green (`.github/workflows/ci.yml`): the neutrality wall, the conformance gate, the JVM, client, Python and frontend tests | `BLOCK` |
+| `CHECK-CI` | CI is green (`.github/workflows/ci.yml`): the neutrality wall, the conformance gate, the JVM, client, Python and frontend tests, the gates under the array lowering until it is removed, and the differential with no optimizations (`CONF-RELATIONAL-RATCHET`, `CONF-GATE-NO-OPTIMIZATIONS`) | `BLOCK` |
 | `CHECK-TESTS-COVER` | Changed behaviour has a test that fails without the change and cites the requirement ID. Real objects over mocks | `BLOCK` |
 | `CHECK-TESTS-NEW` | New functionality ships with its tests in the same PR: every new function, method, route, MCP tool, resolver, option, deploy step or script is exercised by a test that cites its requirement ID. Docs-only and pure-rename changes are `N/A` | `BLOCK` |
 | `CHECK-CONFORMANCE` | A change to CQL semantics or emitted SQL has a conformance test. A compiler gap's fix ships the smallest CQL that shows it, under `compiler/conformance/src/test/resources/cql/operators/` or `fhir/`, never a measure | `BLOCK` |
@@ -70,7 +70,7 @@ endpoint, a new `cql_*` function name, a new bundle variable with a default.
 
 | Contract | Where | Level if broken | How to change it compatibly |
 |---|---|---|---|
-| `cql_*` runtime functions: names, signatures, results | `UcFunctionManifest.scala` | `COMPAT-SILENT` | New behaviour gets a new name. A fingerprint doesn't cover the functions, so a kept result is never recomputed |
+| `cql_*` runtime functions the arrays lowering calls: names, signatures, results | `UcFunctionManifest.scala` | `COMPAT-SILENT` | New behaviour gets a new name. A fingerprint doesn't cover the functions, so a kept result is never recomputed |
 | How a retrieve, value-set membership or `__subject_id` resolves | `SqlEvalEnv.scala`, `reshape.py` | `COMPAT-SILENT` | Never change it in place. Membership keys on `valueset_id` alone |
 | `RetrieveRequest` filters are advisory; the plan re-applies them (`BIND-CAPABILITY`) | `resolvers/interfaces.py` | `COMPAT-SILENT` | Never let the compiler trust a resolver's filtering |
 | Translator, FHIR and FHIRHelpers versions | `gradle.properties`, `data-model.md` | `COMPAT-SILENT` | Upgrade with a conformance run and a release note |

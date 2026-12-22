@@ -58,10 +58,13 @@ final class MeasureScaleSpec extends AnyFunSuite {
         // scaled temp dir (the measure's own build thunk supplies the linked, pruned library + config).
         val scaled = ScaleData.replicate(d.dataDir, d.resourceTypes, f)
         val c = d.entry.mk().copy(data = Some(new SparkFhirData(spark, scaled.dir.getAbsolutePath)))
-        val (patients, lowerMs, runtimeMs) = SqlDifferential.runThroughput(spark, c)
-        val total = lowerMs + runtimeMs
-        val line = f"[$name x$f] patients=$patients  lower=$lowerMs%.0f ms  runtime=$runtimeMs%.0f ms  " +
-          f"total=$total%.0f ms  (~${total / math.max(patients, 1)}%.2f ms/patient)"
+        val t = SqlDifferential.runThroughput(spark, c)
+        val total = t.lowerMs + t.runtimeMs
+        val s = t.census
+        // CONF-PERF-TIME: the lowering and the statement shape beside the wall time.
+        val line = f"[$name x$f ${Differential.harnessDefaults.lowering.key}] patients=${t.patients}  lower=${t.lowerMs}%.0f ms  " +
+          f"runtime=${t.runtimeMs}%.0f ms  total=$total%.0f ms  (~${total / math.max(t.patients, 1)}%.2f ms/patient)  " +
+          f"stored=${s.stored} views=${s.views} bytes=${s.bytes} max=${s.maxStatementBytes}"
         info(line)
         val w = new java.io.FileWriter(out, true)
         try w.write(line + "\n") finally w.close()

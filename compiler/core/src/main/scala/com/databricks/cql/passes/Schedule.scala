@@ -23,7 +23,7 @@ object Schedule {
     // INTRA-LIBRARY edges only (`libraryName.isEmpty`): a qualified cross-library ref is resolved in a
     // later phase and never contributes a local ordering edge — see the class doc for why `_` is wrong.
     val deps: Map[String, Seq[String]] = defines.map { d =>
-      d.name -> d.expression.collect { case ExpressionRef(n, None) if known.contains(n) => n }.distinct.sorted
+      d.name -> d.expression.collectOnce { case ExpressionRef(n, None) if known.contains(n) => n }.distinct.sorted
     }.toMap
 
     val entered = scala.collection.mutable.HashSet.empty[String] // marked on ENTRY → back edges are skipped

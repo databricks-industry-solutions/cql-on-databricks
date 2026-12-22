@@ -120,10 +120,12 @@ class SqlQueryLoweringRelationSpec extends AnyFunSuite {
 
   test("a pinned value set reads only that version's codes, and fails when the relation lacks it (LANG-VALUESET-VERSION)") {
     val out = membershipWith(Some("2025"))
-    assert(out.contains("filter(collect_list(named_struct('system', system, 'code', code, 'version', version)), " +
-      "x -> (x.version = '2025'))"), out)
+    // CONF-GATE-STRUCTURE: the version's codes are collected with no lambda.
+    assert(out.contains("collect_list(CASE WHEN (version = '2025') THEN named_struct('system', system, 'code', code) END)"),
+      out)
+    assert(!out.contains("filter(collect_list"), out)
     assert(out.contains("count_if((version = '2025'))"), out)
-    assert(out.contains("has no version ''2025''"), out)
+    assert(out.contains("has no version \\'2025\\'"), out)
     assert(out.contains("raise_error("), out)
   }
 
@@ -157,14 +159,14 @@ class SqlQueryLoweringRelationSpec extends AnyFunSuite {
   }
 
   test("a bare retrieve's request has every predicate absent (BIND-RETRIEVE-REQUEST)") {
-    val req = SqlQueryLowering.retrieveCall(None, "Encounter", lib, env()).requestJson
+    val req = SqlSites.retrieveCall(None, "Encounter", lib, env()).requestJson
     assert(req("valueSet").isNull && req("codes").arr.isEmpty && req("dateProperty").isNull &&
       req("dateLow").isNull && req("dateHigh").isNull && req("parameters").obj.isEmpty)
   }
 
   test("EMIT-ROOT-INDEPENDENT: retrieveCall names no library, and passes only the current define's parameters") {
     val libV = lib.copy(version = Some("1.2.000"))
-    val req = SqlQueryLowering.retrieveCall(None, "Encounter", libV, env()).requestJson
+    val req = SqlSites.retrieveCall(None, "Encounter", libV, env()).requestJson
     assert(!ujson.write(req).contains("Test"))
     // The context base belongs to no define, so its parameters map is empty.
     assert(req("parameters").obj.isEmpty)
@@ -177,7 +179,7 @@ class SqlQueryLoweringRelationSpec extends AnyFunSuite {
     val libP = lib.copy(parameters = Seq(
       ParameterDef("Measurement Period", Some("Interval<DateTime>"), Some(mp)),
       ParameterDef("Threshold", Some("Integer"), Some(Literal("{urn:hl7-org:elm-types:r1}Integer", Some("40"))))))
-    val out = SqlQueryLowering.retrieveCall(None, "Encounter", libP, scoped(libP)).requestJson("parameters")
+    val out = SqlSites.retrieveCall(None, "Encounter", libP, scoped(libP)).requestJson("parameters")
     // An INTERVAL default lands as a `{low, high}` object with its closure, a scalar as its string — one open
     // container keyed by the CQL name, spaces and all.
     assert(out == ujson.Obj(
@@ -191,7 +193,7 @@ class SqlQueryLoweringRelationSpec extends AnyFunSuite {
       codeSystems = Seq(CodeSystemDef("RxNorm", "http://www.nlm.nih.gov/research/umls/rxnorm", None)))
     val r = retrieve("{http://hl7.org/fhir}MedicationRequest", codeProperty = Some("medication"),
       codes = Some(ToList(CodeRef("Aspirin", None))))
-    val req = SqlQueryLowering.retrieveCall(Some(r), "MedicationRequest", libC, env()).requestJson
+    val req = SqlSites.retrieveCall(Some(r), "MedicationRequest", libC, env()).requestJson
     assert(req("valueSet").isNull) // no value set on a direct-code retrieve
     assert(req("codes") == ujson.Arr(ujson.Obj("system" -> "http://www.nlm.nih.gov/research/umls/rxnorm",
       "code" -> "1191")))
@@ -203,7 +205,7 @@ class SqlQueryLoweringRelationSpec extends AnyFunSuite {
     def dtParts(ns: Int*): Expr = DateTimeExpr(ns.map(n => lit("Integer", n.toString)))
     def window(lo: Expr, hi: Expr) = IntervalExpr(Some(lo), Some(hi), lowClosed = true, highClosed = true)
     def bounds(lo: Expr, hi: Expr): (ujson.Value, ujson.Value) = {
-      val a = SqlQueryLowering.retrieveCall(
+      val a = SqlSites.retrieveCall(
         Some(retrieve(Encounter, dateProperty = Some("period"), dateRange = Some(window(lo, hi)))),
         "Encounter", lib, env()).requestJson
       (a("dateLow"), a("dateHigh"))
@@ -228,7 +230,7 @@ class SqlQueryLoweringRelationSpec extends AnyFunSuite {
       Some(DateTimeExpr(Seq(lit("Integer", "2026"), lit("Integer", "12"), lit("Integer", "31")))),
       lowClosed = true, highClosed = true)
     val libP = lib.copy(parameters = Seq(ParameterDef("Measurement Period", Some("Interval<DateTime>"), Some(mp))))
-    val out = SqlQueryLowering.retrieveCall(None, "Encounter", libP, scoped(libP)).requestJson("parameters")
+    val out = SqlSites.retrieveCall(None, "Encounter", libP, scoped(libP)).requestJson("parameters")
     // The CLOSURE is carried, not assumed — the standard eCQM period is HALF-OPEN, and a binding that
     // read a bare `high` as inclusive would over-select the boundary instant.
     assert(out == ujson.Obj("Measurement Period" -> ujson.Obj("low" -> "2026-01-01", "lowClosed" -> true,
@@ -240,13 +242,13 @@ class SqlQueryLoweringRelationSpec extends AnyFunSuite {
     def range(closedHigh: Boolean) = IntervalExpr(Some(Literal(dt, Some("2026-01-01"))),
       Some(Literal(dt, Some("2026-12-31"))), lowClosed = true, highClosed = closedHigh)
     val closed = retrieve(Encounter, dateProperty = Some("period"), dateRange = Some(range(true)))
-    val cArgs = SqlQueryLowering.retrieveCall(Some(closed), "Encounter", lib, env()).requestJson
+    val cArgs = SqlSites.retrieveCall(Some(closed), "Encounter", lib, env()).requestJson
     assert(cArgs("dateProperty").str == "period" && cArgs("dateLow").str == "2026-01-01" &&
       cArgs("dateHigh").str == "2026-12-31")
     // A half-open interval leaves the WINDOW absent rather than shift a bound (CORE-NO-SILENT-MISLOWER);
     // the date PROPERTY is still named.
     val open = retrieve(Encounter, dateProperty = Some("period"), dateRange = Some(range(false)))
-    val oArgs = SqlQueryLowering.retrieveCall(Some(open), "Encounter", lib, env()).requestJson
+    val oArgs = SqlSites.retrieveCall(Some(open), "Encounter", lib, env()).requestJson
     assert(oArgs("dateProperty").str == "period" && oArgs("dateLow").isNull && oArgs("dateHigh").isNull)
   }
 

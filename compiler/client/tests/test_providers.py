@@ -133,7 +133,7 @@ class RemoteProviderTests(unittest.TestCase):
 
     def test_compile_sql_parses_each_shapes_value_read(self):
         """LANG-DATETIME-OFFSET — each define shape carries the compiler's read of its value column."""
-        read = "CASE WHEN (length(__val) = 23) THEN concat(__val, date_format(current_timestamp(), 'xxx')) " \
+        read = "CASE WHEN (length(__val) = 23) THEN concat(__val, '+00:00') " \
                "ELSE __val END"
         body = {"statements": [], "target": "Start", "defines": ["Start"],
                 "shapes": [{"define": "Start", "object": "Start", "kind": "scalar", "valueColumn": "__val",

@@ -228,19 +228,34 @@ object CqlOps {
   // -------------------------------------------------------------------- interval construction (ToInterval)
 
   /** `cql_to_interval(start, end)` — `FHIRHelpers.ToInterval` over a FHIR Period: normalize each endpoint
-    * to millisecond width (`fhirMs`: the date or date-time prefix, offset dropped) into a `{low, high}` struct.
+    * to millisecond width in the evaluation offset (`fhirMs`) into a `{low, high}` struct.
     * Always a non-null struct (null endpoints become null FIELDS), matching the native `named_struct`. */
   def toInterval(start: String, end: String): CqlInterval = CqlInterval(fhirMs(start), fhirMs(end))
 
-  /** The date or date-time prefix of a FHIR dateTime, its fraction made exactly three digits (`.5` is `.500`); the
-    * same rule as the native `SqlColumnLowering.fhirTemporal`, so the two paths agree (EXEC-SELFDIFF). No match gives
-    * the empty string, as `regexp_extract` does. */
+  /** The date or date-time prefix of a FHIR dateTime, its fraction made exactly three digits (`.5` is `.500`), moved
+    * from its own offset to the evaluation offset (LANG-DATETIME-OFFSET; HL7 CQL 1.5.3 Reference, Types, DateTime):
+    * `2024-07-01T23:30:00-05:00` is `2024-07-02T04:30:00` in UTC. A value with no offset, or a date, reads as it is.
+    * The same rule as the native `SqlColumnLowering.fhirTemporal`, so the two paths agree (EXEC-SELFDIFF). A UDF does
+    * not see the Spark session, so the evaluation offset here is the JVM's default zone. It equals the session's
+    * when both are UTC, the default on Databricks and on the conformance server. No match gives the empty string,
+    * as `regexp_extract` does. */
   private val FhirDateTimePrefix = "^[0-9]{4}(-[0-9]{2}(-[0-9]{2}(T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?)?)?)?".r
+  private val FhirOffsetSuffix = "(Z|[+-][0-9]{2}:[0-9]{2})$".r
+  private val LocalMs = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS")
   private def fhirMs(s: String): String =
     if (s == null) s
     else {
       val p = FhirDateTimePrefix.findPrefixOf(s).getOrElse("")
-      if (p.length > 19) p.padTo(23, '0').take(23) else p
+      val local = if (p.length > 19) p.padTo(23, '0').take(23) else p
+      FhirOffsetSuffix.findFirstIn(s) match {
+        case Some(zone) if local.length > 10 =>
+          val full = if (local.length > 19) local else local + ".000"
+          // A value that does not parse is null, as the native read's `try_cast` gives (CORE-ISOLATE-ANOMALY).
+          scala.util.Try(java.time.OffsetDateTime.parse(full + zone)).toOption
+            .map(t => LocalMs.format(t.atZoneSameInstant(java.time.ZoneId.systemDefault())).take(local.length))
+            .orNull
+        case _ => local
+      }
     }
 
   // -------------------------------------------------------------------- quantity conversion (ConvertQuantity)

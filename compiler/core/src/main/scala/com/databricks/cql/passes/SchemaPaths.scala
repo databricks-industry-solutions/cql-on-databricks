@@ -91,7 +91,13 @@ object SchemaPaths {
       case None    => p.scope.flatMap(env.get).flatten
     }
 
-    def walk(node: IrNode, env: Map[String, Option[At]]): Unit = node match {
+    // ARCH-IR: a node read in several places is one node. The walk only checks, so a node is checked once for each scope
+    // it is read in. Walking every path to it would take time that doubles with each level of such reads.
+    val checked = new java.util.IdentityHashMap[IrNode, java.util.HashSet[Map[String, Option[At]]]]()
+    def walk(node: IrNode, env: Map[String, Option[At]]): Unit =
+      if (checked.computeIfAbsent(node, _ => new java.util.HashSet[Map[String, Option[At]]]()).add(env)) walkNode(node, env)
+
+    def walkNode(node: IrNode, env: Map[String, Option[At]]): Unit = node match {
       case q: Query =>
         val inner = bind(q, env)
         q.sources.foreach(s => walk(s.expr, env))

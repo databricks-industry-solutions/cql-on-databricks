@@ -1,9 +1,10 @@
 package com.databricks.cql.it
 
 import com.databricks.cql.env.{Config, Context}
+import com.databricks.cql.error.UnsupportedNode
 import com.databricks.cql.passes.{Optimize, Pipeline}
 import com.databricks.cql.transpiler.emit.SqlRender
-import com.databricks.cql.transpiler.lower.{SqlEvalEnv, SqlFrameLowering}
+import com.databricks.cql.transpiler.lower.{Lowering, SqlEvalEnv}
 import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatestplus.junit.JUnitRunner
@@ -40,16 +41,20 @@ import org.scalatestplus.junit.JUnitRunner
   * These are INVARIANTS of the emitted text, so they need no `SparkSession` and no rows, and they cover
   * every define in every measure rather than only the ones sample data happens to exercise
   * (`CORE-NO-SILENT-MISLOWER`). Pairs with [[SqlDifferentialSpec]]: that gate proves the VALUES agree
-  * with the Java reference where data reaches; this one proves the emitted SQL is well-typed everywhere. */
+  * with the Java reference where data reaches; this one proves the emitted SQL is well-typed everywhere.
+  *
+  * Each case is lowered under both lowerings while `arrays` is the default. Under `arrays` a fixture whose lowering
+  * is refused is skipped, as the differential cancels it ([[Ratchet.refusalSkips]]). */
 @RunWith(classOf[JUnitRunner])
 final class TemporalLoweringInvariantSpec extends AnyFunSuite {
 
   /** Lower a case to SQL text with no session in scope (see [[OfflineCompileSpec]] for why this is
-    * structurally possible: the SQL emitter is Spark-free). */
-  private def lower(c: Differential.Case): Seq[(String, String)] = {
+    * structurally possible: the SQL emitter is Spark-free), with the configuration and the lowering the differential
+    * runs the case with ([[Differential.evalConfig]], [[Lowering.lower]]), so the text checked is the text run. */
+  private def lower(c: Differential.Case, lowering: Config.Lowering): Seq[(String, String)] = {
     val lib = Differential.buildLibrary(c)
-    val config = Differential.withConditionalUnion(c.library, Differential.withGrainFirst(c.library, Config.defaults))
-    val lowered = SqlFrameLowering.lower(Optimize.run(lib, config), SqlEvalEnv(c.context, config).describing)
+    val config = Differential.evalConfig(c.library).copy(lowering = lowering)
+    val lowered = Lowering.lower(Optimize.run(lib, config), SqlEvalEnv(c.context, config).describing)
     lowered.script.statements.map { st =>
       val sql = SqlRender.render(st)
       (sql.linesIterator.take(2).mkString(" ").trim.take(120), sql)
@@ -106,13 +111,22 @@ final class TemporalLoweringInvariantSpec extends AnyFunSuite {
         s"${dimensionless.size} occurrence(s):\n  ${dimensionless.distinct.take(5).mkString("\n  ")}")
   }
 
-  Corpus.linkMeasures.foreach { md =>
-    test(s"${md.library}: emitted temporal SQL is well-typed (CONF-GATE-EMIT-INVARIANT)") {
-      check(md.library, lower(measureCase(md)))
-    }
-  }
+  private val lowerings = Seq(Config.Lowering.Arrays, Config.Lowering.Relational)
 
-  test("every FHIR fixture: emitted temporal SQL is well-typed (CONF-GATE-EMIT-INVARIANT)") {
+  /** The lowered statements of `c`, or None where `lowering` refuses it and the differential skips it. */
+  private def lowerOrSkip(c: Differential.Case, lowering: Config.Lowering): Option[Seq[(String, String)]] =
+    try Some(lower(c, lowering))
+    catch { case _: UnsupportedNode if Ratchet.refusalSkips(lowering) => None }
+
+  for (lowering <- lowerings; md <- Corpus.linkMeasures)
+    test(s"${md.library} under ${lowering.key}: emitted temporal SQL is well-typed (CONF-GATE-EMIT-INVARIANT)") {
+      lowerOrSkip(measureCase(md), lowering) match {
+        case Some(statements) => check(md.library, statements)
+        case None             => cancel(s"[${md.library}] SQL lowering not yet supported under ${lowering.key}")
+      }
+    }
+
+  for (lowering <- lowerings) test(s"every FHIR fixture under ${lowering.key}: emitted temporal SQL is well-typed (CONF-GATE-EMIT-INVARIANT)") {
     val libraries = Option(new java.io.File(Paths.cqlDir, "fhir").listFiles())
       .getOrElse(Array.empty).filter(_.getName.endsWith(".cql"))
       .map(_.getName.stripSuffix(".cql")).sorted.toSeq
@@ -125,8 +139,21 @@ final class TemporalLoweringInvariantSpec extends AnyFunSuite {
     assert(untranslated.isEmpty,
       s"authored FHIR fixture(s) produced no ELM — translation failed and `translateCorpus` skipped them, " +
         s"so they are silently untested: ${untranslated.mkString(", ")}")
-    libraries.foreach { lib =>
-      check(lib, lower(Differential.Case(lib, Context.Patient, link = Corpus.fixtureLink(lib, Corpus.fixtureDeps(lib)))))
+    val skipped = libraries.filter { lib =>
+      lowerOrSkip(Differential.Case(lib, Context.Patient, link = Corpus.fixtureLink(lib, Corpus.fixtureDeps(lib)),
+        parameters = periodOf(lib)), lowering) match {
+        case Some(statements) => check(lib, statements); false
+        case None             => true
+      }
     }
+    if (skipped.nonEmpty) info(s"not yet lowered under ${lowering.key}, skipped as the differential cancels them: " +
+      skipped.mkString(", "))
   }
+
+  /** A fixture that declares `Measurement Period` with no default is lowered over [[Corpus.coveragePeriod]], as its
+    * corpus entry runs it. The invariants read the emitted text, so the period's value does not matter. */
+  private def periodOf(lib: String): Map[String, String] =
+    Pipeline().load(Paths.read(Paths.elm(lib))).parameters
+      .collectFirst { case p if p.name == "Measurement Period" && p.default.isEmpty => p.name -> Corpus.coveragePeriod }
+      .toMap
 }

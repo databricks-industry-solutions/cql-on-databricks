@@ -135,11 +135,16 @@ class CqlQuery:
         return self.populations() or self.defines()
 
     def compile_pipeline(self, *, boundaries: Optional[Iterable[str]] = None,
-                         grain_first: bool = False, durable: bool = False) -> PipelinePlan:
+                         grain_first: bool = False, durable: bool = False,
+                         targets: Optional[Iterable[str]] = None) -> PipelinePlan:
         """The compile-once :class:`~.providers.PipelinePlan` (`PIPE-SQL-DAG-REUSE`) — one dataset recipe per
-        materialized define. What the reference SDP turns into ``@dp.materialized_view`` bodies."""
+        materialized define. What the reference SDP turns into ``@dp.materialized_view`` bodies.
+
+        RUN-CLIENT-TARGET-CLOSURE: with ``targets`` (defines of this library), only the defines they read are compiled,
+        so a define no target reads cannot fail the compile. Each recipe is the one the whole library gives
+        (`EMIT-ROOT-INDEPENDENT`)."""
         return _pipeline(self._lib, boundaries=boundaries,
-                         grain_first=grain_first, durable=durable)
+                         grain_first=grain_first, durable=durable, targets=targets)
 
     # -- terminal execution ----------------------------------------------------------------------
     def exec(self, *targets: str, boundaries: Optional[Iterable[str]] = None,
@@ -202,6 +207,8 @@ class CqlQuery:
         # built on a name a later fragment redefined is never stale (SVC-NOTEBOOK-SESSION-SCOPE).
         result = self._compile(None, boundaries, targets=tset)
         _run_statements(sp, result)
+        if session and not _request(self._lib).object_prefix:
+            _publish_session_views(sp, result, tset)
         if single:
             return _select(sp, _object_for(tset[0], result), persist_as, _shape_for(tset[0], result))
         return {t: _select(sp, _object_for(t, result), None, _shape_for(t, result)) for t in tset}
@@ -360,18 +367,23 @@ def describe(library: Library, boundaries: Optional[Iterable[str]] = None,
 
 
 def compile_pipeline(library: Library, boundaries: Optional[Iterable[str]] = None,
-                     grain_first: bool = False, *, durable: bool = False) -> PipelinePlan:
+                     grain_first: bool = False, *, durable: bool = False,
+                     targets: Optional[Iterable[str]] = None) -> PipelinePlan:
     """Return the library's compile-once :class:`PipelinePlan` (`PIPE-SQL-DAG-REUSE`) via the active
     provider — one dataset recipe per materialized define, cut from a single whole-library lowering. What
     the reference pipeline turns into one ``@dp.materialized_view`` per recipe (no per-node ``cql()``). No
     Spark session or execution needed (pure compile). The library's binder binds its call sites
     (`BIND-CALL-SITE`)."""
-    return _pipeline(library, boundaries=boundaries, grain_first=grain_first, durable=durable)
+    return _pipeline(library, boundaries=boundaries, grain_first=grain_first, durable=durable, targets=targets)
 
 
-def _pipeline(library, *, boundaries, grain_first: bool, durable: bool) -> PipelinePlan:
-    """The one pipeline compile, bound by the library's binder (`BIND-CALL-SITE`)."""
+def _pipeline(library, *, boundaries, grain_first: bool, durable: bool,
+              targets: Optional[Iterable[str]] = None) -> PipelinePlan:
+    """The one pipeline compile, bound by the library's binder (`BIND-CALL-SITE`). ``targets`` prunes it to the defines
+    they read (RUN-CLIENT-TARGET-CLOSURE)."""
     request = _request(library, boundaries=boundaries, grain_first=grain_first, durable=durable)
+    if targets is not None:
+        request = replace(request, targets=tuple(targets))
     return library.provider.compile_pipeline(bound_request(library, request, durable=durable))
 
 
@@ -441,12 +453,39 @@ def _ship_udf_catalog(spark, lib) -> None:
     _SHIPPED_UDF_JARS.add(key)
 
 
+#: EMIT-SQL-ANSI-MODE: the Spark setting a run needs on.
+_ANSI_KEY = "spark.sql.ansi.enabled"
+
+
+def _require_ansi(spark) -> None:
+    """EMIT-SQL-ANSI-MODE: refuse to run unless the session has ANSI mode on. Without it Spark turns an integer
+    overflow or a failed cast into a wrong value with no error, where the compiled SQL relies on the error."""
+    # With no default, Spark returns the setting's effective value, its own default included. A default here would be
+    # returned whenever the session never set the key.
+    value = spark.conf.get(_ANSI_KEY)
+    if str(value).strip().lower() != "true":
+        raise CompileError(f"the compiled SQL needs ANSI mode: set {_ANSI_KEY} to true on the session "
+                           f"(it is {value!r})")
+
+
 def _run_statements(spark, result: SqlCompileResult) -> None:
     """Run a compiled SQL script (EMIT-SQL-EXECUTE): execute each statement via ``spark.sql`` in dependency
     order (each view, temporary table or table registers a name, `DATA-MATERIALIZE-STORAGE`). The script itself is an
-    internal detail and is never returned; only the resulting DataFrames are exposed."""
+    internal detail and is never returned; only the resulting DataFrames are exposed. A session without ANSI mode is
+    refused before the first statement (EMIT-SQL-ANSI-MODE)."""
+    _require_ansi(spark)
     for stmt in result.statements:
         spark.sql(stmt.sql)
+
+
+def _publish_session_views(spark, result: SqlCompileResult, defines: Iterable[str]) -> None:
+    """SVC-NOTEBOOK-SESSION-SCOPE: a run of the session library under a prefix of its own (EMIT-SQL-OBJECT-PREFIX)
+    also lands each define it ran as a temporary view named after the define, so a ``%sql`` cell reads it by name. The
+    view reads the run's own object. A later run replaces the view, never the objects an earlier frame reads."""
+    for define in defines:
+        obj = _object_for(define, result)
+        if obj != define:
+            spark.sql(f"CREATE OR REPLACE TEMP VIEW {quote_name(define)} AS SELECT * FROM {quote_name(obj)}")
 
 
 def _select(spark, target: str, persist_as: Optional[str], shape: DefineShape):

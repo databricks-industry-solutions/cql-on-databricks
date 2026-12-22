@@ -56,8 +56,8 @@ class CompileServiceSqlSpec extends AnyFunSuite {
     assert(res.defines.contains("AllEncounters") && res.defines.contains("HasEncounter"))
   }
 
-  /** LANG-DATETIME-OFFSET: each shape carries the read of its value column. A date-time value reads with the evaluation
-    * offset appended at millisecond precision; a value with no date-time reads as the plain column. */
+  /** LANG-DATETIME-OFFSET, LANG-EVALUATION-OFFSET: each shape carries the read of its value column. A date-time value
+    * reads with the run's evaluation offset appended at millisecond precision; a value with no date-time reads as the plain column. */
   test("compileSql publishes each define's value read, with the evaluation offset on a date-time") {
     val elm = CqlToElmCli.translateText(
       """library Offsets version '1.0.0'
@@ -72,9 +72,14 @@ class CompileServiceSqlSpec extends AnyFunSuite {
     def read(d: String) = res.shapes.find(_.define == d).getOrElse(fail(s"no $d shape")).valueRead
     assert(read("Count") == "__val")
     assert(read("Start") ==
-      "CASE WHEN (length(__val) = 23) THEN concat(__val, date_format(current_timestamp(), 'xxx')) ELSE __val END")
+      "CASE WHEN (length(__val) = 23) THEN concat(__val, '+00:00') ELSE __val END")
     assert(read("Window").startsWith("CASE WHEN __val IS NULL THEN NULL ELSE named_struct('low', CASE WHEN (length(__val.low) = 23)"))
     assert(read("Window").contains("'high', CASE WHEN (length(__val.high) = 23)"))
+    // LANG-EVALUATION-OFFSET: a run that sets its evaluation offset reads with that offset.
+    val set = CompileService.compileSql(CompileRequest(data = TestBindings.Data, terminology = TestBindings.Terminology,
+      elmJson = elm, context = Some("Patient"), overrides = Map("evaluation.offset" -> "+05:30")))
+    assert(set.shapes.find(_.define == "Start").map(_.valueRead).contains(
+      "CASE WHEN (length(__val) = 23) THEN concat(__val, '+05:30') ELSE __val END"))
   }
 
   /** EMIT-SQL-VALUE-COLUMN: the per-define READ CONTRACT. A consumer must be able to read any result without
@@ -231,6 +236,9 @@ class CompileServiceSqlSpec extends AnyFunSuite {
 
   // --- EMIT-UDF-QUALIFY: schema-qualified cql_* UDF calls -------------------------------------------
 
+  /** EMIT-UDF-QUALIFY: only the array lowering calls `cql_` UDFs, so these tests compile under it. */
+  private val ArrayLowering = Map("lowering" -> "arrays")
+
   test("udfSchema qualifies cql_* UDF calls in compileSql output (EMIT-UDF-QUALIFY)") {
     // CalculateAgeInYearsAt triggers a `cql_age_at` UDF call.
     val ageCql =
@@ -243,14 +251,15 @@ class CompileServiceSqlSpec extends AnyFunSuite {
     val ageElm = CqlToElmCli.translateText(ageCql, Seq(FhirHelpersCql.text)).elmJson.getOrElse(fail("no ELM"))
     // Without udfSchema — bare function names.
     val bare = CompileService.compileSql(
-      CompileRequest(data = TestBindings.Data, terminology = TestBindings.Terminology, elmJson = ageElm, target = Some("Age")))
+      CompileRequest(data = TestBindings.Data, terminology = TestBindings.Terminology, elmJson = ageElm, target = Some("Age"),
+        overrides = ArrayLowering))
     assert(bare.script.contains("cql_age_at("), s"expected bare cql_age_at call:\n${bare.script}")
     assert(!bare.script.contains("runtime.cql_age_at"),
       s"bare mode must not qualify:\n${bare.script}")
     // With udfSchema — qualified function names.
     val qualified = CompileService.compileSql(
       CompileRequest(data = TestBindings.Data, terminology = TestBindings.Terminology, elmJson = ageElm, target = Some("Age"),
-        udfSchema = Some("acme.runtime")))
+        udfSchema = Some("acme.runtime"), overrides = ArrayLowering))
     assert(qualified.script.contains("acme.runtime.cql_age_at("),
       s"expected qualified cql_age_at call:\n${qualified.script}")
     // Non-cql_* functions stay unqualified.
@@ -269,7 +278,7 @@ class CompileServiceSqlSpec extends AnyFunSuite {
     val ageElm = CqlToElmCli.translateText(ageCql, Seq(FhirHelpersCql.text)).elmJson.getOrElse(fail("no ELM"))
     val plan = CompileService.compilePipeline(
       CompileRequest(data = TestBindings.Data, terminology = TestBindings.Terminology, elmJson = ageElm, udfSchema = Some("rt"),
-        overrides = Map("materialize.mode" -> "all")))
+        overrides = Map("materialize.mode" -> "all") ++ ArrayLowering))
     assert(plan.datasets.nonEmpty)
     // Both the statements SQL and the declarative query must be qualified.
     val recipe = plan.datasets.find(_.define == "Age").getOrElse(fail("no Age recipe"))
@@ -501,7 +510,8 @@ class CompileServiceSqlSpec extends AnyFunSuite {
       CompileRequest(data = TestBindings.Data, terminology = TestBindings.Terminology, 
         elmJson   = CqlToElmCli.translateText(sharedReadCql).elmJson.getOrElse(fail("no ELM")),
         context   = Some("Patient"),
-        overrides = Map("materialize.mode" -> "all", "materialize.retrieves" -> retrieves)))
+        // DATA-RETRIEVE-BARRIER-OPT: read recipes are the array lowering's (the relational lowering refuses them).
+        overrides = Map("materialize.mode" -> "all", "materialize.retrieves" -> retrieves, "lowering" -> "arrays")))
 
   test("retrieves=none publishes no read datasets (the default is inert on the pipeline path too)") {
     assert(readPlan("none").datasets.forall(_.retrieveRead.isEmpty))

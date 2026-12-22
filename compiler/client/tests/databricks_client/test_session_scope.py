@@ -223,12 +223,44 @@ class SessionExecTest(unittest.TestCase):
         library = replace(load_library(cql='define "foo": 1\ndefine "bar": 2', provider=provider, conf={}),
                           fragment_defines=("bar",))
         spark = mock.Mock()
+        spark.conf.get.return_value = "true"  # EMIT-SQL-ANSI-MODE
 
         CqlQuery(library, spark=spark).exec("bar")
 
         self.assertIsNone(provider.compile_sql.call_args[0][0].target)
         self.assertEqual([c.args[0] for c in spark.sql.call_args_list][-1], "SELECT * FROM `bar`")
         self.assertEqual(len(spark.sql.call_args_list), 3)
+
+    def _run(self, prefix=None):
+        from dataclasses import replace
+        from cql_databricks.compiler import CqlQuery, load_library
+        from cql_databricks.compiler.providers import DefineShape, SqlCompileResult, SqlStatement
+        provider = mock.Mock()
+        provider.compile_sql.side_effect = lambda request: SqlCompileResult(
+            statements=[SqlStatement(name=f"{request.object_prefix}__Answer", kind="view",
+                                     sql=f"CREATE OR REPLACE TEMP VIEW {request.object_prefix}__Answer AS SELECT 42")],
+            target="", defines=["Answer"],
+            shapes=[DefineShape(define="Answer", obj=f"{request.object_prefix}__Answer", kind="scalar",
+                                value_column="__val")])
+        library = replace(load_library(cql='define "Answer": 6 * 7', provider=provider, conf={}),
+                          fragment_defines=("Answer",), object_prefix=prefix)
+        spark = mock.Mock()
+        spark.conf.get.return_value = "true"  # EMIT-SQL-ANSI-MODE
+        CqlQuery(library, spark=spark).exec("Answer")
+        return provider.compile_sql.call_args[0][0].object_prefix, [c.args[0] for c in spark.sql.call_args_list]
+
+    def test_a_session_run_lands_each_define_as_a_view_named_after_it(self):
+        """SVC-NOTEBOOK-SESSION-SCOPE: a `%sql` cell reads `Answer` by name, though the run's objects are prefixed."""
+        prefix, statements = self._run()
+        self.assertTrue(prefix.startswith("cql_"))
+        self.assertIn(f"CREATE OR REPLACE TEMP VIEW `Answer` AS SELECT * FROM `{prefix}__Answer`", statements)
+        # The frame reads the run's own object, so a later run that replaces the view leaves it as it was.
+        self.assertEqual(statements[-1], f"SELECT * FROM `{prefix}__Answer`")
+
+    def test_a_bound_prefix_lands_no_view_named_after_the_define(self):
+        prefix, statements = self._run(prefix="mine")
+        self.assertEqual(prefix, "mine")
+        self.assertFalse(any("TEMP VIEW `Answer`" in s for s in statements), statements)
 
 
 if __name__ == "__main__":

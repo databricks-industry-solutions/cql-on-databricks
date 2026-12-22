@@ -23,6 +23,7 @@ from cql_databricks.data_bindings.runner import SqlRunner
 
 from ._durable import _digest, _utc
 from ._durable_delta import table_sql
+from .relation import literal
 
 
 log = logging.getLogger(__name__)
@@ -46,7 +47,7 @@ TAGS = (TAG_FORMAT, TAG_STATE, TAG_COMPUTED_AT, TAG_FINGERPRINT)
 
 
 def _literal(value: str) -> str:
-    return "'" + value.replace("'", "''") + "'"
+    return literal(value)
 
 
 def _slug(text: str, limit: int, name: str) -> str:

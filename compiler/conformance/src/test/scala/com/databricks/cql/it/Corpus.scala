@@ -1,6 +1,6 @@
 package com.databricks.cql.it
 
-import com.databricks.cql.env.Context
+import com.databricks.cql.env.{Config, Context}
 import com.databricks.cql.harness.GroundTruthRunner
 import com.databricks.cql.ir.Library
 import com.databricks.cql.passes.Pipeline
@@ -77,16 +77,35 @@ object Corpus {
     }.toMap
   }
 
-  /** CONF-REF-DEVIATION: an age interval for a patient with no birth date. The compiler keeps the interval with two null
-    * bounds; the reference collapses it to null. `FhirAgeIntervalBoundaries` gives the reason. */
+  /** CONF-REF-DEVIATION: an age interval for a patient with no birth date has two null bounds. The array lowering keeps
+    * it, and CQF and the relational lowering give null (LANG-INTERVAL). */
   private val noBirthDateSpan =
-    "a5 has no birthDate, so both age bounds are null: the compiler keeps the struct `{low: null, high: null}`, the " +
-      "reference collapses it to null (the FhirAgeIntervalBoundaries deviation)"
+    "a5 has no birthDate, so both age bounds are null: " + "the array lowering keeps an interval of two null bounds, where CQF 4.8.0 and the relational lowering give null (LANG-INTERVAL)"
 
   /** A scalar/Unfiltered fixture: no data, no terminology, a single synthetic subject. */
+  /** LANG-DATETIME-OFFSET: a date-time at hour precision or finer is normalized to the evaluation offset, so `date
+    * from`, a component and a named precision below hour read the normalized date. The reference reads each value's
+    * own calendar date. They differ only for a value whose offset moves it across midnight. */
+  /** The ownCalendar deviations belong to the array lowering: the relational one reads each value in its own offset
+    * (EXEC-CANON-TYPE). */
+  private val arraysOnly = Some(Config.Lowering.Arrays)
+  /** Deviations of the relational lowering alone, where it follows the HL7 CQL 1.5.3 Reference and the reference
+    * engine does not: it reads a closed null bound as the point type's minimum or maximum (Interval Operators, Start and
+    * End), and it compares seconds and milliseconds as one precision (Comparison Operators, Equal). */
+  private val relationalOnly = Some(Config.Lowering.Relational)
+
+  private val atUtcOnly = "the array lowering moves a date-time with an offset to the session time zone's offset and " +
+    "reads a `Z` literal as a value with no offset (LANG-EVALUATION-OFFSET), so it is correct only at +00:00 in a UTC " +
+    "session. It takes the run's offset only where a result is read."
+
+  private val ownCalendar = "a date-time is read in the evaluation offset (LANG-DATETIME-OFFSET), so `date from`, a " +
+    "component and a named precision below hour read the normalized date. The reference reads the value's own " +
+    "calendar date. They differ only for a value whose offset moves it across midnight."
+
   private def scalar(library: String, label: String,
                      deviations: Seq[Differential.Deviation] = Nil): Entry =
-    Entry(label, () => Differential.Case(library, Context.Unfiltered, deviations = deviations))
+    Entry(label, () => Differential.Case(library, Context.Unfiltered, deviations = deviations,
+      refEnv = GroundTruthRunner.RefEnv(evaluationOffset = Differential.referenceOffset(library))))
 
   /** A FHIR Patient fixture: inject the sample-data `DataProvider` (+ optional terminology), and
     * the reference reads the SAME NDJSON resources + value-set expansions. */
@@ -133,7 +152,9 @@ object Corpus {
   private def qicore(library: String, label: String,
                      deviations: Seq[Differential.Deviation] = Nil,
                      observations: Map[String, String] = Map.empty,
-                     deps: Seq[String] = Nil, dir: File = qicoreDataDir): Entry =
+                     deps: Seq[String] = Nil, dir: File = qicoreDataDir,
+                     parameters: Map[String, String] = Map.empty,
+                     knownFailure: Option[Differential.KnownFailure] = None): Entry =
     Entry(label, () => {
       val spark = SparkConnect.session()
       val resources = Option(dir.listFiles((_, n) => n.endsWith(".ndjson"))).getOrElse(Array.empty[File])
@@ -141,7 +162,8 @@ object Corpus {
         .toMap
       // The value sets of the fixture and of the libraries it includes: an included define's retrieve is filtered by
       // its own library's value set, on both sides.
-      val expansions = (library +: deps).flatMap(l => Pipeline().normalize(Paths.read(Paths.elm(l))).valueSets)
+      // Read off the loaded library, as a measure's are: normalizing needs every parameter bound.
+      val expansions = (library +: deps).flatMap(l => Pipeline().load(Paths.read(Paths.elm(l))).valueSets)
         .map(vs => vs.id -> measureExpansion(vs.id)).toMap
       Differential.Case(
         library,
@@ -149,10 +171,12 @@ object Corpus {
         data = Some(new SparkFhirData(spark, dir.getAbsolutePath)),
         terminology = if (expansions.nonEmpty) Some(new SparkTerminology(spark, valueSetDir.getAbsolutePath)) else None,
         refEnv = GroundTruthRunner.RefEnv(resourcesByType = resources, expansions = expansions,
-          extraLibrarySources = librarySources(library)),
+          extraLibrarySources = librarySources(library), parameters = parameters),
         link = fixtureLink(library, deps),
         deviations = deviations,
-        observations = observations)
+        observations = observations,
+        parameters = parameters,
+        knownFailure = knownFailure)
     })
 
   /** BUILD-COMPILE-LINK: a fixture that includes a library of its own (`deps`, FHIRHelpers aside) links it and prunes
@@ -171,9 +195,36 @@ object Corpus {
   /** The data the small QICore fixtures share. */
   def qicoreDataDir: File = new File(Paths.dataDir.getParentFile, "qicore")
 
+  /** The data of the fixtures that pin a stress measure's shapes (`StressPatterns`), apart from the other QICore data
+    * so their patients move no other fixture's answers. */
+  def qicoreShapesDataDir: File = new File(Paths.dataDir.getParentFile, "qicore-shapes")
+
   /** The data the QICore construct fixtures share (fluent functions, unions, choices, Task, linking), kept apart
     * from [[qicoreDataDir]] so their patients cannot move another fixture's answers. */
   def qicoreConstructsDataDir: File = new File(Paths.dataDir.getParentFile, "qicore-constructs")
+
+  /** The data of the union fixtures whose Concepts are compared, kept apart from the other QICore data. */
+  def qicoreUnionDataDir: File = new File(Paths.dataDir.getParentFile, "qicore-union")
+
+  /** The data of the FHIR fixtures that pin the relational lowering's coverage (choice values, date-times built from
+    * components, unions of retrieves), apart from the other FHIR data. */
+  def fhirCoverageDataDir: File = new File(Paths.dataDir.getParentFile, "fhir-coverage")
+
+  /** The data of `PlainArgumentToChoice`, apart from the other FHIR coverage data so its resources move no other
+    * fixture's answers. */
+  def fhirPlainChoiceDataDir: File = new File(Paths.dataDir.getParentFile, "fhir-plain-choice")
+
+  /** The measurement period a coverage fixture that declares one runs over, the period of the example measures. */
+  private[it] val coveragePeriod: String = "Interval[@2026-01-01T00:00:00.000, @2026-12-31T23:59:59.999]"
+
+  /** A FHIR coverage fixture over [[fhirCoverageDataDir]]; `period`, for one that declares it, binds
+    * [[coveragePeriod]]. */
+  private def coverage(library: String, label: String, period: Boolean = false,
+                       deviations: Seq[Differential.Deviation] = Nil,
+                       knownFailure: Option[Differential.KnownFailure] = None): Entry =
+    qicore(library, label, deviations = deviations, dir = fhirCoverageDataDir, knownFailure = knownFailure,
+      parameters = if (period) Map("Measurement Period" -> coveragePeriod)
+                   else Map.empty)
 
   /** A QICore construct fixture over [[qicoreConstructsDataDir]]. */
   private def construct(library: String, label: String, deviations: Seq[Differential.Deviation] = Nil,
@@ -229,12 +280,14 @@ object Corpus {
         "CQF 4.8.0 EquivalentEvaluator uses equalsIgnoreCase — no whitespace normalization (LANG-EQUIV)"))),
     scalar("Conditionals", "Conditionals: if/case with null-condition-goes-else diff clean (ARCH-CONDITIONAL)"),
     scalar("Nullological", "Nullological: Coalesce/IsNull diff clean"),
+    scalar("CoalesceLists", "CoalesceLists: Coalesce over lists gives the first list that is not null, an empty list kept, and a count of it (LANG-LIST-NULL-STATE)"),
     scalar("Arithmetic", "Arithmetic: arithmetic incl. runtime conditions (÷0 → null) diff clean"),
     scalar("Functions", "Functions: user-defined functions inline and diff clean (LANG-FUNCTION)"),
     scalar("TrivialBoolean", "TrivialBoolean: scalar define DAG (ExpressionRef) diffs clean end-to-end"),
     scalar("Parameters", "Parameters: defaulted parameters bind as broadcast scalars and diff clean (LANG-PARAMETER)"),
     scalar("Lists", "Lists: ordered list operators diff clean (LANG-LIST)"),
     scalar("CodeEquality", "CodeEquality: equality, contains and in on System.Code values that differ in display or version, and list membership with nulls, diff clean (LANG-TERMINOLOGY/LANG-LIST)"),
+    scalar("ToConceptEdges", "ToConceptEdges: ToConcept of a Code and of a list of Codes, the display and codes of the Concept, a null Code, and a Concept equivalent to a Code that differs only in display, diff clean (LANG-TERMINOLOGY)"),
     scalar("Strings", "Strings: Upper, Lower, Length, StartsWith, EndsWith, Substring and PositionOf on ordinary input, the empty string, null and Unicode edge cases diff clean (LANG-STRING)",
       // CONF-REF-DEVIATION: a Spark string cannot hold half of a character, so a Substring that splits a character
       // outside the Basic Multilingual Plane is null (LANG-RUNTIME-COND). The reference returns the half.
@@ -258,6 +311,14 @@ object Corpus {
     scalar("DecimalStep", "DecimalStep: Predecessor, Successor and HighBoundary over Decimal apply the 10^-8 step in the 8th decimal place (EXEC-SQL-DECIMAL-STEP)"),
     scalar("IntervalOpenClosed", "IntervalOpenClosed: open bounds normalize to closed via discrete successor/predecessor (LANG-INTERVAL)"),
     scalar("SetUnion", "SetUnion: list union has set semantics (dedup by identity), not UNION ALL (LANG-LIST)"),
+    scalar("ListReductionsOverArrays", "ListReductionsOverArrays: exists, Count, First, Last, the indexer, In and singleton from over a null list, null elements, an index out of range, a define's Dates and DateTimes and each row's own list (LANG-LIST)",
+      // CONF-REF-DEVIATION: HL7 CQL 1.5.3 Reference, List Operators, Exists: true when the list holds an element that is
+      // not null, so a null list and a list of nulls give false, as CQF answers. The array lowering answers a null
+      // list null and a list of nulls true. To be fixed on main.
+      Seq("ExistsNullList" -> "null", "ExistsOnlyNulls" -> "true", "ExistsPerRow" -> "[true, null]").map { case (d, got) =>
+        Differential.ValueFor(d, SystemColumns.UnfilteredSubject, s"the array lowering answers $got, CQF and the CQL " +
+          "Reference false for a null list or a list of nulls (List Operators, Exists)", arraysOnly)
+      }),
     scalar("AggregateFold", "AggregateFold: query aggregate is a left fold -> Spark aggregate HOF (LANG-QUERY-AGGREGATE)"),
     scalar("AggregateFunctions", "AggregateFunctions: Sum/Min/Max/Avg/Median/Mode/Variance/StdDev/Product/GeometricMean/AllTrue/AnyTrue ignore nulls, are null over no non-null element, order dates precision-aware and convert quantity units (LANG-AGGREGATE-FUNCTIONS)",
       // CONF-REF-DEVIATION. The CQL Reference defines Product over the non-null elements; the reference's
@@ -268,6 +329,8 @@ object Corpus {
       // the engine keeps the operands' unit (`1.0 'cm2'`), as its quantity Multiply does (`Multiply1CMBy2CM`).
       Seq(Differential.ValueFor("VarianceQuantity", SystemColumns.UnfilteredSubject,
         "CQF reference normalizes the squared unit to SI base (m2); the engine keeps cm2, as quantity Multiply does"))),
+    scalar("AggregateEdges", "AggregateEdges: Min and Max of values whose order is uncertain match the reference (LANG-AGGREGATE-FUNCTIONS)"),
+    scalar("AggregateProductEdges", "AggregateProductEdges: products wider than a DOUBLE match the reference (LANG-AGGREGATE-FUNCTIONS)"),
     scalar("Quantities", "Quantities: UCUM cross-unit comparison + arithmetic diff clean (LANG-QUANTITY)"),
     scalar("Temporal", "Temporal: precision-aware date comparison + Measurement-Period math diff clean (LANG-INTERVAL)"),
     scalar("TemporalPartialPrecision", "TemporalPartialPrecision: partial-precision DateTime comparison truth table vs a static bound — coarse prefix-equal -> NULL (alignment-moot), equal-precision decided (LANG-INTERVAL)"),
@@ -287,10 +350,10 @@ object Corpus {
     // Operators the larger example measures use.
     scalar("IntervalNullBound", "IntervalNullBound: start and end of an interval with a null bound, and comparisons with them, diff clean (LANG-INTERVAL)",
       // CONF-REF-DEVIATION: the CQL Reference makes a closed null bound the point type's minimum or maximum value,
-      // and the reference returns it; the compiler returns null.
+      // and the reference returns it. The array lowering returns null; the relational lowering returns the value.
       Seq("StartOfOpenEndedDates", "EndOfOpenEndedIntegers", "DaysFromUnboundedStart").map(d =>
         Differential.ValueFor(d, SystemColumns.UnfilteredSubject,
-          "a closed null bound is returned as null, not the point type's minimum or maximum (LANG-INTERVAL)"))),
+          "a closed null bound is returned as null, not the point type's minimum or maximum (LANG-INTERVAL)", arraysOnly))),
     scalar("DecimalDivision", "DecimalDivision: decimal division to eight places diff clean (LANG-3VL)",
       // CONF-REF-DEVIATION: the compiler rounds a quotient to 8 places; the reference floors. The CQL spec names no
       // rounding mode (Arithmetic Operators, Divide), so the 8th place can differ by 1.
@@ -301,19 +364,72 @@ object Corpus {
     scalar("DateTimeOffsetReturned", "DateTimeOffsetReturned: a date-time computed from an offset-less parameter is returned with the evaluation offset (LANG-DATETIME-OFFSET)"),
     scalar("QuantitySelectorUnit", "QuantitySelectorUnit: date-time arithmetic with a selector-built quantity of a literal unit inside a query diff clean (LANG-QUANTITY)"),
     scalar("ConvertQuantity", "ConvertQuantity: convert of a quantity to a commensurable unit, null for a null quantity, diff clean (LANG-QUANTITY)"),
+    scalar("ConvertCalendarLiterals", "ConvertCalendarLiterals: a conversion from a calendar keyword is null, as CQF's UCUM service rejects the name; a calendar target is written as its UCUM symbol (LANG-QUANTITY)"),
+    scalar("QuantityEquivalence", "QuantityEquivalence: equivalence of quantities in a common unit, never null, and time-valued units by the CQL rules for durations, with units known statically and per row, diff clean (LANG-QUANTITY/LANG-EQUIV)"),
+    scalar("DurationOrdering", "DurationOrdering: an ordering of quantities in time-valued units of one magnitude compares them by count, diff clean (LANG-QUANTITY)"),
+    scalar("QuantityArithmeticEdges", "QuantityArithmeticEdges: negation, absolute value, steps, mod and div of quantities, and a number as a quantity, with nulls and units known per row, diff clean (LANG-QUANTITY)",
+      // CONF-REF-DEVIATION: the array lowering gives a null quantity's negation and absolute value, and a quantity
+      // divided by a null Integer, as a quantity with no value, and the negation and absolute value of a quantity whose
+      // unit is known per row in unit '1'. The reference gives null and keeps the unit.
+      Seq("NegateNull", "AbsNull", "QuantityDividedByNullInteger").map(d => Differential.ValueFor(d, "*",
+        "a null quantity's arithmetic is a quantity with no value, not null (LANG-QUANTITY)", arraysOnly)) ++
+        Seq("NegateRowUnit", "AbsRowUnit").map(d => Differential.ValueFor(d, "*",
+          "the negation or absolute value of a quantity whose unit is known per row loses its unit (LANG-QUANTITY)",
+          arraysOnly))),
+    scalar("UnionEquality", "UnionEquality: union removes duplicate Codes by code, system, version and display, quantities equal in a common unit, and tuples with a null or an empty list, diff clean (LANG-TERMINOLOGY/LANG-QUANTITY/LANG-LIST)",
+      // CONF-REF-DEVIATION: the array lowering distincts by struct equality (array_distinct). It keeps 1 'g' and 1000 'mg'
+      // apart, where quantities equal in a common unit are one (LANG-QUANTITY).
+      Seq(Differential.ValueFor("Quantities Converted", "*",
+        "the array lowering distincts quantities by their struct, so 1 'g' and 1000 'mg' are two values (LANG-QUANTITY)", arraysOnly))
+      ++ Seq(Differential.ValueFor("Empty Versus Empty", "*",
+        "CONF-REF-DEVIATION: CQL Reference, List Operators, Equal: lists are equal when they have the same elements in the same " +
+        "order, so {} = {}. Tuple equality is true when every element is equal, and Distinct and Union remove duplicates by " +
+        "equality, so the two tuples are one value (count 1). CQF 4.8.0 keeps both (count 2)"))),
+    scalar("RatioEdges", "RatioEdges: Ratio equality and equivalence with a null ratio, a unit scaled between the parts, and ratios in a list read per row (LANG-QUANTITY/LANG-3VL)",
+      // CONF-REF-DEVIATION: the array lowering compares a Ratio's parts as structs, so 1 'm' and 100 'cm' differ. The
+      // relational lowering compares the parts as quantities, which convert their units (LANG-QUANTITY).
+      Seq(Differential.ValueFor("Scaled Unit Equal", "*",
+        "the array lowering compares ratio parts as structs, so a unit scaled between the parts is not converted (LANG-QUANTITY)",
+        arraysOnly))),
     scalar("IntervalIntersect", "IntervalIntersect: the overlap of two intervals, null when apart or null, diff clean (LANG-INTERVAL)"),
     scalar("StringConcatenate", "StringConcatenate: `+` and `&` on strings, null operands included, diff clean (LANG-STRING)"),
     scalar("DurationBetween", "DurationBetween: whole-unit duration between dates and date-times, and of an interval, diff clean (LANG-INTERVAL)"),
     scalar("DateTimeComponent", "DateTimeComponent: each component of a date, a date-time and a time, null when less precise or null, diff clean (LANG-DATETIME-COMPONENT)"),
+    scalar("TemporalBoundaryEdges", "TemporalBoundaryEdges: boundaries, precision and steps of temporal values read per row and null, the extreme values, and a date-time with null components, diff clean (LANG-DATETIME-COMPONENT, LANG-INTERVAL, LANG-3VL)"),
     scalar("Collapse", "Collapse: overlapping and meeting intervals merge, nulls dropped, diff clean (LANG-INTERVAL)",
       // CONF-REF-DEVIATION: the reference returns a closed null bound as the point type's minimum or maximum value;
-      // the compiler keeps the null bound.
+      // the array lowering keeps the null bound, the relational one returns the value.
       Seq("CollapseUnboundedHigh", "CollapseUnboundedLow").map(d =>
         Differential.ValueFor(d, SystemColumns.UnfilteredSubject,
-          "a merged interval keeps its null bound, not the point type's minimum or maximum (LANG-INTERVAL)"))),
+          "a merged interval keeps its null bound, not the point type's minimum or maximum (LANG-INTERVAL)", arraysOnly))),
     scalar("Flatten", "Flatten: a list of lists becomes one list in order diff clean (LANG-LIST)"),
     scalar("IntervalContainsPoint", "IntervalContainsPoint: an interval contains or includes a point, open ends and null honored, diff clean (LANG-INTERVAL)"),
     scalar("FunctionOverloads", "FunctionOverloads: a call resolves to the overload whose operand types match diff clean (LANG-FUNCTION)"),
+    scalar("DateTimeOffsetPrecision", "DateTimeOffsetPrecision: date-times in different offsets compare by instant, diff clean (LANG-DATETIME-OFFSET)",
+      deviations = Seq(
+        Differential.ValueFor("Before Day Across Offsets", "*", ownCalendar, arraysOnly),
+        Differential.ValueFor("Same Day Across Offsets", "*", ownCalendar, arraysOnly),
+        Differential.ValueFor("Same Day Same Local Date", "*", ownCalendar, arraysOnly),
+        Differential.ValueFor("Same Or After Day Across Offsets", "*", ownCalendar, arraysOnly),
+        Differential.ValueFor("Same Month Across Offsets", "*", ownCalendar, arraysOnly),
+        Differential.ValueFor("Same Year Across Offsets", "*", ownCalendar, arraysOnly),
+        Differential.ValueFor("Year Value Same Year", "*", ownCalendar, arraysOnly),
+        Differential.ValueFor("Day Value Same Day", "*", ownCalendar, arraysOnly),
+        Differential.ValueFor("Date From West", "*", ownCalendar, arraysOnly),
+        Differential.ValueFor("Date From East", "*", ownCalendar, arraysOnly),
+        Differential.ValueFor("Day From West", "*", ownCalendar, arraysOnly),
+        Differential.ValueFor("Hour From West", "*", ownCalendar, arraysOnly))),
+    scalar("DateTimeEvaluationOffset", "DateTimeEvaluationOffset: at an evaluation offset of +05:30, a date-time with no offset takes it and a result reads with it, diff clean (LANG-EVALUATION-OFFSET)",
+      deviations = Seq(
+        Differential.ValueFor("Day Value Before Fine", "*", atUtcOnly, arraysOnly),
+        Differential.ValueFor("Day Value Equal Fine", "*", atUtcOnly, arraysOnly),
+        Differential.ValueFor("Minutes Between No Offset And UTC", "*", atUtcOnly, arraysOnly),
+        Differential.ValueFor("No Offset Before", "*", atUtcOnly, arraysOnly),
+        Differential.ValueFor("No Offset Equals Its Instant", "*", atUtcOnly, arraysOnly),
+        Differential.ValueFor("Parsed No Offset Equal", "*", atUtcOnly, arraysOnly),
+        Differential.ValueFor("Returned Interval", "*", atUtcOnly, arraysOnly),
+        Differential.ValueFor("Returned With Offset", "*", atUtcOnly, arraysOnly))),
+    scalar("DateArithmeticPrecision", "DateArithmeticPrecision: month-end and leap-day clamping, and units finer than the value's precision, diff clean (LANG-INTERVAL)"),
 
     // --- FHIR Patient (DATA-RETRIEVER, LANG-TERMINOLOGY, LANG-QUERY, DATA-LIST-ENCODING) ---
     fhir("FhirRetrieve", withTerminology = false, "FhirRetrieve: exists [Condition] per patient diffs clean"),
@@ -379,10 +495,25 @@ object Corpus {
     fhir("FhirQueryOverCorrelatedQuery", withTerminology = false, "FhirQueryOverCorrelatedQuery: a query whose source is a query correlated with an outer alias diff clean (LANG-QUERY)"),
     fhir("FhirValueSetInCorrelatedValue", withTerminology = true, "FhirValueSetInCorrelatedValue: a value-set membership inside a correlated query used as one value diff clean (LANG-TERMINOLOGY/EMIT-SQL-CORRELATED-ARRAY)"),
     fhir("FhirDateTimeOffsetNoMillis", withTerminology = false, "FhirDateTimeOffsetNoMillis: a FHIR dateTime with an offset and no milliseconds reads at its own precision, diff clean (LANG-INTERVAL)"),
+    fhir("FhirDateTimeOffsetData", withTerminology = false, "FhirDateTimeOffsetData: FHIR dateTime values with non-UTC offsets compare by instant, diff clean (LANG-DATETIME-OFFSET)",
+      deviations = Seq(
+        // CONF-REF-DEVIATION: HL7 CQL 1.5.3 Reference, Comparison Operators, Equal: seconds and milliseconds are one
+        // precision, compared as a decimal. The reference answers null for a value to the second against one to the
+        // millisecond with equal seconds. The relational lowering answers true, as the Reference says.
+        Differential.ValueFor("Starts At 04:30 UTC", "p9", "seconds and milliseconds compare as one precision (HL7 CQL "
+          + "1.5.3 Reference, Comparison Operators, Equal), so a start at 04:30:00 equals 04:30:00.000",
+          relationalOnly),
+        Differential.ValueFor("Start Dates", "p9", "a date-time read from data is normalized to the evaluation offset "
+          + "(LANG-DATETIME-OFFSET), so `date from` reads the normalized date. The reference reads the value's own "
+          + "calendar date. Each differs only for a value whose offset moves it across midnight.", arraysOnly),
+        Differential.ValueFor("Starts Same Day As July 1", "p9", "`same day as` compares the normalized dates "
+          + "(LANG-DATETIME-OFFSET). The reference compares each value's own calendar date below hour precision.", arraysOnly))),
     fhir("FhirSortKeyThis", withTerminology = false, "FhirSortKeyThis: a sort key that calls a fluent function on $this, and a sort by $this, diff clean (LANG-QUERY-SORT)"),
     fhir("FhirSortKeyReadsPatient", withTerminology = false, "FhirSortKeyReadsPatient: a sort key that reads the Patient diff clean (LANG-QUERY-SORT)"),
     fhir("FhirDeepNavigation", withTerminology = false, "FhirDeepNavigation: navigation the old depth cap dropped — a value in an extension nested inside a resource extension, a dose bound five levels down, and a read through the Identifier.assigner cut (DATA-MODEL-SCHEMA/DATA-MODEL-CUTS)"),
     fhir("FhirNestedChoiceValue", withTerminology = false, "FhirNestedChoiceValue: a value[x] choice reached through a `let`/nav CHAIN (`comp.value as Quantity` where `comp` = `singleton from R.component`) has no alias root — rewriteNestedChoiceValueX resolves the base type via the query scope and dispatches to the `valueQuantity` slot; the nested-value[x] shape of a medication-request period helper (LANG-CHOICE-MODEL)"),
+    fhir("GuideWalkthrough", withTerminology = true, "GuideWalkthrough: the worked example of the CQL to SQL guide, one define per step of the transform (ARCH-PLAN-DAG)"),
+    fhir("FhirComponentValueAsQuantity", withTerminology = false, "FhirComponentValueAsQuantity: a component's value `as Quantity` under the FHIR model, returned whole and compared with a System Quantity (LANG-CHOICE-MODEL/LANG-QUANTITY)"),
     fhir("FhirNestedQuantityValue", withTerminology = false, "FhirNestedQuantityValue: `( comp.value as Quantity ).value` (comp a let off R.component) — scope-aware body typing + `.value` reading a System.Quantity's numeric FIELD + `as Quantity` normalizing an already-quantity slot to {value,unit}; a medication-request period helper's `dose.value`/`quantity.value` shape (LANG-CHOICE-MODEL/LANG-QUANTITY)"),
     fhir("FhirCorrelatedExistsDisjunction", withTerminology = false, "FhirCorrelatedExistsDisjunction: a correlated `exists` in a DISJUNCTIVE where whose inner where repeats a value[x] Case referencing the inner alias; the outer CSE/hoist must not cross into the exists's alias scope (LANG-QUERY-WHERE)"),
     fhir("FhirPartialPrecision", withTerminology = false, "FhirPartialPrecision: a PARTIAL FHIR date compares at its own per-row precision; year vs day dates flip membership by the window's precision (LANG-INTERVAL)"),
@@ -398,12 +529,36 @@ object Corpus {
     // --- QICore (`data/qicore/`) ---
     qicore("FhirProfileOnlyRetrieve", "FhirProfileOnlyRetrieve: a profile-only retrieve keeps the resources that claim the profile or claim none, and drops one that claims only another (LANG-RETRIEVE-PROFILE)"),
     qicore("FhirNegationRationale", "FhirNegationRationale: a procedure not done, with a reason in a value set and a QI-Core recorded time in the period (LANG-RETRIEVE-PROFILE/LANG-TERMINOLOGY)"),
+    qicore("FhirUnionConceptEquality", "FhirUnionConceptEquality: union removes duplicate Concepts by equality, a Concept's coding display and the order of its codes, diff clean (LANG-TERMINOLOGY/LANG-LIST)", dir = qicoreUnionDataDir),
     qicore("FhirChoiceArgument", "FhirChoiceArgument: a FHIR choice element passed to a function whose parameter is a choice diff clean (LANG-CHOICE)"),
     qicore("FhirPeriodOpenBound", "FhirPeriodOpenBound: start of, end of and point comparisons on a Period with only an end, only a start, or none diff clean (LANG-INTERVAL)",
       // CONF-REF-DEVIATION: the end of a Period with no end is a closed null high, the maximum DateTime by the CQL
-      // Reference, which the reference returns; the compiler returns null.
+      // Reference, which the reference returns. The array lowering returns null; the relational lowering the value.
       deviations = Seq(Differential.ValueFor("Only Start End", "pb1",
-        "a closed null bound is returned as null, not the maximum DateTime (LANG-INTERVAL)"))),
+        "a closed null bound is returned as null, not the maximum DateTime (LANG-INTERVAL)", arraysOnly))),
+    qicore("FhirPeriodGivenBound", "FhirPeriodGivenBound: low and high of an interval as given, a Period's missing end null, and start of, end of and the comparisons by the bounds as they count, diff clean (LANG-INTERVAL)",
+      // CONF-REF-DEVIATION: pb1's interval with two null closed bounds is null in CQF and the relational lowering. The
+      // array lowering keeps it with null bounds and reads it as unbounded. The end of a Period with no end is the
+      // maximum DateTime, which the reference returns and the array lowering returns as null.
+      deviations = Seq("Both Null", "Both Null Contains").map(d => Differential.ValueFor(d, "pb1", "the array lowering keeps an interval of two null bounds, where CQF 4.8.0 and the relational lowering give null (LANG-INTERVAL)", arraysOnly)) ++
+        Seq("Only Start End", "Only Start Period", "Stored End", "Day During Only End", "Only End Overlaps 2025").map(d =>
+          Differential.ValueFor(d, "pb1", "a closed null bound is returned as null, not the maximum DateTime, and an " +
+            "open null bound is read as unbounded, not unknown (LANG-INTERVAL)", arraysOnly))),
+    qicore("FhirOpenPeriodEnd", "FhirOpenPeriodEnd: end of and a duration on a span from a Period with a start and no end (LANG-INTERVAL)",
+      // CONF-REF-DEVIATION: the span's end is a closed null high, the maximum DateTime by the CQL Reference (Interval
+      // Operators, End). The array lowering returns it as null, so the duration is null; the relational one does not.
+      deviations = Seq(Differential.ValueFor("Span Over Ten Years", "op1",
+        "a closed null bound is returned as null, not the maximum DateTime (LANG-INTERVAL)", arraysOnly)),
+      dir = qicoreShapesDataDir),
+    qicore("FhirUnknownStartCollapse", "FhirUnknownStartCollapse: collapse of spans from Periods, one with an end and no start that overlaps another (EVAL-COLLAPSE-ISLANDS)",
+      // CONF-REF-DEVIATION: a Period with no start is an open null low, unknown (FHIRHelpers ToInterval), so whether it
+      // overlaps is unknown and collapse keeps it apart (Interval Operators, Overlaps). The array lowering reads an
+      // open null bound as unbounded, as it reads a closed one, and merges it.
+      deviations = Seq(Differential.ValueFor("Merged Span Count", "us2",
+        "an open null bound is read as unbounded, not unknown, so collapse merges it (LANG-INTERVAL)", arraysOnly)),
+      dir = qicoreShapesDataDir),
+    qicore("FhirCodeConceptTilde", "FhirCodeConceptTilde: a CodeableConcept ~ a Code in a query over a list of codes (LANG-EQUIV)",
+      dir = qicoreShapesDataDir),
     qicore("FhirNestedChoiceDose", "FhirNestedChoiceDose: a dose[x] choice read through lets and cast to each of its types diff clean (LANG-CHOICE-MODEL)"),
     qicore("FhirDayPrecisionDuring", "FhirDayPrecisionDuring: `during day of` admits a visit (and a visit's start, a point) on a boundary day outside the window's time of day; plain `during` does not (LANG-INTERVAL-PRECISION)"),
     qicore("FhirChoiceValueOffDefine", "FhirChoiceValueOffDefine: `is T`, `is null` and `as T` on the value[x] of a define holding one resource dispatch to the typed slots; an absent value is a null quantity (LANG-CHOICE-MODEL)",
@@ -415,16 +570,10 @@ object Corpus {
     qicore("FhirSubjectReferenceFields", "FhirSubjectReferenceFields: Coverage keys by `beneficiary` and Immunization by `patient` in the Patient context; a list of Concepts renders alike on both sides (DATA-SUBJECT-KEY)"),
     qicore("FhirAgeIntervalBoundaries", "FhirAgeIntervalBoundaries: an age-coded onset is birthDate + the age, with the unit read from the data, and lands on the period boundaries (LANG-CHOICE-MODEL/LANG-QUANTITY)",
       deviations = Seq(
-        Differential.ValueFor("Onset Spans", "a5", "a5 has no birthDate, so both age bounds are null. We return the "
-        + "struct `{low: null, high: null}`; the reference collapses it to null. We keep the struct: collapsing is "
-        + "non-injective — it destroys the difference between NO interval and an interval whose bounds are both "
-        + "UNKNOWN — and this repo made the same call one type over, where `LANG-LIST-NULL-STATE`/"
-        + "`ARCH-LIST-NULL-SIDECAR` keep null and empty distinct. ELM does not settle it: type specifiers carry no "
-        + "nullability. Matching the reference measured +15% to +40% emitted SQL across the measures of the time "
-        + "(a guard on EVERY interval build)."),
+        Differential.ValueFor("Onset Spans", "a5", noBirthDateSpan, arraysOnly),
         Differential.ValueFor("Onset Overlaps Period", "a5",
           "Follows from the `Onset Spans` a5 deviation: we read the null bounds of the kept struct as unbounded, "
-            + "so it overlaps the period; the reference has no interval at all, so it does not."))),
+            + "so it overlaps the period; the reference has no interval at all, so it does not.", arraysOnly))),
     qicore("FhirChoiceIntervalBounds", "FhirChoiceIntervalBounds: `low` and `high` read off an uncast choice element in an `if` type-test chain come from the member present diff clean (LANG-CHOICE)",
       // CONF-REF-DEVIATION: CQF 4.8.0 answers `is Interval<T>` true for an interval of any point type. The CQL spec
       // says `is` is true only when the value is of the type (Types Operators, Is), so a Range's interval is not an
@@ -438,13 +587,13 @@ object Corpus {
             .map(d => Differential.ValueFor(d, "ab4", reason))
       }),
     qicore("FhirChoiceArgumentWide", "FhirChoiceArgumentWide: a choice element passed to a function whose parameter is a choice of date-times and quantities, tested with is, as and is null, passed on and returned whole, diff clean (LANG-CHOICE)",
-      deviations = Seq("Onset Spans", "Onset Spans Passed On").map(d => Differential.ValueFor(d, "a5", noBirthDateSpan)) ++
+      deviations = Seq("Onset Spans", "Onset Spans Passed On").map(d => Differential.ValueFor(d, "a5", noBirthDateSpan, arraysOnly)) ++
         // CONF-REF-DEVIATION: ab2 to ab4 and cm1 to cm3 have no onset. The CQL spec says `null is T` is false (Types
         // Operators, Is); the reference answers null.
         Seq("ab2", "ab3", "ab4", "cm1", "cm2", "cm3").map(s => Differential.ValueFor("Onset Returned Whole Is Quantity", s,
           "CQF 4.8.0 answers null for `is` on a null value; the CQL spec says false (Types Operators, Is)"))),
     qicore("FhirChoiceCaseDispatch", "FhirChoiceCaseDispatch: a case dispatch on a choice parameter reads low and high off the uncast choice, and a singleton query binds its interval, diff clean (LANG-CHOICE)",
-      deviations = Seq(Differential.ValueFor("Onset Spans", "a5", noBirthDateSpan))),
+      deviations = Seq(Differential.ValueFor("Onset Spans", "a5", noBirthDateSpan, arraysOnly))),
     qicore("FhirPartialBirthDate", "FhirPartialBirthDate: an age and a duration from a birth date known to the year or month diff clean (LANG-INTERVAL-UNCERTAINTY)"),
     qicore("FhirRaceEthnicity","FhirRaceEthnicity: QI-Core race and ethnicity read their sub-extensions' typed values diff clean (DATA-MODEL-SCHEMA, BUILD-MODEL-EXTENSIONS)"),
     qicore("FhirValueSetInRelationship","FhirValueSetInRelationship: value-set membership on a with or without source, for a coded value and an extension-backed element, diff clean (LANG-TERMINOLOGY)"),
@@ -480,12 +629,11 @@ object Corpus {
         "an uncertain age returned is null here (DEC-UNCERTAIN-INTEGER); the reference returns its uncertainty interval"))),
     construct("FhirSumDecimal", "FhirSumDecimal: Sum over a list of Decimals diff clean (LANG-AGGREGATE-FUNCTIONS)"),
     construct("FhirExpandPerDay", "FhirExpandPerDay: expand of a list of date and date-time intervals per day diff clean (LANG-INTERVAL)"),
+    construct("FhirExpandNestedList", "FhirExpandNestedList: expand of one interval per row of a query, a list of lists of dates, diff clean (LANG-INTERVAL)"),
     construct("FhirEarliestDispenseEpisode", "FhirEarliestDispenseEpisode: an episode at the earliest dispense in a window, a diagnosis and visit near it, and days supplied from quantity and dosage diff clean (LANG-QUERY-LET/LANG-QUERY-SORT/LANG-INTERVAL)",
-      // CONF-REF-DEVIATION: ep3 has no index date, so its window has two null closed bounds. The CQL Reference makes
-      // a closed null bound the point type's minimum or maximum (Interval Operators, Start and End), so every supply
-      // day overlaps it; CQF 4.8.0 counts none.
-      deviations = Seq(Differential.ValueFor("Acute Days", "ep3",
-        "a window with two null closed bounds is unbounded (CQL Reference, Interval Operators); CQF 4.8.0 overlaps nothing"))),
+      // CONF-REF-DEVIATION: ep3 has no index date, so its window has two null closed bounds. CQF and the relational
+      // lowering give null, so no supply day overlaps it. The array lowering keeps the window and reads it as unbounded.
+      deviations = Seq(Differential.ValueFor("Acute Days", "ep3", "the array lowering keeps an interval of two null bounds, where CQF 4.8.0 and the relational lowering give null (LANG-INTERVAL)", arraysOnly))),
     construct("FhirClaimForStay", "FhirClaimForStay: a Claim linked to a stay through its items, and the diagnoses and procedures its items name by sequence diff clean (DATA-MODEL-SCHEMA/LANG-QUERY-LET)"),
     construct("FhirFunctionResultTiming", "FhirFunctionResultTiming: a timing phrase and hour arithmetic on a point read off a fluent function's result, directly, through a let and inside a let chain diff clean (LANG-QUERY-LET/LANG-INTERVAL/LANG-QUANTITY)"),
     construct("FhirChoiceIsInFluent", "FhirChoiceIsInFluent: is and as inside a fluent function over a choice, called with a plain dateTime and an instant, with overlaps day of and in sort by diff clean (LANG-CHOICE/LANG-QUERY-SORT)"),
@@ -495,11 +643,12 @@ object Corpus {
     construct("FhirChoiceParamProfiles", "FhirChoiceParamProfiles: a choice element read through a fluent parameter of a choice of two Condition profiles, on a union alias, diff clean (LANG-CHOICE-MODEL/LANG-FUNCTION)"),
     construct("FhirNonRelationRelatedSource", "FhirNonRelationRelatedSource: a define of one element and a query over a union of defines as related sources diff clean (LANG-QUERY-WITH)"),
     construct("FhirRelatedSourceOuterAlias", "FhirRelatedSourceOuterAlias: a related source and a nested let that read the enclosing alias diff clean (LANG-QUERY-WITH/LANG-QUERY-LET)"),
+    construct("FhirFunctionArgumentCapture", "FhirFunctionArgumentCapture: two calls of one function whose body binds the caller's alias name diff clean (LANG-FUNCTION/ARCH-RESOLVED-NAMES)"),
     construct("FhirWithArrayList", "FhirWithArrayList: with and without over a filtered define and a list of dates, in a define, a fluent function and a nested query, diff clean (LANG-QUERY-WITH)"),
     construct("FhirAgeOnsetPrevalence", "FhirAgeOnsetPrevalence: a prevalence interval from age-coded onset and abatement added to the birth date diff clean (LANG-CHOICE/LANG-INTERVAL/LANG-QUANTITY)",
-      // CONF-REF-DEVIATION: co2's prevalence has two null closed bounds, unbounded in the CQL Reference.
-      deviations = Seq(Differential.ValueFor("Active In 2021", "co2",
-        "an interval with two null closed bounds is unbounded (CQL Reference, Interval Operators); CQF 4.8.0 overlaps nothing"))),
+      // CONF-REF-DEVIATION: co2's prevalence has two null closed bounds. CQF and the relational lowering give null, so it
+      // overlaps nothing. The array lowering keeps the interval and reads it as unbounded.
+      deviations = Seq(Differential.ValueFor("Active In 2021", "co2", "the array lowering keeps an interval of two null bounds, where CQF 4.8.0 and the relational lowering give null (LANG-INTERVAL)", arraysOnly))),
     construct("FhirLastResourceValue", "FhirLastResourceValue: value of the resource Last or First picks compared with an Integer, and a choice interval in during day of and a sort key, diff clean (LANG-CHOICE-MODEL/LANG-QUERY-SORT)"),
     construct("FhirSingletonUnionCode", "FhirSingletonUnionCode: the code of a Condition picked by singleton from over a union of two profiles, beside a list of reason codes, in a value set diff clean (LANG-TERMINOLOGY/LANG-QUERY)"),
     construct("FhirHetUnionRelatedSource", "FhirHetUnionRelatedSource: a union of three resource types as a related source with Coalesce of their dates diff clean (LANG-QUERY-WITH/LANG-CHOICE-MODEL)"),
@@ -507,6 +656,70 @@ object Corpus {
     construct("FhirMessageNullBranch", "FhirMessageNullBranch: a helper's untyped Message null branch read for a field, and Sum over Decimals a fluent function returns, diff clean (LANG-QUANTITY/LANG-FUNCTION)"),
     construct("FhirIncludedFunctionResults", "FhirIncludedFunctionResults: timing phrases, a choice element and a value-set test on the results of fluent functions from an included library diff clean (LANG-FUNCTION/LANG-QUERY-LET/LANG-CHOICE-MODEL)",
       deps = Seq("FhirTimingHelpersLib")),
+    coverage("ChoiceValues", "ChoiceValues: a Period and a Range read out of a FHIR choice, a FHIR choice passed as a choice of system types, and a conditional giving an interval of either point type, diff clean (LANG-CHOICE-MODEL/LANG-CHOICE-RESOURCE/LANG-INTERVAL)", period = true,
+      // CONF-REF-DEVIATION: the translator types "Any Interval"'s `else if value is Quantity` branch Interval<Quantity> and
+      // casts the inner choice to it. The CQL Reference (Type Operators, As) gives null for a value not of the type, so a
+      // Period is null there. CQF 4.8.0 resolves every Interval type to its Interval class, so it keeps the Period.
+      deviations = Seq("cv-onset-period", "cv-cb-per").map(s => Differential.ValueFor("Onset Any Interval Known, No Age", s,
+        "CQF 4.8.0 casts an Interval<DateTime> as Interval<Quantity> to itself: its As checks the Interval class, not the point type")),
+      // Fix on main (plan 9.1y): the array lowering's CASE over a FHIR choice holds a struct in one branch and text in
+      // another, so its statement fails analysis.
+      knownFailure = Some(Differential.KnownFailure(Config.Lowering.Arrays, "DATATYPE_MISMATCH",
+        "the array lowering's CASE over Condition.onset mixes a struct and text (plan 9.1y)"))),
+    coverage("ChoiceValuesMore", "ChoiceValuesMore: a dateTime and a Period end read out of a FHIR choice, a Range's low and high, a Period read out of a Procedure, a choice passed to a function of fewer members, a choice read in a fluent function, a null choice, a choice a case builds tested for null, and `is FHIR.Age`, diff clean (LANG-CHOICE-MODEL/LANG-CHOICE-RESOURCE/LANG-INTERVAL)", period = true),
+    coverage("ChoiceBounds", "ChoiceBounds: low and high of a choice of intervals read by `as` to a Quantity and by the interval constructor, and a Period's start as a DateTime, over a Period, a Range, an Age, a dateTime and no onset (LANG-CHOICE-MODEL/LANG-INTERVAL)", period = true,
+      // CONF-REF-DEVIATION: the arrays lowering builds the interval of "Onset Rebuilt Known" as a struct of two null bounds,
+      // and tests that struct for null. The struct is not null, so the lowering gives true where CQF gives null (a
+      // declared deviation of the array lowering). The relational lowering gives null, as CQF does (LANG-CHOICE-MODEL).
+      // cv-ub-str (UncastBounds' Condition with a string onset) is read here too, with no bounds, as no onset is. The
+      // Conditions of NullSourceQuery and OverloadOnChoice (cv-ns-*, cv-oc-cond) hold a dateTime onset, as cv-cb-dt does.
+      deviations = Seq("cv-onset-datetime", "cv-onset-age", "cv-onset-range", "cv-nothing", "cv-cb-dt", "cv-cb-age",
+        "cv-cb-range", "cv-cb-none", "cv-ub-str", "cv-ns-none", "cv-ns-dt", "cv-ns-str", "cv-oc-cond").map(s =>
+        Differential.ValueFor("Onset Rebuilt Known", s, "an interval of two null bounds is not null in the array lowering's " +
+          "struct; CQF 4.8.0 gives null", Some(Config.Lowering.Arrays))) ++
+      // Fix on main (plan 9.1y): the array lowering's `as Quantity` of a DateTime interval's bound is not null, so a
+      // bound read off a Period, a dateTime, an Age or no onset is known there. CQF gives null, as the relational lowering does.
+      (for {
+        d <- Seq("Onset Lower Bound Known", "Onset Upper Bound Known")
+        s <- Seq("cv-onset-datetime", "cv-onset-period", "cv-onset-age", "cv-onset-range", "cv-nothing", "cv-cb-dt", "cv-cb-per",
+          "cv-cb-age", "cv-cb-range", "cv-cb-none", "cv-ub-str", "cv-ns-none", "cv-ns-dt", "cv-ns-str", "cv-oc-cond")
+      } yield Differential.ValueFor(d, s, "the array lowering's `as Quantity` of a DateTime interval's bound is not null " +
+        "(plan 9.1y)", Some(Config.Lowering.Arrays)))),
+    coverage("ChoiceBoundsQICore", "ChoiceBoundsQICore: the fluent toInterval of QI-Core over Observation.effective, DiagnosticReport.effective and Condition.onset, and the low and high of Observation.effective and DiagnosticReport.effective read off the choice, diff clean (LANG-CHOICE-MODEL/LANG-INTERVAL)", period = true),
+    coverage("NotDoneRecorded", "NotDoneRecorded: the QI-Core recorded of a ProcedureNotDone and a CommunicationNotDone, a model type based on dateTime, during a day of a visit, returned and compared, diff clean (BUILD-MODEL-VALUE-TYPES/LANG-INTERVAL-PRECISION)", period = true,
+      // Fix on main (plan 9.1y): the array lowering returns a NotDoneRecorded as the extension's text with its offset
+      // (2026-06-11T09:30:00+00:00); CQF and the relational lowering return the DateTime it holds (2026-06-11T09:30:00).
+      deviations = Seq(
+        "Counseling Not Done Recorded" -> Seq("cv-nd-same-day", "cv-nd-day-after", "cv-nd-next-year"),
+        "Counseling Not Done Recorded In Period" -> Seq("cv-nd-same-day", "cv-nd-day-after"),
+        "Communication Not Done Recorded" -> Seq("cv-nd-same-day", "cv-nd-day-after"),
+        "Communication Not Done Recorded In Period" -> Seq("cv-nd-same-day", "cv-nd-day-after")).flatMap { case (d, ss) =>
+        ss.map(s => Differential.ValueFor(d, s, "the array lowering returns a NotDoneRecorded as its text with the offset " +
+          "(plan 9.1y)", Some(Config.Lowering.Arrays))) }),
+    qicore("PlainArgumentToChoice", "PlainArgumentToChoice: a helper over a choice whose Interval<Quantity> branch reads the choice's bounds, called with a plain dateTime, a choice and a plain Period, beside the same helper with no such branch and one with a Timing branch, diff clean (LANG-CHOICE/LANG-INTERVAL)",
+      dir = fhirPlainChoiceDataDir,
+      parameters = Map("Measurement Period" -> coveragePeriod),
+      // Fix on main (plan 9.1y): the array lowering never takes the helper's `is DateTime` branch for a plain dateTime,
+      // so it gives an interval of null bounds and the `during` defines no rows. Over Observation.effective and
+      // Encounter.period its statement fails analysis.
+      knownFailure = Some(Differential.KnownFailure(Config.Lowering.Arrays, "FIELD_NOT_FOUND",
+        "the array lowering reads a plain dateTime passed to a choice helper as no member, and fails over a choice or Period (plan 9.1y)"))),
+    coverage("UncastBounds", "UncastBounds: a conditional over Condition.onset whose interval branch rebuilds the interval from the choice's bounds with no cast, over one profile and a choice of two, its bounds and its overlap with the Measurement Period, beside the same with the bounds cast, diff clean (LANG-CHOICE-MODEL/LANG-INTERVAL)", period = true),
+    coverage("ProfileSelfCast", "ProfileSelfCast: a QI-Core profile cast to its own type before its value is read, beside the same read with no cast, diff clean (LANG-RETRIEVE-PROFILE/LANG-CHOICE-RESOURCE)"),
+    coverage("UsCoreProfile", "UsCoreProfile: the value, status and effective of a US Core vital-sign profile QI-Core uses, compared and in a fluent function, diff clean (DATA-MODEL-SCHEMA/LANG-FHIRHELPERS-FROM-CONTENT)", period = true),
+    coverage("QuotedLiteral", "QuotedLiteral: string literals holding an apostrophe and the other CQL escapes, read by position and length, compared with a unit read off data, and reached through a code, a display, a parameter default and a tuple element name, diff clean (EMIT-SQL-LITERAL)"),
+    coverage("NullSourceQuery", "NullSourceQuery: a query over a single value that is null, from data, in a function and inline, gives null without running its return, diff clean (LANG-QUERY)"),
+    coverage("OverloadOnChoice", "OverloadOnChoice: an as to one member of a choice-typed value on a row of another member, a CodeableConcept read off it and ~ against a code, through an overload and written out, diff clean (LANG-CHOICE-MODEL/LANG-EQUIV)",
+      deviations = Seq(Differential.ValueFor("Conditions With Status Via As", "cv-oc-cond", "the array lowering reads an " +
+        "as to another member of a choice as the row itself, so a Condition's verificationStatus is read where the CQL " +
+        "Reference's As gives null (plan 9.1y)", Some(Config.Lowering.Arrays)))),
+    coverage("LetChainDepth", "LetChainDepth: lets that each read the let before them seven times, 8, 10, 12 and 16 deep, under a query's dedup and a `return all`, diff clean (ARCH-STMT-CUT/LANG-QUERY-LET)"),
+    coverage("DateTimeFromComponents", "DateTimeFromComponents: a DateTime built from a component of another and from arithmetic on one, diff clean (LANG-DATETIME-COMPONENT/LANG-PARAMETER)", period = true),
+    coverage("RetrieveUnion", "RetrieveUnion: one value-set retrieve and a union of six of one type, diff clean (DATA-RETRIEVER/LANG-LIST)",
+      // Fix on main (plan 9.1y): CQF keeps a union's elements in the order of its operands; the array lowering's
+      // union is in resource-id order.
+      deviations = Seq(Differential.OrderOnly("Six Visit Types",
+        "the array lowering orders a union of retrieves by resource id, not by operand (plan 9.1y)", arraysOnly))),
     construct("FhirLetChainSize", "FhirLetChainSize: hour arithmetic on let chains inside fluent functions and on a relation query, read several times, and a first-of-kind singleton read from several where and with predicates against a stay helper, diff clean (LANG-QUERY-LET/LANG-QUANTITY/ARCH-SQL-CSE)"),
     construct("FhirQuantityQuotient", "FhirQuantityQuotient: a product of quantities divided by a quantity, in the quotient's unit and compared with one, diff clean (LANG-QUANTITY)",
       // CONF-REF-DEVIATION: the CQL Reference gives a quotient of quantities the quotient of their units (Arithmetic
@@ -514,8 +727,10 @@ object Corpus {
       deviations = Seq("qq1", "qq2", "qq3").map(s => Differential.ValueFor("Daily Rates", s,
         "a quotient of quantities keeps the quotient of its units (CQL Reference, Divide); CQF 4.8.0 converts it to base units rounded to 8 places"))),
     construct("FhirChoiceTupleUnion", "FhirChoiceTupleUnion: is DateTime inside a fluent function on a tuple element filled from two resources' choice elements in a union of tuple queries diff clean (LANG-CHOICE/LANG-LIST)"),
+    construct("ChoiceBranchCodings", "ChoiceBranchCodings: a fluent function over a choice of two resource types and a list of visits, called with a union of two retrieves of one type, whose branch for the other type tests a coding with is null or ~ and is never taken, diff clean (LANG-CHOICE-MODEL/LANG-FUNCTION)"),
     construct("FhirChoiceIsNarrow", "FhirChoiceIsNarrow: an element read off a choice-typed fluent parameter in the branch whose is test picks the type that has it, over a union and over one type, diff clean (LANG-CHOICE-MODEL/LANG-FUNCTION)"),
     construct("FhirTupleChoiceUnion", "FhirTupleChoiceUnion: a union of tuple lists of different shapes, and of strings with tuples, read for an element, diff clean (LANG-LIST/LANG-CHOICE)"),
+    construct("FhirTupleUnionScalar", "FhirTupleUnionScalar: a union of two lists of tuples of scalars and dates whose arms overlap, a read of one element and the first sorted by two elements, diff clean (LANG-LIST/LANG-QUERY-SORT)"),
     construct("FhirUnionMissingChoice", "FhirUnionMissingChoice: a choice element read through a union of two resource types where one lacks it, and medication[x] read as a Reference through a union, diff clean (LANG-CHOICE-MODEL)"),
     construct("FhirTimingBounds", "FhirTimingBounds: Timing.repeat.bounds[x] read whole, turned into intervals by a choice helper and collapsed, diff clean (LANG-CHOICE-MODEL/LANG-INTERVAL)"),
     construct("FhirExceptSource", "FhirExceptSource: except of a union of defines and a define as a query source diff clean (LANG-QUERY/LANG-LIST)"),
@@ -568,9 +783,12 @@ object Corpus {
       .map(_.getName.stripSuffix(".ndjson")).sorted.toSeq
     val patients = key("patients").obj.size
     // CONF-REF-DEVIATION: a known, intended difference from the reference, one `(define, subject)` pair each, with
-    // its reason. As narrow as a fixture's declaration, and failing when it no longer fires.
+    // its reason. As narrow as a fixture's declaration, and failing when it no longer fires. An optional `lowering`
+    // (`arrays` or `relational`) scopes it to the gate run under that lowering; another value fails.
     val deviations = key.obj.get("deviations").map(_.arr.toSeq).getOrElse(Nil).flatMap { d =>
-      d("subjects").arr.map(subject => Differential.ValueFor(d("define").str, subject.str, d("reason").str))
+      val lowering = d.obj.get("lowering").map(v => Config.Lowering.fromKey(v.str).getOrElse(
+        throw new IllegalArgumentException(s"$library answer key: deviation lowering '${v.str}' is not arrays or relational")))
+      d("subjects").arr.map(subject => Differential.ValueFor(d("define").str, subject.str, d("reason").str, lowering))
     }
     MeasureDef(library,
       version = key("version").str,

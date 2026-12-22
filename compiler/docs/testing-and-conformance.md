@@ -28,7 +28,8 @@ directory `src/test/resources/data/measures/<library>/` holding one `<Type>.ndjs
 and an `answer-key.json`. The answer key names the library, its version, its measurement period and its
 populations (population define to population code), and gives, per patient, the value of each population
 define and the reason. An optional `deviations` list declares the measure's differences from the reference, each a
-define, its subjects and the reason (`CONF-REF-DEVIATION`). The CQL lives under `src/test/resources/cql/measures/`, and the include closure is
+define, its subjects and the reason (`CONF-REF-DEVIATION`), and optionally the `lowering` (`arrays` or `relational`) it
+belongs to. The CQL lives under `src/test/resources/cql/measures/`, and the include closure is
 read from the translated ELM. Adding a measure is adding its CQL and that directory.
 
 The measures are written for this repository, with synthetic test patients. Their CQL is a copy of the example
@@ -76,7 +77,7 @@ Condition profiles (`FhirUnionProfileElement`, `FhirProfileElementInFluent`), ch
 to choice parameters (`FhirChoiceSortKey`, `FhirPlainToChoiceParam`), a property of a union of lists
 (`FhirUnionListProperty`), uncertain durations and ages (`FhirUncertaintySingleValue`, `FhirAgeInMonths`), Task
 (`FhirTaskRejected`), overloads across a linked library (`FhirOverloadPrune`), `Sum` of Decimals (`FhirSumDecimal`),
-`expand` (`FhirExpandPerDay`), an episode from the earliest dispense and supply from quantity and dosage
+`expand` (`FhirExpandPerDay`, `FhirExpandNestedList`), an episode from the earliest dispense and supply from quantity and dosage
 (`FhirEarliestDispenseEpisode`), Claim (`FhirClaimForStay`), function results in timing phrases and hour arithmetic
 (`FhirFunctionResultTiming`, `FhirIncludedFunctionResults`, `FhirLetChainSize`), choices in fluent functions
 (`FhirChoiceIsInFluent`, `FhirChoiceParamProfiles`), list fields of unions and of an included define
@@ -97,6 +98,98 @@ A time limit fails a run when one of its statements, or the read of one define, 
 Spark's planning and job overhead is most of a statement's time. A larger measure's statement that reads several value
 sets takes up to about 6 s, about 4 s of it planning. A statement over the limit is planning or running far more than
 its rows need. The failure names the statement. `StatementLimitSpec` covers it.
+
+## Run time limit — `CONF-RUN-TIME-LIMIT`
+
+No statement and no run of the harness takes longer than five minutes. `CONF-PERF-STATEMENT-LIMIT` is checked when a
+statement returns, so a statement that never returns would stall the run. `RunTimeLimit.bounded` stops it instead:
+when five minutes pass, it interrupts every operation of the Connect session (`interruptAll`) and the thread that
+waits, and fails with what ran, how long it ran, and the cancellation it got back. A block that returns after the
+limit fails the same way. The cancel stops execution, but Spark's optimizer and planner do not check for an
+interrupt: a statement still planning keeps its server thread, and no client call shows when it stops. So a limit hit
+also marks the session unusable, and every later statement on it fails at once (`RunTimeLimit.Unusable`), which stops
+the spec. Start a fresh server before the next spec: a server whose optimizer spins may ignore `SIGTERM` and need
+`SIGKILL`. Each run (`SqlDifferential.run`, `failures`, `engineResults`, `pipelineResults`,
+`runGenerated`, `runThroughput`) is bounded, and first checks that the server answers. Each statement and each define
+read inside it is bounded too.
+
+A limit hit is a result, not a retry. Record the shape and the size where it stopped, and find the cause. The limit is
+never raised to get a pass: `-Dcqldatabricks.runTimeLimitMs` may only lower it, which `RunTimeLimitSpec` does to show
+a statement is cancelled, a statement that plans past the limit fails at it, and the server still answers on another
+session. The harness never starts or stops the Connect server, since it
+did not start it. The CI job has its own timeout (`timeout-minutes` in `.github/workflows/ci.yml`).
+
+## Structure census — `CONF-GATE-STRUCTURE`
+
+`StructureCensusSpec` lowers every corpus fixture and measure, and runs none. For each it writes one line to
+`build/structure-census.txt`: stored statements, views, bytes, the largest statement, lambdas (`->`), higher-order
+function calls, `cql_` UDF calls and folds. An `array_sort` with no comparator sorts natively and does not count. A fold
+is one of the two lambdas the relational lowering may write, each an `aggregate` over the values in list order whose
+lambda reads the running value and the next one (`StructureCensus.isFold`): Min and Max of Dates or DateTimes whose
+precision can vary, CQF's left fold, and Product, the exact product from one of the operand's type. The census reports and does not assert, because the array lowering is built on lambdas and
+UDFs. `-Dcqldatabricks.structureGate=true` makes an entry with a UDF call, or with a lambda or a higher-order function
+call that is not a fold, fail. CI's build job runs the census with
+it under the default lowering, relational, so every entry the relational lowering lowers is checked. An entry that stores two statements with the same SQL
+is listed in `build/structure-duplicates.txt`, a report: sharing them is an optimization (`ARCH-OPT-EQUAL-CUTS`). An entry it does not lower yet is reported as not lowered. A statement may take at most 25 analyzer
+iterations, the bound the growth families run under.
+
+## Growth families — `CONF-GATE-GROWTH`
+
+`GrowthSpec` writes CQL whose size grows with N and runs it with no data, in the Unfiltered context, for N = 1, 2, 4,
+8, 16 and 32: a `let` chain, lets read several times under a `where` and under a `with`, nested correlated `First`, a
+list function called N times, a choice read N times, tuples holding lists N deep, and queries over one value nested N
+deep. Each run sets the session's
+`spark.sql.analyzer.maxIterations` to the bound. A family stops at the first N that reaches the bound, the statement
+limit or the run limit, and that N is its result. Each N's statements, bytes, largest statement and times, and the
+stopping N, go to `build/growth-report.txt`. The families report and do not assert, because today's lowering stops
+early on several by design. `-Dcqldatabricks.growthGate=true` makes a family that stops fail. Statements or bytes that
+grow more than 2.5 times when N doubles are a report line.
+
+Under the relational lowering every family reaches N = 32 and passes the gate.
+
+`nested-lists` and `nested-single-value` are each a column one SELECT level below the next, so a statement would be N
+levels deep. The depth cut (`ARCH-STMT-CUT`) stores the levels below once a frame would pass 16 analyzer iterations.
+At N = 32 `nested-lists` is 3 statements and 7,288 bytes, and `nested-single-value` is 6 statements and 8,027 bytes.
+`nested-single-value` reads each level's source twice, in its null test and in its return (`LANG-QUERY`). The IR keeps
+that source one node (`ARCH-IR`), so its SQL grows linearly. The array lowering writes the source as text at each
+read, so its SQL doubles at each level and it stops at N = 16 on the statement limit.
+
+`nested-lists` writes its tuple inside the define that reads it. A define's result is read back over Spark Connect,
+and a value whose type is 2N levels deep fails the transport's protobuf nesting limit from N = 24 on, whatever SQL
+computes it. A view of that value and a read of its path pass at N = 32.
+
+## Warehouse planning time — `CONF-GATE-WAREHOUSE-PLAN`
+
+A Databricks SQL warehouse can take a time to plan a statement that grows with the depth of a shape that OSS Spark plans
+in a fraction of a second. A GROUP BY over a chain of levels, each reading the level below several times, is one:
+in plain SQL the warehouse planned it in 3 s at 8 levels, 79 s at 10 and did not finish in five minutes at 12, while the
+chain alone planned in under a second at each depth. The local gates do not show this.
+`WarehousePlanTimeSpec` lowers the fixture `LetChainDepth` with the relational lowering, loads the harness's views as
+tables of a scratch schema in the catalog `databricks.local.yml` names, and on that warehouse runs `EXPLAIN EXTENDED`
+of each emitted statement's query, then the statement. A query that takes more than a minute to plan, or whose plan is an
+error, fails. Its plain-SQL test stores the chain at 8, 10 and 12 levels and plans a GROUP BY over each stored chain. A warehouse keeps planning a statement the run
+cancelled, and the statements after it wait, so the run first checks that `SELECT 1` answers within 30 s. The
+run drops the scratch schema. The Databricks CLI runs each statement, so the run handles no credential.
+`./gradlew :compiler:conformance:warehousePlanGate` runs it against the local Connect server; the default test task
+leaves it out.
+
+## Reference SQL — `CONF-REFERENCE-SQL`
+
+`src/test/resources/reference-sql/` holds hand-written Spark SQL for four defines of the stress measure
+`StressPatterns`: a correlated `Last`, a per-visit fourteen-step `let` chain, a function called twelve times and a tuple of nested lists. Each
+file is written from the measure's CQL and the CQL, FHIR and QI-Core specifications. None copies or adapts SQL either
+lowering emits. `ReferenceSqlSpec` runs each file over the measure's data, compares its value for each patient with
+the CQF reference, and writes its statements and bytes to `build/reference-sql.txt`. The compiler's statements and
+bytes for the same define are reported against twice the file's, a budget and not a gate. The spec records the numbers.
+Its Spark tests skip without a Connect server. Its offline check, that no file holds a lambda, a higher-order call or a
+UDF call, runs on every build.
+
+## No optimizations — `CONF-GATE-NO-OPTIMIZATIONS`
+
+`NoOptimizationsDifferentialSpec` runs every corpus entry as `SqlDifferentialSpec` does, under the relational lowering
+with the optimization list empty (`ARCH-OPTIMIZATION-OPTIONAL`). Every entry must give the reference's answers and stay
+within every limit. A failure is counted under its own ratchet key, `no-optimizations:<library>`. The spec cancels
+under the array lowering, which has no optimization list.
 
 ## Run cleanup — `CONF-RUN-CLEANUP`
 
@@ -136,6 +229,14 @@ fixture's own, since value sets hold no patient ids. A declared deviation (`CONF
 given to every replica of that subject, and the scale run compares results as the differential does. A fixture at
 scale differs from its differential run only in the number of patients. One test in `FixtureScaleSpec` checks this
 at factor 2 on every run. The sweep itself runs only with `-Dcqldatabricks.scale=true`.
+
+## Comparing a FHIR Quantity
+
+The reference returns a choice `as Quantity` under the FHIR model as a FHIR Quantity. The compiler publishes the
+System Quantity FHIRHelpers 4.0.1 ToQuantity makes of it (`LANG-CHOICE-MODEL`). The differential compares the
+reference's value in that form, `{value, unit}`, with the unit its `code`, else its `unit`, as ToCalendarUnit maps it
+(`JsonNormalize`). A FHIR Quantity ToQuantity does not read, one with a comparator or another system, renders as before
+and does not compare equal.
 
 ## Declared deviations — `CONF-REF-DEVIATION`
 

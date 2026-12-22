@@ -1,11 +1,12 @@
 """RUN-CLIENT-MIGRATION — shared caller preparation for interactive and scheduled calculations."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
 from collections.abc import Mapping
 
+from cql_databricks.compiler import config
 from cql_databricks.compiler.libraries import LibrarySource
 from cql_databricks.compiler.location import Location
 from cql_databricks.compiler.providers import CompileRequest, PipelinePlan
@@ -34,8 +35,9 @@ class PreparedCalculation:
     request: dict | None = None
     identities: Mapping[str, str] | None = None
 
-    def compile_pipeline(self, *, durable: bool = False) -> PipelinePlan:
-        """RUN-CLIENT-DURABLE — feed the ordinary durable executor without recompiling."""
+    def compile_pipeline(self, *, durable: bool = False, targets=None) -> PipelinePlan:
+        """RUN-CLIENT-DURABLE — feed the ordinary durable executor without recompiling. The plan was compiled for this
+        calculation's targets already (RUN-CLIENT-TARGET-CLOSURE), so ``targets`` changes nothing."""
         if not durable:
             raise ValueError("prepared calculations support durable execution only")
         return self.plan
@@ -51,12 +53,28 @@ def bind_resolvers(request: CompileRequest, *, compiler, resolvers: Resolvers, r
                         durable=durable)
 
 
+def _root_local(targets, library: str) -> tuple[str, ...] | None:
+    """RUN-CLIENT-TARGET-CLOSURE: ``targets`` as names of the root library's defines (``Lib.Define`` of the root, or a
+    plain name), or ``None`` when there are none or one names an included library's define."""
+    if not targets:
+        return None
+    local = []
+    for target in targets:
+        if target.startswith(f"{library}."):
+            local.append(target[len(library) + 1:])
+        elif "." in target:
+            return None
+        else:
+            local.append(target)
+    return tuple(local)
+
+
 def prepare_calculation(*, content, run, compiler, resolvers: Resolvers,
                         runtime_catalog: str, runtime_schema: str = "runtime",
                         library: str | None = None, version: str | None = None,
                         cql: str | None = None, period: tuple[str | None, str | None] = (None, None),
                         targets: tuple[str, ...] | None = None, location: str | None = None,
-                        files=None) -> PreparedCalculation:
+                        files=None, lowering: str | None = None) -> PreparedCalculation:
     """RUN-CLIENT-DURABLE — resolve bindings as the caller and compile unchanged durable recipes.
 
     Both Job and interactive callers use this preparation. It creates no result objects, reads no
@@ -67,6 +85,8 @@ def prepare_calculation(*, content, run, compiler, resolvers: Resolvers,
 
     ``location`` (RUN-ADDRESS-LOCATION) is where the library and its includes are read first, and it is recorded in
     the request so a reopen resolves from the same place. ``files`` reads a folder location; it is not recorded.
+    ``lowering`` is the SQL lowering (EMIT-SQL-LOWERING-KEY): explicit, else ``CQL_DATABRICKS_LOWERING``, else the
+    compiler's ``relational``.
     """
     if not runtime_catalog.strip() or not runtime_schema.strip():
         raise ValueError("runtime catalog and schema must be configured")
@@ -76,12 +96,19 @@ def prepare_calculation(*, content, run, compiler, resolvers: Resolvers,
         raise ResolutionError("a calculation needs a library name and version")
     # SVC-COMPILE-BATCH: the compiler translates/types the whole closure; the caller only discovers it.
     year = date.today().year
+    chosen = config.lowering_setting(lowering)
     request = CompileRequest(
         cql=resolution.source, durable=True,
         measurement_period=(period[0] or f"{year}-01-01", period[1] or f"{year}-12-31"),
         udf_schema=f"{runtime_catalog}.{runtime_schema}",
+        overrides={config.OVERRIDE_LOWERING: chosen} if chosen else {},
         deps=tuple(LibrarySource(name=inc.id.name, version=inc.id.version, cql=inc.source)
                    for inc in resolution.includes))
+    # RUN-CLIENT-TARGET-CLOSURE: targets of the root library compile only the defines they read, so a define no target
+    # reads cannot fail the compile. A target of an included library compiles the whole closure.
+    local = _root_local(targets, resolution.name)
+    if local is not None:
+        request = replace(request, targets=local)
     request, bound = bind_resolvers(request, compiler=compiler, resolvers=resolvers, run=run, durable=True)
     plan = complete_fingerprints(compiler.compile_pipeline(request), bound.terminology_tables, run)
     PreparedPlan(plan)  # Validate the compiler contract before any caller provisions storage.

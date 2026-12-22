@@ -1,0 +1,5 @@
+# CONF-RELATIONAL-RATCHET: the gate cases expected to fail under `lowering = relational`, one key per line.
+# A listed case that passes fails the run, so remove it. An unlisted case that fails fails the run.
+# A run writes the cases that failed to compiler/conformance/build/relational-ratchet-observed.txt.
+# Keys: differential:<library>, operator:<file>/<group>.<name>, measure:<measure>/<population code or report>,
+# included:<measure>/<case>, pipeline:<measure>.

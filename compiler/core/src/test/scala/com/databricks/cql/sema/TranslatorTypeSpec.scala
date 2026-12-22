@@ -1,0 +1,31 @@
+package com.databricks.cql.sema
+
+import com.databricks.cql.ir.CqlType._
+import com.databricks.cql.ir.TypeSpecifier
+import com.databricks.cql.sema.generated.ModelValueTypes
+import org.junit.runner.RunWith
+import org.scalatest.funsuite.AnyFunSuite
+import org.scalatestplus.junit.JUnitRunner
+
+/** BUILD-MODEL-VALUE-TYPES: a translator type of a model type based on System.DateTime is a DateTime, and a model type
+  * based on another System type keeps its name. */
+@RunWith(classOf[JUnitRunner])
+class TranslatorTypeSpec extends AnyFunSuite {
+
+  private val notDoneRecorded = TypeSpecifier.Named("{http://hl7.org/fhir}NotDoneRecorded")
+
+  test("the generated table names the QI-Core types based on System.DateTime (BUILD-MODEL-VALUE-TYPES)") {
+    assert(ModelValueTypes.dateTimes.contains("{http://hl7.org/fhir}NotDoneRecorded"))
+    assert(ModelValueTypes.dateTimes.contains("{http://hl7.org/fhir}assertedDate"))
+  }
+
+  test("a model type based on System.DateTime is a DateTime, alone, in a list, and in an interval (BUILD-MODEL-VALUE-TYPES)") {
+    assert(TranslatorType.of(notDoneRecorded) == DateTimeType())
+    assert(TranslatorType.of(TypeSpecifier.ListOf(notDoneRecorded)) == ListType(DateTimeType()))
+    assert(TranslatorType.of(TypeSpecifier.IntervalOf(notDoneRecorded)) == IntervalType(DateTimeType()))
+  }
+
+  test("a model type based on another System type keeps its name, so a form that reads it is refused (BUILD-MODEL-VALUE-TYPES)") {
+    assert(TranslatorType.of(TypeSpecifier.Named("{http://hl7.org/fhir}NotDoneReason")) == NamedType("NotDoneReason"))
+  }
+}

@@ -37,7 +37,9 @@ object Differential {
       parameters: Map[String, String] = Map.empty,
       /** Measure observation functions the engine side runs as targets (BUILD-CLIENT-OBSERVATION), each with the
         * define written beside it in the fixture that the reference evaluates in its place. */
-      observations: Map[String, String] = Map.empty)
+      observations: Map[String, String] = Map.empty,
+      /** A run that fails under one lowering by a known bug, as the ratchet holds a relational one ([[KnownFailure]]). */
+      knownFailure: Option[KnownFailure] = None)
 
   /** A DECLARED, JUSTIFIED divergence from the Java CQF reference (`CONF-REF-DEVIATION`).
     *
@@ -50,15 +52,45 @@ object Differential {
     * Deviating is not free — matching CQF's all-null-interval collapse measured +15% to +40% emitted SQL
     * across the four measures, and matching its list order would need an ingestion-sequence column
     * threaded through every retrieve — so the reason field records the trade that was accepted. */
-  sealed trait Deviation { def define: String; def reason: String }
+  sealed trait Deviation {
+    def define: String
+    def reason: String
+    /** The lowering the divergence belongs to, or `None` when it is the reference's and holds under every lowering
+      * (EMIT-SQL-LOWERING-KEY). */
+    def lowering: Option[Config.Lowering] = None
+  }
 
   /** The same elements in a different ORDER. Accepted only if the two lists are permutations of each
     * other, so a genuine VALUE change on the same define still fails. */
-  final case class OrderOnly(define: String, reason: String) extends Deviation
+  final case class OrderOnly(define: String, reason: String,
+                             override val lowering: Option[Config.Lowering] = None) extends Deviation
+
+  /** A fixture whose run fails under `lowering` by a known bug of that lowering (a failed statement fails the whole run,
+    * so no value deviation can hold it). The run must fail with a message holding `fragment`; it is then cancelled with
+    * `reason`. A run that passes fails, so the entry is removed once the bug is fixed. */
+  final case class KnownFailure(lowering: Config.Lowering, fragment: String, reason: String) {
+    def check(library: String)(body: => Unit): Unit = {
+      val failure =
+        try { body; None }
+        catch {
+          case c: org.scalatest.exceptions.TestCanceledException => throw c
+          case t: Throwable                                       => Some(t)
+        }
+      failure match {
+        case None => throw new AssertionError(
+          s"$library passes under the ${lowering.key} lowering: remove its known failure ($reason)")
+        case Some(t) if String.valueOf(t.getMessage).contains(fragment) =>
+          throw new org.scalatest.exceptions.TestCanceledException(
+            s"$library fails under the ${lowering.key} lowering as known: $reason", 0)
+        case Some(t) => throw t
+      }
+    }
+  }
 
   /** A specific `(subject, define)` pair whose value differs by design. Narrow on purpose: a sibling
     * subject's divergence on the same define is still a failure. */
-  final case class ValueFor(define: String, subject: String, reason: String) extends Deviation
+  final case class ValueFor(define: String, subject: String, reason: String,
+                            override val lowering: Option[Config.Lowering] = None) extends Deviation
 
   /** A multi-library measure to flatten before lowering (CONF-GATE-MEASURE): the loaded dependency
     * libraries to merge into `library`, and the population define names the slice prunes to. */
@@ -172,11 +204,18 @@ object Differential {
         .getOrElse(config.materializeRetrieveMinReuse))
 
   /** The per-CQL keyword filter shared by every gate: `-Dcqldatabricks.only=<substring>` runs only fixtures
-    * whose library name contains the (case-insensitive) substring; the rest cancel cleanly. */
+    * whose library name contains the (case-insensitive) substring; the rest cancel cleanly. `a|b` runs those that
+    * contain any of the substrings. */
   def onlyFilter(library: String): Unit =
     sys.props.get("cqldatabricks.only").map(_.trim.stripSuffix(".cql").stripSuffix(".CQL"))
       .filter(_.nonEmpty).foreach { kw =>
-        assume(library.toLowerCase.contains(kw.toLowerCase), s"[$library] skipped: != '$kw'")
+        // CONF-RUN-TIME-LIMIT: `!kw` runs every library that contains none of the substrings, so a suite splits into
+        // runs that each fit the limit.
+        val negated = kw.startsWith("!")
+        val matches = kw.stripPrefix("!").split('|').map(_.trim.toLowerCase).filter(_.nonEmpty)
+          .exists(library.toLowerCase.contains)
+        if (negated) assume(!matches, s"[$library] skipped: '$kw'")
+        else assume(matches, s"[$library] skipped: != '$kw'")
       }
 
   /** The default evaluation config for a fixture (PROC-DRY): grain-first, materialization policy (every
@@ -184,7 +223,25 @@ object Differential {
     * temporal-CSE, retrieve projection) are ON unconditionally in the compiler now. Shared so an
     * out-of-band driver (e.g. the measure scale harnesses) exercises byte-identical wiring to the gate. */
   def evalConfig(library: String): Config =
-    withCteDefs(library, withMaterialize(withConditionalUnion(library, withGrainFirst(library, Config.defaults))))
+    withCteDefs(library, withMaterialize(withConditionalUnion(library, withGrainFirst(library, harnessDefaults))))
+      .copy(evaluationOffset = evaluationOffset(library))
+
+  /** LANG-EVALUATION-OFFSET: the fixtures that run at an evaluation offset other than `+00:00`, on both sides: the
+    * engine takes it as `evaluation.offset`, the reference evaluates at it ([[referenceOffset]]). */
+  val evaluationOffsets: Map[String, Config.EvaluationOffset] =
+    Map("DateTimeEvaluationOffset" -> Config.EvaluationOffset(330))
+
+  def evaluationOffset(library: String): Config.EvaluationOffset =
+    evaluationOffsets.getOrElse(library, Config.EvaluationOffset.Utc)
+
+  /** The reference's evaluation offset for `library`, `None` for the default. */
+  def referenceOffset(library: String): Option[java.time.ZoneOffset] =
+    evaluationOffsets.get(library).map(o => java.time.ZoneOffset.ofTotalSeconds(o.minutes * 60))
+
+  /** The defaults every gate starts from: `Config.defaults` with the lowering `-Dcqldatabricks.lowering` names
+    * (EMIT-SQL-LOWERING-KEY), resolved as a request's `lowering` key is, so a bad value fails the run. */
+  lazy val harnessDefaults: Config =
+    sys.props.get("cqldatabricks.lowering").fold(Config.defaults)(v => Config.resolve(Map("lowering" -> v)))
 
   /** Build the normalized engine library for a case (PROC-DRY): a multi-library measure is flattened
     * (link) and pruned to its population slice before the single-library pipeline runs; a self-contained

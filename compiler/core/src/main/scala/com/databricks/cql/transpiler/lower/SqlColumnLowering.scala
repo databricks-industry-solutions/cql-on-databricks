@@ -7,6 +7,7 @@ import com.databricks.cql.sema.{FhirModel, Ucum, ViewSlots}
 import com.databricks.cql.spark.SystemColumns
 import com.databricks.cql.transpiler.emit.SqlExpr
 import com.databricks.cql.transpiler.emit.SqlExpr._
+import com.databricks.cql.transpiler.lower.SqlScalarForms._
 import com.databricks.cql.transpiler.emit.SqlNames
 
 /** SQL-target scalar lowering (EMIT-SQL-EXECUTE): the SQL twin of the compiler's `ColumnLowering`. A
@@ -47,31 +48,6 @@ object SqlColumnLowering {
   private case object Eq extends Cmp; private case object Ne extends Cmp
   private case object Equiv extends Cmp
 
-  // A tiny operator DSL so the port reads like the Column original. Every binary infix is parenthesized
-  // by the renderer, so precedence is always explicit.
-  private implicit class Ops(private val e: SqlExpr) extends AnyVal {
-    def ===(o: SqlExpr): SqlExpr = Infix("=", e, o)
-    def =!=(o: SqlExpr): SqlExpr = Infix("<>", e, o)
-    def <(o: SqlExpr): SqlExpr = Infix("<", e, o)
-    def >(o: SqlExpr): SqlExpr = Infix(">", e, o)
-    def <=(o: SqlExpr): SqlExpr = Infix("<=", e, o)
-    def >=(o: SqlExpr): SqlExpr = Infix(">=", e, o)
-    def &&(o: SqlExpr): SqlExpr = Infix("AND", e, o)
-    def ||(o: SqlExpr): SqlExpr = Infix("OR", e, o)
-    def <=>(o: SqlExpr): SqlExpr = Infix("<=>", e, o)
-    def +(o: SqlExpr): SqlExpr = Infix("+", e, o)
-    def -(o: SqlExpr): SqlExpr = Infix("-", e, o)
-    def *(o: SqlExpr): SqlExpr = Infix("*", e, o)
-    def /(o: SqlExpr): SqlExpr = Infix("/", e, o)
-    def %(o: SqlExpr): SqlExpr = Infix("%", e, o)
-    def unary_! : SqlExpr = Prefix("NOT", e)
-    def isNull: SqlExpr = Postfix(e, "IS NULL")
-    def isNotNull: SqlExpr = Postfix(e, "IS NOT NULL")
-    def getField(n: String): SqlExpr = Field(e, n)
-    def cast(t: String): SqlExpr = Cast(e, sqlType(t))
-    def substr(pos: SqlExpr, len: SqlExpr): SqlExpr = Call("substr", Seq(e, pos, len))
-  }
-
   private def ifc(c: SqlExpr, t: SqlExpr, e: SqlExpr): SqlExpr = CqlSql.caseWhen(Seq(c -> t), e)
   private def whenChain(pairs: Seq[(SqlExpr, SqlExpr)], orElse: SqlExpr): SqlExpr = CqlSql.caseWhen(pairs, orElse)
   private val nullBool: SqlExpr = Cast(Null, "BOOLEAN")
@@ -81,17 +57,6 @@ object SqlColumnLowering {
     def caseWhen(pairs: Seq[(SqlExpr, SqlExpr)], orElse: SqlExpr): SqlExpr = SqlExpr.Case(pairs, Some(orElse))
   }
 
-  private def sqlType(ddl: String): String = ddl.trim.toLowerCase match {
-    case "int"           => "INT"
-    case "long"          => "BIGINT"
-    case "string"        => "STRING"
-    case "boolean"       => "BOOLEAN"
-    case "timestamp_ntz" => "TIMESTAMP_NTZ"
-    // A struct or array type keeps its field names as written: upper-casing them renames the fields of the value
-    // (a choice's Quantity member would return `VALUE` and `UNIT`). LANG-CHOICE.
-    case other if other.contains("<") => other
-    case other           => other.toUpperCase
-  }
 
   /** The `op` token each `Cmp` maps to for the `cql_temporal_cmp` opaque UDF (EMIT-SQL-TEMPORAL-UDF-OPAQUE). */
   private def cmpOp(kind: Cmp): String = kind match {
@@ -111,33 +76,7 @@ object SqlColumnLowering {
   // primitive below — doing so makes `'diabetes' in { 'Diabetes' }` wrongly true.
   // ---------------------------------------------------------------------------
 
-  /** STRING equivalence normalization: case- and locale-insensitive, with whitespace normalized.
-    *
-    * "Normalizing whitespace" is defined per CHARACTER — the CQL Reference (and FHIRPath, which it
-    * inherits from) says "all whitespace characters are treated as equivalent", over the whitespace
-    * lexical element `[ \t\r\n]`. It does NOT collapse runs and does NOT trim, so `'a b' ~ 'a  b'` and
-    * `'Diabetes ' ~ 'Diabetes'` are both FALSE; only `'a\tb' ~ 'a b'` is true. HL7's own fhirpath.js
-    * settled on this same reading ("treats different Unicode whitespace characters and ordinary spaces
-    * as identical and does not collapse consecutive spaces"), so a run-collapsing/trimming variant
-    * would be a deliberate divergence from the spec, not a stricter reading of it.
-    *
-    * CONF-REF-DEVIATION: the Java CQF reference (`EquivalentEvaluator`, 4.8.0) compares strings with a
-    * bare `equalsIgnoreCase` and so does NOT normalize whitespace at all — it returns false for
-    * `'a\tb' ~ 'a b'`. This engine follows the SPEC there; the divergence is declared on the
-    * `Comparison` fixture rather than quietly matching an upstream bug. */
-  private[lower] def normalizeString(e: SqlExpr): SqlExpr =
-    Call("regexp_replace", Seq(Call("lower", Seq(e)), str("[ \\t\\r\\n]"), str(" ")))
 
-  /** Equivalence at a CQL type, as a reusable two-argument comparison — the ONE place a type's
-    * equivalence rule lives, so the `~` arms cannot drift apart. Total by construction (`<=>`):
-    * equivalence NEVER returns null. Types whose equivalence needs the operand IR (precision-aware
-    * temporals, dimensional quantities, Code/Concept) keep their dedicated `Equivalent` arms in
-    * [[lower]] and reach here only as `<=>` on the already canonical struct/string encoding. */
-  private[lower] def equivAt(t: CqlType): (SqlExpr, SqlExpr) => SqlExpr = t match {
-    case StringType  => (a, b) => normalizeString(a) <=> normalizeString(b)
-    case DecimalType => (a, b) => Call("round", Seq(a, int(2))) <=> Call("round", Seq(b, int(2)))
-    case _           => (a, b) => a <=> b
-  }
 
   def lower(expr: Expr,
             resolveRef: RefResolver = rejectRefs,
@@ -187,21 +126,12 @@ object SqlColumnLowering {
       ifc(col.isNull || coding.isNull, bool(false), Call("coalesce", Seq(pred, bool(false))))
     }
 
-    // CQL Reference, Arithmetic Operators, Floor, Ceiling, Truncate: an Integer, null when the result does not fit one
-    // (LANG-RUNTIME-COND). `try_cast` reads its operand once, so a large operand is not copied into the SQL again.
-    def toInt32OrNull(c: SqlExpr): SqlExpr = TryCast(c, "INT")
+    // EXEC-SQL-DECIMAL-STEP: the step of each number type, in the forms every lowering shares.
     def step(o: Expr, minus: Boolean): SqlExpr = {
-      val d = if (minus) -1 else 1
-      // EXEC-SQL-DECIMAL-STEP: the ±1e-8 CQL decimal step lives in the 8th decimal place. Decimal
-      // literals lower to DECIMAL(38,8) (`decimal`), and Spark's addition of two (38,8) operands
-      // overflows precision 38 and — under allowPrecisionLoss — rounds the result to scale 7,
-      // silently erasing the step (1.0 ± 1e-8 → 1.0000000). Narrowing both operands to DECIMAL(28,8)
-      // keeps the natural sum at (29,8) so the 8th digit survives.
-      val decStep = decimal(BigDecimal("0.00000001") * d).cast("decimal(28,8)")
       typeOf(o) match {
-        case IntegerType     => go(o) + int(d)
-        case DecimalType     => go(o).cast("decimal(28,8)") + decStep
-        case QuantityType(u) => qStruct(qValue(o).cast("decimal(28,8)") + decStep, u.getOrElse("1"))
+        case IntegerType     => SqlScalarForms.integerStep(go(o), minus)
+        case DecimalType     => SqlScalarForms.decimalStepped(go(o), minus)
+        case QuantityType(u) => qStruct(SqlScalarForms.decimalStepped(qValue(o), minus), u.getOrElse("1"))
         case t               => throw UnsupportedNode(if (minus) "Predecessor" else "Successor",
                                   s"stepping a ${t.show} is not yet lowered (only Integer/Decimal/Quantity)")
       }
@@ -209,10 +139,7 @@ object SqlColumnLowering {
     def boundValue(valueType: String, min: Boolean): SqlExpr = {
       val ty = valueType.substring(valueType.lastIndexOf('}') + 1)
       ty match {
-        case "Integer"  => int(if (min) Int.MinValue else Int.MaxValue)
-        case "Decimal"  =>
-          val mag = BigDecimal("99999999999999999999.99999999")
-          Cast(decimal(if (min) -mag else mag), "DECIMAL(28,8)")
+        case "Integer" | "Decimal" => SqlScalarForms.numberBound(valueType, min).get
         case "DateTime" => str(if (min) "0001-01-01T00:00:00.000" else "9999-12-31T23:59:59.999")
         case "Date"     => str(if (min) "0001-01-01" else "9999-12-31")
         case "Time"     => str(if (min) "1970-01-01T00:00:00.000" else "1970-01-01T23:59:59.999")
@@ -229,8 +156,7 @@ object SqlColumnLowering {
     // only 6 places. The quotient is rounded to 8 places. The CQL spec names no rounding mode and the Java CQF
     // reference floors, so a quotient can differ from the reference by 1 in the 8th place (2/3 is 0.66666667 here,
     // 0.66666666 there). The fixtures declare each such difference as a deviation.
-    def decDivide(n: SqlExpr, d: SqlExpr): SqlExpr =
-      Call("round", Seq(Cast(n, "DECIMAL(28,8)") / Cast(d, "DECIMAL(28,8)"), int(8)))
+    def decDivide(n: SqlExpr, d: SqlExpr): SqlExpr = SqlScalarForms.decimalDivide(n, d)
     // The unit known at compile time: the quantity's type, or the string literal a `Quantity { value: …, unit: 'hour' }`
     // selector gives it (LANG-QUANTITY), so `date + Quantity { value: Hours, unit: 'hour' }` steps a static slot.
     def qStaticUnit(e: Expr): Option[String] = typeOf(e) match {
@@ -329,7 +255,7 @@ object SqlColumnLowering {
     def ivIsDate(e: Expr): Boolean = isDateType(ivPointType(e))
     def constTemporal(e: Expr): TConst = e match {
       case DateExpr(parts)     => literalIso(parts, isDateTime = false)
-      case DateTimeExpr(parts) => literalIso(parts, isDateTime = true)
+      case d @ DateTimeExpr(parts, _) if d.offsetAtUtc.isEmpty => literalIso(parts, isDateTime = true)
       case ToDateTimeExpr(o)   => constTemporal(o)
       case Start(IntervalExpr(Some(loB), _, true, _)) => constTemporal(loB)
       case End(IntervalExpr(_, Some(hiB), _, true))   => constTemporal(hiB)
@@ -877,7 +803,7 @@ object SqlColumnLowering {
       case Not(o)     => !go(o)
       case IsTrue(o)  => go(o) <=> bool(true)
       case IsFalse(o) => go(o) <=> bool(false)
-      case Xor(a, b)  => val (ca, cb) = (go(a), go(b)); ifc(ca.isNull || cb.isNull, Null, ca =!= cb)
+      case Xor(a, b)  => xor(go(a), go(b))
       case Implies(a, b) => !go(a) || go(b)
 
       // --- Concept equivalence (LANG-TERMINOLOGY): coding membership. ---
@@ -991,7 +917,8 @@ object SqlColumnLowering {
         }
 
       case DateExpr(parts)     => dateStruct(parts, isDateTime = false, go)
-      case DateTimeExpr(parts) => dateStruct(parts, isDateTime = true, go)
+      // LANG-EVALUATION-OFFSET: a zero offset reads as none (`offsetAtUtc`).
+      case d @ DateTimeExpr(parts, _) => d.offsetAtUtc.fold(dateStruct(parts, isDateTime = true, go))(offsetDateTime(parts, _))
       case TimeExpr(parts)     => timeStruct(parts, go)
       case RatioExpr(n, d)     => Struct(Seq("numerator" -> go(n), "denominator" -> go(d)))
 
@@ -1049,27 +976,24 @@ object SqlColumnLowering {
       case Add(a, b)      => go(a) + go(b)
       case Subtract(a, b) => go(a) - go(b)
       case Multiply(a, b) => go(a) * go(b)
-      case Divide(a, b)   => val d = go(b); ifc(d === int(0), Null, decDivide(go(a), d))
-      case Modulo(a, b)   => val d = go(b); ifc(d === int(0), Null, go(a) % d)
-      case TruncatedDivide(a, b) =>
-        val (n, d) = (go(a), go(b)); val qq = n / d
-        ifc(d === int(0), Null, ifc(qq < int(0), Call("ceil", Seq(qq)), Call("floor", Seq(qq))))
-      case Power(a, b)    => Call("power", Seq(go(a), go(b)))
+      case Divide(a, b)   => divide(go(a), go(b))
+      case Modulo(a, b)   => modulo(go(a), go(b))
+      case TruncatedDivide(a, b) => truncatedDivide(go(a), go(b))
+      case Power(a, b)    => SqlScalarForms.power(go(a), go(b))
       case Negate(o) if isQuantity(o) => qStruct(Prefix("-", qValue(o)), qUnit(o))
       case Negate(o)      => Prefix("-", go(o))
       case Abs(o) if isQuantity(o) => qStruct(Call("abs", Seq(qValue(o))), qUnit(o))
       case Abs(o)         => Call("abs", Seq(go(o)))
-      case Floor(o)       => toInt32OrNull(Call("floor", Seq(go(o))))
-      case Ceiling(o)     => toInt32OrNull(Call("ceil", Seq(go(o))))
-      // A decimal cast to an integer truncates toward zero, which is Truncate: one read of the operand.
-      case Truncate(o)    => toInt32OrNull(go(o))
+      case Floor(o)       => SqlScalarForms.floor(go(o))
+      case Ceiling(o)     => SqlScalarForms.ceiling(go(o))
+      case Truncate(o)    => SqlScalarForms.truncate(go(o))
       case Round(o, prec) =>
         val scale = prec match {
           case None                      => 0
           case Some(Literal(_, Some(p))) => p.toInt
           case Some(_)                   => throw UnsupportedNode("Round", "non-literal Round precision is not yet lowered")
         }
-        Call("round", Seq(go(o), int(scale)))
+        SqlScalarForms.round(go(o), scale)
       case Predecessor(o) if isDate(o) => tStep(o, minus = true)
       case Successor(o)   if isDate(o) => tStep(o, minus = false)
       case Predecessor(o) => step(o, minus = true)
@@ -1089,25 +1013,23 @@ object SqlColumnLowering {
         }
       case LowBoundary(v, p)  => boundary(v, p, high = false)
       case HighBoundary(v, p) => boundary(v, p, high = true)
-      case Exp(o)             => Call("exp", Seq(go(o)))
-      case Ln(o)              => val x = go(o); ifc(x < int(0), Null, Call("ln", Seq(x)))
-      case Log(x, base)       =>
-        val (xx, bb) = (go(x), go(base)); val lb = Call("ln", Seq(bb))
-        ifc(xx <= int(0) || bb <= int(0) || lb === int(0), Null, Call("ln", Seq(xx)) / lb)
+      case Exp(o)             => SqlScalarForms.exp(go(o))
+      case Ln(o)              => SqlScalarForms.ln(go(o))
+      case Log(x, base)       => SqlScalarForms.log(go(x), go(base))
       case MinValue(vt)       => boundValue(vt, min = true)
       case MaxValue(vt)       => boundValue(vt, min = false)
 
       case Coalesce(Seq(list)) if isList(list) =>
         Call("get", Seq(Call("filter", Seq(go(list), Lambda(Seq("x"), Col("x").isNotNull))), int(0)))
       case Coalesce(os)       => Call("coalesce", os.map(go))
+      // LANG-DATETIME-OFFSET: text converted to a date-time (ELM `ToDateTime` of a String) is read as a FHIR value is,
+      // in the evaluation offset.
+      case Convert(o, toType) if toType.endsWith("DateTime") && typeOf(o) == StringType => toEvaluationOffset(go(o))
       case Convert(o, toType) => castScalar(go(o), toType)
 
       // LANG-TERMINOLOGY: a declared code as a value, the System.Code struct the reference returns (its code, its
       // code system's url and version, its display).
-      case CodeValue(system, code, display, version) =>
-        def opt(s: Option[String]): SqlExpr = s.map(str).getOrElse(Cast(Null, "STRING"))
-        Struct(Seq("system" -> str(system), "version" -> opt(version), "code" -> str(code), "display" -> opt(display),
-          "userSelected" -> Cast(Null, "BOOLEAN")))
+      case CodeValue(system, code, display, version) => codeValue(system, code, display, version)
 
       // --- Choice / FHIR value[x] / As-Is (order mirrors ColumnLowering). ---
       case As(o, _, _, cts) if cts.nonEmpty =>
@@ -1275,50 +1197,15 @@ object SqlColumnLowering {
           case _ => throw UnsupportedNode("Split", "only a constant string separator is supported")
         }
         Call("split", Seq(go(s), str(pattern)))
-      // String operators (LANG-STRING). Upper, Lower, StartsWith and EndsWith are the matching Spark function.
-      case Upper(o)         => Call("upper", Seq(go(o)))             // CQL Reference, String Operators, Upper
-      case Lower(o)         => Call("lower", Seq(go(o)))             // CQL Reference, String Operators, Lower
+      // String operators (LANG-STRING), in the forms every lowering shares.
+      case Upper(o)         => SqlScalarForms.upper(go(o))
+      case Lower(o)         => SqlScalarForms.lower(go(o))
       case Length(o) if isList(o) => throw UnsupportedNode("Length", "only Length of a String is supported")
-      // CQL Reference, String Operators, Length. The Java CQF reference counts UTF-16 code units, so a character
-      // outside the Basic Multilingual Plane counts 2.
-      case Length(o) => unitCount(utf16(go(o)))
-      case StartsWith(s, p) => Call("startswith", Seq(go(s), go(p))) // CQL Reference, String Operators, StartsWith
-      case EndsWith(s, x)   => Call("endswith", Seq(go(s), go(x)))   // CQL Reference, String Operators, EndsWith
-      // CQL Reference, String Operators, Substring: null when the string or the start is null, or the start is outside
-      // the string. The CQF reference indexes UTF-16 code units, as Length counts them, so the slice is cut from the
-      // string's UTF-16 bytes. A null length reads to the end, as in the reference, and a negative one gives ''.
-      // The length is clamped to the string before it is doubled, so a large one cannot overflow. Each hoisted operand
-      // is safe to compute on every row. The arithmetic on the start runs only once the start is inside the string.
-      // A non-empty slice that starts or ends between the two code units of a character outside the Basic
-      // Multilingual Plane is null, since a Spark string cannot hold half of one (LANG-RUNTIME-COND).
-      case Substring(s, start, length) =>
-        val bytes = hoist(utf16(go(s)))
-        val units = hoist(unitCount(bytes))
-        val i     = hoist(go(start))
-        val take  = length.map(n =>
-          hoist(Call("least", Seq(Call("greatest", Seq(Call("coalesce", Seq(go(n), units)), int(0))), units))))
-        // True when the code unit at index `at` has a high byte from `lo` to `hi`. DC to DF marks the second unit of
-        // a pair, and D8 to DB the first.
-        def unitIn(at: SqlExpr, lo: String, hi: String): SqlExpr = {
-          val high = Call("substring", Seq(bytes, at * int(2) + int(1), int(1)))
-          (high >= Lit(s"X'$lo'")) && (high <= Lit(s"X'$hi'"))
-        }
-        val splits = take match {
-          case None    => unitIn(i, "DC", "DF")
-          case Some(t) =>
-            (t > int(0)) && (unitIn(i, "DC", "DF") || unitIn(Call("least", Seq(i + t, units)) - int(1), "D8", "DB"))
-        }
-        whenChain(Seq(
-          (i.isNull || units.isNull || (i < int(0)) || (i >= units)) -> Null,
-          splits -> Null),
-          Call("decode", Seq(Call("substring", Seq(bytes, i * int(2) + int(1)) ++ take.map(_ * int(2))), str("UTF-16BE"))))
-      // CQL Reference, String Operators, PositionOf: the zero-based index of the first `pattern`, -1 when there is
-      // none. Spark `instr` gives the one-based code-point position, 0 when there is none. The index counts the UTF-16
-      // code units before it, as the CQF reference does.
-      case PositionOf(p, s) =>
-        val text = hoist(go(s))
-        val at   = hoist(Call("instr", Seq(text, go(p))))
-        ifc(at === int(0), int(-1), unitCount(utf16(Call("substring", Seq(text, int(1), at - int(1))))))
+      case Length(o)        => SqlScalarForms.length(go(o))
+      case StartsWith(s, p) => SqlScalarForms.startsWith(go(s), go(p))
+      case EndsWith(s, x)   => SqlScalarForms.endsWith(go(s), go(x))
+      case Substring(s, start, length) => SqlScalarForms.substring[Expr](s, start, length, go, hoist)
+      case PositionOf(p, s) => SqlScalarForms.positionOf[Expr](p, s, go, hoist)
       // CQL Reference, Terminology Operators, In (Codes): true when a coding of the code is in the value set, false
       // for a null code. Reached only on the Array path (EMIT-SQL-CORRELATED-ARRAY), where a semi-join cannot run:
       // the caller rewrote the value set to a reference to one constant column, the expansion's `system|code` keys
@@ -1333,8 +1220,7 @@ object SqlColumnLowering {
         val test = if (anyOf || isList(code)) Call("exists", Seq(concepts, Lambda(Seq("__vscc"), conceptIn(Col("__vscc")))))
                    else conceptIn(concepts)
         Call("coalesce", Seq(test, bool(false)))
-      // CQL Reference, String Operators, Concatenate: null if any operand is null, as Spark `concat` is.
-      case Concatenate(os)  => Call("concat", os.map(go))
+      case Concatenate(os)  => SqlScalarForms.concatenate(os.map(go))
       case Indexer(list, ix) => Call("get", Seq(go(list), go(ix)))
       case In(point, iv) if isInterval(iv) =>
         val dm = ivIsDate(iv)
@@ -1558,6 +1444,8 @@ object SqlColumnLowering {
         val t = hoist(go(o))
         ifc(Call("length", Seq(t)) >= int(lenOfRank(rank)),
           Cast(Call("substr", Seq(t, int(start), int(lenOfRank(rank) - start + 1))), "INT"), Cast(Null, "INT"))
+      // LANG-DATETIME-OFFSET: text converted to a date-time reads in the evaluation offset, as a FHIR value does.
+      case ToDateTimeExpr(o) if typeOf(o) == StringType => toEvaluationOffset(go(o))
       case ToDateTimeExpr(o) => go(o)
       case Message(o)        => go(o)
       // LANG-INTERVAL-UNCERTAINTY: one end of the uncertainty interval of a duration, a difference or an age (CQL
@@ -1690,13 +1578,13 @@ object SqlColumnLowering {
     // define-build side (union arms typed by their `{url}Type` retrieve) and the consume side (a Choice
     // member typed by the short name) agree on the discriminated slot — a het-union navigation dispatches
     // to `asFHIR_Encounter` regardless of which type-name form each side carries (LANG-CHOICE-RESOURCE).
-    case NamedType(n)    => "FHIR." + FhirModel.localName(n)
+    case NamedType(n)    => SqlScalarForms.resourceTag(FhirModel.localName(n))
     // A tuple member is tagged by its element names: the arm that builds it types its elements from their values,
     // and the choice that reads it from the cast's tuple type, which may type an element more precisely.
     case TupleType(es)   => es.map(_._1).mkString("Tuple<", ",", ">")
     case other           => other.show
   }
-  private[lower] def choiceSlot(t: CqlType): String = "as" + choiceTag(t).replaceAll("[^A-Za-z0-9]", "_")
+  private[lower] def choiceSlot(t: CqlType): String = SqlScalarForms.choiceSlotOf(choiceTag(t))
 
   /** Collapse a DEGENERATE `Choice` whose members all share ONE [[choiceTag]] to its representative member
     * (LANG-CHOICE-RESOURCE). This is the `Choice<Condition, Condition>` case: a union of two
@@ -1948,32 +1836,56 @@ object SqlColumnLowering {
   private def closeTemporal(b: SqlExpr, low: Boolean, hoist: Hoister = noHoist): SqlExpr =
     strStep(b, rankOfLen(Call("length", Seq(b))), minus = !low, hoist)
 
-  /** A FHIR date or dateTime string as the engine's temporal value, at most `nominalRank` precision. One
-    * `regexp_extract` keeps the date or date-time prefix, its fraction of a second included, and drops the offset
-    * (`Z`, `+00:00`). A fraction is then made exactly three digits, as milliseconds: `.5` is `.500` and `.1234` is
-    * `.123` (FHIR R4, dateTime: a fraction of a second of any length). Cutting at a fixed length instead would keep part
-    * of the offset of a value with no milliseconds (`2026-03-10T23:00:00+00:`). The engine compares date-times as
-    * offset-less local values; a reader of a result reads them with the evaluation offset (LANG-DATETIME-OFFSET). The same rule as
-    * `CqlOps.fhirMs` (EXEC-SELFDIFF). */
+  /** A FHIR date or dateTime string as the engine's temporal value, at most `nominalRank` precision. A value read at
+    * day precision or coarser keeps its own calendar date. One read finer is in the evaluation offset
+    * ([[toEvaluationOffset]], LANG-DATETIME-OFFSET), the same rule as `CqlOps.fhirMs` (EXEC-SELFDIFF). */
   private def fhirTemporal(s: SqlExpr, nominalRank: Int, hoist: Hoister): SqlExpr = {
     // ARCH-SQL-CSE, EMIT-SQL-LAMBDA-CSE: the read of one FHIR value is bound once, so each use of it reads a column
     // or a carrier field instead of rebuilding the pattern match.
-    def ms = {
-      val p = Call("regexp_extract", Seq(s, str(FhirDateTimePrefix), int(0)))
-      val len = Call("length", Seq(p))
-      hoist(Call("rpad", Seq(p, ifc(len > int(19), int(23), len), str("0"))))
-    }
+    def ms = hoist(toEvaluationOffset(s))
     if (nominalRank <= DateTimePrecision.Day.rank) Call("substr", Seq(s, int(1), int(lenOfRank(nominalRank))))
     else if (nominalRank >= DateTimePrecision.Millisecond.rank) ms
     else Call("substr", Seq(ms, int(1), int(lenOfRank(nominalRank))))
   }
 
-  /** The date or date-time prefix of a FHIR dateTime, its fraction of a second included. The same pattern as
-    * `CqlOps.FhirDateTimePrefix`. */
-  private val FhirDateTimePrefix = "^[0-9]{4}(-[0-9]{2}(-[0-9]{2}(T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?)?)?)?"
+  /** LANG-DATETIME-OFFSET: FHIR date or dateTime string `s` as the engine's value, at millisecond width when it has a
+    * fraction of a second and second width when it has a time with none, in the evaluation offset (HL7 CQL 1.5.3
+    * Reference, Types, DateTime: date-times with different offsets compare after normalizing to one offset). A date
+    * reads as it is. A date-time is cast to a `TIMESTAMP` with its own offset, an instant, and formatted in the session
+    * time zone, so `2024-07-01T23:30:00-05:00` reads as `2024-07-02T04:30:00` in UTC and a value with no offset reads
+    * as it is. The cast takes a fraction of any length, so `.5` is `.500`. A string that is no date-time is null.
+    *
+    * The expression is small on purpose. The array lowering copies a read into every reader, so its size multiplies:
+    * a first version that cut the prefix out with patterns grew the measures' SQL by 6 to 64 percent. In a session
+    * time zone with daylight saving time, the format uses the offset in force at the value's date.
+    *
+    * The mask has a space where the text has `T`, which `replace` puts back, as in [[fmtTrunc]]: a quoted `'T'` in
+    * the mask does not survive Spark re-reading a stored statement's text (EMIT-SQL-EXECUTE). */
+  private def toEvaluationOffset(s: SqlExpr): SqlExpr = {
+    val width = ifc(Infix("=", Call("substr", Seq(s, int(20), int(1))), str(".")), int(23), int(19))
+    ifc(Infix("<=", Call("length", Seq(s)), int(10)), s,
+      Call("substr", Seq(Call("replace", Seq(Call("date_format", Seq(TryCast(s, "TIMESTAMP"),
+        str("yyyy-MM-dd HH:mm:ss.SSS"))), str(" "), str("T"))), int(1), width)))
+  }
+
 
   private def dateStruct(parts: Seq[Expr], isDateTime: Boolean, go: Expr => SqlExpr): SqlExpr =
     literalIso(parts, isDateTime) match { case Some(s) => str(s); case None => dateStructDynamic(parts, isDateTime, go) }
+
+  /** LANG-DATETIME-OFFSET: a date-time literal with an offset (`@2024-03-01T23:30:00.000-05:00`), read as a FHIR value
+    * is ([[toEvaluationOffset]]): at hour precision or finer in the evaluation offset, at day precision or coarser its
+    * own date. A literal's components are constants, so only its offset is new. */
+  private def offsetDateTime(parts: Seq[Expr], hours: BigDecimal): SqlExpr = {
+    val iso = literalIso(parts, isDateTime = true).getOrElse(throw UnsupportedNode("DateTime",
+      "a date-time with a timezone offset whose components are not literals"))
+    if (iso.length <= 10) str(iso)
+    else {
+      val full = literalIso(parts.padTo(7, Literal("{urn:hl7-org:elm-types:r1}Integer", Some("0"))), isDateTime = true).get
+      val minutes = (hours * 60).toIntExact
+      val offset = f"${if (minutes < 0) "-" else "+"}${math.abs(minutes) / 60}%02d:${math.abs(minutes) % 60}%02d"
+      Call("substr", Seq(toEvaluationOffset(str(full + offset)), int(1), int(iso.length)))
+    }
+  }
 
   private def literalIso(parts: Seq[Expr], isDateTime: Boolean): Option[String] = {
     val opts = parts.map { case Literal(_, Some(raw)) => raw.toIntOption; case _ => None }
@@ -2012,74 +1924,11 @@ object SqlColumnLowering {
   private[lower] val CalendarUnits: Seq[(String, String)] = Seq("ms" -> "millisecond", "s" -> "second", "min" -> "minute",
     "h" -> "hour", "d" -> "day", "wk" -> "week", "mo" -> "month", "a" -> "year")
 
-  private def castScalar(col: SqlExpr, cqlType: String): SqlExpr = {
-    val ty = cqlType.substring(cqlType.lastIndexOf('}') + 1)
-    ty match {
-      case "Boolean"  => col.cast("boolean")
-      case "Integer"  => col.cast("int")
-      case "Long"     => col.cast("long")
-      case "Decimal"  => col.cast("decimal(28,8)")
-      case "String"   => col.cast("string")
-      case "Quantity" => Struct(Seq("value" -> col.cast("decimal(28,8)"), "unit" -> str("1")))
-      case _          => col
-    }
-  }
 
-  private def literal(l: Literal): SqlExpr = l.value match {
-    case None => Null
-    case Some(raw) =>
-      val ty = l.valueType.substring(l.valueType.lastIndexOf('}') + 1)
-      ty match {
-        case "Boolean" => bool(raw.toBoolean)
-        case "Integer" =>
-          raw.toIntOption.map(i => int(i)).getOrElse(
-            raw.toLongOption.map(n => int(n)).getOrElse(
-              throw UnsupportedNode("Literal[Integer]", s"integer literal '$raw' exceeds the 64-bit range")))
-        case "Long"    => int(raw.toLong)
-        case "Decimal" => decimal(BigDecimal(raw))
-        case "String"  => str(raw)
-        case _ => throw UnsupportedNode(s"Literal[$ty]", s"scalar literal type not yet lowered: ${l.valueType}")
-      }
-  }
 
   private def precRank(name: String): Int =
     CqlType.DateTimePrecision.ordered.find(_.toString == name).map(_.rank).getOrElse(
       throw UnsupportedNode("SameAs", s"unsupported temporal precision '$name'"))
-
-  /** The fields of a System.Code struct, in the order [[CodeValue]] and FHIRHelpers.ToCode build them. */
-  private val codeFields: Seq[(String, String)] =
-    Seq("system" -> "string", "version" -> "string", "code" -> "string", "display" -> "string", "userSelected" -> "boolean")
-  private val codeSparkType: String = codeFields.map { case (n, t) => s"$n:$t" }.mkString("struct<", ",", ">")
-
-  /** The System.Code of a FHIR Coding `c`, the struct a declared code lowers to ([[CodeValue]]), and null for a null
-    * Coding (LANG-TERMINOLOGY). FHIRHelpers 4.0.1, ToCode keeps the code, system, version and display, so
-    * `userSelected` is null, as the Java CQF reference returns it. */
-  private def codeOfCoding(c: SqlExpr): SqlExpr =
-    ifc(c.isNull, Null, Struct(codeFields.map {
-      case ("userSelected", t) => "userSelected" -> Cast(Null, t.toUpperCase)
-      case (n, _)              => n -> c.getField(n)
-    }))
-
-  /** CQL equality of two System.Code structs (LANG-TERMINOLOGY). HL7 CQL 1.5.3 Reference, Comparison Operators, Equal:
-    * null if either argument is null, else true when "the values for all elements that have values, by name, are
-    * equal". The code, system, version and display are compared. An element null on both sides is equal. An element
-    * null on one side only makes the result null, as the Java CQF reference answers, even when another element
-    * differs. */
-  private def codeEq(a: SqlExpr, b: SqlExpr): SqlExpr = {
-    val fields = Seq("code", "system", "version", "display")
-    val oneSidedNull = fields.map { f =>
-      val (x, y) = (a.getField(f), b.getField(f))
-      (x.isNull && y.isNotNull) || (x.isNotNull && y.isNull)
-    }.reduce(_ || _)
-    ifc(a.isNull || b.isNull || oneSidedNull, Null, fields.map(f => a.getField(f) <=> b.getField(f)).reduce(_ && _))
-  }
-
-  /** LANG-STRING: the big-endian UTF-16 bytes of the string `s`. The CQF reference counts and indexes strings by UTF-16
-    * code units and Spark by code points, so the string operators that count or index work on these bytes. */
-  private def utf16(s: SqlExpr): SqlExpr = Call("encode", Seq(s, str("UTF-16BE")))
-
-  /** LANG-STRING: the number of code units in the UTF-16 bytes `bytes`, as a 32-bit Integer. */
-  private def unitCount(bytes: SqlExpr): SqlExpr = Cast(Infix("div", Call("octet_length", Seq(bytes)), int(2)), "INT")
 
   /** True when some element of `list` satisfies `test`, false for a null or empty list (List Operators, In). `test`
     * must not answer null. */

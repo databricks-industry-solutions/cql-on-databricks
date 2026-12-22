@@ -7,6 +7,8 @@ time.
 The compiler only emits SQL text. There is no Spark session in the compile path. The caller runs the SQL
 in their own session, so the output can be read, diffed and reviewed before it runs.
 
+The `lowering` key picks the SQL lowering. `relational` is the default. The older `arrays` lowering stays selectable until it is removed (`EMIT-SQL-LOWERING-KEY`).
+
 `compiler/core` and `compiler/runtime/udf` take no Databricks dependency (`ARCH-PURITY`). This keeps them
 testable on a local Spark server. `./gradlew checkNeutrality` fails the build if a Databricks artifact
 reaches either of them.
@@ -18,8 +20,8 @@ reaches either of them.
 | `core` | CQL to ELM to a typed IR to Spark SQL text. Also the static FHIR R4 model |
 | `service` | `CompileService`, the compile boundary, and a local HTTP host for development and tests |
 | `server` | The Compiler Service App (`cql-databricks-compiler`) that hosts `CompileService` on Databricks |
-| `runtime/udf` | The `cql_*` Spark functions that emitted SQL calls (`EXEC-UDF-LIBRARY`) |
-| `runtime/uc` | Registers those functions on a session or as Unity Catalog functions. See [its README](runtime/uc/README.md) |
+| `runtime/udf` | The `cql_*` Spark functions the arrays lowering calls (`EXEC-UDF-LIBRARY`). The relational lowering calls none |
+| `runtime/uc` | Registers the arrays lowering's functions on a session or as Unity Catalog functions. See [its README](runtime/uc/README.md) |
 | `client` | The `cql-databricks` Python package. See [its README](client/README.md) |
 | `conformance` | The conformance suite: upstream operator tests, differentials against the reference engine, the measure corpus |
 | `cqf` | A wrapper over the CQF reference engine, used by the conformance suite |
@@ -49,8 +51,10 @@ Read in this order.
 |---|---|
 | [overview.md](docs/overview.md) | Scope and the trust model |
 | [engine-design.md](docs/engine-design.md) | The passes: CQL to ELM to typed IR to SQL |
+| [cql-to-sql-guide.md](docs/cql-to-sql-guide.md) | A walk through the CQL to SQL transform on one worked example, for a new reader |
+| [performance.md](docs/performance.md) | The size and run time of the example measures' SQL, and how to measure them again |
 | [language-semantics.md](docs/language-semantics.md) | Three-valued logic, intervals, quantities, terminology |
-| [execution-model.md](docs/execution-model.md) | Set-at-a-time evaluation and the `cql_*` function catalog |
+| [execution-model.md](docs/execution-model.md) | Set-at-a-time evaluation, both SQL lowerings, and the arrays lowering's `cql_*` function catalog |
 | [data-binding.md](docs/data-binding.md) | How retrieves reach data: the data contract, a `resource` struct per row |
 | [data-model.md](docs/data-model.md) | The static FHIR R4 element model |
 | [data-format.md](docs/data-format.md) | Value types, list encoding, system columns |
@@ -78,3 +82,4 @@ Requirements are in [docs/requirements.md](docs/requirements.md).
   measures. Six are larger, with shared libraries and encounter-based, ratio and continuous-variable scoring. The
   compiler's harder patterns are covered by small fixtures as well, so a measure can change without losing them.
 - Where the compiler differs from the reference engine, the difference is documented and tested.
+- The relational lowering refuses a construct it does not lower yet, and names it. It never falls back to `arrays`.

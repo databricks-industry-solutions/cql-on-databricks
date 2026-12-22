@@ -58,6 +58,13 @@ Commit messages:
 - One implementation path per feature. No silent fallbacks. Fail loud.
 - Do not regex-patch or string-patch output from an upstream dependency. Fix it upstream.
 
+## Optimization
+
+- Prefer the simplest general form that gives the right answer and stays inside the hard limits.
+- Do not add complexity only for speed unless a measurement on the warehouse, at real size, shows the need. Put
+  that measurement in the commit.
+- Smaller SQL or fewer statements alone is not a reason to add complexity.
+
 ## Commands
 
 | What | Command |

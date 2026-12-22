@@ -120,7 +120,8 @@ object ElmCodec {
   private def loadInclude(d: ujson.Value): IncludeDef =
     IncludeDef(str(d, "localIdentifier").getOrElse(""), str(d, "path").getOrElse(""), str(d, "version"))
   private def loadParameter(d: ujson.Value): ParameterDef = {
-    val typeName = field(d, "parameterTypeSpecifier").flatMap(s => str(s, "name"))
+    // LANG-PARAMETER: an interval or list parameter's type is a composite specifier with no name of its own.
+    val typeName = field(d, "parameterTypeSpecifier").map(typeSpecName).filter(_.nonEmpty)
       .orElse(str(d, "parameterType"))
     ParameterDef(str(d, "name").getOrElse(""), typeName, field(d, "default").map(loadExpr))
   }
@@ -209,7 +210,18 @@ object ElmCodec {
     "ToDecimal" -> "Decimal", "ToString" -> "String", "ToQuantity" -> "Quantity"
   )
 
+  /** ARCH-TYPE-DIRECTED-LOWER: an ELM expression and the result type the translator gave it. */
   def loadExpr(v: ujson.Value): Expr = {
+    val e = loadExprNode(v)
+    // An incomplete specifier is the marker this codec's own emit writes (an interval with no point type), not a
+    // translator type, so it gives none.
+    if (e.elmResultType.isEmpty) e.elmResultType = field(v, "resultTypeSpecifier")
+      .flatMap(sp => scala.util.Try(loadTypeSpecifier(sp)).toOption)
+      .orElse(str(v, "resultTypeName").map(TypeSpecifier.Named(_)))
+    e
+  }
+
+  private def loadExprNode(v: ujson.Value): Expr = {
     val t = str(v, "type").getOrElse(
       throw ElmLoadError(s"expression node missing 'type': ${ujson.write(v)}"))
 
@@ -355,9 +367,24 @@ object ElmCodec {
       // Date/DateTime components are named fields in significance order; precision is their count.
       case "Date" =>
         DateExpr(Seq("year", "month", "day").flatMap(k => field(v, k).map(loadExpr)))
+      // LANG-DATETIME-OFFSET, LANG-EVALUATION-OFFSET: a literal offset (`-05:00` is the decimal literal -5.0, or its
+      // negation) is kept, a zero one (`Z`) too: it differs from no offset when the run's evaluation offset is not
+      // `+00:00`. A computed offset is not modeled: the node loads as unknown, so it fails the compile instead of
+      // losing it.
       case "DateTime" =>
-        DateTimeExpr(Seq("year", "month", "day", "hour", "minute", "second", "millisecond")
-          .flatMap(k => field(v, k).map(loadExpr)))
+        val parts = Seq("year", "month", "day", "hour", "minute", "second", "millisecond")
+          .flatMap(k => field(v, k).map(loadExpr))
+        def hoursOf(e: Expr): Option[BigDecimal] = e match {
+          case Literal(_, Some(raw)) => scala.util.Try(BigDecimal(raw)).toOption
+          case Negate(o)             => hoursOf(o).map(-_)
+          case Convert(o, _)         => hoursOf(o) // `DateTime(2014, 1, 5, 5, 0, 0, 0, 0)`: ToDecimal of an Integer
+          case _                     => None
+        }
+        field(v, "timezoneOffset").map(loadExpr) match {
+          case None    => DateTimeExpr(parts)
+          case Some(o) => hoursOf(o).map(h => DateTimeExpr(parts, Some(h)))
+            .getOrElse(UnknownExpr("DateTime", ujson.write(v)))
+        }
       case "Time" =>
         TimeExpr(Seq("hour", "minute", "second", "millisecond").flatMap(k => field(v, k).map(loadExpr)))
       // ELM `Ratio` carries `numerator`/`denominator` as bare quantity objects ({value, unit}) with
@@ -422,8 +449,11 @@ object ElmCodec {
         // intervals; the IR carries no dynamic closedness).
         val closedSrcs = Seq("lowClosedExpression", "highClosedExpression").flatMap(k => field(v, k)).map(loadExpr)
           .collect { case Property(Some(src), _, p) if p == "lowClosed" || p == "highClosed" => src }
+        // LANG-INTERVAL: with one source, the interval is the source's closedness over these bounds
+        // ([[IntervalPromotion]]); the array lowering reads it as the closed interval this was before.
         if (closedSrcs.isEmpty) iv
-        else If(closedSrcs.distinct.map(s => IsNull(s): Expr).reduce(Or(_, _)), NullExpr(), iv)
+        else If(closedSrcs.distinct.map(s => IsNull(s): Expr).reduce(Or(_, _)), NullExpr(),
+          closedSrcs.distinct match { case Seq(src) => IntervalPromotion(src, iv); case _ => iv })
 
       case "Query" =>
         val ret = field(v, "return")
@@ -892,10 +922,12 @@ object ElmCodec {
       val o = scala.collection.mutable.LinkedHashMap[String, ujson.Value]("type" -> ujson.Str("Date"))
       parts.zip(keys).foreach { case (p, k) => o(k) = emitExpr(p) }
       ujson.Obj.from(o)
-    case DateTimeExpr(parts) =>
+    case DateTimeExpr(parts, offsetHours) =>
       val keys = Seq("year", "month", "day", "hour", "minute", "second", "millisecond")
       val o = scala.collection.mutable.LinkedHashMap[String, ujson.Value]("type" -> ujson.Str("DateTime"))
       parts.zip(keys).foreach { case (p, k) => o(k) = emitExpr(p) }
+      offsetHours.foreach(h => o("timezoneOffset") =
+        emitExpr(Literal("{urn:hl7-org:elm-types:r1}Decimal", Some(h.toString))))
       ujson.Obj.from(o)
     case TimeExpr(parts) =>
       val keys = Seq("hour", "minute", "second", "millisecond")
@@ -923,6 +955,15 @@ object ElmCodec {
       o("lowClosed") = ujson.Bool(lowClosed)
       o("highClosed") = ujson.Bool(highClosed)
       ujson.Obj.from(o)
+
+    case IntervalPromotion(src, IntervalExpr(low, high, _, _)) =>
+      val o = scala.collection.mutable.LinkedHashMap[String, ujson.Value]("type" -> ujson.Str("Interval"))
+      low.foreach(l => o("low") = emitExpr(l))
+      high.foreach(h => o("high") = emitExpr(h))
+      o("lowClosedExpression") = emitExpr(Property(Some(src), None, "lowClosed"))
+      o("highClosedExpression") = emitExpr(Property(Some(src), None, "highClosed"))
+      ujson.Obj.from(o)
+    case IntervalPromotion(_, iv) => emitExpr(iv)
 
     case Query(sources, where, returnExpr, returnDistinct, sort, aggregate, relationships, lets) =>
       val o = scala.collection.mutable.LinkedHashMap[String, ujson.Value]("type" -> ujson.Str("Query"))
@@ -965,6 +1006,9 @@ object ElmCodec {
       }
       ujson.Obj.from(o)
 
+    // Load reads an Interval selector with closedness expressions over one source as this null guard around its
+    // promotion, so the guard emits as that selector and loads back as itself.
+    case If(IsNull(s), NullExpr(), p @ IntervalPromotion(src, _: IntervalExpr)) if s == src => emitExpr(p)
     case If(condition, thenExpr, elseExpr) =>
       ujson.Obj("type" -> ujson.Str("If"), "condition" -> emitExpr(condition),
         "then" -> emitExpr(thenExpr), "else" -> emitExpr(elseExpr))

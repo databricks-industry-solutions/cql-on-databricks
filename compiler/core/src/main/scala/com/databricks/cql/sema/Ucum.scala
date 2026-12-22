@@ -72,6 +72,9 @@ object Ucum {
   /** The canonical-base factor of a unit, or `None` if not modeled. */
   def factor(unit: String): Option[BigDecimal] = units.get(unit).map(_._2)
 
+  /** Every modeled unit with the base unit of its dimension, in unit order. A quantity's equality is decided in that base. */
+  def dimensionBases: Seq[(String, String)] = units.toSeq.map { case (u, (d, _)) => u -> d.base }.sortBy(_._1)
+
   /** Every modeled unit commensurable with `unit` (same dimension), including `unit` itself when
     * modeled — the enumeration a runtime unit conversion needs to build a `CASE` over the possible
     * source units (`ConvertQuantity` on a dynamic-unit quantity). Empty if `unit` is unmodeled.
@@ -179,6 +182,14 @@ object Ucum {
 
   /** An IMPRECISE duration unit's `(field, isCalendarKeyword)` (`None` for precise / non-duration). */
   def durationImprecise(unit: String): Option[(String, Boolean)] = durationImpreciseTable.get(unit)
+
+  /** The CQL calendar duration keywords, singular and plural. CQF's UCUM service rejects them, so a conversion to or from
+    * one is null (`QuantityForms.convert`). The UCUM symbols (`d`, `wk`, ...) are not among them. */
+  private val calendarKeywords: Set[String] = Set("millisecond", "milliseconds", "second", "seconds", "minute", "minutes",
+    "hour", "hours", "day", "days", "week", "weeks", "month", "months", "year", "years")
+
+  /** Is `unit` a CQL calendar duration keyword (`day`, `days`, `week`, ...)? */
+  def isCalendarName(unit: String): Boolean = calendarKeywords.contains(unit)
 
   /** Is `unit` any CQL duration unit (precise or imprecise, keyword or UCUM symbol)? */
   def isDurationUnit(unit: String): Boolean =

@@ -7,7 +7,8 @@ import com.databricks.cql.lower.Encoding
 /** Normalize step: eliminate a CORRELATED scalar-source "let-query" by substitution (LANG-QUERY).
   *
   * CQL uses a single-source query with only a `return` as a let-binding: `(e) a return body`. When the
-  * source `e` is SINGULAR (not a list), it binds `a = e` once and yields `body` — exactly `body[a := e]`.
+  * source `e` is SINGULAR (not a list), it binds `a = e` once and yields `body`, or null when `e` is null — exactly
+  * `if e is null then null else body[a := e]`.
   * A helper fluent that builds an onset-to-abatement interval uses this idiom (`(end of condition.abatementSpan())
   * abatementDate return …`); after [[FunctionInliner]] substitutes `condition` with the CALLER's query
   * alias `C`, the let-query's source references that OUTER alias, so lowering the nested query fails
@@ -50,7 +51,7 @@ object LetQueryInliner {
       val (newLets, bodyCtx) = q.lets.foldLeft((Vector.empty[LetClause], relCtx)) { case ((acc, c), l) =>
         (acc :+ l.copy(expr = rewrite(l.expr, c)), c.withAlias(l.identifier, typeOf(l.expr, c)))
       }
-      val q2 = Query(
+      val q2 = Expr.carry(q, Query(
         sources        = q.sources.map(s => s.copy(expr = rewrite(s.expr, ctx))),
         where          = q.where.map(rewrite(_, bodyCtx)),
         returnExpr     = q.returnExpr.map(rewrite(_, bodyCtx)),
@@ -58,7 +59,7 @@ object LetQueryInliner {
         sort           = q.sort.map(si => si.copy(expr = si.expr.map(rewrite(_, bodyCtx)))),
         aggregate      = q.aggregate.map(a => a.copy(starting = rewrite(a.starting, ctx), body = rewrite(a.body, bodyCtx))),
         relationships  = q.relationships.map(r => r.copy(expr = rewrite(r.expr, innerCtx), suchThat = rewrite(r.suchThat, bodyCtx))),
-        lets           = newLets)
+        lets           = newLets))
       inlineLet(q2, ctx).getOrElse(q2)
     case other =>
       other.withNewChildren(other.children.map {
@@ -67,7 +68,9 @@ object LetQueryInliner {
       }).asInstanceOf[Expr]
   }
 
-  /** If `q` is a CORRELATED scalar-source let-query, return `body[alias := source]`; else `None`. */
+  /** If `q` is a CORRELATED scalar-source let-query, return `if source is null then null else body[alias := source]`;
+    * else `None`. CQL Developer's Guide, Non-Retrieve Queries: "If all the sources of a query evaluate to null, the
+    * result is null", so the return clause runs only for a value that is not null. */
   private def inlineLet(q: Query, ctx: TypeCtx): Option[Expr] =
     q.returnExpr.filter(_ =>
       q.sources.size == 1 && q.where.isEmpty && q.sort.isEmpty && q.aggregate.isEmpty &&
@@ -76,7 +79,8 @@ object LetQueryInliner {
         val src = q.sources.head
         val correlated = referencesEnclosingAlias(src.expr, ctx.aliases.keySet)
         encodingOf(typeOf(src.expr, ctx)) match {
-          case Encoding.Scalar if correlated => Some(substituteAlias(body, src.alias, src.expr))
+          case Encoding.Scalar if correlated =>
+            Some(Expr.carry(q, If(IsNull(src.expr), Expr.carry(q, NullExpr()), substituteAlias(body, src.alias, src.expr))))
           case _                             => None
         }
       }
@@ -91,7 +95,7 @@ object LetQueryInliner {
     * with the alias as its scope); the latter becomes the same property read off `replacement`. */
   private def substituteAlias(expr: Expr, alias: String, replacement: Expr): Expr = expr match {
     case AliasRef(`alias`) => replacement
-    case Property(None, Some(`alias`), path) => Property(Some(replacement), None, path)
+    case p @ Property(None, Some(`alias`), path) => Expr.carry(p, Property(Some(replacement), None, path))
     case q: Query if (q.sources.map(_.alias) ++ q.relationships.map(_.alias) ++ q.lets.map(_.identifier)).contains(alias) => q
     case other =>
       other.withNewChildren(other.children.map {

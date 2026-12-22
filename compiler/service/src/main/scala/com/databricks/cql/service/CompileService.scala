@@ -1,14 +1,14 @@
 package com.databricks.cql.service
 
 import com.databricks.cql.env.{Config, Context, DataBinding, RetrieveRelation, TerminologyBinding}
-import com.databricks.cql.ir.{Expr, ExpressionDef, Library}
+import com.databricks.cql.ir.{Expr, ExpressionDef, Library, ParameterDef}
 import com.databricks.cql.meta.{LibraryDescribe, LibraryGraph}
 import com.databricks.cql.passes.{BuildInfo, LibraryLinker, Optimize, ParameterScope, Pipeline, RetrieveCatalog, RetrieveReads}
 import com.databricks.cql.retrieve.TerminologyProvider
 import com.databricks.cql.spark.SystemColumns
 import com.databricks.cql.translate.CqlToElmCli
 import com.databricks.cql.transpiler.emit.{SqlNames, SqlRel, SqlRender, SqlStmt}
-import com.databricks.cql.transpiler.lower.{CallSite, SqlEvalEnv, SqlFrameLowering}
+import com.databricks.cql.transpiler.lower.{CallSite, SqlEvalEnv, Lowering, SqlFrameLowering}
 
 import scala.collection.mutable
 
@@ -183,6 +183,9 @@ object DefineShape {
     * any grain-first projection, so it carries no `__ordinal` and its payload is the resource struct
     * rather than `__val`. A consumer that hard-coded "kind implies `__val`" reads `valueColumn` instead. */
   val Resource = "resource"
+  /** ARCH-STMT-CUT, EMIT-SQL-CUT-RECIPE: a statement the relational lowering cut below a define. Its rows are keyed by
+    * the subject and the enclosing rows it is computed per, so no reader outside the plan reads it. */
+  val Cut = "cut"
 }
 
 /** `DATA-RETRIEVE-BARRIER-OPT` — what a materialized READ dataset holds, in the terms a consumer can act
@@ -353,7 +356,7 @@ object CompileService {
     val optimized = Optimize.run(Pipeline().normalize(loaded), config)
     val env = SqlEvalEnv(resolveContext(req, loaded), config, data = req.data, terminologyBinding = req.terminology,
       defineParameters = ParameterScope.of(loaded))
-    val lowered = SqlFrameLowering.lower(optimized, env, req.target)
+    val lowered = Lowering.lower(optimized, env, req.target)
     // EMIT-UDF-QUALIFY: scope the UDF schema qualifier so every cql_* call renders qualified.
     SqlRender.withUdfSchema(req.udfSchema) {
       val statements = lowered.script.statements.map(statementOut)
@@ -424,7 +427,8 @@ object CompileService {
       defineParameters = ParameterScope.of(loaded))
     // EMIT-UDF-QUALIFY: scope the UDF schema qualifier so every cql_* call renders qualified.
     SqlRender.withUdfSchema(req.udfSchema) {
-      val plan = cutPlan(SqlFrameLowering.lower(optimized, env), loaded.id, loaded.version.getOrElse(""), dsCtx)
+      val lowered = Lowering.lower(optimized, env)
+      val plan = cutPlan(lowered, loaded.id, loaded.version.getOrElse(""), dsCtx)
       if (!req.durable) plan
       else {
         val volatileKinds = Set("Now", "Today", "TimeOfDay", "Random")
@@ -438,7 +442,9 @@ object CompileService {
         val volatility = mutable.Map.empty[String, Boolean]
         def isVolatile(name: String): Boolean = volatility.getOrElseUpdate(name,
           volatileDefinitions(name) || dependencies.getOrElse(name, Set.empty).exists(isVolatile))
-        val nonReusable = dependencies.keys.filter(isVolatile).map(SqlNames.datasetName(_, dsCtx)).toSet
+        // EMIT-SQL-CUT-RECIPE: a cut is as volatile as the define it is cut below.
+        val nonReusable = dependencies.keys.filter(isVolatile).map(SqlNames.datasetName(_, dsCtx)).toSet ++
+          lowered.cuts.filter(c => isVolatile(c.define)).flatMap(_.published)
         // CLIENT-RESOLVER-IDENTITY: a kept result is identified by the identities of the resolvers whose relations
         // this compile binds. CQL that retrieves nothing binds no data, and lowering already refused a retrieve the
         // request does not bind (BIND-CALL-SITE).
@@ -482,7 +488,9 @@ object CompileService {
     // declared `read` (the SDP dependency edge) instead of the walk descending into the read's own body.
     val readPublished: Map[String, String] = // local object -> published dataset name
       lowered.materializedReads.iterator.map(s => s.obj -> SqlNames.datasetName(s.obj, dsCtx)).toMap
-    val publishedNames: Set[String] = publishedToDefine.keySet ++ readPublished.values
+    // EMIT-SQL-CUT-RECIPE: each cut is a published dataset of its own, so a recipe stops at it as at a define.
+    val cutsWithRecipes = lowered.cuts.filter(_.published.isDefined)
+    val publishedNames: Set[String] = publishedToDefine.keySet ++ readPublished.values ++ cutsWithRecipes.flatMap(_.published)
     // DATA-MATERIALIZE-STORAGE: a `table` barrier is two statements of one name, its `DROP TABLE` and its `CREATE TABLE`;
     // the name maps to the statement that creates the object, whose relation the walk reads.
     val stmtByName: Map[String, SqlStmt] = lowered.script.statements.iterator
@@ -590,10 +598,55 @@ object CompileService {
         retrieveRead   = Some(readCoordinates(s, authored)))
     }
 
+    /** EMIT-SQL-CUT-RECIPE: one recipe per cut, the same walk as a read's, attributed to the library of its define. */
+    def cutRecipe(c: SqlFrameLowering.Cut): DatasetRecipe = {
+      val included = mutable.LinkedHashSet.empty[String]
+      val reads    = mutable.LinkedHashSet.empty[String]
+      def visit(name: String): Unit =
+        if (publishedNames.contains(name)) reads += name
+        else if (stmtByName.contains(name) && !included.contains(name)) {
+          included += name
+          SqlRender.tableRefs(stmtByName(name)).foreach(visit)
+        }
+      visit(c.obj)
+      val ordered = inOrder(included)
+      val ctes = ordered.collect {
+        case SqlStmt.CreateView(n, r) => n -> r
+        case SqlStmt.Barrier(n, r)    => n -> r
+      }
+      val query = SqlRender.renderRel(
+        SqlRel.With(ctes, SqlRel.Select(Seq(SqlRel.Proj.star), from = SqlRel.TableRef(c.obj))), 0)
+      val dsName = c.published.get
+      val (lib, libVer, rawDefine) = resolveOrigin(c.define, rootLibrary, rootVersion, dsCtx.owners)
+      DatasetRecipe(
+        name           = dsName,
+        target         = c.obj,
+        reads          = reads.toSeq.sorted, // PIPE-READS-SORTED
+        statements     = ordered.map(statementOut),
+        query          = query,
+        library        = lib,
+        libraryVersion = libVer,
+        // A cut is not a define: its define is the one it serves, in the comment, so `(library, version, define)`
+        // names only defines.
+        define         = "",
+        sqlFile        = s"-- Library: $lib | Cut below define: $rawDefine\nCREATE OR REFRESH MATERIALIZED VIEW $dsName\nAS\n$query",
+        kind           = DefineShape.Cut,
+        valueColumn    = SystemColumns.Val)
+    }
+
     // Reads first: they are the source nodes every consuming define reads, so declaring them ahead keeps
     // the dataset list in dependency order. Then one recipe per materialized define, in schedule order (a
-    // stable, dependency-respecting dataset order for the pipeline to declare).
-    PipelinePlan(lowered.materializedReads.map(readRecipe) ++ lowered.names.filter(matDefs.contains).map(recipe))
+    // stable, dependency-respecting dataset order for the pipeline to declare). Each cut comes before the first
+    // define recipe at or after its own define, since only that define and its readers read it.
+    val pending = mutable.ArrayBuffer[SqlFrameLowering.Cut]()
+    val cutsOf = cutsWithRecipes.groupBy(_.define)
+    val defineRecipes = lowered.names.flatMap { d =>
+      pending ++= cutsOf.getOrElse(d, Nil)
+      if (!matDefs.contains(d)) Nil
+      else { val out = pending.toList.map(cutRecipe) :+ recipe(d); pending.clear(); out }
+    }
+    require(pending.isEmpty, s"cuts below no stored define: ${pending.map(_.obj).mkString(", ")}")
+    PipelinePlan(lowered.materializedReads.map(readRecipe) ++ defineRecipes)
   }
 
   /** Project a lowering-side read onto the wire [[ReadCoordinates]] (`DATA-RETRIEVE-BARRIER-OPT`). The
@@ -785,28 +838,39 @@ object CompileService {
         throw new IllegalArgumentException(
           s"parameter override(s) name undeclared parameter(s): ${unknown.toSeq.sorted.mkString(", ")} " +
             s"(declared: ${declared.toSeq.sorted.mkString(", ")})")
-      val overrides = overrideExprs(parameters)
+      val overrides = overrideExprs(parameters, lib.parameters.map(p => p.name -> p.parameterTypeName).toMap)
       lib.copy(parameters = lib.parameters.map(p =>
         overrides.get(p.name).map(e => p.copy(default = Some(e))).getOrElse(p)))
     }
   }
 
   /** Translate each `name -> CQL-expression-text` override into a LOADED IR [[Expr]] (the form parameter
-    * defaults hold) by translating a synthetic one-define-per-parameter library and extracting each body.
-    * Reuses the front end, so every CQL literal type (numbers, dates, intervals, quantities, codes) is
-    * handled without hand-building IR literals. */
-  private def overrideExprs(parameters: Map[String, String]): Map[String, Expr] = {
+    * defaults hold) by translating a synthetic library and extracting each value. Reuses the front end, so every CQL
+    * literal type (numbers, dates, intervals, quantities, codes) is handled without hand-building IR literals.
+    *
+    * LANG-PARAMETER: a value is translated as the default of a parameter of its declared type, so the translator
+    * converts it to that type as it converts a default in the source (HL7 CQL 1.5.3 Author's Guide, Implicit
+    * Conversions: a Date where a DateTime is expected). A declared type that has no CQL text here (a model type, a
+    * tuple) is translated as a define of the value. */
+  private def overrideExprs(parameters: Map[String, String], declared: Map[String, Option[String]]): Map[String, Expr] = {
     val names = parameters.keys.toSeq
-    val defines = names.zipWithIndex
-      .map { case (n, i) => s"""define "__p$i": ${parameters(n)}""" }.mkString("\n")
-    val cql = s"library __CqlParamOverrides version '1.0.0'\n\n$defines\n"
+    val typed: Map[String, String] = names.flatMap { n =>
+      declared.get(n).flatten.map(t => com.databricks.cql.ir.CqlType.parse(t).show).filter(cqlTypeText).map(n -> _)
+    }.toMap
+    val statements = names.zipWithIndex.map { case (n, i) =>
+      typed.get(n).fold(s"""define "__p$i": ${parameters(n)}""")(t => s"""parameter "__p$i" $t default ${parameters(n)}""")
+    }.mkString("\n")
+    val cql = s"library __CqlParamOverrides version '1.0.0'\n\n$statements\n"
     val elm = CqlToElmCli.translateText(cql).elmJson.getOrElse(
       throw new IllegalArgumentException(
         s"could not translate parameter override value(s): " +
           CqlToElmCli.translateText(cql).errors.mkString("; ")))
-    val byDefine = Pipeline().load(elm).statements.collect {
-      case e: ExpressionDef => e.name -> e.expression
-    }.toMap
-    names.zipWithIndex.map { case (n, i) => n -> byDefine(s"__p$i") }.toMap
+    val loaded = Pipeline().load(elm)
+    val byName: Map[String, Expr] = loaded.statements.collect { case e: ExpressionDef => e.name -> e.expression }.toMap ++
+      loaded.parameters.collect { case ParameterDef(n, _, Some(d)) => n -> d }.toMap
+    names.zipWithIndex.map { case (n, i) => n -> byName(s"__p$i") }.toMap
   }
+
+  /** A type written as CQL text a parameter declaration accepts: System types, and intervals and lists of them. */
+  private def cqlTypeText(t: String): Boolean = t.matches("[A-Za-z]+(<[A-Za-z<>, ]+>)?") && !t.contains("Any")
 }

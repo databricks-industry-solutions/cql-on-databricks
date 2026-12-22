@@ -1,5 +1,6 @@
 package com.databricks.cql.transpiler.lower
 
+import com.databricks.cql.env.Config
 import com.databricks.cql.error.UnsupportedNode
 import com.databricks.cql.ir.{Case => CqlCase, _}
 import com.databricks.cql.passes.{ChoiceDemand, Materialize, RetrieveReads, Schedule, SchemaPaths, TypeEncoding}
@@ -36,12 +37,7 @@ object SqlFrameLowering {
 
   private val SubjectId = SystemColumns.SubjectId
   private val ValueCol  = SystemColumns.Val
-  private val BaseView  = "__frame_base"
-  /** EMIT-SQL-OBJECT-PREFIX: the base view is a SESSION object like any define view, so it must be
-    * namespaced too. It is the one object EVERY library emits under the SAME name, which makes it the
-    * FIRST thing two libraries in one session collide on — a bare `__frame_base` from the second compile
-    * silently rebinds the subject universe the first one's lazy DataFrames still read through. */
-  private def baseView(prefix: String): String = SqlNames.qualify(BaseView, prefix)
+  private def baseView(prefix: String): String = SqlSites.baseView(prefix)
 
   /** The whole lowered library: the ordered [[SqlScript]] plus the metadata the boundary/consumers need
     * (mirrors `LoweredFrame`). `names` is every lowered define in Schedule order (the `defines`
@@ -76,27 +72,46 @@ object SqlFrameLowering {
                                      storedObjects: Map[String, String] = Map.empty,
                                      /** LANG-DATETIME-OFFSET: each define's CQL value type, per row: a relation
                                        * define's element type, any other define's whole type. */
-                                     valueTypes: Map[String, CqlType] = Map.empty) {
+                                     valueTypes: Map[String, CqlType] = Map.empty,
+                                     /** LANG-EVALUATION-OFFSET: the run's evaluation offset, `+hh:mm`, the read
+                                       * appends to a date-time ([[readValue]]). */
+                                     evaluationOffset: Config.EvaluationOffset,
+                                     /** ARCH-STMT-CUT: the statements the relational lowering cut below a define,
+                                       * in dependency order. The array lowering cuts none. */
+                                     cuts: Seq[Cut] = Nil) {
     /** DATA-MATERIALIZE-STORAGE: the relation a reader reads object `obj` from: its stored table, or `obj`. */
     def located(obj: String): String = storedObjects.getOrElse(obj, obj)
 
     /** LANG-DATETIME-OFFSET: how a reader of define `name`'s result reads its value column, with the evaluation
       * offset on each date-time ([[SqlValueRead]]). A define that reads another reads the plain column. */
     def readValue(name: String): SqlExpr =
-      SqlValueRead.of(valueTypes.getOrElse(name, CqlType.AnyType), Col(ValueCol))
+      SqlValueRead.of(valueTypes.getOrElse(name, CqlType.AnyType), Col(ValueCol), evaluationOffset.text)
+  }
+
+  /** ARCH-STMT-CUT, EMIT-SQL-CUT-RECIPE: a statement cut below define `define`, stored as `obj`. On the pipeline cut
+    * its readers read it by `published`, the name of its own recipe. */
+  final case class Cut(obj: String, published: Option[String], define: String)
+
+  /** The type of each expression of `lib` as the lowerings read it: the translator's types, with the FHIR types
+    * [[TypeEncoding]] reads from the model. Shared by the array and the relational lowerings. */
+  private[cql] def typeOfLib(lib: Library): Expr => CqlType = {
+    val tctx = TypeEncoding.ctxOf(lib)
+    // ARCH-TYPE-ATTR, LANG-CHOICE-MODEL: a FHIR choice element read whole (`A.effective`) is the choice of its slots'
+    // System types, and `ToValue` of it has its type, in a define as in a query scope, so a define that returns it in a
+    // tuple types the tuple's element (a union of such tuples then types `is DateTime` on it).
+    TypeEncoding.extend(TypeEncoding.extendNav(TypeEncoding.typer(tctx)) {
+      case (CqlType.NamedType(n), p) if FhirModel.isModeled(n) => SqlQueryLowering.wholeChoiceType(FhirModel.localName(n), p)
+      case _                                                    => None
+    }) { case (FunctionRef("ToValue", Some("FHIRHelpers"), Seq(a), _), self) => Some(self(a)); case _ => None }
   }
 
   /** Lower `lib` to a SQL script. `target` names the define the script produces (defaults to the last
     * scheduled define); the runtime `SELECT`s it after running the statements. */
-  def lower(lib: Library, env0: SqlEvalEnv, target: Option[String] = None): SqlLoweredLibrary = {
-    val tctx   = TypeEncoding.ctxOf(lib)
-    // ARCH-TYPE-ATTR, LANG-CHOICE-MODEL: a FHIR choice element read whole (`A.effective`) is the choice of its slots'
-    // System types, and `ToValue` of it has its type, in a define as in a query scope, so a define that returns it in a
-    // tuple types the tuple's element (a union of such tuples then types `is DateTime` on it).
-    val typeOf: Expr => CqlType = TypeEncoding.extend(TypeEncoding.extendNav(TypeEncoding.typer(tctx)) {
-      case (CqlType.NamedType(n), p) if FhirModel.isModeled(n) => SqlQueryLowering.wholeChoiceType(FhirModel.localName(n), p)
-      case _                                                    => None
-    }) { case (FunctionRef("ToValue", Some("FHIRHelpers"), Seq(a), _), self) => Some(self(a)); case _ => None }
+  def lower(lib0: Library, env0: SqlEvalEnv, target: Option[String] = None): SqlLoweredLibrary = {
+    // LANG-INTERVAL: the array lowering reads an interval promoted with its source's closedness as the closed interval
+    // of its bounds ([[IntervalPromotion]]).
+    val lib = IntervalPromotion.closed(lib0)
+    val typeOf = typeOfLib(lib)
     // DATA-PATH-IN-SCHEMA, DATA-MODEL-SUBSET: an element the bound data's shape leaves out fails here, not when
     // the SQL runs; choice dispatch below reads only the slots the shapes hold.
     SchemaPaths.check(lib, typeOf, env0.shapes)
@@ -136,9 +151,7 @@ object SqlFrameLowering {
     //     context struct (`Patient`);
     //   - ungrouped (Unfiltered/Population) -> a single synthetic-subject row (ARCH-SET-EVAL), the
     //     degenerate one-subject case, seeded with no data (`SELECT '*' AS __subject_id FROM (SELECT 1)`).
-    val baseRel = SqlQueryLowering.contextRel(env, lib).getOrElse(
-      SqlRel.Select(Seq(SqlRel.Proj(str(SystemColumns.UnfilteredSubject), SubjectId)),
-        from = SqlRel.AliasRel(SqlRel.OneRow, "__one")))
+    val baseRel = SqlSites.baseRel(env, lib)
     stmts += SqlStmt.CreateView(baseView(env.config.objectPrefix), baseRel)
     decisions += SqlMaterialization.Decision(baseView(env.config.objectPrefix), "view", "base")
 
@@ -333,6 +346,7 @@ object SqlFrameLowering {
     SqlLoweredLibrary(script, defines.map(_.name), relDefs.toSet, listMeta.toMap,
       nullDefines = nullDefs.toSet, decisions = decisions.toSeq, materializedDefines = matDefs.toSet,
       materializedReads = reads, objectPrefix = env.config.objectPrefix, storedObjects = stored,
+      evaluationOffset = env.config.evaluationOffset,
       valueTypes = defines.map { d =>
         d.name -> (typeOf(d.expression) match {
           case CqlType.ListType(e) if relDefs.contains(d.name) => e
@@ -906,7 +920,7 @@ object SqlFrameLowering {
     *
     * Reason terms, in priority order: `population`, `valueset`, `date`, `profile`, `filter` (staged);
     * `passthru`, `pushdown`, `scalar` (view). The term is diagnostic only — the boolean is what emits. */
-  private def classify(name: String, expr: Expr, relDefs: Set[String]): (Boolean, String) =
+  private[cql] def classify(name: String, expr: Expr, relDefs: Set[String]): (Boolean, String) =
     if (isPopulation(name)) (true, "population")
     else filterReason(expr) match {
       case Some(term) => (true, term)
@@ -918,7 +932,8 @@ object SqlFrameLowering {
     * most informative cause when a define carries several. */
   private def filterReason(expr: Expr): Option[String] = {
     var vs, date, profile, filter = false
-    expr.foreach {
+    // Each node once: a `let` or an inlined argument is one node at every use, so a walk per path can be exponential.
+    expr.collectOnce { case n @ (_: Retrieve | _: Query) => n }.foreach {
       case r: Retrieve =>
         if (r.codes.isDefined) vs = true
         if (r.dateRange.isDefined || r.periodScanFilter.isDefined) date = true

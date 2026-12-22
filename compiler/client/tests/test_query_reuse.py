@@ -23,6 +23,11 @@ def _identity(digit):
 
 
 class _Spark:
+    class conf:  # EMIT-SQL-ANSI-MODE: a run reads the session's ANSI mode first.
+        @staticmethod
+        def get(key, default=None):
+            return "true" if key == "spark.sql.ansi.enabled" else default
+
     def __init__(self):
         self.statements = []
 

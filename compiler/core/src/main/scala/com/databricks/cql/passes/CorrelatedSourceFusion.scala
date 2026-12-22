@@ -17,26 +17,36 @@ import com.databricks.cql.ir._
   * capture it; when `A` and `L` are the same name (an inlined fluent filter often reuses it), the rename is a no-op. */
 object CorrelatedSourceFusion {
 
-  def normalize(lib: Library): Library =
+  def normalize(lib: Library): Library = {
+    // ARCH-IR: a node read in several places is one node. Its rewrite is a function of the node and the aliases in
+    // scope around it, so each node is rewritten once per scope and every place that reads it in that scope reads
+    // that one rewrite. Rewriting each place apart would copy the node once per path to it.
+    val done = new java.util.IdentityHashMap[Expr, java.util.HashMap[Set[String], Expr]]()
+    def rewrite(expr: Expr, enclosing: Set[String]): Expr = {
+      val byScope = done.computeIfAbsent(expr, _ => new java.util.HashMap[Set[String], Expr]())
+      val hit = byScope.get(enclosing)
+      if (hit != null) hit else { val out = rewriteNode(expr, enclosing, rewrite); byScope.put(enclosing, out); out }
+    }
     lib.copy(statements = lib.statements.map {
       case e: ExpressionDef => e.copy(expression = rewrite(e.expression, Set.empty))
       case other            => other
     })
+  }
 
-  /** Rewrite bottom-up. `enclosing` is the aliases in scope around `expr`. */
-  private def rewrite(expr: Expr, enclosing: Set[String]): Expr = expr match {
+  /** Rewrite bottom-up, the children through `rewrite`. `enclosing` is the aliases in scope around `expr`. */
+  private def rewriteNode(expr: Expr, enclosing: Set[String], rewrite: (Expr, Set[String]) => Expr): Expr = expr match {
     case q: Query =>
       // Sources and relationship sources see the enclosing scope; every other clause also sees this query's
       // aliases and lets.
       val inner = enclosing ++ q.sources.map(_.alias) ++ q.relationships.map(_.alias) ++ q.lets.map(_.identifier)
-      val q2 = q.copy(
+      val q2 = Expr.carry(q, q.copy(
         sources       = q.sources.map(s => s.copy(expr = rewrite(s.expr, enclosing))),
         lets          = q.lets.map(l => l.copy(expr = rewrite(l.expr, inner))),
         where         = q.where.map(rewrite(_, inner)),
         returnExpr    = q.returnExpr.map(rewrite(_, inner)),
         sort          = q.sort.map(si => si.copy(expr = si.expr.map(rewrite(_, inner)))),
         aggregate     = q.aggregate.map(a => a.copy(starting = rewrite(a.starting, enclosing), body = rewrite(a.body, inner))),
-        relationships = q.relationships.map(r => r.copy(expr = rewrite(r.expr, enclosing), suchThat = rewrite(r.suchThat, inner))))
+        relationships = q.relationships.map(r => r.copy(expr = rewrite(r.expr, enclosing), suchThat = rewrite(r.suchThat, inner)))))
       fuse(q2, enclosing).getOrElse(q2)
     case other =>
       other.withNewChildren(other.children.map {
@@ -57,7 +67,7 @@ object CorrelatedSourceFusion {
         case (Some(a), Some(b)) => Some(And(a, b))
         case (a, b)             => a.orElse(b)
       }
-      Some(q.copy(sources = Seq(QuerySource(outerAlias, src.expr)), where = where))
+      Some(Expr.carry(q, q.copy(sources = Seq(QuerySource(outerAlias, src.expr)), where = where)))
     case _ => None
   }
 
@@ -74,11 +84,11 @@ object CorrelatedSourceFusion {
   /** Rename alias `from` to `to` in `e`, as an `AliasRef` and as a `Property` scope, stopping at a nested query
     * that re-binds `from`. */
   private def renameAlias(e: Expr, from: String, to: String): Expr = e match {
-    case AliasRef(`from`)                 => AliasRef(to)
-    case Property(src, Some(`from`), path) => Property(src.map(renameAlias(_, from, to)), Some(to), path)
+    case a @ AliasRef(`from`)                 => Expr.carry(a, AliasRef(to))
+    case p @ Property(src, Some(`from`), path) => Expr.carry(p, Property(src.map(renameAlias(_, from, to)), Some(to), path))
     case q: Query if (q.sources.map(_.alias) ++ q.relationships.map(_.alias) ++ q.lets.map(_.identifier)).contains(from) =>
       // The nested query re-binds `from`: only its sources still see the outer binding.
-      q.copy(sources = q.sources.map(s => s.copy(expr = renameAlias(s.expr, from, to))))
+      Expr.carry(q, q.copy(sources = q.sources.map(s => s.copy(expr = renameAlias(s.expr, from, to)))))
     case other =>
       other.withNewChildren(other.children.map {
         case c: Expr => renameAlias(c, from, to)

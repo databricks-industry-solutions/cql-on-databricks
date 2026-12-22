@@ -224,11 +224,23 @@ final case class SqlEvalEnv(
     * with a `version` column. The site's request carries the version the CQL declaration pins, if any. The SQL
     * analog of `TerminologyProvider.expand`; fails loudly with no terminology. */
   def valueSetMount(vsId: String, site: CallSite): SqlRel = {
+    val (pinned, layers) = valueSetLayers(vsId, site)
+    versionedValueSet(vsId, pinned, layers)
+  }
+
+  /** LANG-VALUESET-VERSION: value set `vsId`'s codes for `site` as one row, `__codes` an array of `(system, code)`
+    * structs, checked as [[valueSetMount]] checks them. A test of a value's codings against it is one array function per
+    * row, with no join back to the rows tested. */
+  def valueSetCodes(vsId: String, site: CallSite): SqlRel = {
+    val (pinned, layers) = valueSetLayers(vsId, site)
+    checkedValueSet(vsId, pinned, layers)
+  }
+
+  private def valueSetLayers(vsId: String, site: CallSite): (Option[String], Seq[RetrieveRelation]) = {
     callSites.getOrElseUpdate(site.id, site)
     val binding = terminologyBinding.getOrElse(throw UnsupportedNode("InValueSet",
       s"value-set membership on '$vsId' needs terminology, and the request binds none (BIND-CALL-SITE)"))
-    val pinned = site.request.value.get("version").flatMap(_.strOpt)
-    versionedValueSet(vsId, pinned, binding.relationsFor(site.id).getOrElse(Nil))
+    (site.request.value.get("version").flatMap(_.strOpt), binding.relationsFor(site.id).getOrElse(Nil))
   }
 
   /** `SELECT system, code, version FROM <table> WHERE valueset_id = '<vsId>'`. */
@@ -286,7 +298,17 @@ final case class SqlEvalEnv(
     * whenever the membership is evaluated over rows; with no rows to test, the value set cannot change an answer.
     * The expansion is one row's array, as small as the broadcast side of the membership join it feeds. */
   private def versionedValueSet(vsId: String, pinned: Option[String], layers: Seq[RetrieveRelation]): SqlRel = {
-    import SqlExpr.{Call, Col, Field, Infix, Lambda, Struct, int, str}
+    import SqlExpr.{Call, Col, Field}
+    SqlRel.Select(
+      projections = Seq(SqlRel.Proj(Field(Col("__code"), "system"), "system"),
+                        SqlRel.Proj(Field(Col("__code"), "code"), "code")),
+      from = SqlRel.LateralView(SqlRel.AliasRel(checkedValueSet(vsId, pinned, layers), "__vs_checked"),
+        Call("explode", Seq(Col("__codes"))), "__vs_codes", Seq("__code")))
+  }
+
+  /** The one row of [[versionedValueSet]] before its codes are exploded: `__codes`, or a failure naming the value set. */
+  private def checkedValueSet(vsId: String, pinned: Option[String], layers: Seq[RetrieveRelation]): SqlRel = {
+    import SqlExpr.{Call, Col, Infix, Struct, int, str}
     val v = Col(valueSetVersionColumn)
     def fail(message: SqlExpr): SqlExpr = Call("raise_error", Seq(message))
     val held = Call("array_join", Seq(Call("array_sort", Seq(Call("collect_set",
@@ -294,16 +316,15 @@ final case class SqlEvalEnv(
     val absent = Infix("=", Call("count", Seq(Col("*"))), int(0)) ->
       fail(str(s"value set '$vsId' is in no terminology relation the run binds " +
         s"(${layers.map(_.table).mkString(", ")}) (LANG-VALUESET-VERSION)"))
-    val codeOf = (x: SqlExpr) => Struct(Seq("system" -> Field(x, "system"), "code" -> Field(x, "code")))
     val (wrongVersion, codes) = pinned match {
       case Some(p) =>
         (Infix("=", Call("count_if", Seq(Infix("=", v, str(p)))), int(0)) ->
           fail(Call("concat", Seq(str(s"value set '$vsId' has no version '$p': it holds "), held,
             str(" (LANG-VALUESET-VERSION)")))),
-         Call("transform", Seq(
-           Call("filter", Seq(Call("collect_list", Seq(Struct(Seq("system" -> Col("system"), "code" -> Col("code"),
-             valueSetVersionColumn -> v)))), Lambda(Seq("x"), Infix("=", Field(Col("x"), valueSetVersionColumn), str(p))))),
-           Lambda(Seq("x"), codeOf(Col("x"))))))
+         // CONF-GATE-STRUCTURE: the pinned version's codes, with no lambda. A row of another version, or of none, is
+         // a null, and `collect_list` skips nulls.
+         Call("collect_list", Seq(SqlExpr.Case(Seq(Infix("=", v, str(p)) ->
+           Struct(Seq("system" -> Col("system"), "code" -> Col("code")))), None))))
       case None =>
         (Infix(">", Call("size", Seq(Call("collect_set", Seq(Call("coalesce", Seq(v, str(""))))))), int(1)) ->
           fail(Call("concat", Seq(str(s"value set '$vsId' holds several versions, "), held,
@@ -311,14 +332,9 @@ final case class SqlEvalEnv(
               "or bind terminology that holds one version (LANG-VALUESET-VERSION)")))),
          Call("collect_list", Seq(Struct(Seq("system" -> Col("system"), "code" -> Col("code"))))))
     }
-    val checked = SqlRel.Select(
+    SqlRel.Select(
       projections = Seq(SqlRel.Proj(SqlExpr.Case(Seq(absent, wrongVersion), Some(codes)), "__codes")),
       from = SqlRel.AliasRel(layeredValueSet(vsId, layers), "__vs_rows"))
-    SqlRel.Select(
-      projections = Seq(SqlRel.Proj(Field(Col("__code"), "system"), "system"),
-                        SqlRel.Proj(Field(Col("__code"), "code"), "code")),
-      from = SqlRel.LateralView(SqlRel.AliasRel(checked, "__vs_checked"), Call("explode", Seq(Col("__codes"))),
-        "__vs_codes", Seq("__code")))
   }
 
   /** The key column of a value-set relation carrying the canonical value-set id each expansion row

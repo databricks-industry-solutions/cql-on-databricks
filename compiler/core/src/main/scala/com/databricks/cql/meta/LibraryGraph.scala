@@ -4,7 +4,7 @@ import com.databricks.cql.env.{Config, Context}
 import com.databricks.cql.ir.{CqlType, Expr, ExpressionDef, ExpressionRef, Library}
 import com.databricks.cql.passes.{BuildInfo, Optimize, Pipeline, RetrieveCatalog, RetrieveDemand, TypeEncoding}
 import com.databricks.cql.spark.SystemColumns
-import com.databricks.cql.transpiler.lower.{CallSite, SqlEvalEnv, SqlFrameLowering}
+import com.databricks.cql.transpiler.lower.{CallSite, SqlEvalEnv, Lowering}
 
 /** A NEUTRAL, pipeline-agnostic description of a CQL library's compiled graph. This repo does
   * not generate a pipeline — it DESCRIBES one: an external pipeline (e.g. the parameterized SDP in the
@@ -102,13 +102,13 @@ object LibraryDescribe {
     // parameters are inlined (BIND-RETRIEVE-REQUEST).
     val env = SqlEvalEnv(context, config,
       defineParameters = com.databricks.cql.passes.ParameterScope.of(lib0)).describing
-    val lowered = SqlFrameLowering.lower(optimized, env)
+    val lowered = Lowering.lower(optimized, env)
 
     val nodes = lowered.names
     val nodeSet = nodes.toSet
     // Edges among the executable defines only (a reference to the context resource is not a node).
     val deps = lib.statements.collect { case e: ExpressionDef if nodeSet.contains(e.name) => e }
-      .map(d => d.name -> d.expression.collect { case ExpressionRef(n, _) if nodeSet.contains(n) => n }.distinct)
+      .map(d => d.name -> d.expression.collectOnce { case ExpressionRef(n, _) if nodeSet.contains(n) => n }.distinct)
       .toMap
     // The RAW-name boundary contract (`rel_`/`def_` seam keys over Config.materializeBoundaries): a
     // grain-first Relation define keys `rel_<name>`, a subject-grained scalar define `def_<name>`.

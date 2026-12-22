@@ -6,6 +6,7 @@ from dataclasses import replace
 
 import pytest
 
+from cql_databricks.compiler import config
 from cql_databricks.resolvers.environment import EnvironmentResolver
 
 from cql_databricks.resolvers.environment_rows import standard_environment
@@ -78,6 +79,16 @@ def prepare(compiler, **changes):
         runtime_catalog="synthetic_runtime", period=("2026-01-01", "2026-12-31")) | changes))
 
 
+def test_preparation_compiles_only_what_root_targets_read():
+    """RUN-CLIENT-TARGET-CLOSURE — root targets prune the compile; a target of an included library compiles the whole
+    library, and no targets compile every define."""
+    compiler = Compiler()
+    prepare(compiler, targets=("Synthetic.Output",))
+    prepare(compiler, targets=("Helper.Base", "Synthetic.Output"))
+    prepare(compiler)
+    assert [request.targets for request in compiler.requests] == [("Output",), None, None]
+
+
 def test_preparation_binds_actual_addresses_typed_period_and_include_closure_once():
     """RUN-CLIENT-RESULT-IDENTITY — compiler contracts supply targets and identity; no SQL string patches."""
     compiler = Compiler()
@@ -104,6 +115,22 @@ def test_preparation_binds_actual_addresses_typed_period_and_include_closure_onc
     assert prepared.identities == {"data": "synthetic.data", "terminology": "synthetic.knowledge",
                                    "knowledge": "cql"}
     assert prepared.request["environment"] == "synthetic-population" and "data_source" not in prepared.request
+
+
+def test_a_calculation_carries_the_lowering_from_its_argument_or_the_environment(monkeypatch):
+    """RUN-CLIENT-DURABLE, EMIT-SQL-LOWERING-KEY: the durable compile request carries the lowering. The argument beats
+    the environment, and no lowering is sent when neither sets one."""
+    monkeypatch.delenv(config.ENV_LOWERING, raising=False)
+    compiler = Compiler()
+    prepare(compiler, lowering="relational")
+    assert compiler.requests[0].to_json()["overrides"] == {"lowering": "relational"}
+    prepare(compiler)
+    assert "lowering" not in compiler.requests[-1].to_json()["overrides"]
+    monkeypatch.setenv(config.ENV_LOWERING, "relational")
+    prepare(compiler)
+    assert compiler.requests[-1].overrides == {"lowering": "relational"}
+    prepare(compiler, lowering="arrays")
+    assert compiler.requests[-1].overrides == {"lowering": "arrays"}
 
 
 def test_explicit_targets_are_qualified_by_compiler_origin():

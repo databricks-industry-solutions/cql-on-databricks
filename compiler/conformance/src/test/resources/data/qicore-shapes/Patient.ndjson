@@ -1,0 +1,8 @@
+{"resourceType":"Patient","id":"op1","gender":"female","birthDate":"1980-01-01"}
+{"resourceType":"Patient","id":"op2","gender":"male","birthDate":"1975-06-14"}
+{"resourceType":"Patient","id":"op3","gender":"female","birthDate":"1969-11-22"}
+{"resourceType":"Patient","id":"us1","gender":"male","birthDate":"1961-01-17"}
+{"resourceType":"Patient","id":"us2","gender":"female","birthDate":"1984-08-30"}
+{"resourceType":"Patient","id":"cc1","gender":"male","birthDate":"1966-07-08"}
+{"resourceType":"Patient","id":"cc2","gender":"female","birthDate":"1988-12-01"}
+{"resourceType":"Patient","id":"cc3","gender":"male","birthDate":"1955-09-19"}

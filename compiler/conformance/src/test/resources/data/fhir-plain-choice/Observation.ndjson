@@ -1,0 +1,3 @@
+{"resourceType": "Observation", "id": "pc-o1", "status": "final", "code": {"coding": [{"system": "http://loinc.org", "code": "8867-4"}]}, "subject": {"reference": "Patient/pc-o-dt"}, "effectiveDateTime": "2026-02-01"}
+{"resourceType": "Observation", "id": "pc-o2", "status": "final", "code": {"coding": [{"system": "http://loinc.org", "code": "8867-4"}]}, "subject": {"reference": "Patient/pc-o-per"}, "effectivePeriod": {"start": "2026-05-01", "end": "2026-05-03"}}
+{"resourceType": "Observation", "id": "pc-o3", "status": "final", "code": {"coding": [{"system": "http://loinc.org", "code": "8867-4"}]}, "subject": {"reference": "Patient/pc-o-none"}}

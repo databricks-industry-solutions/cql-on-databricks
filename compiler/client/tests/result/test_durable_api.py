@@ -49,6 +49,22 @@ def test_invalid_requests_fail_before_writes(kwargs, message):
     assert not run.writes
 
 
+def test_materialize_compiles_only_what_its_targets_read():
+    """RUN-CLIENT-TARGET-CLOSURE — the compile is pruned to the targets, so a define no target reads cannot fail it. A
+    target qualified by a library compiles the whole library."""
+    seen = []
+    query = SimpleNamespace(compile_pipeline=lambda **opts: seen.append(opts) or plan())
+    execute(query)
+    assert seen == [{"durable": True, "targets": ("Output",)}]
+    seen.clear()
+    durable.request_key(query, "Output", destination=DESTINATION)
+    assert seen == [{"durable": True, "targets": ("Output",)}]
+    seen.clear()
+    with pytest.raises(ValueError, match="exactly one"):
+        execute(query, targets=("Library.Output",))
+    assert seen == [{"durable": True}]
+
+
 def test_cycles_fail_before_storage():
     """RUN-CLIENT-COMPLETION — an unsupported graph creates no result objects."""
     compiled = plan()

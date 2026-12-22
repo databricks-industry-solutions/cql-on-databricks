@@ -79,6 +79,17 @@ list gives null, unless the whole list shares it. `Product` and `GeometricMean` 
   (`during`, `overlaps`, `meets`, `before`/`after`, `same X as`, `included in` and the rest) itself, in
   SQL and the runtime UDFs. It doesn't map them onto native Spark date operators.
 - Intervals are typed and can be open or closed at either end.
+- An interval whose low and high are both null is null, as the CQF reference reads it. The rule reads the interval's
+  own bounds and never the translator type, so it holds for a selector, an interval rebuilt from a choice's bounds and
+  an interval built from data alike. The Reference's Point From calls `Interval[null, null]` "the maximum interval".
+  The compiler follows CQF so that its results match the reference engine the measures are tested with. A single
+  closed null bound still counts as the point type's minimum or maximum (Interval Operators, Start and End), where
+  the Reference and CQF agree.
+- The translator converts an interval `X` to another point type, or an interval of a choice to an interval of one
+  member, as `Interval[f(X.low), f(X.high)]` with `X`'s closedness (`lowClosedExpression: X.lowClosed`). The IR holds
+  that as `IntervalPromotion(X, interval)`. The relational lowering keeps `X`'s closedness: the promoted bounds count
+  as `f` of `X`'s start and end. The array lowering reads it as the closed interval of those bounds, as before the
+  node existed; its `X.high` already reads the bound as it counts.
 - `collapse` merges the intervals of a list that overlap or meet, in order of their starts. Without `per`, two
   intervals meet when the next start is on or before the successor of the last merged end, at the point's own
   unit. With `per`, the next start and the last merged end are first cut to the `per` unit's precision, and they
@@ -146,16 +157,38 @@ Time Operators, "Component From").
 A date, date-time or time lowers as its ISO text cut at its precision, so a component is the digits at its place
 when the text reaches that precision, and null when it does not.
 
-### 3.3 Date-time offsets — `LANG-DATETIME-OFFSET`
+### 3.3 Date-time offsets — `LANG-DATETIME-OFFSET`, `LANG-EVALUATION-OFFSET`
 
-A date-time with no offset takes the offset of the evaluation request (CQL Reference, Types, DateTime). The
-compiler stores a date-time with no offset. A define that reads another reads that plain value, and so does a
-stored result, which is an input to later runs.
+A date-time with no offset takes the offset of the evaluation request (CQL Reference, Types, DateTime). A run sets
+that offset with the `evaluation.offset` setting, `+hh:mm` or `-hh:mm`, and it is `+00:00` when the run sets none.
+The client carries it from `evaluation_offset("+05:30")`, the Spark conf `spark.cqldatabricks.evaluationOffset` or the
+environment variable `CQL_DATABRICKS_EVALUATION_OFFSET`. The compiler writes it into the SQL as a literal. The
+compiler stores a date-time with no offset, as a plain value in the evaluation offset. A define that reads another
+reads that plain value, and so does a stored result, which is an input to later runs.
+
+A FHIR date-time read from data with an offset of its own is moved to the evaluation offset when it is read at
+hour precision or finer: `2024-07-01T23:30:00-05:00` reads as `2024-07-02T04:30:00` in UTC. So two values in
+different offsets compare, order and subtract by instant, as the reference does. Text converted to a date-time
+(`ToDateTime` of a String) and a date-time literal with an offset (`@2024-03-01T23:30:00.000-05:00`) read the same
+way. A literal whose offset is computed, not written, fails the compile. The relational lowering reads each value's own time and
+offset, and moves it by the evaluation offset with `timestampadd`, so no form reads the session time zone. The
+array lowering's native read casts the value with its offset to a timestamp and formats it in the session time
+zone. Its `cql_to_interval` function, which reads a Period's bounds, uses its JVM's default zone, since a function
+does not see the session. It also reads a `Z` literal as a value with no offset. So the array lowering's answers
+hold only at the evaluation offset `+00:00` in a UTC session, which is the default on Databricks and on the
+conformance server. `DateTimeEvaluationOffset` runs at `+05:30`, and declares the array lowering's answers there as
+deviations.
+
+The value keeps no record of its own offset after that. So `date from`, the component extractors and a
+named-precision comparison below hour (`same day as`) read the normalized date, while the reference reads each
+value's own calendar date. They differ only for a value whose offset moves it across midnight.
+`FhirDateTimeOffsetData` checks both over data, and `DateTimeOffsetPrecision` over literals, each with the second as
+declared deviations.
 
 A reader of a define's result reads its value through a read projection (`SqlValueRead`). Each define shape
 publishes it as `valueRead`: a SQL expression over `__val`. It appends the evaluation offset to each
 millisecond-precision date-time the value's type reaches: the value itself, an interval's bounds, a list's
-elements and a tuple's elements. The offset is the session time zone's offset at run time, as `+hh:mm`. A coarser
+elements and a tuple's elements. The offset is the run's evaluation offset, a literal. A coarser
 date-time keeps no offset, as the reference renders it. The client's `exec()` frames and the conformance harness
 read through it. `DateTimeOffsetReturned` checks it.
 
@@ -208,6 +241,35 @@ the populated one is the value.
   says (`quantity` is a choice of ServiceRequest but a plain Quantity of MedicationDispense). A choice a profile fixes
   to one primitive type, read for its `value` (`O.effective.value`), is the one of its primitive slots present.
   On a single-type element (`Encounter.status`), `as` and `is` are ordinary navigation.
+- The relational lowering reads a FHIR Quantity as the System Quantity FHIRHelpers makes of it. A value the
+  translator types as a FHIR Quantity and the plan already reads as a System Quantity keeps the System type through a
+  query's `return`, a `First` and a define, and in the defines that read it. Range and Period keep the translator's
+  type. So `C.value as Quantity` under the FHIR model, returned from a query over components and compared with
+  `130 'mm[Hg]'`, is read once, as a System Quantity. `FhirComponentValueAsQuantity` pins it.
+- An `as` to another member of a choice is null (Type Operators, As): `(E as AllergyIntolerance)` where `E`, a
+  `Choice<AllergyIntolerance, Condition>`, holds a Condition. An element read off it is a null of the element's type,
+  so `(E as AllergyIntolerance).verificationStatus ~ c` is false and `... is not null` is false.
+- In the relational lowering, the `then` of a conditional whose condition is `x is T` reads `x` as `x as T`, where the
+  translator types that `then` an interval of a choice: `Interval[C.onset.low, C.onset.high)` under
+  `C.onset is Interval<DateTime>` is an `Interval<DateTime>`. The conditional is of its branches' one type. Any other
+  `then` is planned as written.
+- A branch is not planned when its condition is false for every value its operand can hold. A helper over
+  `Choice<DateTime, Quantity, Interval<DateTime>, Interval<Quantity>>` called with a plain dateTime
+  (`DeviceRequest.authoredOn`) tests `choice is Interval<Quantity>`, which is false for any DateTime. CQL evaluates
+  that branch's `then` only when its condition is true (Conditional Operators), so its `choice.low` is never read. A
+  condition that may hold for some value keeps its branch, so a refusal there still stops the compile. A
+  conditional the translator types a choice (`if false then 1 else 'x'`) keeps every branch, as its branches are the
+  choice's members.
+- A value of a System type is of no FHIR type, so `is FHIR.Timing`, `is FHIR.Period` or `is FHIR.Quantity` of it is
+  false (Type Operators, Is). CQF tests the value's class, and a System DateTime is no FHIR Timing. The System type is
+  the translator's (`{urn:hl7-org:elm-types:r1}DateTime`) or a FHIRHelpers conversion's (`ToDateTime(R.authoredOn)`),
+  not the plan's reading of an element. `Patient.birthDate` is a FHIR date the plan reads as a Date, so
+  `Patient.birthDate is FHIR.Timing` is still refused.
+- A profile that fixes a choice element to one type (US Core's body height `value`, a Quantity) has the translator
+  convert the element itself, `FHIRHelpers.ToQuantity(H.value)`. The relational lowering reads that as the choice's
+  member of the result type, as `as` does.
+- An `as` to the type its operand already has is the operand. A QI-Core profile reads as its FHIR resource type, so
+  `(O as ObservationScreeningAssessment)` of an `ObservationScreeningAssessment` is `O`.
 - `LANG-CHOICE-RESOURCE`: a choice member can be a whole resource. `[Encounter] union [Condition]` stays
   relation-encoded with tagged rows.
 
@@ -258,6 +320,9 @@ aggregation. Every clause lowers to set-at-a-time operations that keep `__ordina
 - `aggregate` (`LANG-QUERY-AGGREGATE`): a fold over the ordered elements with an accumulator.
 - Multiple sources (`LANG-QUERY-MULTISOURCE`): a Cartesian combination keyed by `__subject_id`.
 - `let` (`LANG-QUERY-LET`): a value scoped to one source row, inlined at each reference.
+- A query whose one source is a single value is null when that value is null, and its `where` and `return` are not
+  evaluated (CQL Developer's Guide, Non-Retrieve Queries: "If all the sources of a query evaluate to null, the result
+  is null"). A query that inlines to its `return` with the source substituted reads `if S is null then null else ...`.
 
 ## 10. Functions — `LANG-FUNCTION`
 
@@ -265,6 +330,8 @@ CQL doesn't allow recursive functions. Bounded recursion uses `aggregate` (CQL D
 
 - Functions are inlined in Normalize (`FunctionInliner`). The call graph is acyclic, so inlining ends.
 - The ELM already resolves each `FunctionRef` to one `FunctionDef`. The compiler inlines that target.
+- Each inlined body's query binders take names the calling define does not use (`ARCH-RESOLVED-NAMES`). A body
+  that binds `E` and is called with the caller's `E` therefore reads the caller's row, as CQL scoping requires.
 - A circular reference is a compile error, found in Resolve.
 
 ## 11. No implicit includes — `LANG-NO-IMPLICIT-INCLUDE`
@@ -321,3 +388,22 @@ The compiler differs from the reference in two cases, and the `Strings` fixture 
 Not built: `LastPositionOf`, `Combine`, `Matches`, `ReplaceMatches` and `SplitOnMatches` fail at Normalize
 (`UnknownExpr`), loudly. Indexing a string (`'abc'[0]`) fails in Spark at run time (`DATATYPE_MISMATCH`). `Split`
 takes only a constant separator. `Length` of a list fails at lowering (`UnsupportedNode`).
+
+## 14. Results that change with the relational lowering — `EMIT-SQL-LOWERING-KEY`
+
+The relational lowering is the default. Where it gives another result than the array lowering did, it gives the CQL
+Reference's or the CQF engine's. Every kept result is recomputed once when a run first uses it.
+
+- A closed null interval bound is the point type's minimum or maximum (Interval Operators, Start and End). The end of
+  a FHIR Period with no end is `9999-12-31T23:59:59.999`, and a duration to it is a number, where the array lowering
+  gave null. `FhirOpenPeriodEnd` pins it.
+- An open null bound (a Period with no start) is unknown, so `collapse` keeps such an interval apart.
+  `FhirUnknownStartCollapse` pins it.
+- An interval whose low and high are both null is null, as in CQF (section 3). The array lowering kept the interval.
+- The offset cells of `DateTimeOffsetPrecision` and `FhirDateTimeOffsetData` follow the evaluation offset
+  (`LANG-EVALUATION-OFFSET`).
+- Seconds and milliseconds compare as one precision, as a decimal (Comparison Operators, Equal). A value to the second
+  equals a value to the millisecond with the same seconds, where CQF and the array lowering give null.
+  `FhirDateTimeOffsetData` declares it for the relational lowering.
+- `materialize.retrieves` other than `none` fails the compile (`DATA-RETRIEVE-BARRIER-OPT`). The relational lowering
+  stores no retrieve barrier.

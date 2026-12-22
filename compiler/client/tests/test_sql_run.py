@@ -23,6 +23,11 @@ class _FakeDataFrame:
 
 class _FakeSpark:
     """Records every ``sql(text)`` call and returns a marker DataFrame carrying the text."""
+    class conf:  # EMIT-SQL-ANSI-MODE: a run reads the session's ANSI mode first.
+        @staticmethod
+        def get(key, default=None):
+            return "true" if key == "spark.sql.ansi.enabled" else default
+
 
     def __init__(self):
         self.calls = []
@@ -114,3 +119,27 @@ class SqlRunTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AnsiModeTests(unittest.TestCase):
+    """EMIT-SQL-ANSI-MODE: a run refuses a session without ANSI mode, before it runs anything."""
+
+    def _spark(self, value):
+        spark = _FakeSpark()
+        spark.conf = type("Conf", (), {"get": staticmethod(lambda key, default=None: value)})
+        return spark
+
+    def test_ansi_off_is_refused_before_any_statement(self):
+        for value in ("false", None):
+            spark = self._spark(value)
+            # Another test reloads the providers module, so the error is matched by its class name.
+            with self.assertRaises(RuntimeError) as e:
+                _run_statements(spark, _result())
+            self.assertEqual(type(e.exception).__name__, "CompileError")
+            self.assertIn("spark.sql.ansi.enabled", str(e.exception))
+            self.assertEqual(spark.calls, [])
+
+    def test_ansi_on_runs_the_script(self):
+        spark = self._spark("TRUE")
+        _run_statements(spark, _result())
+        self.assertEqual(spark.calls, [s.sql for s in _result().statements])

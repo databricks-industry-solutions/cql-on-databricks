@@ -22,9 +22,9 @@ private[rules] object PushdownSupport {
       })
     }.nextOption()
     target.map { case (c, idx, filtered) =>
-      q.copy(
+      Expr.carry(q, q.copy(
         sources = q.sources.updated(idx, q.sources(idx).copy(expr = filtered)),
-        where = conjuncts.filterNot(_ eq c).reduceOption(And(_, _)))
+        where = conjuncts.filterNot(_ eq c).reduceOption(And(_, _))))
     }
   }
 }

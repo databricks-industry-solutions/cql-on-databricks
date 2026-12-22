@@ -75,7 +75,15 @@ object RetrieveDemand {
 
     // `aliasEnv` maps a query alias to the resource type its element carries (only resource-typed
     // aliases; others are irrelevant to projection).
-    def walk(node: IrNode, aliasEnv: Map[String, String]): Unit = node match {
+    // ARCH-IR: a node read in several places is one node. The walk only adds to sets, so a node walked once in a scope
+    // is not walked again in it.
+    val walked = new java.util.IdentityHashMap[IrNode, mutable.HashSet[Map[String, String]]]()
+    def walk(node: IrNode, aliasEnv: Map[String, String]): Unit = {
+      var scopes = walked.get(node)
+      if (scopes == null) { scopes = mutable.HashSet.empty; walked.put(node, scopes) }
+      if (scopes.add(aliasEnv)) walkNode(node, aliasEnv)
+    }
+    def walkNode(node: IrNode, aliasEnv: Map[String, String]): Unit = node match {
       case q: Query =>
         val binds =
           (q.sources.flatMap(s => elemResourceType(s.expr).map(s.alias -> _)) ++

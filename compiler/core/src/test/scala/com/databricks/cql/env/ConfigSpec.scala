@@ -104,7 +104,35 @@ class ConfigSpec extends AnyFunSuite {
       "materialize.boundaries", "terminology.adapter", "emit.object_prefix", "verifiers.enabled",
       "debug.dump_dir", "lower.grain_first",
       "optimize.conditional_union", "optimize.conditional_union_max_depth",
-      "lower.cte_defs"))
+      "lower.cte_defs", "lowering", "evaluation.offset", "optimizations"))
+  }
+
+  test("a run applies every optimization, and no key turns one off (ARCH-OPTIMIZATION-OPTIONAL)") {
+    assert(Config.defaults.optimizations == Config.Optimization.all)
+    assert(Config.resolve(Map("optimizations" -> "")).optimizations == Config.Optimization.all)
+    assert(Config.defaults.recordedView.toMap.get("optimizations")
+      .contains("array_reduction,equal_cuts,equal_defines,lift_read_binders,shared_field"))
+  }
+
+  test("lowering picks relational by default or arrays, and a bad value fails (EMIT-SQL-LOWERING-KEY)") {
+    assert(Config.defaults.lowering == Config.Lowering.Relational)
+    assert(Config.resolve(Map("lowering" -> "arrays")).lowering == Config.Lowering.Arrays)
+    assert(Config.resolve(Map("lowering" -> "arrays")).recordedView.toMap.get("lowering").contains("arrays"))
+    val e = intercept[com.databricks.cql.error.ConfigError](Config.resolve(Map("lowering" -> "lambdas")))
+    assert(e.getMessage.contains("lowering"))
+  }
+
+  test("evaluation.offset is +00:00 by default, takes +hh:mm or -hh:mm up to 14:00, and refuses any other value (LANG-EVALUATION-OFFSET)") {
+    assert(Config.defaults.evaluationOffset == Config.EvaluationOffset.Utc)
+    assert(Config.defaults.recordedView.toMap.get("evaluation.offset").contains("+00:00"))
+    assert(Config.resolve(Map("evaluation.offset" -> "+05:30")).evaluationOffset.minutes == 330)
+    assert(Config.resolve(Map("evaluation.offset" -> "-04:00")).evaluationOffset.minutes == -240)
+    assert(Config.resolve(Map("evaluation.offset" -> "+14:00")).evaluationOffset.text == "+14:00")
+    assert(Config.resolve(Map("evaluation.offset" -> "-09:30")).recordedView.toMap.get("evaluation.offset").contains("-09:30"))
+    Seq("Z", "05:30", "+5:30", "+05:60", "+14:30", "UTC", "America/New_York", "").foreach { bad =>
+      val e = intercept[ConfigError](Config.resolve(Map("evaluation.offset" -> bad)))
+      assert(e.getMessage.contains("evaluation.offset"), bad)
+    }
   }
 
   test("Env freezes the config and threads context functionally") {

@@ -26,6 +26,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date
 
+from cql_databricks.compiler import config
 from cql_databricks.compiler.libraries import LibrarySource
 from cql_databricks.compiler.providers import CompileRequest, SqlCompileResult
 from cql_databricks.compiler.resolve import resolve
@@ -126,7 +127,7 @@ class InlineRun:
 
 def run_inline(*, content, run, compiler, resolvers: Resolvers, cql: str, runtime_catalog: str,
                runtime_schema: str = "runtime", period: tuple[str | None, str | None] = (None, None),
-               location: str | None = None, files=None) -> InlineRun:
+               location: str | None = None, files=None, lowering: str | None = None) -> InlineRun:
     """CLIENT-INLINE-WAREHOUSE — compile ``cql`` with its include closure and run it inline on ``run``.
 
     ``run`` is a warehouse session runner (``WarehouseSession``), ``compiler`` a provider whose
@@ -134,6 +135,8 @@ def run_inline(*, content, run, compiler, resolvers: Resolvers, cql: str, runtim
     (`CLIENT-KNOWLEDGE-INCLUDES`), first from ``location`` when given (RUN-ADDRESS-LOCATION), a folder read through
     ``files``. ``resolvers`` give the data and value sets, and, when ``resolvers.results`` is set, the kept results
     the run reads in place of computing (`CLIENT-RESULT-RESOLVER`). The period defaults to the current calendar year.
+    ``lowering`` is the SQL lowering (EMIT-SQL-LOWERING-KEY): explicit, else ``CQL_DATABRICKS_LOWERING``, else the
+    compiler's ``relational``.
     """
     if not runtime_catalog.strip() or not runtime_schema.strip():
         raise ValueError("runtime catalog and schema must be configured")
@@ -141,9 +144,11 @@ def run_inline(*, content, run, compiler, resolvers: Resolvers, cql: str, runtim
     year = date.today().year
     bounds = (period[0] or f"{year}-01-01", period[1] or f"{year}-12-31")
     prefix = f"inline_{uuid.uuid4().hex[:12]}"
+    chosen = config.lowering_setting(lowering)
     request = CompileRequest(
         cql=resolution.source, measurement_period=bounds,
         udf_schema=f"{runtime_catalog}.{runtime_schema}", object_prefix=prefix,
+        overrides={config.OVERRIDE_LOWERING: chosen} if chosen else {},
         deps=tuple(LibrarySource(name=inc.id.name, version=inc.id.version, cql=inc.source)
                    for inc in resolution.includes))
     inline = InlineRun(library=resolution.name, version=resolution.version, environment=resolvers.environment or "",

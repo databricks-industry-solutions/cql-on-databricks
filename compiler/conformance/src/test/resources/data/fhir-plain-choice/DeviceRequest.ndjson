@@ -1,0 +1,3 @@
+{"resourceType": "DeviceRequest", "id": "pc-dr1", "status": "active", "intent": "order", "codeCodeableConcept": {"coding": [{"system": "http://snomed.info/sct", "code": "14106009"}]}, "subject": {"reference": "Patient/pc-dr-in"}, "authoredOn": "2026-03-15"}
+{"resourceType": "DeviceRequest", "id": "pc-dr2", "status": "active", "intent": "order", "codeCodeableConcept": {"coding": [{"system": "http://snomed.info/sct", "code": "14106009"}]}, "subject": {"reference": "Patient/pc-dr-before"}, "authoredOn": "2025-12-31"}
+{"resourceType": "DeviceRequest", "id": "pc-dr3", "status": "active", "intent": "order", "codeCodeableConcept": {"coding": [{"system": "http://snomed.info/sct", "code": "14106009"}]}, "subject": {"reference": "Patient/pc-dr-none"}}

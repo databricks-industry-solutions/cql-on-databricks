@@ -11,6 +11,11 @@ from cql_databricks.compiler.providers import (CompileError, CompileProvider, Co
 
 
 class _Spark:
+    class conf:  # EMIT-SQL-ANSI-MODE: a run reads the session's ANSI mode first.
+        @staticmethod
+        def get(key, default=None):
+            return "true" if key == "spark.sql.ansi.enabled" else default
+
     def sql(self, text):
         return text
 

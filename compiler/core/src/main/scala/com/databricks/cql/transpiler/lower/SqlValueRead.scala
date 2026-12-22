@@ -5,7 +5,7 @@ import com.databricks.cql.ir.CqlType.{DateTimeType, IntervalType, ListType, Tupl
 import com.databricks.cql.transpiler.emit.SqlExpr
 import com.databricks.cql.transpiler.emit.SqlExpr._
 
-/** LANG-DATETIME-OFFSET: the read projection of a define's value. A date-time is stored with no offset, and a define
+/** LANG-DATETIME-OFFSET, LANG-EVALUATION-OFFSET: the read projection of a define's value. A date-time is stored with no offset, and a define
   * that reads another reads that plain value. HL7 CQL 1.5.3 Reference, Types, DateTime: a date-time with no offset
   * takes the offset of the evaluation request. So a reader of a define's result reads its value through this
   * projection, which appends that offset to every millisecond-precision date-time in the value, as the Java CQF
@@ -16,28 +16,27 @@ import com.databricks.cql.transpiler.emit.SqlExpr._
   * value of a type the compiler does not know, reads with no offset. */
 object SqlValueRead {
 
-  /** The evaluation request's offset: the session time zone's offset now, as `+hh:mm` (`+00:00` in UTC). */
-  val evaluationOffset: SqlExpr = Call("date_format", Seq(Call("current_timestamp", Nil), str("xxx")))
-
   /** The length of a millisecond-precision date-time, `yyyy-MM-ddTHH:mm:ss.SSS`. */
   private val MillisecondLength = 23
 
-  /** `value`, of CQL type `t`, with the evaluation offset appended to each millisecond-precision date-time in it. */
-  def of(t: CqlType, value: SqlExpr): SqlExpr = project(t, value, 0)
+  /** `value`, of CQL type `t`, with `offset` (the run's evaluation offset, `+hh:mm`) appended to each
+    * millisecond-precision date-time in it. */
+  def of(t: CqlType, value: SqlExpr, offset: String): SqlExpr = project(t, value, 0, str(offset))
 
-  private def project(t: CqlType, v: SqlExpr, depth: Int): SqlExpr =
+  private def project(t: CqlType, v: SqlExpr, depth: Int, offset: SqlExpr): SqlExpr =
     if (!holdsDateTime(t)) v
     else t match {
       case _: DateTimeType =>
-        Case(Seq(Infix("=", Call("length", Seq(v)), int(MillisecondLength)) -> Call("concat", Seq(v, evaluationOffset))),
+        Case(Seq(Infix("=", Call("length", Seq(v)), int(MillisecondLength)) -> Call("concat", Seq(v, offset))),
           Some(v))
       case IntervalType(p) =>
-        nullSafe(v, Struct(Seq("low" -> project(p, Field(v, "low"), depth), "high" -> project(p, Field(v, "high"), depth))))
+        nullSafe(v, Struct(Seq("low" -> project(p, Field(v, "low"), depth, offset),
+          "high" -> project(p, Field(v, "high"), depth, offset))))
       case ListType(e) =>
         val x = s"__read$depth"
-        Call("transform", Seq(v, Lambda(Seq(x), project(e, Col(x), depth + 1))))
+        Call("transform", Seq(v, Lambda(Seq(x), project(e, Col(x), depth + 1, offset))))
       case TupleType(es) =>
-        nullSafe(v, Struct(es.map { case (n, et) => n -> project(et, Field(v, n), depth) }))
+        nullSafe(v, Struct(es.map { case (n, et) => n -> project(et, Field(v, n), depth, offset) }))
       case _ => v
     }
 

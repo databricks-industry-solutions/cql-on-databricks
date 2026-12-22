@@ -116,6 +116,8 @@ def sparkJvmOpens = [
 
 tasks.named('test') {
     dependsOn 'translateCorpus'
+    // CONF-GATE-WAREHOUSE-PLAN: the warehouse planning gate runs only under its own task, `warehousePlanGate`.
+    filter { excludeTestsMatching 'com.databricks.cql.it.WarehousePlanTimeSpec' }
     // EXEC-UDF-LIBRARY: build the opaque-UDF catalog JAR and hand the test JVM its path, so the session
     // seam (SparkConnect.session) can `spark.addArtifact` it to the Connect server and register the
     // catalog by name. Absolute path — the (local or remote) Connect client uploads the file at runtime.
@@ -231,7 +233,17 @@ tasks.named('test') {
      // EMIT-SQL-RETRIEVE-DEMAND-BOUND (opt-in): mount each retrieve view narrowed to the compiler's demand.
      'cqldatabricks.demandMount',
      // Opt-in per-define reference failure isolation (RefDebugSpec, CONF-REF-ANSWER-KEY debugging).
-     'cqldatabricks.refDebug', 'cqldatabricks.refDebugSubject'].each { k ->
+     'cqldatabricks.refDebug', 'cqldatabricks.refDebugSubject',
+     // CONF-RUN-TIME-LIMIT lowered for the limit's own test; CONF-GATE-GROWTH and CONF-GATE-STRUCTURE assertions.
+     'cqldatabricks.runTimeLimitMs', 'cqldatabricks.growthGate', 'cqldatabricks.structureGate',
+     // CONF-GATE-NO-OPTIMIZATIONS: the second differential, with the optimization list empty.
+     'cqldatabricks.noOptimizationsGate',
+     // Opt-in measurement of SQL shapes' analyzer and plan cost (SparkShapesSpec).
+     'cqldatabricks.sparkShapes', 'cqldatabricks.sparkShapesOnly',
+     // EMIT-SQL-LOWERING-KEY: the lowering every gate compiles with.
+     'cqldatabricks.lowering',
+     // LANG-EVALUATION-OFFSET: the Spark session time zone of a run that shows no lowering reads it.
+     'cqldatabricks.sessionTimeZone'].each { k ->
         def v = System.getProperty(k)
         if (v != null) systemProperty k, v
     }
@@ -325,4 +337,20 @@ tasks.register('connectServer1', JavaExec) {
         ].execute()
         proc.waitForProcessOutput(System.out as OutputStream, System.err as OutputStream)
     }
+}
+
+// CONF-GATE-WAREHOUSE-PLAN: each emitted statement of the planning fixtures plans on the SQL warehouse databricks.local.yml
+// names within its limit. Needs the local Connect server (the fixture data) and the Databricks CLI signed in to that profile.
+tasks.register('warehousePlanGate', Test) {
+    description = 'Plans the planning fixtures on the configured Databricks SQL warehouse (CONF-GATE-WAREHOUSE-PLAN).'
+    group = 'verification'
+    def t = tasks.named('test').get()
+    testClassesDirs = t.testClassesDirs
+    classpath = t.classpath
+    dependsOn 'translateCorpus'
+    systemProperties t.systemProperties
+    jvmArgs t.jvmArgs
+    useJUnitPlatform()
+    filter { includeTestsMatching 'com.databricks.cql.it.WarehousePlanTimeSpec' }
+    outputs.upToDateWhen { false }
 }

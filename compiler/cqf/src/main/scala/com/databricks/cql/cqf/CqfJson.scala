@@ -14,7 +14,10 @@ object CqfJson {
 
   def value(v: Any): ujson.Value = render(v, value)
 
-  def render(v: Any, recurse: Any => ujson.Value): ujson.Value = v match {
+  /** `zone` is the evaluation request's zone a date-time renders in (LANG-EVALUATION-OFFSET), the JVM's default
+    * unless the caller evaluated in another. */
+  def render(v: Any, recurse: Any => ujson.Value, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): ujson.Value =
+    v match {
     case null                      => ujson.Null
     // Structured values (LANG-QUANTITY/LANG-INTERVAL): the same JSON object the engine's struct renders to,
     // keyed by the engine's struct field names, so the differential compares structurally.
@@ -35,7 +38,10 @@ object CqfJson {
         "text"   -> recurse(c.getDisplay))
     // Date/DateTime render precision-aware (`2012`, `2012-06`, `2012-01-15T10:30:00`) by their `toString`.
     case d: org.opencds.cqf.cql.engine.runtime.Date     => ujson.Str(d.toString)
-    case dt: org.opencds.cqf.cql.engine.runtime.DateTime => ujson.Str(dt.toString)
+    // LANG-DATETIME-OFFSET: a date-time at hour precision or finer renders in the evaluation offset, as the engine
+    // renders it, so the same instant in two offsets renders the same (HL7 CQL 1.5.3 Reference, Types, DateTime).
+    // `toString` leaves the offset out, so without this the comparison would see two different values.
+    case dt: org.opencds.cqf.cql.engine.runtime.DateTime => ujson.Str(inEvaluationOffset(dt, zone).toString)
     // A Tuple (LANG-QUERY-MULTISOURCE): an object keyed by the slot names (ujson objects compare as maps).
     case t: org.opencds.cqf.cql.engine.runtime.Tuple =>
       ujson.Obj.from(t.getElements.asScala.toSeq.map { case (k, fv) => k -> recurse(fv) })
@@ -69,4 +75,15 @@ object CqfJson {
   private def coding(c: org.opencds.cqf.cql.engine.runtime.Code, recurse: Any => ujson.Value): ujson.Value =
     ujson.Obj("system" -> recurse(c.getSystem), "version" -> recurse(c.getVersion), "code" -> recurse(c.getCode),
       "display" -> recurse(c.getDisplay), "userSelected" -> ujson.Null)
+
+  /** `dt` moved to the evaluation offset, `zone`'s offset at its instant, when it is at hour precision or finer and has
+    * another offset. A coarser date-time keeps its own calendar date. */
+  private def inEvaluationOffset(dt: org.opencds.cqf.cql.engine.runtime.DateTime,
+                                 zone: java.time.ZoneId): org.opencds.cqf.cql.engine.runtime.DateTime = {
+    val odt = dt.getDateTime
+    val fine = dt.getPrecision.toDateTimeIndex >= org.opencds.cqf.cql.engine.runtime.Precision.HOUR.toDateTimeIndex
+    val target = zone.getRules.getOffset(odt.toInstant)
+    if (!fine || odt == null || odt.getOffset == target) dt
+    else new org.opencds.cqf.cql.engine.runtime.DateTime(odt.withOffsetSameInstant(target), dt.getPrecision)
+  }
 }

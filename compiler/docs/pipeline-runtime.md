@@ -34,7 +34,7 @@ Each recipe (`DatasetRecipe`, Python `DatasetRecipe` in `providers.py`) has:
 
 The row shape travels with the recipe, so a reader never probes the schema (`ARCH-NO-RUNTIME-SCHEMA`).
 Scalars publish `(__subject_id, __val)`. Relations publish `(__subject_id, __ordinal, __val)`
-(`EMIT-SQL-VALUE-COLUMN`). Null sidecars are views that re-inline in each consumer.
+(`EMIT-SQL-VALUE-COLUMN`). Under the arrays lowering, null sidecars are views that re-inline in each consumer.
 
 ### Dataset names
 
@@ -42,13 +42,21 @@ Scalars publish `(__subject_id, __val)`. Relations publish `(__subject_id, __ord
 lower-cased and sanitized. `paramHash` is the first 8 hex digits of a SHA-256 over the parameters, so the
 same measure with different parameters publishes different datasets.
 
+### String literals — `EMIT-SQL-LITERAL`
+
+Spark reads backslash escapes inside a SQL string literal, and it reads `'it''s'` as two adjacent literals, `'it'`
+and `'s'`, joined into `its`. So a string goes into SQL as one literal with each backslash written `\\` and each
+quote written `\'` (`SqlExpr.quote` in the compiler, `relation.literal` in the client). A CQL string arrives
+unescaped from the translator, so `'kg\'m'` in CQL is the four characters `kg'm` and reaches SQL as `'kg\'m'`.
+The fixture `QuotedLiteral` covers each CQL escape, and a code, display, parameter and tuple element name.
+
 ### Shared reads as datasets — `PIPE-READ-DATASET`
 
 `materialize.retrieves` (default `none`) can publish filtered retrieves as their own recipes: `costly`
 publishes reads used at `materialize.retrieve_min_reuse` (default 2) or more call sites, `all` publishes
 every filtered read. Bare retrieves are never published. A read recipe has `kind = "resource"`, payload
 `__resource`, no `reads`, and a content-addressed name `read_<type>[_<filter>]_<hash8>`
-(`passes/RetrieveReads.scala`). It is ordered before the define recipes.
+(`passes/RetrieveReads.scala`). It is ordered before the define recipes. The relational lowering accepts only `none` and refuses any other value.
 
 ## 3. Libraries
 
@@ -100,6 +108,12 @@ compiler then builds a define of that name that applies the function to each mem
 less the Measure Population Exclusions (`BUILD-CLIENT-OBSERVATION`). When context and data model are unset, the compiler applies `LANG-CONTEXT-DEFAULT`. The emitted SQL
 is internal.
 
+`exec()` runs the compiled statements only on a session with ANSI mode on (`EMIT-SQL-ANSI-MODE`). It reads
+`spark.sql.ansi.enabled` before the first statement and refuses with an error that names the setting when it is not
+`true`. Without ANSI mode Spark turns an integer overflow or a failed cast into a wrong value with no error. Spark 4 and
+Databricks turn ANSI mode on by default. A pipeline's recipes run on the pipeline's own session, which the client does
+not check.
+
 The session picks how the compiler stores each barrier (`DATA-MATERIALIZE-STORAGE`, [data-format.md](data-format.md)
 section 6.0). The client carries both settings in the request's overrides. Unset, the compiler stores temporary
 tables.
@@ -108,6 +122,22 @@ tables.
 |---|---|---|---|
 | `materialize_as("table")` | `spark.cqldatabricks.materializeAs` | `CQL_DATABRICKS_MATERIALIZE_AS` | `materialize.as` |
 | `materialize_schema("barriers")` | `spark.cqldatabricks.materializeSchema` | `CQL_DATABRICKS_MATERIALIZE_SCHEMA` | `materialize.schema` |
+
+The session sets the evaluation offset the same way (`LANG-EVALUATION-OFFSET`). Unset, the compiler uses `+00:00`.
+
+| Builder | Conf | Env | Override |
+|---|---|---|---|
+| `evaluation_offset("+05:30")` | `spark.cqldatabricks.evaluationOffset` | `CQL_DATABRICKS_EVALUATION_OFFSET` | `evaluation.offset` |
+
+The session picks the SQL lowering the same way (`EMIT-SQL-LOWERING-KEY`). Unset, the compiler uses `relational`. The
+compiler refuses any value but `arrays` or `relational`, and the run fails with its message.
+
+| Builder | Conf | Env | Override |
+|---|---|---|---|
+| `lowering("relational")` | `spark.cqldatabricks.lowering` | `CQL_DATABRICKS_LOWERING` | `lowering` |
+
+`run_inline` and `prepare_calculation` take the same setting as their `lowering=` argument, or read the environment
+variable.
 
 A `table` barrier's object is `<schema>.<object>`, and `exec` quotes each part of it. OSS Spark has no temporary
 tables, so a local run uses `table`.
