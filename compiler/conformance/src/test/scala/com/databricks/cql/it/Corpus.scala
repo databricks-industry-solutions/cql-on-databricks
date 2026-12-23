@@ -103,9 +103,11 @@ object Corpus {
     "calendar date. They differ only for a value whose offset moves it across midnight."
 
   private def scalar(library: String, label: String,
-                     deviations: Seq[Differential.Deviation] = Nil): Entry =
+                     deviations: Seq[Differential.Deviation] = Nil,
+                     knownFailure: Option[Differential.KnownFailure] = None): Entry =
     Entry(label, () => Differential.Case(library, Context.Unfiltered, deviations = deviations,
-      refEnv = GroundTruthRunner.RefEnv(evaluationOffset = Differential.referenceOffset(library))))
+      refEnv = GroundTruthRunner.RefEnv(evaluationOffset = Differential.referenceOffset(library)),
+      knownFailure = knownFailure))
 
   /** A FHIR Patient fixture: inject the sample-data `DataProvider` (+ optional terminology), and
     * the reference reads the SAME NDJSON resources + value-set expansions. */
@@ -354,6 +356,10 @@ object Corpus {
     scalar("SortDirectionWords", "SortDirectionWords: a sort by the element written asc, ascending, desc or descending, with nulls, diff clean (LANG-QUERY-SORT)"),
     scalar("QueryClauses", "QueryClauses: list set-ops + sort/distinct/aggregate diff clean (LANG-QUERY/LANG-LIST)"),
     scalar("MultiSource", "MultiSource: multi-source Cartesian queries + tuple encoding diff clean (LANG-QUERY-MULTISOURCE)"),
+    scalar("MultiSourceSingleValue", "MultiSourceSingleValue: a query whose sources are all single values is one value, null when any source is null, with lets, where and return, diff clean (LANG-QUERY-MULTISOURCE)",
+      // The array lowering maps each single-value source as an array, so its statement fails analysis.
+      knownFailure = Some(Differential.KnownFailure(Config.Lowering.Arrays, "DATATYPE_MISMATCH",
+        "the array lowering reads a single-value source of a multi-source query as an array"))),
     // Operators the larger example measures use.
     scalar("IntervalNullBound", "IntervalNullBound: start and end of an interval with a null bound, and comparisons with them, diff clean (LANG-INTERVAL)",
       // CONF-REF-DEVIATION: the CQL Reference makes a closed null bound the point type's minimum or maximum value,
