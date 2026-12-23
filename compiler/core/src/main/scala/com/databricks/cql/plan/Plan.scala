@@ -73,6 +73,7 @@ sealed trait Rel extends Product {
     case Rel.Except(l, r)             => l.free ++ r.free
     case Rel.Intersect(l, r)          => l.free ++ r.free
     case Rel.Product(srcs, _)         => srcs.iterator.flatMap(_._2.free).toSet
+    case Rel.Fold(in, a, acc, start, step, _, _) => in.free ++ start.free ++ (step.free - a - acc)
   }
 }
 
@@ -131,6 +132,18 @@ object Rel {
   /** LANG-TERMINOLOGY: the rows of `input`, each a System.Code or FHIR Coding, whose system and code are in value set
     * `vsId`. */
   final case class InValueSet(input: Rel, vsId: String) extends Rel { def elem: CqlType = input.elem }
+
+  /** LANG-QUERY-AGGREGATE, HL7 CQL 1.5.3 Reference, Query Evaluation, Aggregate: a fold over the rows of `input` in
+    * order. Each step binds `alias` to the row's value and `acc` to the running value, and computes `step`. `start` is
+    * the running value before the first step.
+    *
+    * A fold to one value (`append` false) has one row per input row: the running value after that step, as the one
+    * element `v` of a tuple, so a step that gives null is a row. A fold that appends (`append` true) is
+    * `R union { step }`: `acc` is the last element of the running list, and the rows are each step's value that is no
+    * element of the list before it (List Operators, Union: the distinct elements, the first kept), in order. Its list
+    * starts empty, and `start` is that last element, null. */
+  final case class Fold(input: Rel, alias: String, acc: String, start: Scalar, step: Scalar, append: Boolean,
+                        elem: CqlType) extends Rel
 }
 
 /** A sort key: `key`, ascending or descending. Nulls sort lowest (HL7 CQL 1.5.3 Reference, Query Evaluation). */

@@ -105,13 +105,15 @@ tasks.register('translateCorpus', JavaExec) {
 // frees its port before it starts, never stops the other's server.
 def connectPort = System.getProperty('cqldatabricks.connectPort', '15002')
 
-// JDK 17 module opens required by Spark/Arrow off-heap access (both client and server JVMs).
+// JDK 17 module opens required by Spark/Arrow off-heap access (both client and server JVMs). Spark decodes Dates and
+// Timestamps through sun.util.calendar when it collects rows on the server, as a recursive CTE does with a small step.
 def sparkJvmOpens = [
     '--add-opens=java.base/java.nio=ALL-UNNAMED',
     '--add-opens=java.base/sun.nio.ch=ALL-UNNAMED',
     '--add-opens=java.base/java.lang=ALL-UNNAMED',
     '--add-opens=java.base/java.util=ALL-UNNAMED',
-    '--add-opens=java.base/java.lang.invoke=ALL-UNNAMED'
+    '--add-opens=java.base/java.lang.invoke=ALL-UNNAMED',
+    '--add-opens=java.base/sun.util.calendar=ALL-UNNAMED'
 ]
 
 tasks.named('test') {

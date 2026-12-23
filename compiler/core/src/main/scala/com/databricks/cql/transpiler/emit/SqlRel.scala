@@ -63,6 +63,13 @@ object SqlRel {
     * (the SQL-native replacement for the proto-tree CSE/hoist machinery). */
   final case class With(ctes: Seq[(String, SqlRel)], body: SqlRel) extends SqlRel
 
+  /** LANG-QUERY-AGGREGATE: `WITH RECURSIVE <inputs>, <name>(<columns>) MAX RECURSION LEVEL <maxLevel> AS (<anchor>
+    * UNION ALL <step>) <body> LIMIT ALL`. `step` reads `name`, the rows the step before it gave. `LIMIT ALL` lifts the
+    * limit on the rows a recursive common table expression may give (1,000,000 by default), which a run over every
+    * subject passes. */
+  final case class Recursive(inputs: Seq[(String, SqlRel)], name: String, columns: Seq[String], maxLevel: Int,
+                             anchor: SqlRel, step: SqlRel, body: SqlRel) extends SqlRel
+
   /** A projected column: `expr [AS alias]`. */
   final case class Proj(expr: SqlExpr, alias: Option[String] = None)
 

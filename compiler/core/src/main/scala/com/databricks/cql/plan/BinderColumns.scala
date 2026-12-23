@@ -68,6 +68,9 @@ object BinderColumns {
       case SqlRel.LateralView(in, g, a, cs, o)    => val i = go(in); SqlRel.LateralView(i, expr(g), a, cs.map(name), o)
       case SqlRel.AliasRel(x, a)                  => SqlRel.AliasRel(go(x), a)
       case SqlRel.With(ctes, body)                => val cs = ctes.map { case (n, c) => n -> go(c) }; SqlRel.With(cs, go(body))
+      case SqlRel.Recursive(ins, n, cols, level, a, st, body) =>
+        val is = ins.map { case (m, c) => m -> go(c) }; val an = go(a); val stp = go(st)
+        SqlRel.Recursive(is, n, cols.map(name), level, an, stp, go(body))
     }
     val out = go(rel)
     (out, renamed.toMap)

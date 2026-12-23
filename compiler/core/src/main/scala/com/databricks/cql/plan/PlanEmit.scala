@@ -157,6 +157,7 @@ object PlanEmit {
       case Rel.Except(l, x)          => rel(l); rel(x)
       case Rel.Intersect(l, x)       => rel(l); rel(x)
       case Rel.Product(srcs, _)      => srcs.foreach { case (_, x) => rel(x) }
+      case Rel.Fold(in, _, _, start, step, _, _) => rel(in); child(start); child(step)
       case _: Rel.Scan | _: Rel.Rows => ()
     }
     d match {
@@ -396,6 +397,9 @@ object PlanEmit {
       }
       case SqlRel.LateralView(in, _, _, cols, _) => columnsOf(in, local) ++ cols
       case SqlRel.With(ctes, body)               => columnsOf(body, local ++ ctes)
+      // The recursive relation's columns are the ones it names.
+      case SqlRel.Recursive(ins, n, cs, _, _, _, body) =>
+        columnsOf(body, local ++ ins + (n -> SqlRel.Select(cs.map(c => SqlRel.Proj(Col(c))), SqlRel.OneRow)))
       case SqlRel.UnionAll(parts)                => columnsOf(parts.head, local)
       case SqlRel.OneRow                         => Nil
       case SqlRel.TableRef(n) => local.get(n).orElse(cteInputs.get(n)).map(columnsOf(_, local))
@@ -490,6 +494,7 @@ object PlanEmit {
               case _                                                                         => 3
             })
           case SqlRel.With(ctes, body) => (body +: ctes.map(_._2)).map(depthOf).max
+          case SqlRel.Recursive(ins, _, _, _, a, st, body) => 1 + (Seq(a, st, body) ++ ins.map(_._2)).map(depthOf).max
           case SqlRel.TableRef(n)      => cteInputs.get(n).fold(0)(depthOf)
           case SqlRel.OneRow           => 0
         }
@@ -530,6 +535,8 @@ object PlanEmit {
         case SqlRel.UnionAll(parts)             => SqlRel.UnionAll(parts.map(chains(_, underAggregate, inputs)))
         case lv: SqlRel.LateralView             => lv.copy(input = chains(lv.input, underAggregate, inputs))
         case SqlRel.With(ctes, body)            => SqlRel.With(ctes, chains(body, underAggregate, inputs))
+        // A recursive step reads the rows of the step before it, so no part of it is a statement of its own.
+        case r: SqlRel.Recursive                => r
         case other                              => other
       }
 
@@ -554,6 +561,8 @@ object PlanEmit {
         case SqlRel.With(ctes, body) =>
           val kept = ctes.filterNot(c => inputs.contains(c._1)).map { case (n, x) => n -> go(x) }
           if (kept.isEmpty) go(body) else SqlRel.With(kept, go(body))
+        case SqlRel.Recursive(ins, n, cs, level, a, st, body) =>
+          SqlRel.Recursive(ins.map { case (m, x) => m -> go(x) }, n, cs, level, go(a), go(st), go(body))
         case SqlRel.OneRow                      => r
       }
       go(rel)
@@ -587,13 +596,20 @@ object PlanEmit {
     def overBase: Frame = new Frame(SqlRel.TableRef(base), onBase = true, None, NoScope, Set.empty)
     def over(rel: SqlRel, own: Option[String], scope: Scope, reads: Set[String]): Frame =
       new Frame(rel, onBase = false, own, scope, reads)
+    /** LANG-QUERY-AGGREGATE: a frame over the rows of a fold's anchor or recursive step, where `locals` binds the
+      * running value to its column. A recursive step reads the rows of the step before it once, and its rows are no
+      * statement of their own, so a reduction here is an array function of a value of the row, any other reduction
+      * fails, and so does a step too deep for one statement ([[Frame]]). */
+    def overStep(rel: SqlRel, own: Option[String], scope: Scope, locals: Map[String, SqlExpr]): Frame =
+      new Frame(rel, onBase = false, own, scope, Set.empty, tag = "f", locals = locals, inlineOnly = true)
 
     /** Values computed per row of `input`, which has the columns of `scope` and, for a relation, an ordinal and a
       * value. `own` is the query binder a row's value is bound to. Call [[sql]] for each value, then [[from]].
       * `onBase` is true when the input is the base view, which holds the context resource. `reads` are the query
       * binders that decide the value each ordinal of the input stands for ([[ordinalReads]]). */
     final class Frame(input: SqlRel, onBase: Boolean, own: Option[String], scope: Scope, reads: Set[String],
-                      tag: String = "", deferred: Option[Option[Set[String]] => SqlRel] = None) {
+                      tag: String = "", deferred: Option[Option[Set[String]] => SqlRel] = None,
+                      locals: Map[String, SqlExpr] = Map.empty, inlineOnly: Boolean = false) {
       /** The input with every column it has. A frame over another frame's kept rows reads them by the columns it needs
         * ([[keptWhere]]). */
       private lazy val fullInput: SqlRel = deferred.fold(input)(_(None))
@@ -633,7 +649,12 @@ object PlanEmit {
           else SqlRel.AliasRel(levels.zipWithIndex.foldLeft((joined, columnsOf(joined))) { case ((rel, below), (level, k)) =>
             // ARCH-STMT-CUT, depth: a level that would take the relation past `MaxDepth` reads the levels below it
             // stored. The first level reads the input's joins by their aliases, so the cut starts at the second.
-            val in = if (k == 0) rel else SqlRel.AliasRel(if (depthOf(rel) >= MaxDepth) cut("deep", rel) else rel, s"__l$k")
+            // A fold's frames read the rows of its recursive common table expression, which a statement of its own
+            // cannot read, so they are never cut (LANG-QUERY-AGGREGATE).
+            val in = if (k == 0) rel else SqlRel.AliasRel(if (depthOf(rel) >= MaxDepth) {
+              if (inlineOnly) throw UnsupportedNode("Query", "an aggregate clause whose step is deeper than one statement holds")
+              cut("deep", rel)
+            } else rel, s"__l$k")
             val passed = gives(k + 1).fold(below)(g => below.filter(g.contains))
             (SqlRel.Select(passed.map(c => SqlRel.Proj(Col(c))) ++ level.map { case (n, e) => proj(e, n) }, in),
               passed ++ level.map(_._1))
@@ -655,7 +676,8 @@ object PlanEmit {
           val listed = needed.fold(Seq(SqlRel.Proj(Col("*"))))(n => columnsOf(full).filter(n.contains).map(c => SqlRel.Proj(Col(c))))
           SqlRel.Select(listed, kept(full, p), where = Some(Col("__keep")))
         }
-        val next = new Frame(SqlRel.OneRow, onBase = false, own, scope, reads, tag + "k", deferred = Some(rows))
+        val next = new Frame(SqlRel.OneRow, onBase = false, own, scope, reads, tag + "k", deferred = Some(rows), locals,
+          inlineOnly)
         next.written.putAll(written)
         next.cols.inherit(cols)
         next
@@ -663,6 +685,9 @@ object PlanEmit {
 
       /** The SQL of `s` in this frame. Each operator's form follows the HL7 CQL 1.5.3 Reference, through the forms
         * every lowering shares (`SqlScalarForms`). */
+      /** `e` as one column below its readers. */
+      def bind(e: SqlExpr): SqlExpr = cols.bind(e)
+
       def sql(s: Scalar): SqlExpr = {
         val hit = written.get(s)
         if (hit != null) hit else { val e = sqlOnce(s); written.put(s, e); e }
@@ -670,6 +695,7 @@ object PlanEmit {
 
       private def sqlOnce(s: Scalar): SqlExpr = s match {
         case Const(c, _)       => c
+        case Element(a, _) if locals.contains(a)         => locals(a)
         case Element(a, _) if own.contains(a)            => Col(Value)
         case Element(a, _) if scope.binders.contains(a)  => Col(valueOf(a))
         case Element(a, _) => throw new IllegalStateException(s"the query binder $a is not bound where it is read")
@@ -690,7 +716,10 @@ object PlanEmit {
         case MakeList(es, _)   => Call("array", es.map(sql))
         // ARCH-PLAN-DAG: a reduction of the elements of an array this frame can read is an array function of it, with
         // no rows to unnest, group and join back.
-        case r @ Reduce(_, Rel.Unnest(list, elem), _, _) if on(Config.Optimization.ArrayReduction) && onArray(r.kind, elem) => reduced(r, overArray(r, list, elem))
+        case r @ Reduce(_, Rel.Unnest(list, elem), _, _)
+            if (inlineOnly || on(Config.Optimization.ArrayReduction)) && onArray(r.kind, elem) => reduced(r, overArray(r, list, elem))
+        case r: Reduce if inlineOnly =>
+          throw UnsupportedNode("Query", s"a ${r.kind} of a list inside an aggregate clause's step, which a recursive step has no form for")
         case r: Reduce         =>
           val name = reductions.getOrElseUpdate(r, {
             val n = s"__r$tag${reductions.size}"
@@ -1064,6 +1093,75 @@ object PlanEmit {
           kind, on = Some(on)))
     }
 
+    /** LANG-QUERY-AGGREGATE, HL7 CQL 1.5.3 Reference, Query Evaluation, Aggregate: fold `f` in `scope`, as a recursive
+      * common table expression. Its input's rows are numbered from 1 in order, per key of the scope, and stored
+      * (ARCH-STMT-CUT), since every step of the recursion reads them. The anchor holds the starting value for each key
+      * that has rows, as step 0, and step `n` joins the row the step before gave to the input's row `n`. The recursion
+      * has one level per row of the longest list, and its rows are not limited (`SqlRel.Recursive`).
+      *
+      * A fold that appends carries the elements its list holds as their keys (`sameness`), and a step's value is added
+      * when no element has its key: List Operators, Union keeps the first of equal elements, null equal to null. An
+      * interval with an unknown bound is equal to no interval, as for Distinct. */
+    private def fold(f: Rel.Fold, scope: Scope): SqlRel = {
+      val Rel.Fold(in, alias, acc, start, step, append, elem) = f
+      val accType = if (append) elem else elem match {
+        case TupleType(Seq(("v", t))) => t
+        case other => throw new IllegalStateException(s"a fold to one value of rows of ${other.show}")
+      }
+      val t = sqlType(accType)
+      val n = Col("__n")
+      val keyCols = scope.keys ++ scope.carried
+      val numbered = SqlRel.Select(scope.columns ++ Seq(proj(Over(Call("row_number", Nil), scope.keys.map(Col(_)),
+        Seq(SqlRel.SortKey(Col(Ordinal)))), "__n"), valueCol), SqlRel.AliasRel(relation(in, scope), "__i"))
+      val stored = cut("fold", numbered)
+      val hash = contentHash(numbered)
+      val (input, rec) = (s"__fin_$hash", s"__fold_$hash")
+      // The key of an element: what makes it equal to another (`sameness`), and a step's own number when it is an
+      // interval with an unknown bound.
+      def key(v: SqlExpr, step: SqlExpr): SqlExpr = {
+        val unknown = elem match {
+          case IntervalType(_) => Seq(SqlExpr.Case(Seq((v.isNotNull && (Field(v, iv.counted(high = false)).isNull ||
+            Field(v, iv.counted(high = true)).isNull)) -> step), None))
+          case _ => Nil
+        }
+        Struct((sameness(v, elem) ++ unknown).zipWithIndex.map { case (k, i) => s"k$i" -> k })
+      }
+      val firstRows = SqlRel.Select(scope.columns, SqlRel.TableRef(input), where = Some(n === int(1)))
+      val sf = overStep(firstRows, None, scope, Map.empty)
+      val startValue = Cast(sf.sql(start), t)
+      val anchorExtra = if (append) Seq(proj(Call("slice", Seq(Call("array", Seq(key(Cast(Null, t), int(0)))), int(1), int(0))),
+        "__seen"), proj(Cast(Null, t), "__out"), proj(bool(false), "__new")) else Nil
+      val anchor = SqlRel.Select(scope.columns ++ Seq(proj(int(0), "__n"), proj(startValue, "__acc")) ++ anchorExtra,
+        sf.fromFor(Some(keyCols.toSet ++ startValue.colRefs)))
+      val (fr, ir) = (Col("__f"), Col("__i"))
+      val joinOn = (scope.keys.map(k => Field(fr, k) === Field(ir, k)) :+ (Field(ir, "__n") === Field(fr, "__n") + int(1)))
+        .reduce(_ && _)
+      val carriedState = Seq("__acc") ++ (if (append) Seq("__seen") else Nil)
+      val stepInput = SqlRel.Select(keyCols.map(c => proj(Field(ir, c), c)) ++ Seq(proj(Field(ir, "__n"), "__n"),
+        proj(Field(ir, Value), Value)) ++ carriedState.map(c => proj(Field(fr, c), c)),
+        SqlRel.Join(SqlRel.AliasRel(SqlRel.TableRef(rec), "__f"), SqlRel.AliasRel(SqlRel.TableRef(input), "__i"),
+          SqlRel.JoinKind.Inner, on = Some(joinOn)))
+      val st = overStep(stepInput, Some(alias), scope, Map(acc -> Col("__acc")))
+      val value = st.bind(Cast(st.sql(step), t))
+      val (outs, reads) = if (append) {
+        val k = st.bind(key(value, n))
+        val isNew = st.bind(!Call("array_contains", Seq(Col("__seen"), k)))
+        (Seq(proj(SqlExpr.Case(Seq(isNew -> value), Some(Col("__acc"))), "__acc"),
+          proj(SqlExpr.Case(Seq(isNew -> Call("array_append", Seq(Col("__seen"), k))), Some(Col("__seen"))), "__seen"),
+          proj(value, "__out"), proj(isNew, "__new")), Set("__acc", "__seen") ++ value.colRefs ++ k.colRefs ++ isNew.colRefs)
+      } else (Seq(proj(value, "__acc")), value.colRefs)
+      val stepRel = SqlRel.Select(scope.columns ++ Seq(SqlRel.Proj(n)) ++ outs,
+        st.fromFor(Some(keyCols.toSet + "__n" ++ reads)))
+      val columns = keyCols ++ Seq("__n", "__acc") ++ (if (append) Seq("__seen", "__out", "__new") else Nil)
+      val body =
+        if (append) SqlRel.Select(scope.columns ++ Seq(proj(Over(Call("row_number", Nil), scope.keys.map(Col(_)),
+          Seq(SqlRel.SortKey(n))), Ordinal), proj(Col("__out"), Value)), SqlRel.TableRef(rec),
+          where = Some(n > int(0) && Col("__new")))
+        else SqlRel.Select(scope.columns ++ Seq(proj(n, Ordinal), proj(Struct(Seq("v" -> Col("__acc"))), Value)),
+          SqlRel.TableRef(rec), where = Some(n > int(0)))
+      SqlRel.Recursive(Seq(input -> stored), rec, columns, Int.MaxValue, anchor, stepRel, body)
+    }
+
     /** HL7 CQL 1.5.3 Reference, List Operators, Distinct, Union and Except: what makes two elements one, with nulls
       * equal. A Date or DateTime is its instant and precision, a resource its identity, and an interval or a tuple
       * each of its parts so. */
@@ -1180,6 +1278,7 @@ object PlanEmit {
         val order = srcs.indices.map(i => SqlRel.SortKey(Col(s"__po$i")))
         SqlRel.Select(keys ++ Seq(proj(Over(Call("row_number", Nil), partition, order), Ordinal),
           proj(Struct(srcs.zipWithIndex.map { case ((a, _), i) => a -> Col(s"__pv$i") }), Value)), joined)
+      case f: Rel.Fold => fold(f, scope)
       case Rel.Except(l, rr)    => membership(l, rr, SqlRel.JoinKind.LeftAnti, scope)
       case Rel.Intersect(l, rr) => membership(l, rr, SqlRel.JoinKind.LeftSemi, scope)
       case Rel.Flatten(in, _) =>
