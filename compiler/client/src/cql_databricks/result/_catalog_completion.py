@@ -37,7 +37,9 @@ NAME_DIGITS = 16
 #: RUN-CLIENT-RESULT-OWNERSHIP — digits of the writer's digest that end a table name.
 WRITER_DIGITS = 8
 NAME_PATTERN = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)*_[0-9a-f]{16}_[0-9a-f]{8}")
-#: The same pattern for SQL ``RLIKE``.
+#: The same pattern for SQL ``RLIKE``. It is kept as a regular expression (EMIT-SQL-NO-REGEX reads data rows only): it
+#: matches the names of result tables in ``information_schema``, a few rows a lookup, and the repeated group
+#: ``(_[a-z0-9]+)*`` has no fixed-position form.
 NAME_RLIKE = "^[a-z0-9]+(_[a-z0-9]+)*_[0-9a-f]{16}_[0-9a-f]{8}$"
 TAG_FORMAT = "cql_result_format"
 TAG_STATE = "cql_result_state"

@@ -231,6 +231,13 @@ plan fails the compile with `UnsupportedNode`, naming the define. It never falls
 - The relational lowering calls no `cql_` function and writes no lambda, but for the fold that takes the Min or Max of
   Dates or DateTimes (`EMIT-SQL-RELATIONAL`). `StructureCensusSpec` checks it on every fixture when
   `-Dcqldatabricks.structureGate=true`.
+- Neither lowering writes a regular expression over data rows but Spark's `split` for a CQL Split whose parts are read
+  as a list (`EMIT-SQL-NO-REGEX`). Spark SQL has no other function that splits a string into an array. `Last` of a
+  Split at a separator that cannot overlap itself is `substring_index`, the text after the last separator. Date and
+  date-time text loses its offset through `endswith`, `right`, `left` and `translate`, in two levels: the offset and
+  the local part each read the text alone. The offset is the last characters of the text. Case-insensitive
+  string equivalence reads tabs and line breaks as spaces through `translate`. `StructureCensusSpec` checks it on
+  every fixture under both lowerings.
 
 The relational lowering is the default (`EMIT-SQL-LOWERING-KEY`). `relational-ratchet.txt` lists the gate cases that
 still fail under it (`CONF-RELATIONAL-RATCHET`), and the list is empty. CI runs the gates under the default, and again

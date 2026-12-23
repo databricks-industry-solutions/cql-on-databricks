@@ -41,7 +41,7 @@ class StructuredTests(unittest.TestCase):
         sql, issues = _issues(source)
         self.assertEqual(_by(issues, ERROR), set())
         self.assertIn("'code', `__r`.`code`", sql)        # identical sub-struct: no rebuild
-        self.assertIn("nullif(regexp_extract(`__r`.`subject`.`reference`, '([^/:]+)$', 1), '') AS `patient_id`", sql)
+        self.assertIn("nullif(substring_index(substring_index(`__r`.`subject`.`reference`, '/', -1), ':', -1), '') AS `patient_id`", sql)
         self.assertIn(") AS `resource`", sql)
         self.assertNotIn("__resource", sql)
 

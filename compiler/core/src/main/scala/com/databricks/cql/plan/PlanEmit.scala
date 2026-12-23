@@ -792,8 +792,12 @@ object PlanEmit {
               Call("arrays_zip", Seq(Field(Field(c, "coding"), "system"), Field(Field(c, "coding"), "code")))
             SqlExpr.Case(Seq((x.isNull && y.isNull) -> bool(true), (x.isNull || y.isNull) -> bool(false)),
               Some(Call("coalesce", Seq(Call("arrays_overlap", Seq(pairs(x), pairs(y))), bool(false)))))
-          // A separator is matched as text, not as a pattern.
+          // EMIT-SQL-NO-REGEX: Spark's `split` takes a regular expression, and the separator is quoted so it matches as
+          // text. It is the one regular expression the emitted SQL holds: Spark SQL has no other function that splits a
+          // string into an array, and the lambda over `split_part` that could build one is no form this lowering writes
+          // (EMIT-SQL-RELATIONAL). A Split read only for its last part is `LastPart`.
           case ScalarOp.Split(sep)        => Call("split", Seq(a, str(java.util.regex.Pattern.quote(sep))))
+          case ScalarOp.LastPart(sep)     => SqlScalarForms.lastPart(a, sep)
           case ScalarOp.FhirQuantity      => QuantityForms.fhirQuantity(a, cols.bind)
           case ScalarOp.ConvertUnit(unit) => QuantityForms.convert(a, unit, cols.bind)
           case ScalarOp.AddQuantity(minus) => TemporalForms.addQuantity(a, b, minus, cols.bind)

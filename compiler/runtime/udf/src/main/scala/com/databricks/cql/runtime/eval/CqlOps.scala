@@ -237,17 +237,43 @@ object CqlOps {
     * `2024-07-01T23:30:00-05:00` is `2024-07-02T04:30:00` in UTC. A value with no offset, or a date, reads as it is.
     * The same rule as the native `SqlColumnLowering.fhirTemporal`, so the two paths agree (EXEC-SELFDIFF). A UDF does
     * not see the Spark session, so the evaluation offset here is the JVM's default zone. It equals the session's
-    * when both are UTC, the default on Databricks and on the conformance server. No match gives the empty string,
-    * as `regexp_extract` does. */
-  private val FhirDateTimePrefix = "^[0-9]{4}(-[0-9]{2}(-[0-9]{2}(T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?)?)?)?".r
-  private val FhirOffsetSuffix = "(Z|[+-][0-9]{2}:[0-9]{2})$".r
+    * when both are UTC, the default on Databricks and on the conformance server. Text with no date prefix gives the
+    * empty string. */
   private val LocalMs = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS")
+
+  /** Whether `s` holds `n` ASCII digits from index `from`. */
+  private def digitsAt(s: String, from: Int, n: Int): Boolean =
+    from + n <= s.length && (from until from + n).forall(i => s.charAt(i) >= '0' && s.charAt(i) <= '9')
+
+  /** EMIT-SQL-NO-REGEX: the longest prefix of `s` that is `yyyy`, `yyyy-MM`, `yyyy-MM-dd`, `yyyy-MM-ddTHH:mm:ss` or that
+    * with a fraction of one digit or more, `y` to `s` ASCII digits. The empty string when `s` starts with none. */
+  private def fhirDateTimePrefix(s: String): String = {
+    def at(i: Int, c: Char) = i < s.length && s.charAt(i) == c
+    if (!digitsAt(s, 0, 4)) ""
+    else if (!(at(4, '-') && digitsAt(s, 5, 2))) s.take(4)
+    else if (!(at(7, '-') && digitsAt(s, 8, 2))) s.take(7)
+    else if (!(at(10, 'T') && digitsAt(s, 11, 2) && at(13, ':') && digitsAt(s, 14, 2) && at(16, ':') && digitsAt(s, 17, 2)))
+      s.take(10)
+    else if (!(at(19, '.') && digitsAt(s, 20, 1))) s.take(19)
+    else s.take(Iterator.from(21).find(i => !digitsAt(s, i, 1)).get)
+  }
+
+  /** EMIT-SQL-NO-REGEX: the offset that ends `s`, `Z` or `+hh:mm` or `-hh:mm`: its last characters, so text with
+    * anything after the offset has none. The native form is `SqlScalarForms.offsetSuffix`. */
+  private def fhirOffsetSuffix(s: String): Option[String] = {
+    val six = s.takeRight(6)
+    if (s.endsWith("Z")) Some("Z")
+    else if (six.length == 6 && (six(0) == '+' || six(0) == '-') && digitsAt(six, 1, 2) && six(3) == ':' && digitsAt(six, 4, 2))
+      Some(six)
+    else None
+  }
+
   private def fhirMs(s: String): String =
     if (s == null) s
     else {
-      val p = FhirDateTimePrefix.findPrefixOf(s).getOrElse("")
+      val p = fhirDateTimePrefix(s)
       val local = if (p.length > 19) p.padTo(23, '0').take(23) else p
-      FhirOffsetSuffix.findFirstIn(s) match {
+      fhirOffsetSuffix(s) match {
         case Some(zone) if local.length > 10 =>
           val full = if (local.length > 19) local else local + ".000"
           // A value that does not parse is null, as the native read's `try_cast` gives (CORE-ISOLATE-ANOMALY).

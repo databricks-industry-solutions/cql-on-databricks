@@ -282,7 +282,46 @@ object SqlScalarForms {
     * `'a\tb' ~ 'a b'`. This engine follows the SPEC there; the divergence is declared on the
     * `Comparison` fixture rather than quietly matching an upstream bug. */
   private[cql] def normalizeString(e: SqlExpr): SqlExpr =
-    Call("regexp_replace", Seq(Call("lower", Seq(e)), str("[ \\t\\r\\n]"), str(" ")))
+    Call("translate", Seq(Call("lower", Seq(e)), escapedText("\t\r\n"), str("   ")))
+
+  /** A SQL literal of `s` that writes each character as a `\uXXXX` escape, which Spark reads back as the character. A
+    * line terminator written as itself may not reach Spark as itself: a warehouse reads a `\r` or a `\r\n` in SQL
+    * text as a `\n`. */
+  private def escapedText(s: String): SqlExpr = Lit(s.map(c => f"\\u${c.toInt}%04x").mkString("'", "", "'"))
+
+  /** Whether `t` ends with `+hh:mm` or `-hh:mm`, `hh` and `mm` ASCII digits. `-` reads as `+` and each digit as `9`, so
+    * one comparison checks the sign and the digits. */
+  private def endsWithOffset(t: SqlExpr): SqlExpr =
+    Call("translate", Seq(Call("right", Seq(t, int(6))), str("-0123456789"), str("+9999999999"))) === str("+99:99")
+
+  /** EMIT-SQL-NO-REGEX: what `offset` makes of date-time text `s` and the length of the offset that ends it, 1 for `Z`
+    * and 6 for `+hh:mm` or `-hh:mm`, or `noOffset` of `s` when none does. The offset is the last characters of the text,
+    * so text with anything after it, a line terminator included, has none. */
+  private def byOffset(s: SqlExpr, offset: Int => SqlExpr, noOffset: SqlExpr): SqlExpr =
+    SqlExpr.Case(Seq(endsWith(s, str("Z")) -> offset(1), endsWithOffset(s) -> offset(6)), Some(noOffset))
+
+  /** EMIT-SQL-NO-REGEX: the offset that ends date-time text `s` ([[byOffset]]), `Z`, `+hh:mm` or `-hh:mm`, and the empty
+    * string when none does. */
+  private[cql] def offsetSuffix(s: SqlExpr): SqlExpr =
+    byOffset(s, n => if (n == 1) str("Z") else Call("right", Seq(s, int(n))), str(""))
+
+  /** EMIT-SQL-NO-REGEX: date-time text `s` without the offset that ends it ([[byOffset]]). */
+  private[cql] def withoutOffset(s: SqlExpr): SqlExpr =
+    byOffset(s, n => Call("left", Seq(s, Call("length", Seq(s)) - int(n))), s)
+
+  /** HL7 CQL 1.5.3 Reference, String Operators, Split, and List Operators, Last: whether `Last(Split(s, separator))` is
+    * the text after the last `separator`, Spark `substring_index` at count -1. It is when no two occurrences of the
+    * separator can overlap. Split cuts the string at each occurrence from the left and `substring_index` finds the last
+    * one from the right, and then those are the same occurrence. At `::`, which overlaps itself, `a:::b` is `:b` by
+    * Split and `b` by `substring_index`. Every single character qualifies, and the empty separator does not. */
+  private[cql] def lastPartIsSubstringIndex(separator: String): Boolean =
+    separator.nonEmpty && (1 until separator.length).forall(k => !separator.startsWith(separator.takeRight(k)))
+
+  /** EMIT-SQL-NO-REGEX: `Last(Split(s, separator))` for a separator [[lastPartIsSubstringIndex]] accepts: the text
+    * after the last separator. It is null for a null `s`, and `s` when the separator is not in it, as Split then gives
+    * a list of `s` alone. */
+  private[cql] def lastPart(s: SqlExpr, separator: String): SqlExpr =
+    Call("substring_index", Seq(s, str(separator), int(-1)))
 
   /** Equivalence at a CQL type, as a reusable two-argument comparison — the ONE place a type's
     * equivalence rule lives, so the `~` arms cannot drift apart. Total by construction (`<=>`):

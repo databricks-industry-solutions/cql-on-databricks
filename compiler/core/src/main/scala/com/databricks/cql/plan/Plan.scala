@@ -287,6 +287,9 @@ object ScalarOp {
   final case class ConceptHas(codes: Seq[(String, String)]) extends ScalarOp
   /** String Operators, Split: the parts of a string at separator `separator`, a literal. */
   final case class Split(separator: String) extends ScalarOp
+  /** String Operators, Split, and List Operators, Last: the last part of a string at separator `separator`, a literal
+    * that cannot overlap itself (`SqlScalarForms.lastPartIsSubstringIndex`). */
+  final case class LastPart(separator: String) extends ScalarOp
   /** FHIRHelpers 4.0.1, ToQuantity: a FHIR Quantity as a System Quantity, `STRUCT<value, unit>`. */
   case object FhirQuantity extends ScalarOp
   /** HL7 CQL 1.5.3 Reference, Quantity Operators, ConvertQuantity: a Quantity in unit `unit`. */

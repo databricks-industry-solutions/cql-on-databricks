@@ -14,7 +14,9 @@ import org.scalatestplus.junit.JUnitRunner
   *
   * The census reports and does not assert, because the array lowering is built on lambdas and UDFs. The relational
   * lowering's gate asserts no UDF call, and no lambda or higher-order function but the two folds it may write
-  * ([[StructureCensus.isFold]]); `-Dcqldatabricks.structureGate=true` turns that assertion on. Two stored statements
+  * ([[StructureCensus.isFold]]); `-Dcqldatabricks.structureGate=true` turns that assertion on. Under either lowering, an
+  * entry whose SQL calls a regular expression function but the `split` of a CQL Split fails (EMIT-SQL-NO-REGEX). Two
+  * stored statements
   * with the same SQL are a report, not a gate (ARCH-OPT-EQUAL-CUTS is an optimization): each entry that has them gets a
   * line in `build/structure-duplicates.txt`. */
 @RunWith(classOf[JUnitRunner])
@@ -53,6 +55,22 @@ final class StructureCensusSpec extends AnyFunSuite {
       SqlStmt.Table("s.Q", reads("__v_MR_2", "__k_MR_2", "__v_MR_2")))).isEmpty)
   }
 
+  test("a regular expression call is counted, and a Split's split at its quoted separator is not (EMIT-SQL-NO-REGEX)") {
+    import com.databricks.cql.transpiler.emit.SqlRel
+    def stmt(e: SqlExpr): SqlStmt = SqlStmt.Table("s.T", SqlRel.Select(Seq(SqlRel.Proj(e, "x")), SqlRel.TableRef("base")))
+    val col = SqlExpr.Col("c")
+    val split = SqlExpr.Call("split", Seq(col, SqlExpr.str(java.util.regex.Pattern.quote("/"))))
+    val census = StructureCensus.of(Seq(stmt(split)))
+    assert(census.regexCalls == 0 && census.splits == 1)
+    Seq(SqlExpr.Call("split", Seq(col, SqlExpr.str("/"))), SqlExpr.Call("regexp_replace", Seq(col, SqlExpr.str("a"), SqlExpr.str(""))),
+      SqlExpr.Call("RLIKE", Seq(col, SqlExpr.str("a")))).foreach { e =>
+      assert(StructureCensus.of(Seq(stmt(e))).regexCalls == 1, e)
+    }
+    // A regex call written twice through one shared node counts twice, as the SQL writes it twice.
+    val shared = SqlExpr.Call("regexp_extract", Seq(col, SqlExpr.str("a"), SqlExpr.Lit("0")))
+    assert(StructureCensus.of(Seq(stmt(SqlExpr.Call("concat", Seq(shared, shared))))).regexCalls == 2)
+  }
+
   private def reportDuplicates(line: String): Unit = synchronized {
     Option(duplicatesReport.getParentFile).foreach(_.mkdirs())
     val w = new java.io.FileWriter(duplicatesReport, true)
@@ -70,6 +88,8 @@ final class StructureCensusSpec extends AnyFunSuite {
         val census = StructureCensus.of(lowered.script.statements)
         if (gate) assert(census.lambdas == census.folds && census.higherOrder == census.folds && census.udfCalls == 0,
           s"[${c.library}] emitted $census")
+        // EMIT-SQL-NO-REGEX holds under both lowerings, so it is asserted with or without the gate.
+        assert(census.regexCalls == 0, s"[${c.library}] calls a regular expression function: $census")
         // CONF-GATE-STRUCTURE: statements stored twice are reported (ARCH-OPT-EQUAL-CUTS).
         val dups = StructureCensus.duplicates(lowered.script.statements)
         if (dups.nonEmpty) reportDuplicates(s"${c.library}: " + dups.map(_.mkString(" = ")).mkString("; "))
@@ -85,10 +105,10 @@ final class StructureCensusSpec extends AnyFunSuite {
 
 /** The counts the structure census reports for one script. */
 final case class StructureCensus(stored: Int, views: Int, bytes: Long, maxStatementBytes: Long, lambdas: Int,
-                                 higherOrder: Int, udfCalls: Int, folds: Int) {
+                                 higherOrder: Int, udfCalls: Int, folds: Int, regexCalls: Int, splits: Int) {
   def line(library: String): String =
     f"$library%-40s stored=$stored%-4d views=$views%-4d bytes=$bytes%-9d max=$maxStatementBytes%-8d " +
-      f"lambdas=$lambdas%-5d hof=$higherOrder%-5d udf=$udfCalls%-5d folds=$folds"
+      f"lambdas=$lambdas%-5d hof=$higherOrder%-5d udf=$udfCalls%-5d folds=$folds%-5d regex=$regexCalls%-5d split=$splits"
 }
 
 object StructureCensus {
@@ -110,7 +130,43 @@ object StructureCensus {
       lambdas = count("->"),
       higherOrder = HigherOrder.map(fn => count(s"""\\b$fn\\(""")).sum + sortsWithComparator(sql),
       udfCalls = count("""\bcql_[a-z_]+\s*\("""),
-      folds = kept.map(foldsIn).sum)
+      folds = kept.map(foldsIn).sum,
+      regexCalls = kept.map(callsIn(_, isRegexCall)).sum,
+      splits = kept.map(callsIn(_, isSplit)).sum)
+  }
+
+  /** EMIT-SQL-NO-REGEX: Spark SQL's functions that read a regular expression. */
+  private val RegexFunctions = Set("rlike", "regexp", "regexp_like", "regexp_extract", "regexp_extract_all",
+    "regexp_replace", "regexp_count", "regexp_instr", "regexp_substr", "split", "str_to_map")
+
+  /** EMIT-SQL-NO-REGEX: the one regular expression the SQL may hold, a CQL Split's `split` at its quoted separator. */
+  def isSplit(e: SqlExpr): Boolean = e match {
+    case SqlExpr.Call(fn, Seq(_, SqlExpr.Lit(token))) if fn.equalsIgnoreCase("split") =>
+      SqlExpr.unquote(token).exists(p => p.startsWith("\\Q") && p.endsWith("\\E"))
+    case _ => false
+  }
+
+  /** EMIT-SQL-NO-REGEX: a call of a function [[RegexFunctions]] names, but a Split's [[isSplit]]. */
+  def isRegexCall(e: SqlExpr): Boolean = e match {
+    case SqlExpr.Call(fn, _) => RegexFunctions.contains(fn.toLowerCase) && !isSplit(e)
+    case _                   => false
+  }
+
+  /** The expressions of a statement that `p` holds for, each as many times as the SQL writes it. A value the lowering
+    * shares is one node read in several places, so each node's count is computed once. */
+  private def callsIn(stmt: SqlStmt, p: SqlExpr => Boolean): Int = {
+    val memo = new java.util.IdentityHashMap[AnyRef, Integer]()
+    def count(x: Any): Int = x match {
+      case e: SqlExpr =>
+        val hit = memo.get(e)
+        if (hit != null) hit.intValue
+        else { val n = (if (p(e)) 1 else 0) + e.productIterator.map(count).sum; memo.put(e, n); n }
+      case _: String      => 0
+      case i: Iterable[_] => i.iterator.map(count).sum
+      case q: Product     => q.productIterator.map(count).sum
+      case _              => 0
+    }
+    count(stmt)
   }
 
   /** CONF-GATE-STRUCTURE: the two folds the relational lowering may write (HL7 CQL 1.5.3 Reference, Aggregate Functions),
@@ -141,22 +197,8 @@ object StructureCensus {
     }
   }
 
-  /** The folds ([[isFold]]) of a statement, each as many times as the SQL writes it. A value the lowering shares is one
-    * node read in several places, so each node's count is computed once. */
-  private def foldsIn(stmt: SqlStmt): Int = {
-    val memo = new java.util.IdentityHashMap[AnyRef, Integer]()
-    def count(x: Any): Int = x match {
-      case e: SqlExpr =>
-        val hit = memo.get(e)
-        if (hit != null) hit.intValue
-        else { val n = (if (isFold(e)) 1 else 0) + e.productIterator.map(count).sum; memo.put(e, n); n }
-      case s: String      => 0
-      case i: Iterable[_] => i.iterator.map(count).sum
-      case p: Product     => p.productIterator.map(count).sum
-      case _              => 0
-    }
-    count(stmt)
-  }
+  /** The folds ([[isFold]]) of a statement, each as many times as the SQL writes it. */
+  private def foldsIn(stmt: SqlStmt): Int = callsIn(stmt, isFold)
 
   /** Every expression node of `e`, `e` first. */
   private def exprsOf(e: SqlExpr): Iterator[SqlExpr] = Iterator(e) ++ e.productIterator.flatMap {

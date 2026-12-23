@@ -1912,6 +1912,9 @@ final class Planner(lib: Library) {
     case Exists(a)       => reduce(Reduction.Exists, e, a, BooleanType)
     case Count(a)        => reduce(Reduction.Count, e, a, IntegerType)
     case First(a)        => reduce(Reduction.First, e, a, rowType(a))
+    // EMIT-SQL-NO-REGEX: the last part of a Split is the text after the last separator, with no list built.
+    case Last(Split(str, Literal(_, Some(sep)))) if SqlScalarForms.lastPartIsSubstringIndex(sep) =>
+      Op(ScalarOp.LastPart(sep), Seq(coerce(scalar(str), StringType, str)), StringType)
     case Last(a)         => reduce(Reduction.Last, e, a, rowType(a))
     case SingletonFrom(a) => reduce(Reduction.Singleton, e, a, rowType(a))
     case Indexer(a, i) if isList(a) => reduce(Reduction.At, e, a, rowType(a), coerce(scalar(i), IntegerType, i))
