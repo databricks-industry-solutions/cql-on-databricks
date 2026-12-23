@@ -617,7 +617,7 @@ class PlannerSpec extends AnyFunSuite {
     assert(members == Seq(NamedType("Condition"), NamedType("Encounter")))
   }
 
-  test("a running-sum aggregate is its start plus the sum of its step, null when a step is null, and any other fold fails (LANG-QUERY-AGGREGATE)") {
+  test("a running-sum aggregate is its start plus the sum of its step, null when a step is null, and any other fold is a recursive fold (LANG-QUERY-AGGREGATE)") {
     val items = ListExpr(Seq(int("1"), int("2")))
     def fold(body: Expr) = Query(Seq(QuerySource("N", items)), None, None, false, Nil,
       Some(AggregateClause("R", int("0"), body)), Nil, Vector.empty)
@@ -626,10 +626,52 @@ class PlannerSpec extends AnyFunSuite {
     val Scalar.Op(ScalarOp.CaseWhen, Seq(Scalar.Reduce(Reduction.Exists, _, _, _), _,
       Scalar.Op(ScalarOp.Add, Seq(_, Scalar.Op(ScalarOp.Coalesce, Seq(Scalar.Reduce(Reduction.Sum, _, _, _), _), _)), _)), _) =
       Planner.plan(lib(edef("S", sum))).defines.head.value
-    val product = fold(Multiply(QueryLetRef("R"), AliasRef("N")))
+    // A product is no running sum: the start when no row is folded, else the last running value.
+    val times = Multiply(QueryLetRef("R"), AliasRef("N"))
+    times.elmResultType = Some(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Integer"))
+    val product = fold(times)
     product.elmResultType = Some(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Integer"))
-    val e = intercept[UnsupportedNode](Planner.plan(lib(edef("P", product))))
-    assert(e.getMessage.contains("a fold other than a running sum"), e.getMessage)
+    val Scalar.Op(ScalarOp.CaseWhen, Seq(_, _, Scalar.Op(ScalarOp.Field("v"), Seq(Scalar.Reduce(Reduction.Last,
+      Rel.Fold(_, "N", "R", _, Scalar.Op(ScalarOp.Multiply, _, IntegerType), false, _), _, _)), IntegerType)), IntegerType) =
+      Planner.plan(lib(edef("P", product))).defines.head.value
+    val sql = sqlOf(lib(edef("P", product)))
+    assert(sql.contains("WITH RECURSIVE") && sql.contains("MAX RECURSION LEVEL") && sql.contains("LIMIT ALL") &&
+      !sql.contains("->"), sql)
+  }
+
+  test("an aggregate clause whose step is deeper than one statement holds fails, since its rows are no statement (LANG-QUERY-AGGREGATE, ARCH-STMT-CUT)") {
+    // Each running maximum of the unrolled Max is read three times, so each is a column a level above the one before.
+    val terms = ("R" +: "X" +: (1 to 20).map(i => s"X + $i")).mkString(", ")
+    val library = normalizedCql(s"""library Deep version '1.0.0'
+      |define "D": ({ 1, 2 }) X aggregate R starting 0: Max({ $terms })
+      |""".stripMargin)
+    val e = intercept[UnsupportedNode](sqlOf(library))
+    assert(e.getMessage.contains("deeper than one statement holds"), e.getMessage)
+  }
+
+  /** Query `I aggregate R starting null: body` over a list of Integers, typed as the translator types it. */
+  private def listFold(body: Expr): Query = {
+    val q = Query(Seq(QuerySource("I", ListExpr(Seq(int("1"), int("2"))))), None, None, false, Nil,
+      Some(AggregateClause("R", NullExpr(), body)), Nil, Vector.empty)
+    q.elmResultType = Some(TypeSpecifier.ListOf(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Integer")))
+    q
+  }
+
+  test("an aggregate R union { e } reads Last(R) as the last element it added, and any other list accumulator fails (LANG-QUERY-AGGREGATE)") {
+    def last = { val l = Last(QueryLetRef("R")); l.elmResultType = Some(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Integer")); l }
+    def plus(a: Expr, b: Expr) = { val x = Add(a, b); x.elmResultType = Some(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Integer")); x }
+    val append = listFold(Union(QueryLetRef("R"), ListExpr(Seq(plus(Coalesce(Seq(last, int("0"))), AliasRef("I"))))))
+    // The list is null when no row is folded, as its null start is.
+    val ValueDefine(_, Scalar.Op(ScalarOp.CaseWhen, Seq(Scalar.Op(ScalarOp.IsNull, _, _), _,
+      Scalar.Reduce(Reduction.Nest, Rel.Fold(_, "I", "R$last", _, _, true, IntegerType), _, _)), _)) =
+      Planner.plan(lib(edef("A", append))).defines.head
+    // A step that reads the list itself, or a list that grows other than by one element, has no recursive form.
+    val counted = listFold(Union(QueryLetRef("R"), ListExpr(Seq(Count(QueryLetRef("R"))))))
+    val e1 = intercept[UnsupportedNode](Planner.plan(lib(edef("C", counted))))
+    assert(e1.getMessage.contains("reads its list other than as Last"), e1.getMessage)
+    val two = listFold(Union(QueryLetRef("R"), ListExpr(Seq(AliasRef("I"), AliasRef("I")))))
+    val e2 = intercept[UnsupportedNode](Planner.plan(lib(edef("T", two))))
+    assert(e2.getMessage.contains("other than R union { e }"), e2.getMessage)
   }
 
   test("a query over several single values is one value, null when any source is, and a single value beside a list fails (LANG-QUERY-MULTISOURCE)") {

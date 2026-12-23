@@ -326,6 +326,7 @@ object Corpus {
           "Reference false for a null list or a list of nulls (List Operators, Exists)", arraysOnly)
       }),
     scalar("AggregateFold", "AggregateFold: query aggregate is a left fold -> Spark aggregate HOF (LANG-QUERY-AGGREGATE)"),
+    scalar("AggregateRollout", "AggregateRollout: an aggregate clause that is no running sum, to one value or to a list R union { e } read by Last(R) (CumulativeMedicationDuration rolloutIntervals), with gaps, overlaps, a null duration, null and repeated elements and an empty and a null list, diff clean (LANG-QUERY-AGGREGATE)"),
     scalar("AggregateFunctions", "AggregateFunctions: Sum/Min/Max/Avg/Median/Mode/Variance/StdDev/Product/GeometricMean/AllTrue/AnyTrue ignore nulls, are null over no non-null element, order dates precision-aware and convert quantity units (LANG-AGGREGATE-FUNCTIONS)",
       // CONF-REF-DEVIATION. The CQL Reference defines Product over the non-null elements; the reference's
       // ProductEvaluator returns null as soon as it meets a null element.

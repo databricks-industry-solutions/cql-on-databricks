@@ -356,7 +356,14 @@ aggregation. Every clause lowers to set-at-a-time operations that keep `__ordina
 - `sort` (`LANG-QUERY-SORT`): reorders and rewrites `__ordinal`, with CQL ordering semantics. ELM writes the
   direction as the CQL spells it, `asc` or `ascending`, `desc` or `descending`, and each pair is one direction. An
   ascending sort puts nulls first, and a descending sort puts them last (Author's Guide, Queries, Sorting).
-- `aggregate` (`LANG-QUERY-AGGREGATE`): a fold over the ordered elements with an accumulator.
+- `aggregate` (`LANG-QUERY-AGGREGATE`): a fold over the ordered elements with an accumulator. It starts at the
+  starting value (null when none is given), and an empty or null list gives it. A running sum of numbers is the start
+  plus a sum. Any other fold to one value, and `R union { e }` whose `e` reads `R` only as `Last(R)`
+  (CumulativeMedicationDuration's rolloutIntervals), is a recursive common table expression, one step per row. The
+  union adds `e` only when no element of `R` equals it, so `Last(R)` is the last value added. In a step, Min and Max
+  of a list literal are the reference's left fold over its elements. A fold that reads its list other than as
+  `Last(R)`, another list accumulator, a step deeper than one statement holds, or an aggregate over several sources,
+  with a `return`, a `sort` or `let`s, fails to compile.
 - Multiple sources (`LANG-QUERY-MULTISOURCE`): a Cartesian combination keyed by `__subject_id`. A query whose
   sources are all single values is one value, null when any source is null (CQL Developer's Guide, Non-Retrieve
   Queries: a query is a list only when a source is, and null when all its sources are null. CQF 4.8.0 holds a null

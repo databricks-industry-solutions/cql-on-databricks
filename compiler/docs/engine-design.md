@@ -232,7 +232,8 @@ plan fails the compile with `UnsupportedNode`, naming the define. It never falls
 - Both lowerings share the SQL forms of scalar operators (`SqlScalarForms`) and the data and value-set sites
   (`SqlSites`), so each operator has one form.
 - The relational lowering calls no `cql_` function and writes no lambda, but for the fold that takes the Min or Max of
-  Dates or DateTimes (`EMIT-SQL-RELATIONAL`). `StructureCensusSpec` checks it on every fixture when
+  Dates or DateTimes (`EMIT-SQL-RELATIONAL`). An aggregate clause that is no running sum is a recursive common table
+  expression with one step per row of its input, which is stored (`LANG-QUERY-AGGREGATE`, `ARCH-STMT-CUT`). `StructureCensusSpec` checks it on every fixture when
   `-Dcqldatabricks.structureGate=true`.
 - Neither lowering writes a regular expression over data rows but Spark's `split` for a CQL Split whose parts are read
   as a list (`EMIT-SQL-NO-REGEX`). Spark SQL has no other function that splits a string into an array. `Last` of a

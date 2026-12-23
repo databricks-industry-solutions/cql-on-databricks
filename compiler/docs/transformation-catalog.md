@@ -86,7 +86,14 @@ through every stage, see [pipeline-walkthrough.md](pipeline-walkthrough.md).
     query filtered by `such that`.
 31. `let` (`LANG-QUERY-LET`): under the arrays lowering, a carrier field per element on the array path. Under the relational lowering, a `let` is one value that its clauses read, written once as a column.
 32. `return distinct` (`LANG-QUERY-RETURN`): dedupe with equality semantics.
-33. `aggregate` (`LANG-QUERY-AGGREGATE`): fold the starting, step and result expressions in `__ordinal` order. The relational lowering plans only a running sum of numbers. It refuses any other fold, a `distinct` aggregate and a query with `let`s, and names each.
+33. `aggregate` (`LANG-QUERY-AGGREGATE`): fold the starting, step and result expressions in `__ordinal` order. The
+    relational lowering writes a running sum of numbers as the start plus a sum. Any other fold to one value, and
+    `R union { e }` from a null or empty start whose `e` reads `R` only as `Last(R)`, is a recursive common table
+    expression over the input's rows numbered from 1 and stored. Step `n` joins the row step `n - 1` gave to input
+    row `n`. A fold to one value carries the running value, and a fold that appends carries the last value added and
+    the keys of the elements added, so a value equal to one is not added again. It refuses a fold that reads its list
+    other than as `Last(R)`, any other list accumulator, a step deeper than one statement holds, and an aggregate over
+    several sources, with a `return`, a `sort` or `let`s, and names each.
 34. Mixed-precision comparison (`LANG-INTERVAL`): two dates or times compare at the precision both have. Equal
     there, and different in precision, is null (CQL Reference, Date and Time Operators).
 35. Named precision (`LANG-INTERVAL-PRECISION`): a relation or point comparison that names a precision (`during

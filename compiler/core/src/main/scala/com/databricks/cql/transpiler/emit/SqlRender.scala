@@ -47,6 +47,13 @@ object SqlRender {
         s"$pad${Indent}${quoteIdent(n)} AS (\n${renderRel(r, indent + 2)}\n$pad$Indent)"
       }.mkString(",\n")
       s"${pad}WITH\n$defs\n${renderRel(body, indent)}"
+    case SqlRel.Recursive(inputs, name, columns, maxLevel, anchor, step, body) =>
+      val pad = Indent * indent
+      val defs = inputs.map { case (n, r) =>
+        s"$pad${Indent}${quoteIdent(n)} AS (\n${renderRel(r, indent + 2)}\n$pad$Indent)"
+      } :+ (s"$pad$Indent${quoteIdent(name)}${columns.map(quoteIdent).mkString("(", ", ", ")")} MAX RECURSION LEVEL $maxLevel AS (\n" +
+        s"${renderRel(anchor, indent + 2)}\n$pad${Indent}${Indent}UNION ALL\n${renderRel(step, indent + 2)}\n$pad$Indent)")
+      s"${pad}WITH RECURSIVE\n${defs.mkString(",\n")}\n${renderRel(body, indent)}\n${pad}LIMIT ALL"
     case s: SqlRel.Select   => renderSelect(s, indent)
     case SqlRel.UnionAll(parts) =>
       val pad = Indent * indent
@@ -196,6 +203,8 @@ object SqlRender {
       if (hit != null) return hit
       val v = r match {
         case SqlRel.With(ctes, body)   => add(sum(ctes.map { case (n, x) => add(n.length + 10L, rel(x)) }), rel(body))
+        case SqlRel.Recursive(ins, n, cols, _, a, st, body) => add(sum(ins.map { case (m, x) => add(m.length + 10L, rel(x)) }),
+          n.length + 50L, sum(cols.map(_.length + 2L)), rel(a), rel(st), rel(body), 30L)
         case s: SqlRel.Select          =>
           add(sum(s.projections.map(p => add(expr(p.expr), p.alias.map(_.length + 6L).getOrElse(3L)))),
             rel(s.from), s.where.map(expr).getOrElse(0L), sum(s.groupBy.map(expr)),
@@ -255,6 +264,8 @@ object SqlRender {
     case SqlRel.LateralView(in, _, _, _, _)     => tableRefs(in)
     case SqlRel.Join(l, r, _, _, _)             => tableRefs(l) ++ tableRefs(r)
     case SqlRel.With(ctes, body)                => ctes.flatMap { case (_, r) => tableRefs(r) }.toSet ++ tableRefs(body)
+    case SqlRel.Recursive(ins, _, _, _, a, st, body) =>
+      ins.flatMap { case (_, r) => tableRefs(r) }.toSet ++ tableRefs(a) ++ tableRefs(st) ++ tableRefs(body)
   }
 
   // ---------------------------------------------------------------- identifier quoting

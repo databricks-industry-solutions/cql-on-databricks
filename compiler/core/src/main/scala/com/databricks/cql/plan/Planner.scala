@@ -412,6 +412,15 @@ final class Planner(lib: Library) {
     * that input is array-encoded (its null state is the array itself). Interval Operators, Collapse: a null list gives
     * null, where its rows alone would give an empty list. */
   private def nullSource(e: Expr): Option[Scalar] = e match {
+    // LANG-QUERY-AGGREGATE: an aggregate from a null start gives it when no row is folded.
+    case q: Query if q.aggregate.exists(a => nullStart(a.starting)) && isList(e) => rel(e) match {
+      case Rel.Fold(rows, a, _, _, _, true, _) =>
+        val folded = Reduce(Reduction.Exists, Rel.Map(rows, a, Const(SqlExpr.bool(true), BooleanType), BooleanType), Nil,
+          BooleanType)
+        Some(Op(ScalarOp.CaseWhen, Seq(folded, Const(SqlExpr.bool(true), BooleanType),
+          Const(SqlExpr.Cast(SqlExpr.Null, "BOOLEAN"), BooleanType)), BooleanType))
+      case _ => None
+    }
     case Collapse(a, _, _) => rel(a) match { case Rel.Unnest(list, _) => Some(list); case _ => None }
     // LANG-QUERY: a query over one value that is null returns a null list (its one value is the list's source).
     case q: Query if q.sources.size == 1 && q.aggregate.isEmpty && q.sort.isEmpty && q.returnExpr.isDefined &&
@@ -936,6 +945,7 @@ final class Planner(lib: Library) {
     case Rel.Except(l, rr)         => fromStorage(l) || fromStorage(rr)
     case Rel.Intersect(l, rr)      => fromStorage(l) || fromStorage(rr)
     case Rel.Product(srcs, _)      => srcs.exists { case (_, x) => fromStorage(x) }
+    case Rel.Fold(_, _, _, _, step, _, _) => fromStorage(step)
     case _                         => false
   }
 
@@ -995,8 +1005,64 @@ final class Planner(lib: Library) {
   /** LANG-QUERY: a query over one list. `where` filters (LANG-QUERY-WHERE), `let` binds values in the alias's scope
     * (LANG-QUERY-LET), `return` maps and, unless `return all`, keeps distinct values, and `sort` orders
     * (LANG-QUERY-SORT). */
-  private def queryRel(q: Query): Rel = {
-    if (q.aggregate.isDefined) refuse(q, "a query with an aggregate clause")
+  private def queryRel(q: Query): Rel = q.aggregate match {
+    case Some(agg) => appendFold(q, agg)
+    case None      => plainQueryRel(q)
+  }
+
+  /** LANG-QUERY-AGGREGATE: the rows an aggregate clause folds, a query's one list source filtered by its `where` and
+    * its relationships, each once when the clause is `distinct` (HL7 CQL 1.5.3 Reference, Query Evaluation, Aggregate).
+    * A query with a `return`, a `sort` or `let`s, or of several sources, fails. */
+  private def foldRows(q: Query, distinct: Boolean): (QuerySource, Rel) = {
+    val src = q.sources match {
+      case Seq(s) if isList(s.expr) => s
+      case _ => refuse(q, "an aggregate over several sources or over one value")
+    }
+    if (q.returnExpr.isDefined || q.sort.nonEmpty) refuse(q, "an aggregate with a return or a sort")
+    if (q.lets.nonEmpty) refuse(q, "an aggregate over a query with lets")
+    val r = rel(q.copy(aggregate = None))
+    val rows = if (distinct) Rel.Distinct(r) else r
+    noteRows(src.alias, rows)
+    (src, rows)
+  }
+
+  /** LANG-QUERY-AGGREGATE: whether `start` is an aggregate's null start, written or not. */
+  private def nullStart(start: Expr): Boolean = start match {
+    case NullExpr()                   => true
+    case a: As if a.operand == NullExpr() => true
+    case _                            => false
+  }
+
+  /** The planning of an aggregate clause's step: a Min or Max of a list literal in it is a fold of its elements
+    * (LANG-QUERY-AGGREGATE). */
+  private var foldStep = 0
+  private def folding[A](body: => A): A = { foldStep += 1; try body finally foldStep -= 1 }
+
+  /** LANG-QUERY-AGGREGATE, HL7 CQL 1.5.3 Reference, Query Evaluation, Aggregate: an aggregate clause whose accumulator
+    * is a list, `R union { e }` from a null or empty start, where `e` reads `R` only as `Last(R)`
+    * (CumulativeMedicationDuration's rolloutIntervals). Each step adds `e` to the list unless an element equals it
+    * (List Operators, Union), so `Last(R)` is the last value added. Any other list accumulator fails. */
+  private def appendFold(q: Query, agg: AggregateClause): Rel = {
+    val AggregateClause(acc, start, body, distinct) = agg
+    val t = elementOf(q)
+    val step = body match {
+      case Union(QueryLetRef(`acc`), ListExpr(Seq(v))) if nullStart(start) || start == ListExpr(Nil) => v
+      case _ => refuse(q, "an aggregate to a list other than R union { e } from a null or empty start")
+    }
+    // The last element of the list is a binder of the step. `$` is in no CQL identifier, so the name is free.
+    val last = acc + "$last"
+    val reading = Expr.coerce(step.transformUp { case Last(QueryLetRef(`acc`)) => QueryLetRef(last) })
+    if (reading.exists { case QueryLetRef(`acc`) => true; case _ => false })
+      refuse(q, "an aggregate whose step reads its list other than as Last")
+    if (!isElementValue(t)) refuse(q, s"an aggregate to a list of ${t.show}")
+    val (src, rows) = foldRows(q, distinct)
+    val value = folding(within(src.alias -> Element(src.alias, rows.elem), last -> Element(last, t)) {
+      coerce(scalar(reading), t, step)
+    })
+    Rel.Fold(rows, src.alias, last, typedNull(t, q), value, append = true, t)
+  }
+
+  private def plainQueryRel(q: Query): Rel = {
     // LANG-QUERY-MULTISOURCE: several sources are one relation of tuples of them, each alias an element of the tuple.
     val (input, x, aliases) = q.sources match {
       case Seq(src) =>
@@ -1971,6 +2037,18 @@ final class Planner(lib: Library) {
       if (published(elementOf(a)) || elementOf(a).isInstanceOf[QuantityType] || isTaggedChoice(elementOf(a)))
         refuse(e, s"In over a list of ${elementOf(a).show}")
       reduce(Reduction.Contains, e, a, BooleanType, coerce(scalar(x), elementOf(a), x))
+    // LANG-QUERY-AGGREGATE, HL7 CQL 1.5.3 Reference, Aggregate Functions, Min and Max: in an aggregate clause's step, the
+    // Min or Max of a list literal is CQF's left fold over its elements, written out: a null keeps the running value, a
+    // first value replaces null, and a value replaces the running one only when it is certainly greater (less, for Min).
+    // A recursive step has no rows to reduce.
+    case AggregateFunction(op @ (AggregateOp.Min | AggregateOp.Max), ListExpr(elems))
+        if foldStep > 0 && elems.nonEmpty && isScalar(typeOf(e)) =>
+      val t = typeOf(e)
+      val wins = if (op == AggregateOp.Max) ScalarOp.Greater else ScalarOp.Less
+      elems.map(x => coerce(scalar(x), t, x)).reduceLeft { (m, x) =>
+        Op(ScalarOp.CaseWhen, Seq(Op(ScalarOp.IsNull, Seq(x), BooleanType), m, Op(ScalarOp.IsNull, Seq(m), BooleanType), x,
+          Op(ScalarOp.IsTrue, Seq(pointCompare(wins, None)(x, m)), BooleanType), x, m), t)
+      }
     case AggregateFunction(op, a) =>
       val kind = op match {
         case AggregateOp.Sum     => Reduction.Sum
@@ -1997,30 +2075,41 @@ final class Planner(lib: Library) {
         refuse(e, s"${op.elmType} giving ${t.show}")
       reduce(kind, e, a, t)
 
-    // LANG-QUERY-AGGREGATE, HL7 CQL 1.5.3 Reference, Query Evaluation, Aggregate: `aggregate R starting s: R + e` folds
-    // the rows in order, each step adding `e`. Addition of Integers, Longs and Decimals is exact and order does not
-    // change it, so the fold is `s` plus the sum of `e` over the rows: `s` with no rows, and null when any `e` is null
-    // (`R + null` is null, and stays null). Any other fold has no form without a lambda.
-    case q @ Query(Seq(src), _, None, _, Nil, Some(AggregateClause(acc, start, body, distinct)), _, lets) if isList(src.expr) =>
-      if (distinct) refuse(e, "an aggregate distinct")
-      if (lets.nonEmpty) refuse(e, "an aggregate over a query with lets")
-      def readsAcc(x: Expr): Boolean = x.exists { case QueryLetRef(`acc`) => true; case _ => false }
-      val step = body match {
-        case Add(QueryLetRef(`acc`), x) if !readsAcc(x) => x
-        case Add(x, QueryLetRef(`acc`)) if !readsAcc(x) => x
-        case _ => refuse(e, "a fold other than a running sum")
-      }
+    // LANG-QUERY-AGGREGATE, HL7 CQL 1.5.3 Reference, Query Evaluation, Aggregate: `aggregate R starting s: e` sets `R` to
+    // `s` (null when no start is given), then to `e` for each row in order, and gives the last `R`: `s` with no rows.
+    case q @ Query(_, _, _, _, _, Some(AggregateClause(acc, start, body, distinct)), _, _) if !isList(e) =>
+      val (src, rows) = foldRows(q, distinct)
       val t = typeOf(e)
-      if (!isNumeric(t)) refuse(e, s"a running sum of ${t.show}")
-      val rows = rel(q.copy(aggregate = None))
-      noteRows(src.alias, rows)
-      val each = Rel.Map(rows, src.alias, within(src.alias -> Element(src.alias, rows.elem))(coerce(scalar(step), t, step)), t)
-      val anyNull = Reduce(Reduction.Exists, Rel.Map(Rel.Filter(each, "$fold", Op(ScalarOp.IsNull, Seq(Element("$fold", t)),
-        BooleanType)), "$fold", Const(SqlExpr.bool(true), BooleanType), BooleanType), Nil, BooleanType)
-      val zero = Const(if (t == DecimalType) SqlExpr.Cast(SqlExpr.int(0), "DECIMAL(28,8)") else SqlExpr.int(0), t)
-      val total = Op(ScalarOp.Add, Seq(coerce(scalar(start), t, start),
-        Op(ScalarOp.Coalesce, Seq(Reduce(Reduction.Sum, each, Nil, t), zero), t)), t)
-      Op(ScalarOp.CaseWhen, Seq(anyNull, typedNull(t, e), total), t)
+      def readsAcc(x: Expr): Boolean = x.exists { case QueryLetRef(`acc`) => true; case _ => false }
+      val runningSum = body match {
+        case Add(QueryLetRef(`acc`), x) if !readsAcc(x) => Some(x)
+        case Add(x, QueryLetRef(`acc`)) if !readsAcc(x) => Some(x)
+        case _ => None
+      }
+      runningSum.filter(_ => isNumeric(t)) match {
+        // A running sum of Integers, Longs or Decimals: addition is exact and order does not change it, so the fold is
+        // `s` plus the sum of `e` over the rows, and null when any `e` is null (`R + null` is null, and stays null).
+        case Some(step) =>
+          val each = Rel.Map(rows, src.alias, within(src.alias -> Element(src.alias, rows.elem))(coerce(scalar(step), t, step)), t)
+          val anyNull = Reduce(Reduction.Exists, Rel.Map(Rel.Filter(each, "$fold", Op(ScalarOp.IsNull, Seq(Element("$fold", t)),
+            BooleanType)), "$fold", Const(SqlExpr.bool(true), BooleanType), BooleanType), Nil, BooleanType)
+          val zero = Const(if (t == DecimalType) SqlExpr.Cast(SqlExpr.int(0), "DECIMAL(28,8)") else SqlExpr.int(0), t)
+          val total = Op(ScalarOp.Add, Seq(coerce(scalar(start), t, start),
+            Op(ScalarOp.Coalesce, Seq(Reduce(Reduction.Sum, each, Nil, t), zero), t)), t)
+          Op(ScalarOp.CaseWhen, Seq(anyNull, typedNull(t, e), total), t)
+        // Any other fold is a recursive step per row (`Rel.Fold`), each row's running value the element `v` of a tuple,
+        // so a running value that is null is still a row. No row gives the start.
+        case None =>
+          if (!isScalar(t) && !isInterval(t) && !isTuple(t)) refuse(e, s"an aggregate to ${t.show}")
+          val first = coerce(scalar(start), t, start)
+          val step = folding(within(src.alias -> Element(src.alias, rows.elem), acc -> Element(acc, t)) {
+            coerce(scalar(body), t, body)
+          })
+          val row = TupleType(Seq("v" -> t))
+          val last = Reduce(Reduction.Last, Rel.Fold(rows, src.alias, acc, first, step, append = false, row), Nil, row)
+          Op(ScalarOp.CaseWhen, Seq(Op(ScalarOp.IsNull, Seq(last), BooleanType), first,
+            Op(ScalarOp.Field("v"), Seq(last), t)), t)
+      }
     // LANG-QUERY: a query over one value is that value, null when the value is null or `where` drops it.
     // LANG-QUERY-MULTISOURCE: a query whose sources are all single values is one value, with every alias in scope.
     // CQL Developer's Guide, Non-Retrieve Queries: a query is a list only when a source is, and is null when all its
