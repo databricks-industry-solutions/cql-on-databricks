@@ -81,6 +81,14 @@ class FhirModelSpec extends AnyFunSuite {
     assert(FhirModel.temporalLeaf.get("onset").isEmpty)
   }
 
+  test("a temporal leaf that is a list types as a list of its temporal type (TYPE-FHIR-MODEL)") {
+    // `Timing.repeat.timeOfDay` is 0..* time, so a query over it iterates its elements.
+    assert(FhirModel.temporalLeaf.get("timeOfDay").exists {
+      case ListType(_: TimeType) => true
+      case _                     => false
+    }, FhirModel.temporalLeaf.get("timeOfDay"))
+  }
+
   test("a FHIR primitive's type is its value's type (TYPE-FHIR-MODEL)") {
     assert(FhirModel.primitiveType("{http://hl7.org/fhir}dateTime").contains(DateTimeType()))
     assert(FhirModel.primitiveType("id").contains(StringType))

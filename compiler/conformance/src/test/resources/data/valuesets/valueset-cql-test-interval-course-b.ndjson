@@ -1,0 +1,1 @@
+{"valueset_id":"http://example.org/fhir/ValueSet/cql-test-interval-course-b","system":"http://example.org/fhir/CodeSystem/cql-test","code":"ui-course-b","display":"Interval course B"}

@@ -1527,8 +1527,8 @@ class PlannerSpec extends AnyFunSuite {
     assert(!sql.contains("cql_") && !sql.contains("->"), sql)
   }
 
-  test("a model type based on another System type, read as a list, is refused by name (BUILD-MODEL-VALUE-TYPES, CORE-NO-SILENT-MISLOWER)") {
-    val e = intercept[UnsupportedNode](Planner.plan(normalizedCql(
+  test("a model type based on System.Concept, read as a list, is the CodeableConcept its extension holds (BUILD-MODEL-VALUE-TYPES)") {
+    val lib = normalizedCql(
       """library NotDoneReasonList version '1.0.0'
         |using QICore version '6.0.0'
         |include FHIRHelpers version '4.0.1' called FHIRHelpers
@@ -1536,8 +1536,116 @@ class PlannerSpec extends AnyFunSuite {
         |define "Reasons":
         |  [ObservationCancelled] O
         |    return O.notDoneReason
+        |""".stripMargin)
+    val sql = patientSql(lib)("Reasons")
+    assert(sql.contains("valueCodeableConcept"), sql)
+    assert(!sql.contains("NotDoneReason"), sql)
+  }
+
+  test("a model type based on another System type, read as a list, is refused by name (BUILD-MODEL-VALUE-TYPES, CORE-NO-SILENT-MISLOWER)") {
+    val e = intercept[UnsupportedNode](Planner.plan(normalizedCql(
+      """library ResolutionAgeList version '1.0.0'
+        |using QICore version '6.0.0'
+        |include FHIRHelpers version '4.0.1' called FHIRHelpers
+        |context Patient
+        |define "Ages":
+        |  [AllergyIntolerance] A
+        |    return A.resolutionAge
         |""".stripMargin)))
-    assert(e.getMessage.contains("NotDoneReason"), e.getMessage)
+    assert(e.getMessage.contains("resolutionAge"), e.getMessage)
+  }
+
+  /** `body` as a QI-Core library's defines, normalized; `fhirHelpers` included. */
+  private def qicoreLib(name: String, body: String): Library = normalizedCql(
+    s"""library $name version '1.0.0'
+       |using QICore version '6.0.0'
+       |include FHIRHelpers version '4.0.1' called FHIRHelpers
+       |context Patient
+       |$body""".stripMargin)
+
+  /** The statements of define `name` in `library`, as the engine runs it for each patient. */
+  private def statementOfLib(library: Library, name: String): String = statementOf(patientSql(library), name)
+
+  private val toIntervalHelper =
+    """define fluent function toInterval(choice Choice<DateTime, Quantity, Interval<DateTime>, Interval<Quantity>>):
+      |  case
+      |    when choice is DateTime then Interval[choice as DateTime, choice as DateTime]
+      |    when choice is Interval<DateTime> then choice as Interval<DateTime>
+      |    when choice is Quantity then Interval[Patient.birthDate + (choice as Quantity), Patient.birthDate + (choice as Quantity) + 1 year)
+      |    when choice is Interval<Quantity> then
+      |      Interval[Patient.birthDate + (choice.low as Quantity), Patient.birthDate + (choice.high as Quantity) + 1 year)
+      |    else null as Interval<DateTime>
+      |  end
+      |""".stripMargin
+
+  test("low and high of a FHIR choice read as a tagged value come from its interval member (LANG-CHOICE-MODEL)") {
+    val sql = statementOfLib(qicoreLib("TaggedBound", toIntervalHelper +
+      """define "Dose Periods":
+        |  [MedicationRequest] M return collapse (M.dosageInstruction.timing.repeat.bounds B return B.toInterval())
+        |""".stripMargin), "Dose Periods")
+    assert(sql.contains("boundsRange") && sql.contains("boundsPeriod") && sql.contains("boundsDuration"), sql)
+  }
+
+  test("low of a FHIR choice element that is a branch of a built choice reads its Range or Period slot (LANG-CHOICE-MODEL)") {
+    val sql = statementOfLib(qicoreLib("BuiltSlotBound", toIntervalHelper +
+      """define "Starts":
+        |  ([ObservationScreeningAssessment] union [ConditionProblemsHealthConcerns]) X
+        |    return start of Coalesce(X.onset.toInterval(), X.effective.toInterval())
+        |""".stripMargin), "Starts")
+    assert(sql.contains("onsetRange") && sql.contains("effectivePeriod"), sql)
+  }
+
+  test("a conditional may give a Concept, its null of the Concept's struct (LANG-TERMINOLOGY)") {
+    val sql = statementOfLib(qicoreLib("ConceptBranch",
+      """define fluent function medicationCode(R MedicationRequest):
+        |  if R.medication is Concept then R.medication as Concept else null as Concept
+        |define "Codes": [MedicationRequest] M return M.medicationCode()
+        |""".stripMargin), "Codes")
+    assert(sql.contains("CASE"), sql)
+  }
+
+  test("a union of lists of date intervals keeps one of equal intervals, and each with an unknown bound (LANG-INTERVAL)") {
+    val sql = statementOfLib(qicoreLib("IntervalUnion",
+      """define "A": [MedicationRequest] M return Interval[date from M.authoredOn, (date from M.authoredOn) + 29 days]
+        |define "B": [MedicationRequest] M return Interval[date from M.authoredOn, (date from M.authoredOn) + 30 days]
+        |define "Both": "A" union "B"
+        |""".stripMargin), "Both")
+    assert(sql.contains("GROUP BY"), sql)
+    assert(sql.contains(s"THEN ${SystemColumns.Ordinal} END"), sql)
+  }
+
+  test("two resources of one type are equivalent when they have one id, and not equal when either is null (LANG-EQUIV-RESOURCE)") {
+    val lib = qicoreLib("ResourceEquiv",
+      """define "Pairs": [Encounter] E with [Encounter] F such that E !~ F return E.id
+        |define "Same": [Encounter] E with [Encounter] F such that E = F return E.id
+        |""".stripMargin)
+    assert(statementOfLib(lib, "Pairs").contains(".id"), statementOfLib(lib, "Pairs"))
+    assert(statementOfLib(lib, "Same").contains(".id"), statementOfLib(lib, "Same"))
+  }
+
+  test("a resource choice member with no list element gives an untyped null list beside the one that has it (LANG-CHOICE-RESOURCE)") {
+    val sql = statementOfLib(qicoreLib("ChoiceListNull",
+      """define "Reasons": ([ServiceRequest] union [Encounter]) X return X.reasonCode
+        |""".stripMargin), "Reasons")
+    assert(sql.contains("reasonCode"), sql)
+  }
+
+  test("each element of a list of FHIR dateTimes is typed from its text, so it sorts as a DateTime (EXEC-CANON-TYPE, LANG-QUERY-SORT)") {
+    val sql = statementOfLib(qicoreLib("TimingEvents",
+      """define "Events":
+        |  [MedicationRequest] M return (M.dosageInstruction.timing T return First(T.event E sort ascending))
+        |""".stripMargin), "Events")
+    assert(sql.contains("event"), sql)
+    assert(sql.contains("ASC NULLS FIRST"), sql)
+  }
+
+  test("a define of one tuple named as a related source is the list of that tuple (LANG-QUERY-WITH)") {
+    val sql = statementOfLib(qicoreLib("TupleWith",
+      """define "Latest Visit": Last([Encounter] E sort by start of period)
+        |define "Latest": Tuple { id: "Latest Visit".id, at: start of "Latest Visit".period }
+        |define "Before Latest": [Encounter] E with "Latest" L such that start of E.period before L.at return E.id
+        |""".stripMargin), "Before Latest")
+    assert(sql.contains("Latest"), sql)
   }
 
   /** The statements `library` emits as the engine runs it for each patient, each by its name. */

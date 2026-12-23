@@ -41,6 +41,15 @@ class TypeEncodingSpec extends AnyFunSuite {
     assert(CqlType.join(ListType(IntegerType), ListType(DecimalType)) == ListType(DecimalType))
   }
 
+  test("join of a choice and one of its members is the choice (LANG-CHOICE)") {
+    val choice = ChoiceType(Seq(DateTimeType(), QuantityType(None)))
+    assert(CqlType.join(DateTimeType(), choice) == choice)
+    assert(CqlType.join(choice, QuantityType(None)) == choice)
+    assert(CqlType.join(IntervalType(DateTimeType()), IntervalType(choice)) == IntervalType(choice))
+    // A type the choice does not hold still falls to Any.
+    assert(CqlType.join(StringType, choice) == AnyType)
+  }
+
   // -- Leaves --
   test("literals, quantities, and null type from their declared form") {
     assert(typeOf(int("1")) == IntegerType)

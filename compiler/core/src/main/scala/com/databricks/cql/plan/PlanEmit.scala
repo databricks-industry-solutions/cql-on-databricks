@@ -1147,7 +1147,14 @@ object PlanEmit {
       // The first of equal values is kept.
       case Rel.Distinct(in) =>
         val v = Col(Value)
-        val by = sameness(v, in.elem)
+        // LANG-INTERVAL: an interval with an unknown bound, whose start or end is null, is equal to no interval (HL7 CQL
+        // 1.5.3 Reference, Comparison Operators, Equal, is null), so each such row is kept by its own ordinal.
+        val unknown = in.elem match {
+          case IntervalType(_) => Seq(SqlExpr.Case(Seq((v.isNotNull && (Field(v, iv.counted(high = false)).isNull ||
+            Field(v, iv.counted(high = true)).isNull)) -> Col(Ordinal)), None))
+          case _ => Nil
+        }
+        val by = sameness(v, in.elem) ++ unknown
         val value = if (by == Seq(v)) valueCol else proj(Call("min_by", Seq(v, Col(Ordinal))), Value)
         SqlRel.Select(keys ++ Seq(proj(Call("min", Seq(Col(Ordinal))), Ordinal), value),
           SqlRel.AliasRel(relation(in, scope), "__i"), groupBy = partition ++ scope.carried.map(Col(_)) ++ by)

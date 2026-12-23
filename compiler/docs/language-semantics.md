@@ -35,6 +35,11 @@ Equivalence (`~`) is total: it never returns null. The per-type rules live in
 `distinct` and `in` use equality, not equivalence (CQL Reference). `'diabetes' in { 'Diabetes' }` is
 false.
 
+`LANG-EQUIV-RESOURCE`: two FHIR resources of one type are compared by id. CQL compares a structured value element by
+element (Comparison Operators, Equal and Equivalent). The data holds one resource of a type per id, so two resources
+with one id are one resource, and resources with different ids differ. `E !~ F` over two retrieves of `Encounter` is
+true when they are different encounters. Ids are compared as written, so `~` does not fold their case.
+
 The CQF reference (4.8.0) does no whitespace normalization in string equivalence. The compiler follows the
 spec and declares the difference on the fixture (`CONF-REF-DEVIATION`).
 
@@ -103,6 +108,10 @@ list gives null, unless the whole list shares it. `Product` and `GeometricMean` 
   overlaps or meets, and can keep the extended end. Only for a temporal `per 1` does it compare the original
   intervals at the unit's precision. So `collapse {[@2026-01-01, @2026-01-02], [@2026-01-05, @2026-01-06]} per 2
   days` is one interval in CQF and two by the successor rule.
+- Two intervals are equal when their starts and ends are (Comparison Operators, Equal). `union`, `distinct`,
+  `intersect` and `except` of intervals of plain or temporal points compare them so, and keep the first of equal
+  intervals. An interval with an unknown start or end equals no interval, since Equal of it is null, so each one is
+  kept.
 - `expand` gives the unit intervals of size `per` that cover the intervals of a list, once each and in order, or
   the points of one interval. The compiler lowers a Date interval with no `per` or `per 1 day`, and an Integer
   interval with no `per` or `per 1`, where the CQL Reference and CQF agree. An interval with a null bound raises an
@@ -214,6 +223,10 @@ Value sets are expanded outside the compiler and read as semi-joins against the 
 per-row service calls (`DATA-TERMINOLOGY-ADAPTER`). Value sets can be passed as function arguments; the
 binding survives inlining (`LANG-FUNCTION-TERMINOLOGY`).
 
+A Concept is held as the CodeableConcept struct FHIRHelpers' ToConcept keeps: its codings and its text. A conditional
+that gives a Concept (`if M.medication is Concept then M.medication as Concept else null`) is a `CASE` over that
+struct, and a null Concept has the same layout.
+
 `LANG-VALUESET-VERSION`: a membership reads one expansion. The CQL Author's Guide (Valuesets) says that "if the
 binding specifies a valueset version, then the expansion set must be derived from that specific version", so a
 declaration with `version '<v>'` reads only the rows whose `version` is `<v>`. With no version the guide says to use
@@ -260,6 +273,12 @@ the populated one is the value.
   condition that may hold for some value keeps its branch, so a refusal there still stops the compile. A
   conditional the translator types a choice (`if false then 1 else 'x'`) keeps every branch, as its branches are the
   choice's members.
+- `low` and `high` of a choice value are those of the interval member it is (Interval Operators): a Range's
+  quantities, a Period's start or end. A member with no bounds, a Quantity or a DateTime, gives null. This holds for
+  a FHIR choice element, for a FHIR choice read as a tagged value (`Timing.repeat.bounds[x]` passed to QICoreCommon's
+  `toInterval`, whose `Interval<Quantity>` arm reads `choice.low as Quantity`), and for a choice a conditional builds
+  whose branch is a FHIR choice element (`Coalesce(X.prevalenceInterval(), X.effective.toInterval())` over a union of
+  Conditions and Observations).
 - A value of a System type is of no FHIR type, so `is FHIR.Timing`, `is FHIR.Period` or `is FHIR.Quantity` of it is
   false (Type Operators, Is). CQF tests the value's class, and a System DateTime is no FHIR Timing. The System type is
   the translator's (`{urn:hl7-org:elm-types:r1}DateTime`) or a FHIRHelpers conversion's (`ToDateTime(R.authoredOn)`),
@@ -310,13 +329,17 @@ aggregation. Every clause lowers to set-at-a-time operations that keep `__ordina
   relation (a define that holds one value, or a list held in a row) is tested in the `where` as
   `exists (R where such that)`, or `(R where such that) is not null` for one value. A related source that reads the
   enclosing alias in the `where` of its union arms is each arm's source, with that `where` joined to the `such that`.
+  A define that holds one resource or one tuple, named as a related source, is the list of that one value
+  (Type Operators, ToList), and a null is an empty list.
 - Reference follow (`LANG-REFERENCE-FOLLOW`): resources with no subject (`Medication`) join on reference
   equality in `such that`, not on `__subject_id`. `LANG-REFERENCE-FOLLOW-VALUE`:
   `singleton from ([Encounter] E where E.id = <ref>)` lowers to a left outer join.
 - Profiles (`LANG-RETRIEVE-PROFILE`): a retrieve can name a profile. The constraint is tested at the scan
   against `meta.profile`. Resources that claim no profile are kept.
 - `return` (`LANG-QUERY-RETURN`): projection. `return distinct` deduplicates by equality.
-- `sort` (`LANG-QUERY-SORT`): reorders and rewrites `__ordinal`, with CQL ordering semantics.
+- `sort` (`LANG-QUERY-SORT`): reorders and rewrites `__ordinal`, with CQL ordering semantics. ELM writes the
+  direction as the CQL spells it, `asc` or `ascending`, `desc` or `descending`, and each pair is one direction. An
+  ascending sort puts nulls first, and a descending sort puts them last (Author's Guide, Queries, Sorting).
 - `aggregate` (`LANG-QUERY-AGGREGATE`): a fold over the ordered elements with an accumulator.
 - Multiple sources (`LANG-QUERY-MULTISOURCE`): a Cartesian combination keyed by `__subject_id`.
 - `let` (`LANG-QUERY-LET`): a value scoped to one source row, inlined at each reference.

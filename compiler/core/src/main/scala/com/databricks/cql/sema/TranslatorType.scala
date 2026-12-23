@@ -8,7 +8,8 @@ import com.databricks.cql.sema.generated.ModelValueTypes
 /** ARCH-TYPE-DIRECTED-LOWER: a CQL translator result type read the way the compiler reads FHIR data. A FHIR primitive
   * is its value's type (`dateTime` is a DateTime, `id` a String, TYPE-FHIR-MODEL). A choice of equal members is that
   * member: the translator types a union of two `Condition` profiles as `Choice<Condition, Condition>`. `Any` is
-  * [[AnyType]]. A model type based on System.DateTime is a DateTime (BUILD-MODEL-VALUE-TYPES). */
+  * [[AnyType]]. A model type based on System.DateTime is a DateTime, and one based on System.Concept a Concept
+  * (BUILD-MODEL-VALUE-TYPES). */
 object TranslatorType {
 
   /** `spec` as a [[CqlType]]. A FHIR type the compiler's model does not hold (a profile, a code binding) becomes
@@ -18,6 +19,9 @@ object TranslatorType {
       // BUILD-MODEL-VALUE-TYPES: a model type based on System.DateTime (QI-Core's `NotDoneRecorded`) is the DateTime it
       // holds, as the model info says and the data reads it (BUILD-MODEL-EXTENSIONS).
       case TypeSpecifier.Named(n) if ModelValueTypes.dateTimes.contains(n) && !FhirModel.isModeled(n) => DateTimeType()
+      // A model type based on System.Concept (QI-Core's `DoNotPerformReason`) is the Concept it holds, the
+      // CodeableConcept its extension's value is read as (FHIRHelpers 4.0.1, ToConcept).
+      case TypeSpecifier.Named(n) if ModelValueTypes.concepts.contains(n) && !FhirModel.isModeled(n) => NamedType("Concept")
       case TypeSpecifier.Named(n) if n.startsWith("{http://hl7.org/fhir") =>
         FhirModel.primitiveType(n).getOrElse(
           // A FHIR type is named as the model holds it: a backbone element by its path (`Encounter.Hospitalization`),

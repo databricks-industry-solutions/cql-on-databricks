@@ -71,12 +71,14 @@ value type. The build reads it and generates the extension values the compiler r
 ### 3.2 Model value types — `BUILD-MODEL-VALUE-TYPES`
 
 A model info can name a type that is a System type under another name. QI-Core 6.0.0's `NotDoneRecorded` is based on
-`System.DateTime`, and it is the `recorded` element of a not-done profile. The build reads each such type into
-`sema.generated.ModelValueTypes`. `sema.TranslatorType` reads a value of one as a DateTime, the value its extension
-holds (`valueDateTime`, read by `passes.ExtensionValueResolver`).
+`System.DateTime`, and it is the `recorded` element of a not-done profile. Its `DoNotPerformReason` and
+`NotDoneReason` are based on `System.Concept`, the `reasonRefused` and `notDoneReason` elements. The build reads each
+such type into `sema.generated.ModelValueTypes`. `sema.TranslatorType` reads a value of one as a DateTime or a
+Concept, the value its extension holds (`valueDateTime` or `valueCodeableConcept`, read by
+`passes.ExtensionValueResolver`).
 
-- Only a type based on `System.DateTime` is generated. Other System-based model types stay named, and a form
-  that reads one is refused by name.
+- Only types based on `System.DateTime` and `System.Concept` are generated. Other System-based model types
+  (`resolutionAge`, a `System.Quantity`) stay named, and a form that reads one is refused by name.
 
 ## 4. The superset and the bound shape — `DATA-MODEL-SUBSET`
 

@@ -159,7 +159,9 @@ object FhirModel {
     * EVERY modeled element named `path` agrees on a temporal primitive (so it is unambiguous), else
     * `None`. Supersedes the old hand-maintained `DateElements`/`DateTimeElements` lists with a
     * model-derived, conflict-free fact. A name that is a `value[x]` choice on any type gives none: `onset` is a
-    * dateTime on `AllergyIntolerance.reaction` but a choice of five types on `Condition`. */
+    * dateTime on `AllergyIntolerance.reaction` but a choice of five types on `Condition`. Every occurrence must also
+    * agree on its cardinality, and a list element is a list of the type: `timeOfDay` is a `List<Time>`
+    * (TYPE-FHIR-MODEL). */
   val temporalLeaf: Map[String, CqlType] = {
     val choiceBases = types.values.flatMap(_.elements).flatMap(_.choiceBase).toSet
     val byName = types.values.flatMap(_.elements)
@@ -171,10 +173,13 @@ object FhirModel {
       val temporalBases = fhirTypes.flatMap { ft =>
         types.get(ft).filter(_.isPrimitive).flatMap(_.primitiveBase)
       }.collect { case b @ ("date" | "dateTime" | "instant" | "time") => b }.distinct
-      // Unambiguous only if every occurrence is the SAME temporal primitive and none is non-temporal.
-      if (temporalBases.size == 1 && temporalBases.size == fhirTypes.size)
-        Some(name -> primitiveCqlType(temporalBases.head))
-      else None
+      // Unambiguous only if every occurrence is the SAME temporal primitive, none is non-temporal, and all are lists
+      // or all are single.
+      val lists = es.map(_.isList).toSet
+      if (temporalBases.size == 1 && temporalBases.size == fhirTypes.size && lists.size == 1) {
+        val t = primitiveCqlType(temporalBases.head)
+        Some(name -> (if (lists.head) ListType(t) else t))
+      } else None
     }.toMap
   }
 

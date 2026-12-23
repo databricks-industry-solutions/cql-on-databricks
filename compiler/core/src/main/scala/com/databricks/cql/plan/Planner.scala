@@ -103,11 +103,17 @@ object Planner {
   /** Whether a tagged choice's member `m` has a value field (every member but a Timing). */
   private[plan] def hasValueField(m: CqlType): Boolean = !isTiming(m)
 
-  /** A type a tagged choice holds as a member: a FHIR resource, a plain System value, or a tuple of plain values. */
+  /** A type a tagged choice holds as a member: a FHIR resource, a plain System value, or a tuple of plain or temporal
+    * values, Concepts, or lists of plain values or Concepts. A union of two lists of tuples whose element names differ,
+    * one holding a list of Concepts (a not-done resource's `statusReason`) and both a DateTime, is a list of the choice
+    * of the two (LANG-CHOICE, LANG-LIST). */
   private[plan] def isMemberType(t: CqlType): Boolean = isResource(t) || isPlain(t) || isTemporal(t) || (t match {
     case _: QuantityType => true
     case IntervalType(p) => isTemporal(p) || p.isInstanceOf[QuantityType]
-    case TupleType(es) => es.nonEmpty && es.forall { case (_, et) => isPlain(et) || isConcept(et) }
+    case TupleType(es) => es.nonEmpty && es.forall {
+      case (_, ListType(e)) => isPlain(e) || isConcept(e)
+      case (_, et)          => isPlain(et) || isTemporal(et) || isConcept(et)
+    }
     case _             => false
   })
 
@@ -189,13 +195,15 @@ object Planner {
   }
 
   /** An element type whose values the relational lowering tells apart (`Distinct`, `Union`, `Except`): a scalar, a
-    * resource, or a tuple of values none of which is a list. */
+    * resource, an interval of plain or temporal points, or a tuple of values none of which is a list. Two intervals are
+    * equal when their starts and ends are (HL7 CQL 1.5.3 Reference, Comparison Operators, Equal, LANG-INTERVAL). */
   private[plan] def distinctable(t: CqlType): Boolean = t match {
     // A list field is held as its array, which distinct compares by its elements (a list of Concepts or of values).
     case TupleType(es) => isTuple(t) && es.forall {
       case (_, ListType(e)) => isCodeable(e) || isConcept(e) || isPlain(e)
       case (_, et)          => !et.isInstanceOf[ListType]
     }
+    case IntervalType(p) => isPlain(p) || isTemporal(p)
     case other         => isScalar(other) || isResource(other) || isCode(other) || isConcept(other) || isTaggedChoice(other)
   }
 
@@ -665,9 +673,10 @@ final class Planner(lib: Library) {
       }
       Rel.Unnest(MakeList(elems.map(x => if (isList(x)) listValue(x) else coerce(scalar(x), t, x)), ListType(t)), t)
     case ExpressionRef(name, None) if rowsDefines.contains(name) => Rel.Rows(rowsSource(name), elementOf(e))
-    // LANG-QUERY-WITH, HL7 CQL 1.5.3 Reference, Type Operators, ToList: a single resource a related source names is a list
-    // of that resource, and a null is an empty list. The translator types the name as the resource, not as a list.
-    case ref @ ExpressionRef(name, None) if defineNames.contains(name) && !isList(ref) && isResource(typeOf(ref)) =>
+    // LANG-QUERY-WITH, HL7 CQL 1.5.3 Reference, Type Operators, ToList: a single resource or tuple a related source names
+    // is a list of that value, and a null is an empty list. The translator types the name as the value, not as a list.
+    case ref @ ExpressionRef(name, None) if defineNames.contains(name) && !isList(ref) &&
+        (isResource(typeOf(ref)) || isTuple(typeOf(ref))) =>
       val t = typeOf(ref)
       val one = Rel.Unnest(MakeList(Seq(scalar(ref)), ListType(t)), t)
       Rel.Filter(one, "$toList", Op(ScalarOp.Not, Seq(Op(ScalarOp.IsNull, Seq(Element("$toList", t)), BooleanType)),
@@ -715,8 +724,8 @@ final class Planner(lib: Library) {
     case Union(a, b) if distinctable(elementOf(e)) =>
       val t = elementOf(e)
       Rel.Distinct(Rel.Concat(coerceRel(rel(a), t, a), coerceRel(rel(b), t, b), t))
-    // A union whose elements are not held for equality yet, such as a choice of tuples, quantities or intervals, fails
-    // loudly rather than keeping duplicates (CORE-NO-SILENT-MISLOWER).
+    // A union whose elements are not held for equality yet, such as intervals of quantities, fails loudly rather than
+    // keeping duplicates (CORE-NO-SILENT-MISLOWER).
     case u @ Union(_, _) => refuse(u, s"a union of lists of ${listTypeOf(u).show}, whose elements are not held for equality yet")
     // HL7 CQL 1.5.3 Reference, Type Operators, ToList: a null gives an empty list, a value a list of it.
     case ToList(a) =>
@@ -836,10 +845,33 @@ final class Planner(lib: Library) {
       // A Code of a planner Concept is the Code it was made from; a Code of a FHIR CodeableConcept's coding is FHIR data.
       val codeOf = if (isCodeable(base.tpe)) ScalarOp.FhirCodeOfCoding else ScalarOp.CodeOfCoding
       Rel.Map(codings, "$coding", Op(codeOf, Seq(Element("$coding", coding)), NamedType("Code")), NamedType("Code"))
+    // EXEC-CANON-TYPE, TYPE-FHIR-MODEL: a list of FHIR dates or dateTimes read off FHIR data (`Timing.event`) is held as
+    // their text, so each element is typed from its text where it is read, as a single one is. A list of FHIR times
+    // (`Timing.repeat.timeOfDay`) is not: a date-time parse of a time's text gives null.
+    case p: Property if isDateOrDateTime(elementOf(p)) && fhirTextList(scalar(p)) =>
+      val t = elementOf(p)
+      val Op(o, args, _) = scalar(p)
+      Rel.Map(Rel.Unnest(Op(o, args, ListType(StringType)), StringType), "$text",
+        Op(ScalarOp.FromText, Seq(Element("$text", StringType)), t), t)
     case p: Property => Rel.Unnest(scalar(p), elementOf(p))
     // HL7 CQL 1.5.3 Reference, Nullological Operators, Coalesce, over lists: the rows of the first list that is not null.
     case c @ Coalesce(_) if isCoalesceOfLists(c) => Rel.Unnest(scalar(c), coalesceElement(c))
     case other => refuse(other, "a list not yet planned")
+  }
+
+  /** Whether `s` is a list element read off a FHIR value, which holds a FHIR date or dateTime as its text. A tuple's
+    * list holds the values the plan made. */
+  private def isDateOrDateTime(t: CqlType): Boolean = t match {
+    case _: DateType | _: DateTimeType => true
+    case _                             => false
+  }
+
+  private def fhirTextList(s: Scalar): Boolean = s match {
+    case Op(ScalarOp.Field(_), Seq(src), ListType(_)) => src.tpe match {
+      case NamedType(n) => FhirModel.isModeled(n)
+      case _            => false
+    }
+    case _ => false
   }
 
   /** Whether an element of type `a` is an element of type `b` where a list or a tuple field is typed Any: a list of
@@ -1096,13 +1128,32 @@ final class Planner(lib: Library) {
 
   private def op(o: ScalarOp, e: Expr, args: Expr*): Scalar = Op(o, args.map(scalar), typeOf(e))
 
-  /** A comparison or equivalence of two operands of one scalar type. */
+  /** A comparison or equivalence of two operands of one scalar type, or of two resources of one type. */
   private def compare(o: ScalarOp, e: Expr, a: Expr, b: Expr): Scalar = {
     val (sa, sb) = (scalar(a), scalar(b))
     val t = if (sa.tpe == AnyType) sb.tpe else sa.tpe
+    if (isResource(sa.tpe) && isResource(sb.tpe) && sameResource(sa.tpe, sb.tpe)) return resourceCompare(o, e, sa, sb)
     if (!isScalar(t) && t != AnyType && !(isCode(t) && Set[ScalarOp](ScalarOp.Equal, ScalarOp.NotEqual, ScalarOp.Equivalent)(o)))
       refuse(e, s"a comparison of ${t.show} values")
     Op(o, Seq(coerce(sa, t, a), coerce(sb, t, b)), BooleanType)
+  }
+
+  /** LANG-EQUIV-RESOURCE: `=`, `!=` and `~` of two resources of one type. A resource is one row of its type's data per id,
+    * so two resources are equal, and equivalent, when they have one id (HL7 CQL 1.5.3 Reference, Comparison Operators,
+    * Equal and Equivalent: a structured value is equal or equivalent when every element is). Equal of a null operand is
+    * null. Equivalent is true of two nulls and false of one. An id is compared as written, case and all. */
+  private def resourceCompare(o: ScalarOp, e: Expr, a: Scalar, b: Scalar): Scalar = {
+    def id(s: Scalar): Scalar = Op(ScalarOp.Field("id"), Seq(s), StringType)
+    def isNull(s: Scalar): Scalar = Op(ScalarOp.IsNull, Seq(s), BooleanType)
+    val equal = Op(ScalarOp.Equal, Seq(id(a), id(b)), BooleanType)
+    o match {
+      case ScalarOp.Equal      => equal
+      case ScalarOp.NotEqual   => Op(ScalarOp.Not, Seq(equal), BooleanType)
+      case ScalarOp.Equivalent =>
+        Op(ScalarOp.CaseWhen, Seq(isNull(a), isNull(b), isNull(b), Const(SqlExpr.bool(false), BooleanType), equal),
+          BooleanType)
+      case other => refuse(e, s"a comparison $other of ${a.tpe.show} values")
+    }
   }
 
   /** Whether a comparison of `a` and `b` has a Ratio operand, so it compares their parts. */
@@ -1258,10 +1309,12 @@ final class Planner(lib: Library) {
     else Op(ScalarOp.CaseWhen, reads.flatMap { case (w, v) => Seq(w, coerce(v, t, e)) } :+ typedNull(t, e), t)
   }
 
-  /** A null of type `t`. A FHIR type has no Spark SQL type the plan knows, so its null takes the type of the value
-    * beside it (a `CASE` branch). */
+  /** A null of type `t`. A FHIR type, or a list of one, has no Spark SQL type the plan knows, so its null takes the type
+    * of the value beside it (a `CASE` branch): a member of a choice of resources with no `reasonCode` gives a null list
+    * of CodeableConcepts beside the member that has one (LANG-CHOICE-RESOURCE). */
   private def typedNull(t: CqlType, at: Expr): Scalar = t match {
     case NamedType(_) if !isCode(t) => Const(SqlExpr.Null, t)
+    case ListType(m @ NamedType(_)) if !isCode(m) && !isConcept(m) => Const(SqlExpr.Null, t)
     case _                          => Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(t, at)), t)
   }
 
@@ -1316,6 +1369,11 @@ final class Planner(lib: Library) {
       val types = reads.map(_.tpe).distinct
       if (types.size != 1) refuse(e, s"the property $path of a choice of tuples whose $path has types ${types.map(_.show).mkString(", ")}")
       Op(ScalarOp.Coalesce, reads, types.head)
+    // HL7 CQL 1.5.3 Reference, Interval Operators (LANG-CHOICE-MODEL): `low` and `high` of a tagged choice with an
+    // interval member, a FHIR choice read as a value (`Timing.repeat.bounds[x]`), are those of the member the value
+    // is, and null for a member with no bounds (a Quantity or a DateTime).
+    case t if isTaggedChoice(t) && (path == "low" || path == "high") && choiceMemberTypes(t).exists(isInterval) =>
+      taggedBound(e, src, path)
     // FHIRHelpers 4.0.1, ToConcept: a Concept's display is its CodeableConcept's text, and a CodeableConcept's display
     // read as its Concept's is that text (LANG-TERMINOLOGY).
     case t if isCodeable(t) && path == "display" => fhirStringField("CodeableConcept", "text", "text", src)
@@ -1339,19 +1397,7 @@ final class Planner(lib: Library) {
     // A choice with one bounded member, a Period, is read the same way: its start or end, a Period having no Range member.
     case _ if isChoice(src) && (path == "low" || path == "high") && (typed && typeOf(e).isInstanceOf[ChoiceType]) &&
         (bounded(src).size > 1 || bounded(src).forall(_._2 == "Period") && bounded(src).nonEmpty) =>
-      val Op(ScalarOp.Choice(_, _), Seq(res), _) = src
-      val arms = bounded(src).flatMap { case (slot, ft) =>
-        val present = Op(ScalarOp.Not, Seq(Op(ScalarOp.IsNull, Seq(Op(ScalarOp.Field(slot), Seq(res), AnyType)), BooleanType)),
-          BooleanType)
-        val value: Scalar = ft match {
-          case "Range" => fhirQuantityField("Range", path, s"$slot.$path", res)
-          case _ =>
-            val bound = if (path == "low") "start" else "end"
-            Op(ScalarOp.FromText, Seq(fhirStringField("Period", bound, s"$slot.$bound", res)), DateTimeType())
-        }
-        Seq(present, value)
-      }
-      Op(ScalarOp.ChoiceCase, arms :+ Const(SqlExpr.Null, AnyType), ChoiceType(Nil))
+      slotBound(src, path)
     // HL7 CQL 1.5.3 Reference, Interval Operators (LANG-CHOICE-MODEL): `low` or `high` of a choice whose only bounded
     // member is a Period, typed a DateTime by the translator (`Observation.effective.low`). The Period's start or end,
     // and null for a member with no bounds (a dateTime or an instant), so the read is a DateTime.
@@ -1630,10 +1676,13 @@ final class Planner(lib: Library) {
       }
     }
 
-  /** The branches of a conditional, each as a value of the conditional's type. */
+  /** The branches of a conditional, each as a value of the conditional's type. A Concept branch is the CodeableConcept
+    * struct FHIRHelpers' ToConcept keeps, the layout a null Concept takes too (HL7 CQL 1.5.3 Reference, Conditional
+    * Operators, If and Case: the value of the branch taken, LANG-TERMINOLOGY). */
   private def branch(e: Expr, b: Expr): Scalar = {
     val t = conditionalType(e)
-    if (!isScalar(t) && !isInterval(t) && !isTuple(t) && !isResource(t) && !isCode(t)) refuse(e, s"a conditional giving ${t.show}")
+    if (!isScalar(t) && !isInterval(t) && !isTuple(t) && !isResource(t) && !isCode(t) && !isConcept(t))
+      refuse(e, s"a conditional giving ${t.show}")
     coerce(scalar(b), t, b)
   }
 
@@ -2429,15 +2478,47 @@ final class Planner(lib: Library) {
     case _                             => false
   }
 
+  /** HL7 CQL 1.5.3 Reference, Interval Operators (LANG-CHOICE-MODEL): `low` or `high` of FHIR choice `src`, read off the
+    * slot that holds a value: a Range's quantity or a Period's start or end. A slot with no bounds gives null. The read is
+    * a choice built per slot ([[ScalarOp.ChoiceCase]]), which `is` and `as` read. */
+  private def slotBound(src: Scalar, path: String): Scalar = {
+    val Op(ScalarOp.Choice(_, _), Seq(res), _) = src
+    val arms = bounded(src).flatMap { case (slot, ft) =>
+      val present = Op(ScalarOp.Not, Seq(Op(ScalarOp.IsNull, Seq(Op(ScalarOp.Field(slot), Seq(res), AnyType)), BooleanType)),
+        BooleanType)
+      val value: Scalar = ft match {
+        case "Range" => fhirQuantityField("Range", path, s"$slot.$path", res)
+        case _ =>
+          val bound = if (path == "low") "start" else "end"
+          Op(ScalarOp.FromText, Seq(fhirStringField("Period", bound, s"$slot.$bound", res)), DateTimeType())
+      }
+      Seq(present, value)
+    }
+    Op(ScalarOp.ChoiceCase, arms :+ Const(SqlExpr.Null, AnyType), ChoiceType(Nil))
+  }
+
+  /** HL7 CQL 1.5.3 Reference, Interval Operators (LANG-CHOICE-MODEL): `low` or `high` of `src`, a value of a tagged choice,
+    * read off the interval member it is. A member that is no interval gives null. The members' bounds keep their type
+    * when they agree, else the read is a choice built per member ([[ScalarOp.ChoiceCase]]), which `is` and `as` read. */
+  private def taggedBound(e: Expr, src: Scalar, path: String): Scalar = {
+    val arms = choiceMemberTypes(src.tpe).filter(isInterval).map(m => isMember(src, m) -> element(e, memberValue(src, m), path, typed = false))
+    arms.map(_._2.tpe).distinct match {
+      case Seq(t) => Op(ScalarOp.CaseWhen, arms.flatMap { case (w, v) => Seq(w, v) } :+ typedNull(t, e), t)
+      case _      => Op(ScalarOp.ChoiceCase, arms.flatMap { case (w, v) => Seq(w, v) } :+ Const(SqlExpr.Null, AnyType), ChoiceType(Nil))
+    }
+  }
+
   /** LANG-CHOICE-MODEL: `low` or `high` of a choice a conditional built, as a conditional over its branches: each branch's
     * member gives its bound when it is an interval, and null when it has none (a Quantity or a DateTime). The members'
     * bounds keep their type when they agree, else the result is a choice of them (`is` and `as` read it). A member that
-    * is itself a choice of slots has no bound read here, so it is refused by name. */
+    * is itself a FHIR choice gives the bound of the slot that holds a value ([[slotBound]]), and null when it has no
+    * Range or Period slot. */
   private def builtBound(e: Expr, c: Scalar, path: String): Scalar = {
     val Op(_, parts, _) = c
     def bound(v: Scalar): Scalar = v match {
       case _ if isBuiltChoice(v) => builtBound(e, v, path)
-      case Op(_: ScalarOp.Choice, _, _) => refuse(e, s"the property $path of a choice of FHIR slots, inside a conditional choice")
+      case Op(_: ScalarOp.Choice, _, _) if bounded(v).nonEmpty => slotBound(v, path)
+      case Op(_: ScalarOp.Choice, _, _) => Const(SqlExpr.Null, AnyType)
       case _ if isInterval(v.tpe) => Op(ScalarOp.Field(path), Seq(v), pointOf(v.tpe, e))
       case _ => Const(SqlExpr.Null, AnyType)
     }

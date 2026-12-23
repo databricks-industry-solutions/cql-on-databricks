@@ -90,6 +90,23 @@ class BinderNamesSpec extends AnyFunSuite {
     Verifier.ResolvedNames.verify(out)
   }
 
+  test("calls in two queries' sort keys that read each query's own element inline to distinct names (ARCH-RESOLVED-NAMES, LANG-QUERY-SORT)") {
+    // define function Above(v): [1, 2] X where X > v
+    // define D: ([Observation] O sort by Count(Above(value))) union ([Condition] O sort by Count(Above(value)))
+    // Each bare `value` is its own query's element's (HL7 CQL 1.5.3 Author's Guide, Queries, Sorting), so the two calls
+    // read different values and their bodies are different queries.
+    val body = Query(Seq(QuerySource("X", ints)), Some(Greater(AliasRef("X"), OperandRef("v"))), None)
+    val fn = FunctionDef("Above", Some("Unfiltered"), Seq(OperandDef("v", None)), body, fluent = false, external = false)
+    def sorted(resource: String) = Query(Seq(QuerySource("O", Retrieve(resource, None, None, None, None, None))), None,
+      None, sort = Seq(SortItem("asc", expr = Some(Count(FunctionRef("Above", None, Seq(IdentifierRef("value")), Nil))))))
+    val out = Pipeline().runNormalize(lib(fn, edef("D", Union(sorted("Observation"), sorted("Condition")))))
+    Verifier.ResolvedNames.verify(out)
+    val bodies = out.collect { case q: Query if q.sources.exists(_.expr == ints) => q }.distinct
+    assert(bodies.map(_.sources.head.alias).toSet == Set("X", "X_2"))
+    assert(bodies.flatMap(_.where).toSet == Set(Greater(AliasRef("X"), Property(None, Some("O"), "value")),
+      Greater(AliasRef("X_2"), Property(None, Some("O_2"), "value"))))
+  }
+
   test("the verifier rejects a hidden binder and two different binders of one name, and accepts copies (ARCH-RESOLVED-NAMES)") {
     val hides = over("E", ints, over("E", ints, AliasRef("E")))
     val e1 = intercept[VerifierError](Verifier.ResolvedNames.verify(lib(edef("D", hides))))
