@@ -35,7 +35,7 @@ TABLES = {
 }
 
 GOLDEN = f"""\
-CREATE OR REPLACE VIEW `acme_env`.`data`.`observation` AS SELECT nullif(regexp_extract(`__r`.`subject`.`reference`, '([^/:]+)$', 1), '') AS `patient_id`, named_struct('id', `__r`.`id`, 'status', `__r`.`status`, 'subject', `__r`.`subject`, 'valueQuantity', CASE WHEN `__r`.`valueQuantity` IS NULL THEN NULL ELSE named_struct('value', CAST(`__r`.`valueQuantity`.`value` AS bigint)) END) AS `resource` FROM (SELECT struct(*) AS `__r` FROM `acme`.`silver`.`observation`);
+CREATE OR REPLACE VIEW `acme_env`.`data`.`observation` AS SELECT nullif(substring_index(substring_index(`__r`.`subject`.`reference`, '/', -1), ':', -1), '') AS `patient_id`, named_struct('id', `__r`.`id`, 'status', `__r`.`status`, 'subject', `__r`.`subject`, 'valueQuantity', CASE WHEN `__r`.`valueQuantity` IS NULL THEN NULL ELSE named_struct('value', CAST(`__r`.`valueQuantity`.`value` AS bigint)) END) AS `resource` FROM (SELECT struct(*) AS `__r` FROM `acme`.`silver`.`observation`);
 
 CREATE OR REPLACE VIEW `acme_env`.`data`.`patient` AS SELECT CAST(`__r`.`id` AS STRING) AS `patient_id`, named_struct('id', `__r`.`id`, 'birthDate', `__r`.`birthDate`) AS `resource` FROM (SELECT struct(*) AS `__r` FROM `acme`.`silver`.`patient`);
 """

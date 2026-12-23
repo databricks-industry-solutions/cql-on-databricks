@@ -334,8 +334,12 @@ def _subject_from_struct(schema, resource, issues: List[SchemaIssue]) -> str:
 
 
 def _trailing_id(reference: str) -> str:
-    """The run after the last ``/`` or ``:`` of a reference; empty reads as null."""
-    return f"nullif(regexp_extract({reference}, '([^/:]+)$', 1), '')"
+    """The run after the last ``/`` or ``:`` of a reference; empty reads as null.
+
+    EMIT-SQL-NO-REGEX: the text after the last ``/``, then the text of that after its last ``:``, with no regular
+    expression. A string with neither is its own run, and one that ends in either has an empty run.
+    """
+    return f"nullif(substring_index(substring_index({reference}, '/', -1), ':', -1), '')"
 
 
 # -- Spark types ---------------------------------------------------------------------------------------

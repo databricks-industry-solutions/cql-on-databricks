@@ -1421,10 +1421,24 @@ class PlannerSpec extends AnyFunSuite {
     assert(both.contains(" AS __c"), both)
   }
 
-  test("date-time text is parsed in two levels: its offset and local part from the text, then the instant (ARCH-PLAN-DAG, LANG-DATETIME-OFFSET)") {
+  test("date-time text is parsed in two levels with no regular expression: its offset and local part from the text, then the instant (ARCH-PLAN-DAG, LANG-DATETIME-OFFSET, EMIT-SQL-NO-REGEX)") {
     val sql = sqlOf(lib(edef("T", ToDateTimeExpr(text("2024-03-01T10:30:00.123+02:00")))))
-    // The local part reads the text alone, not the offset it would subtract the length of.
-    assert(sql.contains("regexp_replace(") && !sql.contains("least(23"), sql)
+    assert(!sql.toLowerCase.contains("regexp") && sql.contains("translate(") && sql.contains("endswith("), sql)
+    // Two levels parse the text and a third holds the value its reader reads several times.
+    assert(sql.contains("AS __l3") && !sql.contains("__l4"), sql)
+    // The offset is read at the very end of the text: the parse reads no line terminator.
+    assert(!sql.contains("\\u000d") && !sql.contains('\r'), sql)
+  }
+
+  test("Last of a Split at a separator that cannot overlap itself is the text after the last one, and any other Split splits (EMIT-SQL-NO-REGEX, LANG-STRING)") {
+    val last = edef("L", Last(Split(text("Patient/1"), text("/"))))
+    val overlapping = edef("O", Last(Split(text("a::b"), text("::"))))
+    val byName = Planner.plan(lib(last, overlapping)).defines.map(d => d.name -> d.value).toMap
+    val Scalar.Op(ScalarOp.LastPart("/"), Seq(_), StringType) = byName("L")
+    assert(!byName("O").isInstanceOf[Scalar.Op])
+    val lastSql = sqlOf(lib(last))
+    assert(lastSql.contains("substring_index('Patient/1', '/', -1)") && !lastSql.contains("split("), lastSql)
+    assert(sqlOf(lib(overlapping)).contains("split(") && sqlOf(lib(edef("P", Split(text("a/b"), text("/"))))).contains("split("))
   }
 
   test("a DateTime built from a computed component is read per row, its precision the run of non-null components (LANG-DATETIME-COMPONENT)") {

@@ -393,6 +393,7 @@ object Corpus {
         arraysOnly))),
     scalar("IntervalIntersect", "IntervalIntersect: the overlap of two intervals, null when apart or null, diff clean (LANG-INTERVAL)"),
     scalar("StringConcatenate", "StringConcatenate: `+` and `&` on strings, null operands included, diff clean (LANG-STRING)"),
+    scalar("SplitLastPart", "SplitLastPart: Last of a Split at a single character, a word and an overlapping separator, per row, as a literal and null, diff clean (LANG-STRING, EMIT-SQL-NO-REGEX)"),
     scalar("DurationBetween", "DurationBetween: whole-unit duration between dates and date-times, and of an interval, diff clean (LANG-INTERVAL)"),
     scalar("DateTimeComponent", "DateTimeComponent: each component of a date, a date-time and a time, null when less precise or null, diff clean (LANG-DATETIME-COMPONENT)"),
     scalar("TemporalBoundaryEdges", "TemporalBoundaryEdges: boundaries, precision and steps of temporal values read per row and null, the extreme values, and a date-time with null components, diff clean (LANG-DATETIME-COMPONENT, LANG-INTERVAL, LANG-3VL)"),

@@ -101,4 +101,37 @@ final class TemporalOpsSpec extends AnyFunSuite {
     assert(CqlOps.toInterval("2013-01-01T00:00:00.5-05:00", null) == CqlInterval("2013-01-01T05:00:00.500", null))
     assert(CqlOps.toInterval("2013-13-01T00:00:00+05:00", null) == CqlInterval(null, null))
   }
+
+  test("toInterval cuts the date prefix and the offset as the regular expressions anchored at the end of the text do, " +
+    "for every text, and differs from the `$` form only after a line terminator (EMIT-SQL-NO-REGEX)") {
+    // The oracle: regular expressions for the prefix and for the offset at the end, `anchor` the offset's anchor, and
+    // the rest of the UDF's body as it is.
+    val prefix = "^[0-9]{4}(-[0-9]{2}(-[0-9]{2}(T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?)?)?)?".r
+    val localMs = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS")
+    def oracle(s: String, anchor: String = "\\z"): String = {
+      val suffix = ("(Z|[+-][0-9]{2}:[0-9]{2})" + anchor).r
+      if (s == null) s
+      else {
+        val p = prefix.findPrefixOf(s).getOrElse("")
+        val local = if (p.length > 19) p.padTo(23, '0').take(23) else p
+        suffix.findFirstIn(s) match {
+          case Some(zone) if local.length > 10 =>
+            val full = if (local.length > 19) local else local + ".000"
+            scala.util.Try(java.time.OffsetDateTime.parse(full + zone)).toOption
+              .map(t => localMs.format(t.atZoneSameInstant(java.time.ZoneId.systemDefault())).take(local.length)).orNull
+          case _ => local
+        }
+      }
+    }
+    val prefixes = Seq("2", "202", "2024-", "2024-0", "2024-07-", "2024-07-0", "2024-07-01T", "2024-07-01T10:3",
+      "2024-07-01T10:30:1", "2024-07-01T10:30:15.", "2024-07-01T10:30:15.x", "2024-07-01X10:30:15", "2024/07/01")
+    val texts = FromTextSpec.inputs.map(_.orNull) ++ prefixes ++ prefixes.map(_ + "Z")
+    val differ = texts.filter(s => CqlOps.toInterval(s, null).low != oracle(s))
+    assert(differ.isEmpty, differ.map(s => s"${String.valueOf(s).map(c => if (c < ' ' || c > '~') f"\\u${c.toInt}%04x" else c.toString).mkString}: " +
+      s"${CqlOps.toInterval(s, null).low} vs ${oracle(s)}").mkString("\n"))
+    assert(texts.count(s => CqlOps.toInterval(s, null).low != null) > 100)
+    // The texts the `$` form reads otherwise each have a line terminator right after an offset.
+    val moved = texts.filter(s => oracle(s, "$") != oracle(s))
+    assert(moved.nonEmpty && moved.forall(FromTextSpec.offsetBeforeLineEnd), moved.take(5))
+  }
 }

@@ -27,10 +27,10 @@ class SqlColumnLoweringSpec extends AnyFunSuite {
     assert(sql(Not(lit("Boolean", "true"))) == "NOT true")
     // `~` on strings is case-insensitive, whitespace-normalizing and null-safe (LANG-EQUIV).
     val strEquiv = Equivalent(lit("String", "A"), lit("String", "a"))
-    // The SQL literal carries ESCAPED backslashes (`'[ \\t\\r\\n]'`), so the regex engine sees
-    // `[ \t\r\n]` — the CQL whitespace lexical element.
+    // Each of `\t`, `\r` and `\n`, the CQL whitespace lexical element with the space, reads as a space. The SQL
+    // literal writes them as escapes, which Spark reads back as the characters (EMIT-SQL-NO-REGEX).
     assert(sql(strEquiv, _ => StringType) ==
-      """(regexp_replace(lower('A'), '[ \\t\\r\\n]', ' ') <=> regexp_replace(lower('a'), '[ \\t\\r\\n]', ' '))""")
+      "(translate(lower('A'), '\\u0009\\u000d\\u000a', '   ') <=> translate(lower('a'), '\\u0009\\u000d\\u000a', '   '))")
   }
 
   test("equivalence normalizes whitespace PER CHARACTER — runs are not collapsed, ends not trimmed") {
@@ -38,7 +38,7 @@ class SqlColumnLoweringSpec extends AnyFunSuite {
     // emitted key maps each whitespace CHARACTER to one space. A `\s+` collapse or a `trim` here would
     // make 'a  b' ~ 'a b' true, which the spec (and HL7's fhirpath.js) say is false.
     val out = sql(Equivalent(lit("String", "a b"), lit("String", "a  b")), _ => StringType)
-    assert(out.contains("regexp_replace"))
+    assert(out.contains("translate(") && !out.contains("regexp"))
     assert(!out.contains("\\s+") && !out.contains("trim("))
   }
 
@@ -50,7 +50,7 @@ class SqlColumnLoweringSpec extends AnyFunSuite {
     val in = In(lit("String", "condition"), ListExpr(Seq(lit("String", "Condition"))))
     val out = sql(in, { case _: ListExpr => ListType(StringType); case _ => StringType })
     assert(out == "coalesce(exists(CAST(array('Condition') AS array<string>), __in -> (__in <=> CAST('condition' AS string))), false)")
-    assert(!out.contains("regexp_replace") && !out.contains("lower("))
+    assert(!out.contains("translate(") && !out.contains("lower("))
   }
 
   test("distinct uses EQUALITY, not equivalence — the standalone operator now translates (LANG-EQUIV)") {
@@ -59,7 +59,7 @@ class SqlColumnLoweringSpec extends AnyFunSuite {
     val d = Distinct(ListExpr(Seq(lit("String", "Condition"), lit("String", "condition"))))
     val out = sql(d, _ => ListType(StringType))
     assert(out == "array_distinct(array('Condition', 'condition'))")
-    assert(!out.contains("regexp_replace"))
+    assert(!out.contains("translate("))
   }
 
   test("arithmetic guards division by zero to null (LANG-RUNTIME-COND)") {

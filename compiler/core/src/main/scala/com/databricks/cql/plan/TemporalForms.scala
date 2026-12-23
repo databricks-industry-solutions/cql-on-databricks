@@ -118,15 +118,18 @@ object TemporalForms {
 
   /** A FHIR `date`, `dateTime` or `instant`, or CQL date-time text (`ToDateTime`): `yyyy`, `yyyy-MM`, `yyyy-MM-dd`,
     * or a date and a time with an optional fraction and an optional offset (`Z` or `+hh:mm`). The fraction is cut to
-    * milliseconds. Null when the text is none of these. `bind` is as for [[fromStored]]. */
+    * milliseconds. Null when the text is none of these. `bind` is as for [[fromStored]].
+    *
+    * EMIT-SQL-NO-REGEX: the offset and the local part are read with fixed-position string functions
+    * ([[offsetSuffix]], [[withoutOffset]]). The offset is the last characters of the text, so text with a line
+    * terminator after its offset has none, and is null unless its first 23 characters are a date-time. */
   def fromText(text: SqlExpr, bind: SqlExpr => SqlExpr): SqlExpr = {
     // A path or a column is read in place, and the offset and the local part are each read from the text alone, so the
     // parse is two levels (both parts, then the instant), not four (ARCH-PLAN-DAG).
     val s = if (cheap(text)) text else bind(text)
-    val zonePattern = str("(Z|[+-][0-9]{2}:[0-9]{2})$")
-    val zone = bind(Call("regexp_extract", Seq(s, zonePattern, int(0))))
-    // The text without its offset, its fraction cut to milliseconds: the offset is the one match of the pattern at the end.
-    val local = bind(Call("substr", Seq(Call("regexp_replace", Seq(s, zonePattern, str(""))), int(1), int(23))))
+    val zone = bind(offsetSuffix(s))
+    // The text without its offset, its fraction cut to milliseconds.
+    val local = bind(Call("substr", Seq(withoutOffset(s), int(1), int(23))))
     val ts = bind(timestampOf(local))
     val width = Call("length", Seq(local))
     val p = SqlExpr.Case(Seq((width > int(19)) -> int(6)), Some(Infix("div", width - int(4), int(3))))

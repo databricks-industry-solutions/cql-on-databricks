@@ -1185,6 +1185,8 @@ object SqlColumnLowering {
       case ListExpr(elems)  => Call("array", elems.map(go))
       case Exists(o)        => Call("size", Seq(go(o))) > int(0)
       case First(o)         => Call("get", Seq(go(o), int(0)))
+      // EMIT-SQL-NO-REGEX: the last part of a Split is the text after the last separator, with no list built.
+      case Last(Split(s, Literal(_, Some(sep)))) if lastPartIsSubstringIndex(sep) => lastPart(go(s), sep)
       case Last(o)          => val a = go(o); Call("get", Seq(a, Call("size", Seq(a)) - int(1)))
       // CQL Count is the number of non-null elements, 0 for a null list (CQL Reference, Count).
       case Count(o) =>
@@ -1196,6 +1198,8 @@ object SqlColumnLowering {
           case Literal(_, Some(v)) => java.util.regex.Pattern.quote(v)
           case _ => throw UnsupportedNode("Split", "only a constant string separator is supported")
         }
+        // EMIT-SQL-NO-REGEX: Spark's `split` takes a regular expression, so the separator is quoted to match as text.
+        // Spark SQL has no other function that splits a string into an array.
         Call("split", Seq(go(s), str(pattern)))
       // String operators (LANG-STRING), in the forms every lowering shares.
       case Upper(o)         => SqlScalarForms.upper(go(o))
@@ -1506,8 +1510,8 @@ object SqlColumnLowering {
         // most, and a bound value inside a lambda is one more nested carrier (EMIT-SQL-LAMBDA-CSE).
         val bind: Hoister = if (high.isDefined && rank != DateTimePrecision.Year.rank) hoist else noHoist
         val (ca, cb) = (bind(operand(a)), bind(operand(b)))
-        def length(s: SqlExpr): SqlExpr =
-          Call("length", Seq(Call("regexp_replace", Seq(s, str("(Z|[+-][0-9]{2}:[0-9]{2})$"), str("")))))
+        // The length of the text without its offset (EMIT-SQL-NO-REGEX).
+        def length(s: SqlExpr): SqlExpr = Call("length", Seq(withoutOffset(s)))
         // ARCH-SQL-CSE: only the operands and each end are bound. Inside a lambda each bound value is one more nested
         // carrier (EMIT-SQL-LAMBDA-CSE), and the boundary branch is the rare one, so it stays inline.
         val (la, lb) = (length(ca), length(cb))
