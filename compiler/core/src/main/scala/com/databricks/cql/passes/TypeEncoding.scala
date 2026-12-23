@@ -381,12 +381,10 @@ object TypeEncoding {
           val t = infer(s.expr, c, visiting, rules, memo); (c.withAlias(s.alias, aliasType(t)), t :: ts)
         }
         val srcTypes = srcTypesRev.reverse
-        // A query whose one source is a single value returns a single value, not a list (CQL Author's Guide,
-        // Queries), matching the Array lowering of a single-value source (`SqlQueryLowering.sourceIsOneValue`).
-        val singleValue = srcTypes match {
-          case Seq(t) => !t.isInstanceOf[ListType] && t != AnyType
-          case _      => false
-        }
+        // A query whose sources are all single values returns a single value, not a list (CQL Author's Guide, Queries;
+        // CQL Developer's Guide, Non-Retrieve Queries: a query is a list when any source is), matching the Array
+        // lowering of a single-value source (`SqlQueryLowering.sourceIsOneValue`) and LANG-QUERY-MULTISOURCE.
+        val singleValue = srcTypes.nonEmpty && srcTypes.forall(t => !t.isInstanceOf[ListType] && t != AnyType)
         // `let` bindings are query-iteration-scoped VALUES (not list elements): each sees the source
         // aliases + earlier lets, so type them in order into the scope (LANG-QUERY-LET).
         val bound = q.lets.foldLeft(boundSrc) { (c, l) =>

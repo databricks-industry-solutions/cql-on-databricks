@@ -224,6 +224,14 @@ class TypeEncodingSpec extends AnyFunSuite {
     assert(typeOf(q) == ListType(IntegerType))
   }
 
+  test("a query whose sources are all single values is one value, and one with a list source is a list (LANG-QUERY-MULTISOURCE)") {
+    val sum = Add(AliasRef("A"), AliasRef("B"))
+    val single = Query(Seq(QuerySource("A", int("1")), QuerySource("B", int("2"))), None, Some(sum))
+    assert(typeOf(single) == IntegerType)
+    val mixed = Query(Seq(QuerySource("A", ListExpr(Seq(int("1")))), QuerySource("B", int("2"))), None, Some(sum))
+    assert(typeOf(mixed) == ListType(IntegerType))
+  }
+
   test("list set-ops type as a list; aggregate types as the accumulator (LANG-QUERY/LANG-LIST)") {
     val a = ListExpr(Seq(int("1"), int("2"))); val b = ListExpr(Seq(int("3")))
     assert(typeOf(Union(a, b)) == ListType(IntegerType))

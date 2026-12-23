@@ -632,6 +632,22 @@ class PlannerSpec extends AnyFunSuite {
     assert(e.getMessage.contains("a fold other than a running sum"), e.getMessage)
   }
 
+  test("a query over several single values is one value, null when any source is, and a single value beside a list fails (LANG-QUERY-MULTISOURCE)") {
+    def items = ListExpr(Seq(int("1"), int("2")))
+    val integer = TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Integer")
+    def typed[E <: Expr](x: E): E = { x.elmResultType = Some(integer); x }
+    val change = typed(Query(Seq(QuerySource("A", First(items)), QuerySource("B", Last(items))), None,
+      Some(typed(Subtract(AliasRef("A"), AliasRef("B"))))))
+    val Scalar.Op(ScalarOp.CaseWhen, Seq(present, Scalar.Op(ScalarOp.Subtract, _, IntegerType), _), IntegerType) =
+      Planner.plan(lib(edef("C", change))).defines.head.value
+    assert(present.toString.split("IsNull").length - 1 == 2, present)
+    val mixed = Query(Seq(QuerySource("A", items), QuerySource("B", First(items))), None,
+      Some(typed(Add(AliasRef("A"), AliasRef("B")))))
+    mixed.elmResultType = Some(TypeSpecifier.ListOf(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Integer")))
+    val e = intercept[UnsupportedNode](Planner.plan(lib(edef("M", mixed))))
+    assert(e.elmType == "Query" && e.getMessage.contains("a list not yet planned"), e.getMessage)
+  }
+
   test("intersect is the distinct elements of the first list that are in the second, a semi join (LANG-LIST)") {
     val both = Intersect(ListExpr(Seq(int("1"), int("2"))), ListExpr(Seq(int("2"), int("3"))))
     both.elmResultType = Some(TypeSpecifier.ListOf(TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}Integer")))

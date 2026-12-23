@@ -2022,22 +2022,34 @@ final class Planner(lib: Library) {
         Op(ScalarOp.Coalesce, Seq(Reduce(Reduction.Sum, each, Nil, t), zero), t)), t)
       Op(ScalarOp.CaseWhen, Seq(anyNull, typedNull(t, e), total), t)
     // LANG-QUERY: a query over one value is that value, null when the value is null or `where` drops it.
+    // LANG-QUERY-MULTISOURCE: a query whose sources are all single values is one value, with every alias in scope.
+    // CQL Developer's Guide, Non-Retrieve Queries: a query is a list only when a source is, and is null when all its
+    // sources are null. CQF 4.8.0 holds a null single source as an empty list, so the product of the sources is empty
+    // and the query is null when any one source is null; its lets, `where` and `return` are not evaluated.
     // LANG-QUERY-WITH: a `with` keeps it when a row of the related list meets `such that`, a `without` when none does.
-    case q: Query if q.sources.size == 1 && !isList(q.sources.head.expr) && q.aggregate.isEmpty && q.sort.isEmpty =>
-      val src = q.sources.head
+    case q: Query if q.sources.nonEmpty && q.sources.forall(s => !isList(s.expr)) && q.aggregate.isEmpty &&
+        q.sort.isEmpty =>
       val t = typeOf(e)
       if (!isScalar(t) && !isInterval(t) && !isTuple(t) && !isResource(t)) refuse(e, s"a query over one value giving ${t.show}")
-      val source = scalar(src.expr)
+      val sources = q.sources.map(s => s.alias -> scalar(s.expr))
       // A row of a list of resources is never null, nor is a literal.
-      val present = source match {
+      val present = sources.flatMap { case (_, source) => source match {
         case Element(_, rt) if isResource(rt) => None
         case Const(c, _) if c != SqlExpr.Null && !c.isInstanceOf[SqlExpr.Cast] => None
         case _ => Some(Op(ScalarOp.Not, Seq(Op(ScalarOp.IsNull, Seq(source), BooleanType)), BooleanType): Scalar)
-      }
-      within(src.alias -> source) {
+      } }
+      within(sources: _*) {
         val lets = bindLets(q.lets)
         within(lets: _*) {
-          val value = coerce(scalar(q.returnExpr.getOrElse(AliasRef(src.alias))), t, e)
+          // Author's Guide, Multi-source Queries: with no `return`, the query's value is the tuple of its aliases.
+          val value = (q.returnExpr, sources, t) match {
+            case (Some(r), _, _)        => coerce(scalar(r), t, e)
+            case (None, Seq((a, _)), _) => coerce(scalar(AliasRef(a)), t, e)
+            case (None, _, TupleType(els)) if els.map(_._1).toSet == sources.map(_._1).toSet =>
+              val byAlias = sources.toMap
+              Op(ScalarOp.MakeTuple(els.map(_._1)), els.map { case (n, et) => coerce(byAlias(n), et, e) }, t)
+            case (None, _, other)       => refuse(e, s"a query over several values giving ${other.show}")
+          }
           val conditions = present.toSeq ++ q.relationships.map(related) ++
             q.where.map(w => coerce(scalar(w), BooleanType, w))
           conditions.reduceOption(and).fold(value) { c =>

@@ -357,7 +357,11 @@ aggregation. Every clause lowers to set-at-a-time operations that keep `__ordina
   direction as the CQL spells it, `asc` or `ascending`, `desc` or `descending`, and each pair is one direction. An
   ascending sort puts nulls first, and a descending sort puts them last (Author's Guide, Queries, Sorting).
 - `aggregate` (`LANG-QUERY-AGGREGATE`): a fold over the ordered elements with an accumulator.
-- Multiple sources (`LANG-QUERY-MULTISOURCE`): a Cartesian combination keyed by `__subject_id`.
+- Multiple sources (`LANG-QUERY-MULTISOURCE`): a Cartesian combination keyed by `__subject_id`. A query whose
+  sources are all single values is one value, null when any source is null (CQL Developer's Guide, Non-Retrieve
+  Queries: a query is a list only when a source is, and null when all its sources are null. CQF 4.8.0 holds a null
+  single source as an empty list, so one null source is enough). With no `return`, its value is the tuple of its
+  aliases. The relational lowering refuses a query that has both a list source and a single-value source.
 - `let` (`LANG-QUERY-LET`): a value scoped to one source row, inlined at each reference.
 - A query whose one source is a single value is null when that value is null, and its `where` and `return` are not
   evaluated (CQL Developer's Guide, Non-Retrieve Queries: "If all the sources of a query evaluate to null, the result
