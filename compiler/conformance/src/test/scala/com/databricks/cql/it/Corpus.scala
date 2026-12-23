@@ -203,6 +203,10 @@ object Corpus {
     * from [[qicoreDataDir]] so their patients cannot move another fixture's answers. */
   def qicoreConstructsDataDir: File = new File(Paths.dataDir.getParentFile, "qicore-constructs")
 
+  /** The data of `FhirPrevalenceOrEffective`, apart from the other QICore construct data: its condition with a Range
+    * onset makes CQF 4.8.0 raise in any fixture whose choice helper reads that onset (CONF-REF-EVERY-SUBJECT). */
+  def qicorePrevalenceDataDir: File = new File(Paths.dataDir.getParentFile, "qicore-prevalence")
+
   /** The data of the union fixtures whose Concepts are compared, kept apart from the other QICore data. */
   def qicoreUnionDataDir: File = new File(Paths.dataDir.getParentFile, "qicore-union")
 
@@ -344,7 +348,10 @@ object Corpus {
         Differential.ValueFor("MonthsOver533", SystemColumns.UnfilteredSubject,
           "CQF 4.8.0 answers null for `>` when an uncertainty interval's high equals the bound; every value is at most the bound, so it is false"))),
     scalar("TemporalNamedPrecision","TemporalNamedPrecision: before, after, on or before, on or after, starts, ends, includes and overlaps before or after at a named precision truncate both operands diff clean (LANG-INTERVAL-PRECISION)"),
+    scalar("IntervalIsPointType", "IntervalIsPointType: is of an interval tests its point type, so an Interval<Quantity> is no Interval<DateTime> (LANG-CHOICE-MODEL/LANG-INTERVAL)",
+      deviations = Seq(Differential.ValueFor("Range Kind", "*", "CQF 4.8.0 answers true for `is Interval<DateTime>` of an Interval<Quantity> (a FHIR Range), so a choice helper takes the Interval<DateTime> arm; HL7 CQL 1.5.3 Reference, Type Operators, Is, types an interval by its point type"))),
     scalar("ChoiceTypes","ChoiceTypes: heterogeneous if/case + as/is over a discriminated struct diff clean (LANG-CHOICE)"),
+    scalar("SortDirectionWords", "SortDirectionWords: a sort by the element written asc, ascending, desc or descending, with nulls, diff clean (LANG-QUERY-SORT)"),
     scalar("QueryClauses", "QueryClauses: list set-ops + sort/distinct/aggregate diff clean (LANG-QUERY/LANG-LIST)"),
     scalar("MultiSource", "MultiSource: multi-source Cartesian queries + tuple encoding diff clean (LANG-QUERY-MULTISOURCE)"),
     // Operators the larger example measures use.
@@ -613,6 +620,35 @@ object Corpus {
     construct("FhirUnionProfileElement", "FhirUnionProfileElement: a list property read through an alias over a union of two Condition profiles' retrieves diff clean (LANG-QUERY/LANG-RETRIEVE-PROFILE)"),
     construct("FhirProfileElementInFluent", "FhirProfileElementInFluent: category and verificationStatus read in fluent functions of a choice of Condition profiles, on one profile and on a union diff clean (LANG-QUERY/LANG-CHOICE-MODEL)"),
     construct("FhirChoiceSortKey", "FhirChoiceSortKey: a choice element passed to a fluent function in sort by, such that and a query used as one value diff clean (LANG-QUERY-SORT/LANG-CHOICE)"),
+    construct("FhirSortKeyCallBinders", "FhirSortKeyCallBinders: two queries in one define sorted by the same fluent call over their own element, the call's body a query, diff clean (ARCH-RESOLVED-NAMES/LANG-QUERY-SORT)"),
+    construct("FhirDoseBoundsToInterval", "FhirDoseBoundsToInterval: Timing.repeat.bounds[x] as a Period, a Range, a Duration or absent, turned into an interval by a choice helper that reads low and high off the uncast choice, collapsed and the first taken, diff clean (LANG-CHOICE-MODEL/LANG-INTERVAL)",
+      deviations = Seq(Differential.ValueFor("First Dose Periods", "db2", "CQF 4.8.0 answers true for `is Interval<DateTime>` of an Interval<Quantity> (a FHIR Range), so a choice helper takes the Interval<DateTime> arm; HL7 CQL 1.5.3 Reference, Type Operators, Is, types an interval by its point type")) ++
+        // CONF-REF-DEVIATION: db3's and tb2's dosages are bounded by a Duration. The array lowering gives the helper's
+        // Quantity arm, `birthDate + (choice as Quantity)`, null bounds, where CQF and the relational lowering add it.
+        Seq("First Dose Periods" -> "db3", "Dose Overlaps After A Visit" -> "db3", "First Dose Periods" -> "tb2").map {
+          case (d, subject) => Differential.ValueFor(d, subject,
+            "the array lowering gives a choice helper's Quantity arm over a Duration bound null bounds", arraysOnly)
+        }),
+    qicore("FhirPrevalenceOrEffective", "FhirPrevalenceOrEffective: Coalesce of a condition's prevalence interval and an observation's effective interval over a union of both, every onset, abatement and effective member, diff clean (LANG-CHOICE-MODEL/LANG-CHOICE-RESOURCE)",
+      deviations = Seq(Differential.ValueFor("Finding Starts", "pv2", "CQF 4.8.0 answers true for `is Interval<DateTime>` of an Interval<Quantity> (a FHIR Range), so a choice helper takes the Interval<DateTime> arm; HL7 CQL 1.5.3 Reference, Type Operators, Is, types an interval by its point type")),
+      dir = qicorePrevalenceDataDir,
+      // The array lowering reads `low` of a choice element over a union of resources (`X.onset.low`) as a field of
+      // the union's flat struct, which holds the element's slots only, so its statement fails analysis. It fails the
+      // same way before the relational fix of this shape.
+      knownFailure = Some(Differential.KnownFailure(Config.Lowering.Arrays, "FIELD_NOT_FOUND",
+        "the array lowering reads low of a choice element over a union of resources as a field the union's struct does not hold"))),
+    construct("FhirNotRequestedReasonTuple", "FhirNotRequestedReasonTuple: a QI-Core ServiceNotRequested retrieve returns a tuple of its reasonRefused read from an extension, diff clean (LANG-RETRIEVE-PROFILE/BUILD-MODEL-EXTENSIONS)"),
+    qicore("FhirTupleUnionConceptList", "FhirTupleUnionConceptList: a union of two lists of tuples whose element names differ, one holding a list of Concepts and one a QI-Core DoNotPerformReason, diff clean (LANG-CHOICE/LANG-LIST/BUILD-MODEL-VALUE-TYPES)",
+      dir = qicoreConstructsDataDir,
+      // The array lowering reads a choice of tuples that holds a list of Concepts as a string where it reads the tuple's
+      // field, so its statement fails analysis. It fails the same way before the relational fix of this shape.
+      knownFailure = Some(Differential.KnownFailure(Config.Lowering.Arrays, "INVALID_EXTRACT_BASE_FIELD_TYPE",
+        "the array lowering reads a member of a choice of tuples that holds a list of Concepts as a string"))),
+    construct("FhirConditionalConcept", "FhirConditionalConcept: a fluent function whose conditional gives a Concept, tested in a value set and for null, diff clean (LANG-FUNCTION/LANG-TERMINOLOGY)"),
+    construct("FhirIntervalListUnion", "FhirIntervalListUnion: a union of lists of date intervals, duplicates counted once, diff clean (LANG-LIST/LANG-INTERVAL)"),
+    construct("FhirEncounterNotEquivalent", "FhirEncounterNotEquivalent: not equivalent between two Encounter resources in a with relationship's such that, diff clean (LANG-EQUIV/LANG-QUERY-WITH)"),
+    construct("FhirChoiceReasonCodeList", "FhirChoiceReasonCodeList: a where over a union of ServiceRequests and MedicationRequests reads a list of CodeableConcepts off the union element, diff clean (LANG-CHOICE-RESOURCE/LANG-TERMINOLOGY)"),
+    construct("FhirTupleDefineWithSource", "FhirTupleDefineWithSource: a with relationship whose source is a define that gives one Tuple, diff clean (LANG-QUERY-WITH)"),
     construct("FhirPlainToChoiceParam", "FhirPlainToChoiceParam: a plain FHIR element passed to a choice parameter, on a retrieve and on a fluent function over it, diff clean (LANG-CHOICE)"),
     construct("FhirUnionListProperty", "FhirUnionListProperty: a property read off a union of two lists of resources is the flattened list of each element's property diff clean (LANG-LIST)"),
     construct("FhirUncertaintySingleValue", "FhirUncertaintySingleValue: an uncertain duration a define or a function returns is its one value or null (LANG-INTERVAL-UNCERTAINTY)",

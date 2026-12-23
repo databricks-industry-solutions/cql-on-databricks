@@ -188,8 +188,17 @@ object CqlType {
     // LANG-CHOICE, LANG-LIST: a value of either choice is a value of the choice of both members; tuples with the same
     // elements join element by element (a union of tuple lists whose element is a different choice in each arm).
     case (ChoiceType(xs), ChoiceType(ys))           => ChoiceType((xs ++ ys).distinct)
+    // A value of a member of a choice is a value of the choice, as the translator types a conditional one of whose
+    // branches is the member and another the choice (`Interval<DateTime>` and `Interval<Choice<DateTime, Quantity>>`).
+    case (x, c @ ChoiceType(ms)) if holds(ms, x)    => c
+    case (c @ ChoiceType(ms), x) if holds(ms, x)    => c
     case (TupleType(xs), TupleType(ys)) if xs.map(_._1) == ys.map(_._1) =>
       TupleType(xs.zip(ys).map { case ((n, x), (_, y)) => n -> join(x, y) })
     case _                                          => AnyType
   }
+
+  /** Whether a choice of `members` holds every value of `t`: a member that `t` joins to itself (a DateTime of unknown
+    * precision holds a DateTime of any precision). */
+  private def holds(members: Seq[CqlType], t: CqlType): Boolean =
+    t != AnyType && !t.isInstanceOf[ChoiceType] && members.exists(m => m == t || join(m, t) == m && m != AnyType)
 }

@@ -174,7 +174,8 @@ final case class AliasRef(name: String) extends LeafExpr { val elmType = "AliasR
   * inside a `sort by <expr>` key, where CQL exposes no alias for the element being sorted (e.g.
   * `sort by end of effective.effectiveSpan()` — `effective` is a property of the sort element). The
   * `IdentifierRefResolver` normalize pass rewrites it to a scope-rooted [[Property]] against the
-  * enclosing query's source alias before Lower, so it never reaches typing/lowering as a leaf. */
+  * enclosing query's source alias first in Normalize, before binder naming and inlining (ARCH-RESOLVED-NAMES), so it
+  * never reaches typing/lowering as a leaf. */
 final case class IdentifierRef(name: String) extends LeafExpr { val elmType = "IdentifierRef" }
 /** A reference to a query `let` binding or the `aggregate` accumulator (LANG-QUERY-AGGREGATE) —
   * a name bound in query scope, resolved through the same alias-binding machinery as [[AliasRef]]. */

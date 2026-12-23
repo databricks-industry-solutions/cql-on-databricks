@@ -27,6 +27,14 @@ object ElmCodec {
     o.objOpt.flatMap(_.get(k))
   private def str(o: ujson.Value, k: String): Option[String] =
     field(o, k).flatMap(_.strOpt)
+  /** LANG-QUERY-SORT: an ELM SortDirection (`asc`, `ascending`, `desc` or `descending`) as the IR's `asc` or `desc`. No
+    * direction is ascending (HL7 CQL 1.5.3 Author's Guide, Queries, Sorting). Any other value fails the load. */
+  private def sortDirection(d: Option[String]): String = d match {
+    case None | Some("asc") | Some("ascending")   => "asc"
+    case Some("desc") | Some("descending")        => "desc"
+    case Some(other)                              => throw ElmLoadError(s"sort direction '$other' is not an ELM SortDirection")
+  }
+
   private def boolField(o: ujson.Value, k: String, default: Boolean): Boolean =
     field(o, k).flatMap(_.boolOpt).getOrElse(default)
   private def arrField(o: ujson.Value, k: String): Seq[ujson.Value] =
@@ -468,9 +476,10 @@ object ElmCodec {
           returnDistinct = ret.exists(r => boolField(r, "distinct", default = true)),
           // sort `by` items: ByDirection (element), ByColumn (a `path` field), ByExpression (a key). A ByColumn on
           // `$this` is the element itself (LANG-QUERY-SORT; CQL Author's Guide, Queries, Sorting), so it loads as a
-          // sort by the element.
+          // sort by the element. ELM's SortDirection spells a direction `asc` or `ascending`, `desc` or
+          // `descending` (`sort ascending` writes `ascending`), so it loads as `asc` or `desc`.
           sort = field(v, "sort").map(s => arrField(s, "by").map(b =>
-            SortItem(str(b, "direction").getOrElse("asc"),
+            SortItem(sortDirection(str(b, "direction")),
               field(b, "expression").map(loadExpr), str(b, "path").filterNot(_ == "$this")))).getOrElse(Nil),
           aggregate = field(v, "aggregate").map(a => AggregateClause(
             identifier = str(a, "identifier").getOrElse("$this"),

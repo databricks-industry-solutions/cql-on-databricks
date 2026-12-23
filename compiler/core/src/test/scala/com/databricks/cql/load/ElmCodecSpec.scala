@@ -258,4 +258,28 @@ class ElmCodecSpec extends AnyFunSuite {
         .stripMargin)
     assert(filtered.isInstanceOf[Exists])
   }
+
+  /** The sort items of a query over `{3, 1}` sorted by the element in ELM direction `direction`. */
+  private def sortOf(direction: String): Seq[SortItem] = {
+    val elm =
+      s"""{"library":{"identifier":{"id":"S","version":"1"},
+         | "statements":{"def":[
+         |   {"type":"ExpressionDef","name":"E","context":"Unfiltered",
+         |    "expression":{"type":"Query",
+         |      "source":[{"alias":"X","expression":{"type":"List","element":[
+         |        {"type":"Literal","valueType":"{urn:hl7-org:elm-types:r1}Integer","value":"3"},
+         |        {"type":"Literal","valueType":"{urn:hl7-org:elm-types:r1}Integer","value":"1"}]}}],
+         |      "sort":{"by":[{"type":"ByDirection","direction":"$direction"}]}}}
+         | ]}}}""".stripMargin
+    ElmCodec.loadString(elm).statements.collectFirst { case e: ExpressionDef => e.expression }.get
+      .asInstanceOf[Query].sort
+  }
+
+  test("an ELM sort direction loads as asc or desc, whichever spelling ELM uses (LANG-QUERY-SORT)") {
+    assert(sortOf("asc") == Seq(SortItem("asc")))
+    assert(sortOf("ascending") == Seq(SortItem("asc")))
+    assert(sortOf("desc") == Seq(SortItem("desc")))
+    assert(sortOf("descending") == Seq(SortItem("desc")))
+    intercept[com.databricks.cql.error.ElmLoadError](sortOf("sideways"))
+  }
 }

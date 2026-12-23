@@ -98,9 +98,15 @@ final class Pipeline(config: Config) {
     * arrive in Phase 4. After inlining, the (currently empty) rewrite batch runs through the
     * real `RuleExecutor` so the fixpoint machinery stays exercised end to end. */
   def runNormalize(lib: Library): Library = {
+    // Resolve bare sort-key identifiers (ELM IdentifierRef) to scope-rooted Property against the enclosing query's
+    // source alias first (LANG-QUERY-SORT; HL7 CQL 1.5.3 Author's Guide, Queries, Sorting: a sort expression reads the
+    // properties of the element sorted), in defines and function bodies alike. An IdentifierRef means a different value
+    // under each query, so two calls `sort by effective.f()` under different queries look equal until it is resolved.
+    // Naming and inlining treat equal expressions as one value (ARCH-RESOLVED-NAMES), so they must see it resolved.
+    val identifiersResolved = IdentifierRefResolver.normalize(lib)
     // Inline functions first so parameters referenced inside inlined bodies are then bound.
     // ARCH-RESOLVED-NAMES: binders take names unique in their define before any body is inlined into it.
-    val inlined = FunctionInliner.normalize(BinderNames.normalize(lib))
+    val inlined = FunctionInliner.normalize(BinderNames.normalize(identifiersResolved))
     val bound = ParameterResolver.normalize(inlined)
     // Resolve code/concept promotions to literal ConceptValues (LANG-TERMINOLOGY) after inlining, so
     // codes inside inlined fluent-function bodies (a status check, an onset interval) are resolved too.
@@ -120,13 +126,9 @@ final class Pipeline(config: Config) {
     // is substituted with the caller's alias first, then collapsed — removing the nested correlated
     // query that would otherwise escape its enclosing alias. Non-correlated queries are left untouched.
     val letInlined = LetQueryInliner.normalize(concepts)
-    // Resolve bare sort-key identifiers (ELM IdentifierRef) to scope-rooted Property against the
-    // enclosing query's source alias (LANG-QUERY-SORT) — before the kernel verifier, so no residual
-    // IdentifierRef reaches Lower.
-    val identifiersResolved = IdentifierRefResolver.normalize(letInlined)
     // Fuse a query whose source is a correlated filter query into one query (LANG-QUERY), after inlining so a
     // fluent function's filter query (`Visit.diagnoses()`) is already in place under the caller's alias.
-    val fused = CorrelatedSourceFusion.normalize(identifiersResolved)
+    val fused = CorrelatedSourceFusion.normalize(letInlined)
     // Drop the choice cast on an argument bound to a choice-typed parameter where the body tests or casts it to a
     // member (LANG-CHOICE), after inlining puts the argument in the body.
     val choiceArgs = ChoiceArgumentCast.normalize(fused)

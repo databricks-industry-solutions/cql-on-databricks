@@ -5,6 +5,7 @@ import com.databricks.cql.ir.CqlType._
 import com.databricks.cql.ir._
 import com.databricks.cql.lower.Encoding
 import com.databricks.cql.sema.{FhirModel, Ucum}
+import com.databricks.cql.sema.generated.ModelValueTypes
 
 /** The Type/Encoding step (ARCH-TYPE-ATTR, ARCH-PIPELINE, `engine-design.md` section 2.1): the
   * result type and physical encoding of every kernel node.
@@ -485,16 +486,22 @@ object TypeEncoding {
   }
 
   /** The type an `As` casts to. A FHIR primitive (`{http://hl7.org/fhir}dateTime`, also as a list's element) is its
-    * value's type, as navigation to that element gives (TYPE-FHIR-MODEL). */
+    * value's type, as navigation to that element gives (TYPE-FHIR-MODEL). A model type based on System.DateTime or
+    * System.Concept, also in a tuple or a choice (a union arm's cast to a choice of tuples), is that System type, as
+    * the translator's type of it reads (BUILD-MODEL-VALUE-TYPES). */
   private def asTarget(name: String): CqlType = {
     def fhir(local: String): Boolean = {
       val n = "{http://hl7.org/fhir}" + local
       name == n || name.contains(n + ">")
     }
     def unwrap(t: CqlType): CqlType = t match {
+      case NamedType(n) if ModelValueTypes.dateTimes("{http://hl7.org/fhir}" + n) && !FhirModel.isModeled(n) => DateTimeType()
+      case NamedType(n) if ModelValueTypes.concepts("{http://hl7.org/fhir}" + n) && !FhirModel.isModeled(n) => NamedType("Concept")
       case NamedType(n) if fhir(n) => FhirModel.primitiveType(n).getOrElse(t)
       case ListType(e)             => ListType(unwrap(e))
       case IntervalType(p)         => IntervalType(unwrap(p))
+      case TupleType(es)           => TupleType(es.map { case (k, et) => k -> unwrap(et) })
+      case ChoiceType(ms)          => ChoiceType(ms.map(unwrap))
       case other                   => other
     }
     unwrap(CqlType.parse(name))

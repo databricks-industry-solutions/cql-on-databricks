@@ -1,0 +1,4 @@
+{"resourceType":"Patient","id":"pv1","gender":"female","birthDate":"1980-01-01"}
+{"resourceType":"Patient","id":"pv2","gender":"male","birthDate":"1980-01-01"}
+{"resourceType":"Patient","id":"pv3","gender":"female","birthDate":"1980-01-01"}
+{"resourceType":"Patient","id":"pv4","gender":"male","birthDate":"1980-01-01"}

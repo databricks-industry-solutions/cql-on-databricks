@@ -25,7 +25,18 @@ class TranslatorTypeSpec extends AnyFunSuite {
     assert(TranslatorType.of(TypeSpecifier.IntervalOf(notDoneRecorded)) == IntervalType(DateTimeType()))
   }
 
+  test("the generated table names the QI-Core types based on System.Concept (BUILD-MODEL-VALUE-TYPES)") {
+    assert(ModelValueTypes.concepts.contains("{http://hl7.org/fhir}DoNotPerformReason"))
+    assert(ModelValueTypes.concepts.contains("{http://hl7.org/fhir}NotDoneReason"))
+  }
+
+  test("a model type based on System.Concept is a Concept, alone and in a list (BUILD-MODEL-VALUE-TYPES)") {
+    val reason = TypeSpecifier.Named("{http://hl7.org/fhir}DoNotPerformReason")
+    assert(TranslatorType.of(reason) == NamedType("Concept"))
+    assert(TranslatorType.of(TypeSpecifier.ListOf(reason)) == ListType(NamedType("Concept")))
+  }
+
   test("a model type based on another System type keeps its name, so a form that reads it is refused (BUILD-MODEL-VALUE-TYPES)") {
-    assert(TranslatorType.of(TypeSpecifier.Named("{http://hl7.org/fhir}NotDoneReason")) == NamedType("NotDoneReason"))
+    assert(TranslatorType.of(TypeSpecifier.Named("{http://hl7.org/fhir}resolutionAge")) == NamedType("resolutionAge"))
   }
 }
