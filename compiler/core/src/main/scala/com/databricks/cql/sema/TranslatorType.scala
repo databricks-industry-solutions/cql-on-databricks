@@ -8,8 +8,8 @@ import com.databricks.cql.sema.generated.ModelValueTypes
 /** ARCH-TYPE-DIRECTED-LOWER: a CQL translator result type read the way the compiler reads FHIR data. A FHIR primitive
   * is its value's type (`dateTime` is a DateTime, `id` a String, TYPE-FHIR-MODEL). A choice of equal members is that
   * member: the translator types a union of two `Condition` profiles as `Choice<Condition, Condition>`. `Any` is
-  * [[AnyType]]. A model type based on System.DateTime is a DateTime, and one based on System.Concept a Concept
-  * (BUILD-MODEL-VALUE-TYPES). */
+  * [[AnyType]]. A model type based on System.DateTime is a DateTime, one based on System.Concept a Concept, and one
+  * based on System.String a String (BUILD-MODEL-VALUE-TYPES). */
 object TranslatorType {
 
   /** `spec` as a [[CqlType]]. A FHIR type the compiler's model does not hold (a profile, a code binding) becomes
@@ -22,6 +22,13 @@ object TranslatorType {
       // A model type based on System.Concept (QI-Core's `DoNotPerformReason`) is the Concept it holds, the
       // CodeableConcept its extension's value is read as (FHIRHelpers 4.0.1, ToConcept).
       case TypeSpecifier.Named(n) if ModelValueTypes.concepts.contains(n) && !FhirModel.isModeled(n) => NamedType("Concept")
+      // A model type based on System.String (QI-Core's `ServiceRequestStatus`, a code bound to a value set) is the String
+      // its element holds.
+      case TypeSpecifier.Named(n) if ModelValueTypes.strings.contains(n) && !FhirModel.isModeled(n) => StringType
+      // A profile's name for an element's type (QI-Core's `Patient.Telecom`) is the type the model holds the element as
+      // (`Patient.telecom`, a ContactPoint), when that is a complex FHIR type.
+      case TypeSpecifier.Named(n) if n.startsWith("{http://hl7.org/fhir") && profileElementType(n).isDefined =>
+        NamedType(profileElementType(n).get)
       case TypeSpecifier.Named(n) if n.startsWith("{http://hl7.org/fhir") =>
         FhirModel.primitiveType(n).getOrElse(
           // A FHIR type is named as the model holds it: a backbone element by its path (`Encounter.Hospitalization`),
@@ -37,6 +44,14 @@ object TranslatorType {
       case TypeSpecifier.TupleOf(es)   => TupleType(es.map { case (n, t) => n -> go(t) })
     }
     go(spec)
+  }
+
+  /** The complex FHIR type the model holds element `y` of `X` as, for a type name `X.Y` the model does not hold. */
+  private def profileElementType(n: String): Option[String] = FhirModel.localName(n).split('.') match {
+    case Array(owner, element) if !FhirModel.isModeled(n) && FhirModel.isModeled(owner) && element.nonEmpty =>
+      FhirModel.elementType(owner, s"${element.head.toLower}${element.tail}")
+        .filter(ft => FhirModel.isModeled(ft) && FhirModel.primitiveType(ft).isEmpty)
+    case _ => None
   }
 
   /** A type up to precision and a quantity's unit, which the translator's types do not carry. */

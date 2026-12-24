@@ -20,7 +20,7 @@ from . import config
 from .period import PERIOD_POINT_TYPES, measurement_period_bounds  # noqa: F401  (re-exported)
 from .libraries import (LibraryProvider, LibraryRef, LibrarySource, identity_of,
                         resolve_library_provider)
-from .providers import CompileProvider, resolve_provider
+from .providers import CompileProvider, ObservedPopulation, resolve_provider
 
 
 def _cql_literal(value) -> str:
@@ -122,6 +122,14 @@ class Library:
     #: SVC-NOTEBOOK-SESSION-SCOPE — when this is the session library, the defines of the fragment that bound
     #: it: what ``exec()`` with no targets runs. ``None`` for any other library.
     fragment_defines: Optional[Tuple[str, ...]] = None
+    #: BUILD-CLIENT-OBSERVATION — for each measure observation function, the population it observes, as the Measure
+    #: states it (``result.insights.observed_populations``). A function left out observes the Measure Population.
+    observations: Dict[str, ObservedPopulation] = field(default_factory=dict)
+
+    def with_observations(self, observations: Mapping[str, ObservedPopulation]) -> "Library":
+        """The library with ``observations`` naming the population each measure observation function observes
+        (BUILD-CLIENT-OBSERVATION). A ratio measure's observations observe its Denominator and Numerator."""
+        return replace(self, observations={**self.observations, **dict(observations)})
 
     def with_parameter(self, name: str, value) -> "Library":
         """Bind CQL parameter ``name`` to ``value`` (`BUILD-CLIENT-SESSION`, extends `LANG-PARAMETER`).

@@ -77,8 +77,9 @@ such type into `sema.generated.ModelValueTypes`. `sema.TranslatorType` reads a v
 Concept, the value its extension holds (`valueDateTime` or `valueCodeableConcept`, read by
 `passes.ExtensionValueResolver`).
 
-- Only types based on `System.DateTime` and `System.Concept` are generated. Other System-based model types
-  (`resolutionAge`, a `System.Quantity`) stay named, and a form that reads one is refused by name.
+- A code bound to a value set (`ServiceRequestStatus`) is based on `System.String`, and a value of it is a String.
+- Only types based on `System.DateTime`, `System.Concept` and `System.String` are generated. Other System-based model
+  types (`resolutionAge`, a `System.Quantity`) stay named, and a form that reads one is refused by name.
 
 ## 4. The superset and the bound shape — `DATA-MODEL-SUBSET`
 

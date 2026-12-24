@@ -93,22 +93,21 @@ object Planner {
     members.map(tagOf).distinct.size != members.size
   }
 
-  /** HL7 CQL FHIRHelpers has no form that converts a Timing, so a tagged choice holds a Timing by its tag alone: it has no
-    * value field, `is Timing` reads its tag, and reading its value fails. */
+  /** A FHIR Timing. FHIRHelpers 4.0.1 has no form that converts one, so ToValue keeps it as itself: a tagged choice holds
+    * it as its FHIR struct, as it holds a Reference. An `as Timing` and a conditional with a Timing branch are refused. */
   private[plan] def isTiming(t: CqlType): Boolean = t match {
     case NamedType(n) => FhirModel.localName(n) == "Timing" && FhirModel.isModeled(n)
     case _            => false
   }
 
-  /** Whether a tagged choice's member `m` has a value field (every member but a Timing). */
-  private[plan] def hasValueField(m: CqlType): Boolean = !isTiming(m)
-
-  /** A type a tagged choice holds as a member: a FHIR resource, a plain System value, or a tuple of plain or temporal
-    * values, Concepts, or lists of plain values or Concepts. A union of two lists of tuples whose element names differ,
-    * one holding a list of Concepts (a not-done resource's `statusReason`) and both a DateTime, is a list of the choice
+  /** A type a tagged choice holds as a member: a modeled FHIR type held as its struct (a resource or a Reference), a
+    * plain System value, a Quantity, a Ratio, a Concept, a Code, or a tuple of plain or temporal values, Concepts, or
+    * lists of plain values or Concepts. A union of two lists of tuples whose element names differ, one holding a list
+    * of Concepts (a not-done resource's `statusReason`) and both a DateTime, is a list of the choice
     * of the two (LANG-CHOICE, LANG-LIST). */
-  private[plan] def isMemberType(t: CqlType): Boolean = isResource(t) || isPlain(t) || isTemporal(t) || (t match {
+  private[plan] def isMemberType(t: CqlType): Boolean = isResource(t) || isPlain(t) || isTemporal(t) || isConcept(t) || isCode(t) || (t match {
     case _: QuantityType => true
+    case RatioType       => true
     case IntervalType(p) => isTemporal(p) || p.isInstanceOf[QuantityType]
     case TupleType(es) => es.nonEmpty && es.forall {
       case (_, ListType(e)) => isPlain(e) || isConcept(e)
@@ -332,14 +331,6 @@ final class Planner(lib: Library) {
   def eachDefine: Seq[(String, Either[UnsupportedNode, DefinePlan])] =
     defines.map(d => d.name -> (try Right(define(d)) catch { case u: UnsupportedNode => Left(u) }))
 
-  /** Whether a value of type `t` holds a tagged choice with a Timing member. */
-  private def holdsTimingChoice(t: CqlType): Boolean = t match {
-    case c @ ChoiceType(_) => isTaggedChoice(c) && choiceMemberTypes(c).exists(isTiming)
-    case ListType(e)       => holdsTimingChoice(e)
-    case TupleType(es)     => es.exists { case (_, et) => holdsTimingChoice(et) }
-    case _                 => false
-  }
-
   private def define(d: ExpressionDef): DefinePlan = {
     // A choice the translator types from names the compiler's FHIR model does not hold (a code's value set,
     // `MedicationRequestStatus`) is typed by its plan, as an `Any` is.
@@ -351,9 +342,6 @@ final class Planner(lib: Library) {
     }
     if (!isValue(t))
       refuse(d.expression, s"define '${d.name}' has type ${t.show}, which the relational lowering does not lower yet")
-    // A define publishes its choice as the value it holds, and a Timing row has no value to publish (FHIRHelpers has no form).
-    if (holdsTimingChoice(t))
-      refuse(d.expression, s"define '${d.name}' publishes a choice that holds a Timing, which no FHIRHelpers form converts")
     t match {
       case ListType(e) if isResource(e) || isResourceChoice(e) => RowsDefine(d.name, rel(d.expression))
       // A define publishes its value in the result encoding (EXEC-CANON-TYPE): a Date or DateTime as its text.
@@ -362,6 +350,9 @@ final class Planner(lib: Library) {
         val r = rel(d.expression)
         val nested = r.elem match {
           case ListType(x) if published(x) => publishedLists(r, x)
+          case _ if holdsList(r.elem) =>
+            Reduce(Reduction.Nest, Rel.Map(r, "$stored", storedValue(Element("$stored", r.elem)), storedOf(r.elem)),
+              Nil, ListType(r.elem))
           case _ if published(r.elem) =>
             Reduce(Reduction.Nest, Rel.Map(r, "$stored", Op(ScalarOp.Stored, Seq(Element("$stored", r.elem)), r.elem), r.elem),
               Nil, ListType(r.elem))
@@ -374,7 +365,8 @@ final class Planner(lib: Library) {
       case _ =>
         val planned = scalar(d.expression)
         val v = coerce(planned, readType(t, planned.tpe), d.expression)
-        if (published(v.tpe)) ValueDefine(d.name, Op(ScalarOp.Stored, Seq(v), v.tpe)) else ValueDefine(d.name, v)
+        if (holdsList(v.tpe)) ValueDefine(d.name, storedValue(v))
+        else if (published(v.tpe)) ValueDefine(d.name, Op(ScalarOp.Stored, Seq(v), v.tpe)) else ValueDefine(d.name, v)
     }
   }
 
@@ -393,6 +385,62 @@ final class Planner(lib: Library) {
     val row = Op(ScalarOp.CaseWhen, Seq(Op(ScalarOp.IsNull, Seq(Element(outer, inner)), BooleanType),
       Const(SqlExpr.Null, storedInner), rowList), storedInner)
     Reduce(Reduction.Nest, Rel.Map(r, outer, row, storedInner), Nil, ListType(inner))
+  }
+
+  /** Whether a value of type `t` holds, inside a tuple, a list whose values a define publishes in another form. */
+  private def holdsList(t: CqlType): Boolean = t match {
+    case TupleType(es) => es.exists {
+      case (_, ListType(x)) => published(x)
+      case (_, et)          => holdsList(et)
+    }
+    case _ => false
+  }
+
+  private var nestedBinders = 0
+  private def binder(prefix: String): String = { nestedBinders += 1; s"$prefix$nestedBinders" }
+
+  /** EXEC-CANON-TYPE: value `v` in the result encoding, a list inside it too. A list inside a tuple is stored element by
+    * element and collected back into its array, read from the row that holds it (a correlated reduction, as
+    * [[publishedLists]] reads one), so no lambda is written. A null list is null, and an empty one an empty array. The
+    * value is typed by its stored form ([[storedOf]]). */
+  private def storedValue(v: Scalar): Scalar = v.tpe match {
+    case t @ TupleType(es) if holdsList(t) =>
+      val fields = es.map {
+        case (n, lt @ ListType(x)) if published(x) =>
+          val list = Op(ScalarOp.Field(n), Seq(v), lt)
+          val b = binder("$stored")
+          val nested = Reduce(Reduction.Nest, Rel.Map(Rel.Unnest(list, x), b, storedValue(Element(b, x)), storedOf(x)),
+            Nil, ListType(storedOf(x)))
+          val storedList = ListType(storedOf(x))
+          Op(ScalarOp.CaseWhen, Seq(Op(ScalarOp.IsNull, Seq(list), BooleanType), Const(SqlExpr.Null, storedList),
+            Op(ScalarOp.Coalesce, Seq(nested, MakeList(Nil, storedList)), storedList)), storedList): Scalar
+        case (n, et) => storedValue(Op(ScalarOp.Field(n), Seq(v), et))
+      }
+      val st = storedOf(t)
+      Op(ScalarOp.CaseWhen, Seq(Op(ScalarOp.IsNull, Seq(v), BooleanType), Const(SqlExpr.Null, st),
+        Op(ScalarOp.MakeTuple(es.map(_._1)), fields, st)), st)
+    case t if published(t) => Op(ScalarOp.Stored, Seq(v), t)
+    case _                 => v
+  }
+
+  /** EXEC-CANON-TYPE: `v`, a value of type `t` in the result encoding ([[storedValue]]), read as a value of type `t`. A
+    * list inside a tuple is read element by element and collected back, as it was stored. */
+  private def restoredValue(v: Scalar, t: CqlType): Scalar = t match {
+    case TupleType(es) if holdsList(t) =>
+      val fields = es.map {
+        case (n, lt @ ListType(x)) if published(x) =>
+          val list = Op(ScalarOp.Field(n), Seq(v), ListType(storedOf(x)))
+          val b = binder("$restored")
+          val nested = Reduce(Reduction.Nest, Rel.Map(Rel.Unnest(list, storedOf(x)), b,
+            restoredValue(Element(b, storedOf(x)), x), x), Nil, lt)
+          Op(ScalarOp.CaseWhen, Seq(Op(ScalarOp.IsNull, Seq(list), BooleanType), Const(SqlExpr.Null, lt),
+            Op(ScalarOp.Coalesce, Seq(nested, MakeList(Nil, lt)), lt)), lt): Scalar
+        case (n, et) => restoredValue(Op(ScalarOp.Field(n), Seq(v), storedOf(et)), et)
+      }
+      Op(ScalarOp.CaseWhen, Seq(Op(ScalarOp.IsNull, Seq(v), BooleanType), Const(SqlExpr.Null, t),
+        Op(ScalarOp.MakeTuple(es.map(_._1)), fields, t)), t)
+    case _ if published(t) => Op(ScalarOp.Restored, Seq(v), t)
+    case _                 => v
   }
 
   /** EXEC-CANON-TYPE: the type of a value of type `t` in the result encoding, as a CQL type. A Date or DateTime is its
@@ -673,14 +721,14 @@ final class Planner(lib: Library) {
       // (`{ 1, 'a' }`) is a list of the choice of those types. Elements of one type are a list of that type.
       val t = elementOf(e) match {
         case AnyType if elems.nonEmpty && !elems.exists(isList) =>
-          elems.map(x => canon(scalar(x).tpe)).filter(_ != AnyType).distinct match {
+          elems.map(x => canon(listMember(x).tpe)).filter(_ != AnyType).distinct match {
             case Seq(one)                                    => one
             case many if isTaggedChoice(ChoiceType(many))     => ChoiceType(many)
             case _                                           => AnyType
           }
         case known => known
       }
-      Rel.Unnest(MakeList(elems.map(x => if (isList(x)) listValue(x) else coerce(scalar(x), t, x)), ListType(t)), t)
+      Rel.Unnest(MakeList(elems.map(x => if (isList(x)) listValue(x) else coerce(listMember(x), t, x)), ListType(t)), t)
     case ExpressionRef(name, None) if rowsDefines.contains(name) => Rel.Rows(rowsSource(name), elementOf(e))
     // LANG-QUERY-WITH, HL7 CQL 1.5.3 Reference, Type Operators, ToList: a single resource or tuple a related source names
     // is a list of that value, and a null is an empty list. The translator types the name as the value, not as a list.
@@ -695,7 +743,12 @@ final class Planner(lib: Library) {
         case AnyType => plannedType(name) match { case ListType(x) => x; case _ => AnyType }
         case known   => known
       }
-      Rel.Unnest(DefineValue(name, ListType(t)), t)
+      // EXEC-CANON-TYPE: a define's rows that hold a list inside them are read by their stored form, then read again.
+      if (holdsList(t)) {
+        val st = storedOf(t)
+        val b = binder("$read")
+        Rel.Map(Rel.Unnest(DefineValue(name, ListType(st)), st), b, restoredValue(Element(b, st), t), t)
+      } else Rel.Unnest(DefineValue(name, ListType(t)), t)
     // DATA-RETRIEVER: a retrieve is a scan of its type, filtered by its codes (LANG-TERMINOLOGY) and profile
     // (LANG-RETRIEVE-PROFILE). ARCH-PUSHDOWN: a date range folded into it is the `in` it came from, over the scan's
     // rows. A Period pre-filter adds nothing to the `during` the query keeps, so the scan does not read it.
@@ -737,11 +790,7 @@ final class Planner(lib: Library) {
     // keeping duplicates (CORE-NO-SILENT-MISLOWER).
     case u @ Union(_, _) => refuse(u, s"a union of lists of ${listTypeOf(u).show}, whose elements are not held for equality yet")
     // HL7 CQL 1.5.3 Reference, Type Operators, ToList: a null gives an empty list, a value a list of it.
-    case ToList(a) =>
-      val t = elementOf(e)
-      val one = Rel.Unnest(MakeList(Seq(coerce(scalar(a), t, a)), ListType(t)), t)
-      Rel.Filter(one, "$toList", Op(ScalarOp.Not, Seq(Op(ScalarOp.IsNull, Seq(Element("$toList", t)), BooleanType)),
-        BooleanType))
+    case ToList(a) => listOfOne(coerce(scalar(a), elementOf(e), a))
     case q: Query if q.sources.nonEmpty && q.sources.forall(s => isList(s.expr)) => queryRel(q)
     // LANG-QUERY: a query over one value that returns a list is that list, its `let`s bound over the value (the body
     // of a fluent function on a query row). A null value gives a null list (`nullSource`). A `where` that drops the value
@@ -959,11 +1008,20 @@ final class Planner(lib: Library) {
   /** LANG-QUERY-WITH: `with` keeps a row when a row of the related list meets `such that`, `without` when none does: a
     * semi-join and an anti-join, as an `exists` per row. */
   private def related(r: RelationshipClause): Scalar = {
-    val inner = rel(r.expr)
+    // LANG-QUERY-WITH: a related source that is one value (`with (Min(X)) D`) is the list of that value, a null an empty
+    // list (HL7 CQL 1.5.3 Reference, Type Operators, ToList).
+    val inner = if (isList(r.expr)) rel(r.expr) else listOfOne(scalar(r.expr))
     noteRows(r.alias, inner)
     val meets = within(r.alias -> Element(r.alias, inner.elem))(coerce(scalar(r.suchThat), BooleanType, r.suchThat))
     val exists: Scalar = Reduce(Reduction.Exists, filter(inner, r.alias, meets), Nil, BooleanType)
     if (r.negated) Op(ScalarOp.Not, Seq(exists), BooleanType) else exists
+  }
+
+  /** HL7 CQL 1.5.3 Reference, Type Operators, ToList: the list of value `v`, empty when `v` is null. */
+  private def listOfOne(v: Scalar): Rel = {
+    val one = Rel.Unnest(MakeList(Seq(v), ListType(v.tpe)), v.tpe)
+    Rel.Filter(one, "$toList", Op(ScalarOp.Not, Seq(Op(ScalarOp.IsNull, Seq(Element("$toList", v.tpe)), BooleanType)),
+      BooleanType))
   }
 
   /** The rows of `in` where `pred` holds, `a` bound to each. LANG-REFERENCE-FOLLOW: over a retrieve of a type outside
@@ -1122,8 +1180,16 @@ final class Planner(lib: Library) {
     }
   }
 
+  /** LANG-CHOICE, LANG-TERMINOLOGY: element `x` of a list selector as the value of the type the translator gives it. A
+    * FHIR Coding FHIRHelpers 4.0.1 ToCode makes a System Code of is that Code, so a list of mixed types holds it as
+    * the Code member the CQF reference returns. */
+  private def listMember(x: Expr): Scalar = {
+    val s = scalar(x)
+    if (isCoding(s.tpe) && isCode(canon(typeOf(x)))) coerce(s, NamedType("Code"), x) else s
+  }
+
   private def coerceSortKey(k: Scalar, at: Expr): Scalar =
-    if ((isScalar(k.tpe) && !k.tpe.isInstanceOf[QuantityType]) || k.tpe == AnyType) k
+    if (isScalar(k.tpe) || k.tpe == AnyType) k
     else refuse(at, s"a sort key of type ${k.tpe.show}")
 
   /** A value of type `a` is one of type `b`: equal, or a tuple whose elements are, an element of `b` typed `Any`
@@ -1636,7 +1702,7 @@ final class Planner(lib: Library) {
 
   /** The FHIRHelpers conversions of a FHIR element to one System type, which read a choice element by its member. */
   private lazy val ConversionsOfChoice = Set("ToQuantity", "ToDateTime", "ToDate", "ToString", "ToBoolean", "ToInteger",
-    "ToDecimal", "ToInterval", "ToRatio")
+    "ToDecimal", "ToInterval", "ToRatio", "ToConcept")
 
   /** HL7 CQL 1.5.3 Reference, Conditional Operators: a branch is taken only where its condition is true, so a branch
     * whose condition the plan holds as false is never taken, and is not planned. An `is` of a value of one known type
@@ -1927,6 +1993,10 @@ final class Planner(lib: Library) {
     // the conversion reads its member of that type, as `as` does, and converts it. Another member is null.
     case FunctionRef(fn, Some("FHIRHelpers"), Seq(a), _) if ConversionsOfChoice(fn) && isChoice(scalar(a)) =>
       choiceAs(e, scalar(a), typeOf(e))
+    // FHIRHelpers 4.0.1 ToValue gives a slot of a type it converts as its System value (a CodeableConcept as a Concept), so
+    // no value it gives is of that FHIR type, as CQF's class test reads it. A slot of a type it keeps (a Reference) is.
+    case Is(FunctionRef("ToValue", Some("FHIRHelpers"), Seq(_), _), t) if t.startsWith(FhirNamespace) &&
+        toValueConverts(e, FhirModel.localName(t)) => Const(SqlExpr.bool(false), BooleanType)
     case Is(a, t) if isChoice(scalar(a)) => choiceIs(e, scalar(a), CqlType.parse(t))
     case As(a, _, _, ms) if isChoice(scalar(a)) => if (ms.nonEmpty) scalar(a) else choiceAs(e, scalar(a), typeOf(e))
     // HL7 CQL 1.5.3 Reference, Type Operators, Is and As, over a tagged choice (LANG-CHOICE-RESOURCE): its tag names
@@ -1960,6 +2030,12 @@ final class Planner(lib: Library) {
     // value. The System type is the translator's or a FHIRHelpers conversion's, not the plan's reading of an element.
     case Is(a, t) if t.startsWith(FhirNamespace) && ofSystemType(a) && !isChoice(scalar(a)) &&
         !isTaggedChoice(scalar(a).tpe) => Const(SqlExpr.bool(false), BooleanType)
+    // Type Operators, Is, of a value the plan holds as a System value (a DateTime, an interval) to a FHIR complex datatype
+    // (a Timing): false, whatever the translator typed the operand, since no System value is of a FHIR complex type. A
+    // helper's `choice is Timing` folds so where its argument is bound.
+    case Is(a, t) if t.startsWith(FhirNamespace) && isComplexFhir(t) && !isChoice(scalar(a)) &&
+        !isTaggedChoice(scalar(a).tpe) && staticType(scalar(a).tpe) && !isResource(scalar(a).tpe) =>
+      Const(SqlExpr.bool(false), BooleanType)
     // Type Operators, As, of a value of another known type: null. A FHIR Quantity is read as its System Quantity, so an
     // `as` to a FHIR Quantity of a DateTime is null (LANG-CHOICE-MODEL).
     case As(a, _, _, Nil) if staticType(scalar(a).tpe) && staticType(systemOf(typeOf(e))) &&
@@ -1999,12 +2075,14 @@ final class Planner(lib: Library) {
     case As(a, _, _, Nil) if typeOf(e) == RatioType => coerce(scalar(a), RatioType, a)
 
     case ExpressionRef(name, None) if defineNames.contains(name) && !isList(e) =>
-      DefineValue(name, typeOf(e) match {
+      val t = typeOf(e) match {
         case AnyType => plannedType(name)
         // LANG-CHOICE-MODEL: only a FHIR Quantity can be read as another type than the translator's.
         case known if isFhirQuantity(known) => readType(known, plannedType(name))
         case known => known
-      })
+      }
+      // EXEC-CANON-TYPE: a define that holds a list inside it is read by its stored form, then read again.
+      if (holdsList(t)) restoredValue(DefineValue(name, storedOf(t)), t) else DefineValue(name, t)
     case ExpressionRef(name, None) if contextNames.contains(name) => Context(name, typeOf(e))
     // TYPE-FHIR-MODEL: a FHIR primitive is its value, so its `value` is itself, and FHIRHelpers' conversion of one
     // to a System type reads it as it is.
@@ -2147,9 +2225,18 @@ final class Planner(lib: Library) {
         }
       }
 
-    // A tuple is a struct of its elements; a list element is its array.
+    // A tuple is a struct of its elements; a list element is its array. An element that is a conditional of branches
+    // of different types is the tagged choice of them (Conditional Operators: its type is the choice of theirs).
     case TupleExpr(els) =>
-      val values = els.map(el => if (isList(el.value)) listValue(el.value) else choiceValue(el.value, scalar(el.value)))
+      val values = els.map { el =>
+        val s = if (isList(el.value)) null else scalar(el.value)
+        if (isList(el.value)) listValue(el.value)
+        // A FHIR choice the model types as one of its members (QI-Core's MedicationRequest.reported, a Reference) is
+        // the value of that member's slot.
+        else if (isChoice(s) && !isBuiltChoice(s) && isMemberType(typeOf(el.value)) && !typeOf(el.value).isInstanceOf[ChoiceType])
+          choiceAs(el.value, s, typeOf(el.value))
+        else { val v = choiceValue(el.value, s); tagged(v).getOrElse(v) }
+      }
       values.zip(els).foreach { case (v, el) => if (!isElementValue(v.tpe)) refuse(e, s"a tuple element ${el.name} of type ${v.tpe.show}") }
       Op(ScalarOp.MakeTuple(els.map(_.name)), values, TupleType(els.map(_.name).zip(values.map(_.tpe))))
     // LANG-TERMINOLOGY: a declared code as a value, and a System.Code instance, its absent elements null.
@@ -2183,6 +2270,16 @@ final class Planner(lib: Library) {
       Const(TemporalForms.timeLiteral(values), TimeType())
     // LANG-INTERVAL, LANG-INTERVAL-PRECISION: point comparisons, at a precision when one is named.
     case SameAs(a, b, p) if isPoint(a, b)       => atPrecision(ScalarOp.Equal, e, a, b, p)
+    // HL7 CQL 1.5.3 Reference, Interval Operators, Same As: two intervals are the same at a precision when their starts
+    // are and their ends are. A null interval has a null start, so the result is null.
+    case SameAs(a, b, p) if isIntervalOfPoints(a) && isIntervalOfPoints(b) =>
+      val rank = p.map(n => DateTimePrecision.byName(n).getOrElse(refuse(e, s"the precision $n")).rank)
+      def same(high: Boolean): Scalar = {
+        val (x, y) = (boundOf(e, a, high), boundOf(e, b, high))
+        val t = if (x.tpe == AnyType) y.tpe else x.tpe
+        Op(ScalarOp.AtPrecision(ScalarOp.Equal, rank), Seq(coerce(x, t, a), coerce(y, t, b)), BooleanType)
+      }
+      and(same(high = false), same(high = true))
     case SameOrBefore(a, b, p) if isPoint(a, b) => atPrecision(ScalarOp.LessOrEqual, e, a, b, p)
     case SameOrAfter(a, b, p) if isPoint(a, b)  => atPrecision(ScalarOp.GreaterOrEqual, e, a, b, p)
     case Before(a, b, p) if isPoint(a, b)       => atPrecision(ScalarOp.Less, e, a, b, p)
@@ -2219,7 +2316,8 @@ final class Planner(lib: Library) {
         case Some(x) =>
           val v = coerce(scalar(x), p, x)
           if (closed) (v, closedBound(v, p, high = minus))
-          else if (isTemporal(p) || p == IntegerType || p == DecimalType)
+          // A Quantity steps by its value, in its own unit (Arithmetic Operators, Predecessor and Successor).
+          else if (isTemporal(p) || p == IntegerType || p == DecimalType || p.isInstanceOf[QuantityType])
             (v, Op(if (minus) ScalarOp.Predecessor else ScalarOp.Successor, Seq(v), p))
           else refuse(e, s"an open bound of a ${p.show} interval")
       }
@@ -2259,8 +2357,11 @@ final class Planner(lib: Library) {
           refuse(e, s"an interval promotion whose $field is not its source's $field")
         coerce(scalar(substitute(b, read, of)), p, b)
       }
-      val (gl, gh) = (coerce(scalar(lo), p, lo), coerce(scalar(hi), p, hi))
-      makeInterval(t, gl, gh, counted(lo, "low", Start(src)), counted(hi, "high", End(src)))
+      val (el, eh) = (counted(lo, "low", Start(src)), counted(hi, "high", End(src)))
+      // A source read from a stored define holds its bounds as they count only, which are its bounds as given once read
+      // back (EXEC-CANON-TYPE), so the promotion's are their conversions too.
+      val (gl, gh) = if (fromStorage(scalar(src))) (el, eh) else (coerce(scalar(lo), p, lo), coerce(scalar(hi), p, hi))
+      makeInterval(t, gl, gh, el, eh)
     case IntervalPromotion(_, _) => refuse(e, "an interval promotion with a bound missing")
     case Start(iv) => boundOf(e, iv, high = false)
     case End(iv)   => boundOf(e, iv, high = true)
@@ -2329,6 +2430,12 @@ final class Planner(lib: Library) {
   }
 
   private def isPoint(a: Expr, b: Expr): Boolean = isTemporal(typeOf(a)) && isTemporal(typeOf(b))
+
+  /** Is `a` an interval of Date or DateTime points? */
+  private def isIntervalOfPoints(a: Expr): Boolean = typeOf(a) match {
+    case IntervalType(p) => isTemporal(p)
+    case _               => false
+  }
 
   /** Whether `a ~ b` compares concepts: one side is a Concept, a CodeableConcept or a ToConcept, and the other is one of
     * those, a Code or a Coding. */
@@ -2403,7 +2510,12 @@ final class Planner(lib: Library) {
       case FunctionRef("ToConcept" | "ToCode", Some("FHIRHelpers"), Seq(a), _) => a
       case other                                                             => other
     }
-    val s0 = scalar(inner)
+    // LANG-CHOICE-MODEL: a FHIR choice element (a US Core profile's `value`) is its CodeableConcept slot, the value
+    // FHIRHelpers 4.0.1 ToConcept reads. A choice with no such slot holds no concept, so it is in no value set.
+    val s0 = scalar(inner) match {
+      case c if isChoice(c) && !isBuiltChoice(c) => choiceAs(inner, c, NamedType("{http://hl7.org/fhir}CodeableConcept"))
+      case other                                 => other
+    }
     // DATA-MODEL-SUBSET: a CodeableConcept whose codings, system or code the bound data leaves out has no coding a code
     // matches, so its membership reads a null of the codings' struct, which those fields are typed in.
     val codedHeld = ViewSlots.holds("CodeableConcept", "coding") && ViewSlots.holds("Coding", "system") &&
@@ -2472,6 +2584,10 @@ final class Planner(lib: Library) {
     case _            => false
   })
 
+  /** A FHIR complex datatype the model holds: no primitive and no resource (a Timing, a Reference). */
+  private def isComplexFhir(t: String): Boolean =
+    FhirModel.isModeled(t) && FhirModel.primitiveType(t).isEmpty && !fhirResources.contains(FhirModel.localName(t))
+
   private def isChoice(s: Scalar): Boolean = s match {
     case Op(_: ScalarOp.Choice, _, _) | Op(ScalarOp.ChoiceCase, _, _) => true
     case _                                                           => false
@@ -2507,7 +2623,7 @@ final class Planner(lib: Library) {
           val members = choiceMemberTypes(t)
           val tag = eachMember(c, StringType)(v =>
             if (isNull(v)) Const(SqlExpr.Cast(SqlExpr.Null, "STRING"), StringType) else Const(SqlExpr.str(tagOf(canon(v.tpe))), StringType))
-          val valued = members.filter(hasValueField)
+          val valued = members
           val slots = valued.map(m => eachMember(c, m)(v => if (!isNull(v) && tagOf(canon(v.tpe)) == tagOf(m)) v
             else m match { case NamedType(_) => Const(SqlExpr.Null, m); case _ => Const(SqlExpr.Cast(SqlExpr.Null, sqlTypeOf(m, null)), m) }))
           val struct = Op(ScalarOp.MakeTuple(SystemColumns.Choice +: valued.map(m => SqlScalarForms.choiceSlotOf(tagOf(m)))),
@@ -2689,6 +2805,9 @@ final class Planner(lib: Library) {
   private def typedSlot(e: Expr, raw: Scalar, ft: String): Scalar = ft match {
     case "dateTime" | "instant" => Op(ScalarOp.FromText, Seq(raw), DateTimeType())
     case "date"                 => Op(ScalarOp.FromText, Seq(raw), DateType())
+    // A FHIR time is a time of day, held on 1970-01-01 as a Time is (HL7 CQL 1.5.3 Reference, Types, Time).
+    case "time" => Op(ScalarOp.FromText, Seq(Op(ScalarOp.Concatenate, Seq(Const(SqlExpr.str("1970-01-01T"), StringType),
+      raw), StringType)), TimeType())
     case "Period"               => periodInterval(e, raw)
     case "Quantity" | "Age" | "Duration" | "Distance" | "Count" | "SimpleQuantity" =>
       Op(ScalarOp.FhirQuantity, Seq(raw), QuantityType())
@@ -2700,23 +2819,37 @@ final class Planner(lib: Library) {
       Op(ScalarOp.CaseWhen, Seq(Op(ScalarOp.IsNull, Seq(raw), BooleanType), Const(SqlExpr.Cast(SqlExpr.Null,
         sqlTypeOf(it, e)), it), { val (lo, hi) = (bound("low"), bound("high")); makeInterval(it, lo, hi, lo, hi) }), it)
     case _ if FhirModel.primitiveType(ft).exists(isPlain) => coerceAny(raw, FhirModel.primitiveType(ft).get)
+    // FHIRHelpers 4.0.1 ToConcept: a CodeableConcept is the Concept of its codings, held as its struct.
+    case "CodeableConcept" => coerceAny(raw, NamedType("Concept"))
     // A FHIR element type (a Reference) is its struct.
     case _ if FhirModel.isModeled(ft) && FhirModel.primitiveType(ft).isEmpty => coerceAny(raw, NamedType(ft))
     case other => refuse(e, s"a choice read as a FHIR $other")
   }
 
-  /** The CQL member type of a FHIR choice slot of FHIR type `ft` when a choice read as a value holds it (LANG-CHOICE-MODEL).
-    * A Timing and a CodeableConcept have no FHIRHelpers form here, so a choice that has one fails, naming it. */
+  /** Whether FHIRHelpers 4.0.1 ToValue gives a slot of FHIR type `ft` as a System value, not as the FHIR value itself. */
+  private def toValueConverts(e: Expr, ft: String): Boolean = fhirMemberType(e, ft) match {
+    case NamedType(n) => FhirModel.localName(n) != ft
+    case _            => true
+  }
+
+  /** The CQL member type of a FHIR choice slot of FHIR type `ft` when a choice read as a value holds it (LANG-CHOICE-MODEL),
+    * as FHIRHelpers 4.0.1 ToValue gives it. A CodeableConcept is the System Concept ToConcept makes of it, and another
+    * FHIR element type (a Reference) is itself. */
   private def fhirMemberType(e: Expr, ft: String): CqlType = ft match {
     case "dateTime" | "instant" => DateTimeType()
     case "date"                 => DateType()
+    case "time"                 => TimeType()
     case "Period"               => IntervalType(DateTimeType())
     case "Range"                => IntervalType(QuantityType())
     case "Quantity" | "Age" | "Duration" | "Distance" | "Count" | "SimpleQuantity" => QuantityType()
     case _ if FhirModel.primitiveType(ft).exists(isPlain) => FhirModel.primitiveType(ft).get
     case "Timing" => NamedType("{http://hl7.org/fhir}Timing")
+    case "CodeableConcept" => NamedType("Concept")
+    case "Ratio" => RatioType
+    case _ if FhirModel.isModeled(ft) && FhirModel.primitiveType(ft).isEmpty => NamedType(ft)
     case other => refuse(e, s"a choice whose $other slot is read as a value, which no FHIRHelpers form converts")
   }
+
 
   /** LANG-CHOICE-MODEL, LANG-CHOICE-RESOURCE: a FHIR choice `c` read as a value is a tagged choice of its typed slots.
     * Each member has one field, its slot's value, null when the slot is empty. The tag is the first slot that holds a
@@ -2734,7 +2867,7 @@ final class Planner(lib: Library) {
       val tag = Op(ScalarOp.CaseWhen, slots.flatMap { case (slot, ft) =>
         Seq(present(slot), Const(SqlExpr.str(tagOf(fhirMemberType(e, ft))), StringType)) } :+
         Const(SqlExpr.Cast(SqlExpr.Null, "STRING"), StringType), StringType)
-      val valued = members.filter(hasValueField)
+      val valued = members
       val fields = valued.map { m =>
         val of = slots.filter { case (_, ft) => fhirMemberType(e, ft) == m }
         of.map { case (slot, ft) => typedSlot(e, slotValue(c, slot), ft) } match {

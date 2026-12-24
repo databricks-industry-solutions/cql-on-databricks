@@ -1,0 +1,5 @@
+{"resourceType":"Patient","id":"pg1","gender":"female","birthDate":"1990-01-01"}
+{"resourceType":"Patient","id":"pg2","gender":"female","birthDate":"1990-01-01"}
+{"resourceType":"Patient","id":"pg3","gender":"female","birthDate":"1990-01-01"}
+{"resourceType":"Patient","id":"pg4","gender":"female","birthDate":"1990-01-01"}
+{"resourceType":"Patient","id":"pg5","gender":"female","birthDate":"1990-01-01"}

@@ -154,6 +154,7 @@ object Corpus {
   private def qicore(library: String, label: String,
                      deviations: Seq[Differential.Deviation] = Nil,
                      observations: Map[String, String] = Map.empty,
+                     observed: Map[String, com.databricks.cql.service.ObservedPopulation] = Map.empty,
                      deps: Seq[String] = Nil, dir: File = qicoreDataDir,
                      parameters: Map[String, String] = Map.empty,
                      knownFailure: Option[Differential.KnownFailure] = None): Entry =
@@ -177,6 +178,7 @@ object Corpus {
         link = fixtureLink(library, deps),
         deviations = deviations,
         observations = observations,
+        observed = observed,
         parameters = parameters,
         knownFailure = knownFailure)
     })
@@ -204,6 +206,11 @@ object Corpus {
   /** The data the QICore construct fixtures share (fluent functions, unions, choices, Task, linking), kept apart
     * from [[qicoreDataDir]] so their patients cannot move another fixture's answers. */
   def qicoreConstructsDataDir: File = new File(Paths.dataDir.getParentFile, "qicore-constructs")
+
+  /** The data of the fixtures that pin forms published QI-Core 6.0.0 measures use (correlated conditions, Quantity
+    * sort keys and bounds, choices read as values), apart from the other QICore data so their patients move no other
+    * fixture's answers. */
+  def qicoreMeasureFormsDataDir: File = new File(Paths.dataDir.getParentFile, "qicore-measure-forms")
 
   /** The data of `FhirPrevalenceOrEffective`, apart from the other QICore construct data: its condition with a Range
     * onset makes CQF 4.8.0 raise in any fixture whose choice helper reads that onset (CONF-REF-EVERY-SUBJECT). */
@@ -236,6 +243,17 @@ object Corpus {
   private def construct(library: String, label: String, deviations: Seq[Differential.Deviation] = Nil,
                         deps: Seq[String] = Nil): Entry =
     qicore(library, label, deviations = deviations, deps = deps, dir = qicoreConstructsDataDir)
+
+  /** The data of `FhirUsCoreChoiceInValueSet`: US Core pregnancy status observations only. An observation of no profile is
+    * one of every profile, so another observation's value would reach the fixture's ToConcept, where CQF fails. */
+  def qicoreUsCoreDataDir: File = new File(Paths.dataDir.getParentFile, "qicore-us-core")
+
+  /** A QICore measure-form fixture over [[qicoreMeasureFormsDataDir]], or `dir`; `period` binds [[coveragePeriod]]. */
+  private def measureForm(library: String, label: String, period: Boolean = false,
+                          deviations: Seq[Differential.Deviation] = Nil, dir: File = qicoreMeasureFormsDataDir,
+                          knownFailure: Option[Differential.KnownFailure] = None): Entry =
+    qicore(library, label, deviations = deviations, dir = dir,
+      parameters = if (period) Map("Measurement Period" -> coveragePeriod) else Map.empty, knownFailure = knownFailure)
 
   /** A multi-library measure (CONF-GATE-MEASURE): flatten `md.library` with its `deps` (linked + pruned to
     * `md.roots`) and run the SAME differential. The dependency CQL sources are registered on both sides so
@@ -619,6 +637,11 @@ object Corpus {
     qicore("FhirFlattenLocations", "FhirFlattenLocations: flatten over the locations of each encounter, projected, filtered, counted and tested with exists, diff clean (LANG-LIST)"),
     qicore("FhirMeasureObservation", "FhirMeasureObservation: an episode and a patient measure observation function, run as targets, match the reference's value of the same expression written as a define (BUILD-CLIENT-OBSERVATION)",
       observations = Map("Visit Minutes" -> "Observed Minutes", "Visit Count" -> "Counted")),
+    qicore("FhirRatioObservation", "FhirRatioObservation: a ratio measure's episode observations of its Denominator less the Denominator Exclusions and of its Numerator, run as targets, match the reference's value of the same expression written as a define (BUILD-CLIENT-OBSERVATION)",
+      observations = Map("Stay Minutes" -> "Observed Stay Minutes", "Stay Hours" -> "Observed Stay Hours"),
+      observed = Map(
+        "Stay Minutes" -> com.databricks.cql.service.ObservedPopulation("Denominator", Some("Denominator Exclusions")),
+        "Stay Hours" -> com.databricks.cql.service.ObservedPopulation("Numerator"))),
     construct("FhirFluentLetTimingPoint", "FhirFluentLetTimingPoint: a timing phrase with an hour quantity against a let point inside a fluent function written as a query over its one resource diff clean (LANG-QUERY-LET/LANG-INTERVAL)"),
     construct("FhirQueryOverFluentValue", "FhirQueryOverFluentValue: a query over the single value a fluent function returns diff clean (LANG-QUERY)"),
     construct("FhirLetListReturnQuery", "FhirLetListReturnQuery: a fluent function's return clause queries a let's list property and reads another let diff clean (LANG-QUERY-LET)"),
@@ -780,7 +803,60 @@ object Corpus {
     construct("FhirExceptSource", "FhirExceptSource: except of a union of defines and a define as a query source diff clean (LANG-QUERY/LANG-LIST)"),
     construct("FhirWithSingletonDefine", "FhirWithSingletonDefine: with over a define holding one element, inside exists, with a day-precision timing phrase, diff clean (LANG-QUERY-WITH)"),
     construct("FhirCodingInValueSet", "FhirCodingInValueSet: a value-set, code and code-field test on a Coding element diff clean (LANG-TERMINOLOGY)"),
-    construct("FhirDateTimePropertyPrecision", "FhirDateTimePropertyPrecision: an instant element in an interval, during a period and plus hours keeps its time, diff clean (LANG-INTERVAL/LANG-INTERVAL-PRECISION)"))
+    construct("FhirDateTimePropertyPrecision", "FhirDateTimePropertyPrecision: an instant element in an interval, during a period and plus hours keeps its time, diff clean (LANG-INTERVAL/LANG-INTERVAL-PRECISION)"),
+    measureForm("FhirCorrelatedMultiTerm", "FhirCorrelatedMultiTerm: a correlated with, exists and Last whose condition has two or more terms that read one alias, in a define and a fluent function, diff clean (LANG-QUERY-WITH/LANG-QUERY)"),
+    measureForm("FhirQuantitySortKey", "FhirQuantitySortKey: a sort key of type Quantity, a tuple element and an expression, ascending and descending, over values in units that convert, that do not, and no value, diff clean (LANG-QUERY-SORT/LANG-QUANTITY)",
+      deviations = Seq(
+          "Highest Result" -> Seq("qs1", "qs2", "qs4"),
+          "Ids By Value" -> Seq("qs1", "qs2", "qs4", "qs5", "qs6", "qs7"),
+          "Ids By Value Expression" -> Seq("qs7"),
+          "Lowest Result" -> Seq("qs1", "qs2", "qs4"),
+          "Values Ascending" -> Seq("qs1", "qs2", "qs4")).flatMap { case (d, ss) =>
+          ss.map(s => Differential.ValueFor(d, s, "the array lowering sorts Quantity keys by their values alone, not in one unit", arraysOnly)) }),
+    measureForm("FhirIntervalSameAs", "FhirIntervalSameAs: same day as and same hour as of two intervals a choice helper gives, in a multi-source query, beside a null interval, diff clean (LANG-INTERVAL-PRECISION)",
+      knownFailure = Some(Differential.KnownFailure(Config.Lowering.Arrays, "CANNOT_UP_CAST_DATATYPE", "the array lowering casts an interval to a string for same as on two intervals"))),
+    measureForm("FhirQuantityOpenBound", "FhirQuantityOpenBound: membership in Quantity intervals with an open low, high or both bounds, and the start and end of one, diff clean (LANG-INTERVAL/LANG-QUANTITY)",
+      deviations = Seq(
+          "Above One" -> Seq("lr3"),
+          "Low Reading" -> Seq("lr2"),
+          "Open Both" -> Seq("lr2", "lr3"),
+          "Reading Interval Ends" -> Seq("lr1", "lr2", "lr3", "lr4", "lr5", "lr6", "lr7")).flatMap { case (d, ss) =>
+          ss.map(s => Differential.ValueFor(d, s, "the array lowering takes an open Quantity bound as the bound itself, not its successor or predecessor", arraysOnly)) }),
+    measureForm("FhirMinUnionRelated", "FhirMinUnionRelated: Min over a union of two list defines as a with and a without source, diff clean (LANG-QUERY-WITH/LANG-AGGREGATE-FUNCTIONS)"),
+    measureForm("FhirChoiceConceptValue", "FhirChoiceConceptValue: a choice whose CodeableConcept slot is read as a value, returned, counted distinct and tested by type, beside a Reference slot, diff clean (LANG-CHOICE-MODEL/LANG-EQUIV)",
+      deviations = Seq(
+          "Distinct Drugs" -> Seq("cc1", "cc3", "cc5"),
+          "Drug Concepts" -> Seq("ad1", "ad2", "ad3", "ad4", "cc1", "cc2", "cc3", "cc5", "ch1", "ch2", "ch3", "md1", "md3", "md5", "md6")).flatMap { case (d, ss) =>
+          ss.map(s => Differential.ValueFor(d, s, "the array lowering reads an absent CodeableConcept slot as a list of one null, and counts two distinct concepts as one", arraysOnly)) }),
+    measureForm("FhirTupleChoiceElement", "FhirTupleChoiceElement: a tuple element whose type is a choice of a String and a Boolean, returned, read and tested by type, diff clean (LANG-CHOICE/LANG-QUERY-RETURN)"),
+    measureForm("FhirChoiceInTuple", "FhirChoiceInTuple: FHIR choice elements of six resources, and a list element, returned in a tuple, over every slot they hold and none, diff clean (LANG-CHOICE-MODEL/LANG-QUERY-RETURN)",
+      // CONF-REF-DEVIATION: FHIRHelpers 4.0.1 ToValue reads an instant's value, a System DateTime, which the engine
+      // gives in the evaluation offset. CQF 4.8.0 returns the FHIR instant itself, as its text with its offset.
+      deviations = Seq(Differential.ValueFor("Effective", "ch3",
+        "CQF 4.8.0 returns a FHIR instant read through ToValue as the FHIR instant, not as its System DateTime value")),
+      knownFailure = Some(Differential.KnownFailure(Config.Lowering.Arrays, "FIELD_NOT_FOUND", "the array lowering reads a choice element returned in a tuple as a field the resource's struct does not hold"))),
+    measureForm("FhirTupleIntervalList", "FhirTupleIntervalList: a list of tuples that hold DateTime intervals, stored in a tuple of a define and read by another, counted, filtered and its bounds read, diff clean (LANG-LIST/LANG-INTERVAL/EXEC-CANON-TYPE)",
+      deviations = Seq(
+          "Days During A Visit" -> Seq("ct1", "ct2", "ct3", "ct4", "ct5", "ct7", "md1"),
+          "Second Day Starts" -> Seq("ad1", "ad2", "ad3", "ad4", "ct1", "ct2", "ct3", "ct4", "ct5", "ct6", "ct7", "fw1", "fw2", "fw3", "fw5", "md1", "md2", "md3", "md4", "md5", "md6", "ox1", "ox2", "ox3", "ox4", "ox5", "pw1", "pw2", "pw3", "pw4", "pw5", "pw6"),
+          "Visit Days" -> Seq("ad1", "ad2", "ad3", "ad4", "ct1", "ct2", "ct3", "ct4", "ct5", "ct6", "ct7", "fw1", "fw2", "fw3", "fw5", "md1", "md2", "md3", "md4", "md5", "md6", "ox1", "ox2", "ox3", "ox4", "ox5", "pw1", "pw2", "pw3", "pw4", "pw5", "pw6")).flatMap { case (d, ss) =>
+          ss.map(s => Differential.ValueFor(d, s, "the array lowering stores a list of tuples that hold intervals, inside a tuple, with null bounds", arraysOnly)) }),
+    measureForm("FhirUsCoreChoiceInValueSet", "FhirUsCoreChoiceInValueSet: value-set membership of the choice value of the US Core pregnancy status profile, kept, tested and negated, diff clean (LANG-TERMINOLOGY/LANG-CHOICE-MODEL)",
+      dir = qicoreUsCoreDataDir,
+      knownFailure = Some(Differential.KnownFailure(Config.Lowering.Arrays, "FIELD_NOT_FOUND", "the array lowering reads coding off the resource for a value-set test of a choice"))),
+    measureForm("FhirStaticIsTiming", "FhirStaticIsTiming: a helper over a choice with a Timing member, called with a DateTime in a sort key of a First in a let, and with a function result typed Interval<DateTime>, diff clean (LANG-CHOICE/LANG-FUNCTION)"),
+    measureForm("FhirStoredWindowBounds", "FhirStoredWindowBounds: the start and end of an interval define built from a First with a with and a sort, and a let, in during day of and occurs on or before day of, diff clean (LANG-INTERVAL/LANG-QUERY-DEFREF)"),
+    measureForm("FhirLetDateTimeUnionSource", "FhirLetDateTimeUnionSource: a union of two queries that bind three lets over dosage timing and return a DateTime, as a query source with a with and a sort, diff clean (LANG-QUERY-LET/LANG-QUERY-DEFREF)",
+      deviations = Seq(Differential.OrderOnly("Start Times", "the array lowering orders a union of DateTime lists otherwise than CQF", arraysOnly))),
+    measureForm("FhirExistsTupleQuery", "FhirExistsTupleQuery: exists over a query that returns a tuple, inside a where, over a union of two retrieves whose where reads a fluent function of the outer alias twice, diff clean (LANG-QUERY/LANG-FUNCTION)",
+      deviations = Seq(
+          "With Oxygen" -> Seq("ox4"),
+          "With Oxygen Order" -> Seq("ox4")).flatMap { case (d, ss) =>
+          ss.map(s => Differential.ValueFor(d, s, "the array lowering keeps a row whose exists over a query that returns a tuple is false", arraysOnly)) }),
+    measureForm("FhirMixedListSelector", "FhirMixedListSelector: list selectors of elements of different types, plain and FHIR complex, each element the tagged member it holds, diff clean (LANG-LIST/LANG-CHOICE)",
+      knownFailure = Some(Differential.KnownFailure(Config.Lowering.Arrays, "DATATYPE_MISMATCH", "the array lowering builds a list selector of mixed types as one Spark array"))),
+    measureForm("FhirPrevalenceWindowChain", "FhirPrevalenceWindowChain: the end of an interval define built from a First whose visits a with keeps by condition intervals made by fluent functions over choices, in occurs on or before day of, diff clean (LANG-INTERVAL/LANG-FUNCTION)",
+      knownFailure = Some(Differential.KnownFailure(Config.Lowering.Arrays, "INVALID_EXTRACT_BASE_FIELD_TYPE", "the array lowering reads a field off a string inside the condition interval chain"))))
 
   /** Every differential fixture the executing suites iterate (SqlDifferentialSpec, the primary gate): the
     * fixtures above, then every discovered measure ([[measureDefs]]).

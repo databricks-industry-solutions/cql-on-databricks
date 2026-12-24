@@ -89,6 +89,13 @@ class CqlQuery:
         """Bind ``"Measurement Period"`` to the closed ``Interval[@start, @end]`` (returns a NEW handle)."""
         return CqlQuery(self._lib.with_measurement_period(start, end), self._spark)
 
+    def with_observations(self, observations) -> "CqlQuery":
+        """Name the population each measure observation function observes (returns a NEW handle,
+        BUILD-CLIENT-OBSERVATION). ``observations`` maps a function to an
+        :class:`~.providers.ObservedPopulation`, as ``result.insights.observed_populations`` reads them from the
+        Measure. A ratio measure's observations need it: they observe its Denominator and Numerator."""
+        return CqlQuery(self._lib.with_observations(observations), self._spark)
+
     # Bare-verb aliases — a chained value refinement reads fine without the `with_` prefix.
     parameter = with_parameter
     measurement_period = with_measurement_period
@@ -320,7 +327,8 @@ def _request(lib, *, target: Optional[str] = None, boundaries: Optional[Iterable
         deps=tuple(getattr(lib, "deps", ()) or ()),
         object_prefix=getattr(lib, "object_prefix", None),
         udf_schema=getattr(lib, "udf_schema", None),
-        session_parameters=getattr(lib, "session_parameters", None) or {})
+        session_parameters=getattr(lib, "session_parameters", None) or {},
+        observations=dict(getattr(lib, "observations", None) or {}))
 
 
 def _population_defaults(defines: Iterable[str]) -> List[str]:

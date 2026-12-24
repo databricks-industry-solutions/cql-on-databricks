@@ -1,0 +1,2 @@
+{"valueset_id": "http://example.org/fhir/ValueSet/cql-test-mf-drug", "system": "http://example.org/fhir/CodeSystem/cql-test", "code": "mf-drug", "display": "mf-drug"}
+{"valueset_id": "http://example.org/fhir/ValueSet/cql-test-mf-drug", "system": "http://example.org/fhir/CodeSystem/cql-test", "code": "mf-drug-b", "display": "mf-drug-b"}

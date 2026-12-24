@@ -123,8 +123,9 @@ through every stage, see [pipeline-walkthrough.md](pipeline-walkthrough.md).
     interval `per 1` lower. A DateTime interval and every other `per` is refused.
 45. Measure observation targets (`BUILD-CLIENT-OBSERVATION`): after Load and before Normalize, a target that names a
     function gets a define of that name (`MeasureObservation`). An episode function is applied to each member of
-    `"Measure Population" except "Measure Population Exclusions"` with `return all`. A patient function is called
-    with no argument. The function keeps its body under an internal name.
+    the population it observes less that population's exclusions, with `return all`: the population the request
+    states for it (a ratio measure's Denominator or Numerator), else `"Measure Population" except "Measure Population
+    Exclusions"`. A patient function is called with no argument. The function keeps its body under an internal name.
 
 ## Schedule
 

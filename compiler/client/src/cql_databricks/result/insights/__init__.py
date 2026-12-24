@@ -30,7 +30,7 @@ from .evaluation import MetricsUnavailable
 from .metrics import measure_metrics
 from .profile import define_profile
 from .score import (MeasureObservation, MeasureScore, ObservationValues, measure_score, observation_values,
-                    parse_observation, parse_scoring, selection_score)
+                    observed_populations, parse_observation, parse_scoring, selection_score)
 from .sample import sample_profile
 
 __all__ = [
@@ -56,6 +56,7 @@ __all__ = [
     "measure_score",
     "observation_values",
     "parse_observation",
+    "observed_populations",
     "parse_scoring",
     "sample_profile",
     "selection_score",

@@ -38,6 +38,9 @@ object Differential {
       /** Measure observation functions the engine side runs as targets (BUILD-CLIENT-OBSERVATION), each with the
         * define written beside it in the fixture that the reference evaluates in its place. */
       observations: Map[String, String] = Map.empty,
+      /** BUILD-CLIENT-OBSERVATION: the population each of [[observations]] observes, as a client states it from the
+        * Measure (a ratio measure's Denominator or Numerator). An observation left out observes the Measure Population. */
+      observed: Map[String, com.databricks.cql.service.ObservedPopulation] = Map.empty,
       /** A run that fails under one lowering by a known bug, as the ratchet holds a relational one ([[KnownFailure]]). */
       knownFailure: Option[KnownFailure] = None)
 
@@ -252,7 +255,8 @@ object Differential {
     * parameters: the library a parameter scope is read from (`BIND-RETRIEVE-REQUEST`). */
   def loadedLibrary(c: Case): Library = {
     // BUILD-CLIENT-OBSERVATION: the same build the compile service runs for an observation target.
-    val root = MeasureObservation.build(Pipeline().load(Paths.read(Paths.elm(c.library))), c.observations.keySet)._1
+    val root =
+      MeasureObservation.build(Pipeline().load(Paths.read(Paths.elm(c.library))), c.observations.keySet, c.observed)._1
     val loaded = c.link match {
       case Some(ls) => LibraryLinker.prune(LibraryLinker.link(root, ls.deps.map(d => d.id -> d).toMap), ls.roots)
       case None     => root

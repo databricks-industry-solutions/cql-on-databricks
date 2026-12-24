@@ -256,6 +256,8 @@ object ScalarOp {
   case object FromText extends ScalarOp
   /** A value in the result encoding: what a define publishes. Its type stays the value's CQL type. */
   case object Stored extends ScalarOp
+  /** A value read from the result encoding as a value of its type: the reverse of [[Stored]]. */
+  case object Restored extends ScalarOp
   /** The date of a Date or DateTime. */
   case object DateFrom extends ScalarOp
   /** HL7 CQL 1.5.3 Reference, Date and Time Operators, Date and DateTime: a value built from its Integer components, year

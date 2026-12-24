@@ -35,6 +35,7 @@ from .evaluation import ClosureSource, MetricsUnavailable, locate
 from .metrics import cohort_count_by_sql, cohort_count_sql
 from .extractors import UNKNOWN_BIN
 from .model import PROVENANCE_RUN
+from cql_databricks.compiler.providers import ObservedPopulation
 
 INITIAL = "Initial Population"
 DENOMINATOR = "Denominator"
@@ -153,6 +154,53 @@ def parse_observation(resource: Mapping[str, Any] | None) -> MeasureObservation 
             return None
         return None
     return None
+
+
+CRITERIA_REFERENCE_URL = "http://hl7.org/fhir/us/cqfmeasures/StructureDefinition/cqfm-criteriaReference"
+#: The population whose members are taken out of each population a measure observation may observe.
+_EXCLUSION_OF = {"denominator": "denominator-exclusion", "numerator": "numerator-exclusion",
+                 "measure-population": "measure-population-exclusion"}
+
+
+def observed_populations(resource: Mapping[str, Any] | None) -> dict[str, ObservedPopulation]:
+    """BUILD-CLIENT-OBSERVATION — the population each Measure Observation of the Measure observes, by function.
+
+    A measure observation's ``cqfm-criteriaReference`` names, by ``id``, the population of its group whose members it
+    observes (a ratio measure's Denominator or Numerator). That population's exclusions are the group's population of
+    the matching exclusion code (``denominator-exclusion`` for ``denominator``), when the group has one. An
+    observation with no reference is left out: it observes the Measure Population (``CqlQuery.with_observations``).
+    A reference to no population of its group is refused, as is one function observing two populations.
+    """
+    observed: dict[str, ObservedPopulation] = {}
+    for group in (resource or {}).get("group") or ():
+        populations = [p for p in (group.get("population") or ()) if isinstance(p, dict)] \
+            if isinstance(group, dict) else []
+
+        def codes(p: Mapping[str, Any]) -> set[str]:
+            return {c.get("code") for c in ((p.get("code") or {}).get("coding") or ()) if isinstance(c, dict)}
+
+        def expression(p: Mapping[str, Any]) -> str | None:
+            e = (p.get("criteria") or {}).get("expression")
+            return e.strip() if isinstance(e, str) and e.strip() else None
+
+        for p in populations:
+            ref = next((e.get("valueString") for e in p.get("extension") or ()
+                        if isinstance(e, dict) and e.get("url") == CRITERIA_REFERENCE_URL), None)
+            function = expression(p)
+            if _OBSERVATION_CODE not in codes(p) or ref is None or function is None:
+                continue
+            target = next((q for q in populations if q.get("id") == ref), None)
+            if target is None or expression(target) is None:
+                raise ValueError(f"the measure observation {function!r} references {ref!r}, which names no population "
+                                 "of its group")
+            excluded = next((expression(q) for q in populations
+                             if any(_EXCLUSION_OF.get(c) in codes(q) for c in codes(target))), None)
+            stated = ObservedPopulation(population=expression(target), exclusions=excluded)
+            if observed.get(function, stated) != stated:
+                raise ValueError(f"the measure observation {function!r} observes two populations: "
+                                 f"{observed[function].population!r} and {stated.population!r}")
+            observed[function] = stated
+    return observed
 
 
 @dataclass(frozen=True)

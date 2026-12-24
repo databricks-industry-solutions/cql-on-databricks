@@ -105,8 +105,18 @@ q.exec()             # the populations: {define: DataFrame}
 The result follows the call: one named target gives a DataFrame, and `exec()` with no targets always gives
 a dict. A target may name a measure observation function, such as `q.exec("Minutes To First Glucose")`. The
 compiler then builds a define of that name that applies the function to each member of the Measure Population
-less the Measure Population Exclusions (`BUILD-CLIENT-OBSERVATION`). When context and data model are unset, the compiler applies `LANG-CONTEXT-DEFAULT`. The emitted SQL
-is internal.
+less the Measure Population Exclusions (`BUILD-CLIENT-OBSERVATION`). A ratio measure's observations observe its
+Denominator and its Numerator instead. The Measure states which one in each observation's `cqfm-criteriaReference`,
+and the client passes it on:
+
+```python
+from cql_databricks.result.insights import observed_populations
+
+q = q.with_observations(observed_populations(measure))  # measure: the Measure resource, as a dict
+q.exec("Denominator Observation")
+```
+
+When context and data model are unset, the compiler applies `LANG-CONTEXT-DEFAULT`. The emitted SQL is internal.
 
 `exec()` runs the compiled statements only on a session with ANSI mode on (`EMIT-SQL-ANSI-MODE`). It reads
 `spark.sql.ansi.enabled` before the first statement and refuses with an error that names the setting when it is not

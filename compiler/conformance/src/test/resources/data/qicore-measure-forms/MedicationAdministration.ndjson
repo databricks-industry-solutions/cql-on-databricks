@@ -1,0 +1,2 @@
+{"resourceType":"MedicationAdministration","id":"ch1-a","status":"completed","subject":{"reference":"Patient/ch1"},"effectiveDateTime":"2026-02-01T10:00:00+00:00","medicationCodeableConcept":{"coding":[{"system":"http://example.org/fhir/CodeSystem/cql-test","code":"mf-drug"}]}}
+{"resourceType":"MedicationAdministration","id":"ch2-a","status":"completed","subject":{"reference":"Patient/ch2"},"effectiveDateTime":"2026-02-01T10:00:00+00:00","medicationReference":{"reference":"Medication/m1","display":"Drug one"}}

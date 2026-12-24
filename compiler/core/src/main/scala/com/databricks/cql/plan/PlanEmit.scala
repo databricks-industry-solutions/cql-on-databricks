@@ -200,17 +200,11 @@ object PlanEmit {
 
   private def proj(e: SqlExpr, as: String): SqlRel.Proj = SqlRel.Proj(e, Some(as))
 
-  /** ARCH-STMT-CUT, rule 3: `from` with the predicate `p` as column `__keep`, read through a generator. A `WHERE __keep`
-    * over it is not pushed down: Spark pushes a predicate through projections by copying each column's expression
-    * into it, so a predicate on a value made in the statement grows with the statement. */
-  private def kept(from: SqlRel, p: SqlExpr): SqlRel =
-    SqlRel.LateralView(from, Call("explode", Seq(Call("array", Seq(p)))), "__k", Seq("__keep"))
-
   /** The Spark SQL type of a value of CQL type `t` in the result encoding: a Date or DateTime as its text. */
   private def storedType(t: CqlType)(implicit iv: Intervals): String = t match {
     // A tagged choice: its tag and one field per member, each in its stored type.
     case c @ ChoiceType(_) if Planner.isTaggedChoice(c) =>
-      (s"${SystemColumns.Choice}: STRING" +: Planner.choiceMemberTypes(c).filter(Planner.hasValueField).map(m =>
+      (s"${SystemColumns.Choice}: STRING" +: Planner.choiceMemberTypes(c).map(m =>
         s"${SqlScalarForms.choiceSlotOf(Planner.tagOf(m))}: ${storedType(m)}")).mkString("STRUCT<", ", ", ">")
     case _ if Planner.isTemporal(t) => "STRING"
     case IntervalType(p)            => s"STRUCT<low: ${storedType(p)}, high: ${storedType(p)}>"
@@ -240,7 +234,7 @@ object PlanEmit {
     case c @ ChoiceType(_) if Planner.isTaggedChoice(c) =>
       val v = bind(v0)
       SqlExpr.Case(Seq(v.isNull -> Null), Some(Struct((SystemColumns.Choice -> Field(v, SystemColumns.Choice)) +:
-        Planner.choiceMemberTypes(c).filter(Planner.hasValueField).map(m => SqlScalarForms.choiceSlotOf(Planner.tagOf(m)) ->
+        Planner.choiceMemberTypes(c).map(m => SqlScalarForms.choiceSlotOf(Planner.tagOf(m)) ->
           toStored(m, Field(v, SqlScalarForms.choiceSlotOf(Planner.tagOf(m))), TemporalForms.Unknown, offset, bind)))))
     case other => throw UnsupportedNode("List", s"a ${other.show} of Date or DateTime values inside a value")
   }
@@ -263,7 +257,7 @@ object PlanEmit {
     case c @ ChoiceType(_) if Planner.isTaggedChoice(c) =>
       val v = bind(v0)
       SqlExpr.Case(Seq(v.isNull -> Null), Some(Struct((SystemColumns.Choice -> Field(v, SystemColumns.Choice)) +:
-        Planner.choiceMemberTypes(c).filter(Planner.hasValueField).map(m => SqlScalarForms.choiceSlotOf(Planner.tagOf(m)) ->
+        Planner.choiceMemberTypes(c).map(m => SqlScalarForms.choiceSlotOf(Planner.tagOf(m)) ->
           fromStored(m, Field(v, SqlScalarForms.choiceSlotOf(Planner.tagOf(m))), bind)))))
     case other => throw UnsupportedNode("List", s"a ${other.show} of Date or DateTime values inside a value")
   }
@@ -475,6 +469,19 @@ object PlanEmit {
       storedRels(rel) = readAs
       SqlRel.TableRef(readAs)
     }
+
+    /** ARCH-STMT-CUT, rule 3: `from` with the predicate `p` as column `__keep`, read through a generator. A `WHERE __keep`
+      * over it is not pushed down: Spark pushes a predicate through projections by copying each column's expression
+      * into it, so a predicate on a value made in the statement grows with the statement.
+      *
+      * `p` is a column of a select below the generator, and the generator reads that one column. Spark 4.1 loses a
+      * column above a generator that reads two fields of one struct beside another column: nested schema pruning puts a
+      * projection of the fields below the generator, and the generator keeps its list of the child columns it does not
+      * give, which then names the wrong ones (INTERNAL_ERROR_ATTRIBUTE_NOT_FOUND once rows exist). */
+    private def kept(from: SqlRel, p: SqlExpr): SqlRel =
+      SqlRel.LateralView(
+        SqlRel.AliasRel(SqlRel.Select(columnsOf(from).map(c => SqlRel.Proj(Col(c))) :+ proj(p, "__pred"), from), "__kp"),
+        Call("explode", Seq(Call("array", Seq(Col("__pred"))))), "__k", Seq("__keep"))
 
     /** ARCH-STMT-CUT, depth: the analyzer iterations `rel` costs, by the weights measured on Spark. A
       * nested SELECT costs 1, a posexplode or explode 2 and another generator 3. A join in a flat FROM costs nothing more
@@ -772,7 +779,7 @@ object PlanEmit {
             val slot = (m: CqlType) => SqlScalarForms.choiceSlotOf(Planner.tagOf(m))
             val tag = if (choice) Field(a, SystemColumns.Choice) else str(from.head)
             // A plain member's null is typed, so the arms of a list or a `UNION ALL` have one struct type.
-            val fields = members.filter(Planner.hasValueField).map { m =>
+            val fields = members.map { m =>
               slot(m) -> (if (!from.contains(Planner.tagOf(m))) { if (typed(m)) Cast(Null, sqlType(m)) else Null }
                 else if (choice) Field(a, slot(m)) else a)
             }
@@ -789,6 +796,7 @@ object PlanEmit {
             TemporalForms.step(a, op == ScalarOp.Predecessor, cols.bind)
           case ScalarOp.FromText          => TemporalForms.fromText(a, cols.bind)
           case ScalarOp.Stored            => stored(args(0), a)
+          case ScalarOp.Restored          => fromStored(s.tpe, a, cols.bind)
           case ScalarOp.DateFrom          => TemporalForms.dateFrom(a, cols.bind)
           case ScalarOp.MakeTemporal(off) => TemporalForms.fromComponents(args.map(go), off, cols.bind)
           case ScalarOp.Component(rank)   => TemporalForms.component(cols.bind(a), rank)
@@ -1065,9 +1073,12 @@ object PlanEmit {
         else SqlRel.Select(keys.map(k => SqlRel.Proj(Col(k))) :+ proj(Col("__red"), name),
           SqlRel.AliasRel(cut("red", reduce("__red")), "__cr"))
 
-      /** The order of value `s`: a Date or DateTime by its instant (`TemporalForms.orderKey`). */
-      def orderKey(s: Scalar): SqlExpr =
-        if (Planner.isTemporal(s.tpe)) TemporalForms.orderKey(cols.bind(sql(s)), known(s), offset) else sql(s)
+      /** The order of value `s`, as SQL sort keys: a Date or DateTime by its instant (`TemporalForms.orderKey`), a
+        * Quantity by its unit's kind, then its value in that kind's base unit (`QuantityForms.orderKeys`). */
+      def orderKeys(s: Scalar): Seq[SqlExpr] =
+        if (Planner.isTemporal(s.tpe)) Seq(TemporalForms.orderKey(cols.bind(sql(s)), known(s), offset))
+        else if (s.tpe.isInstanceOf[QuantityType]) QuantityForms.orderKeys(cols.bind(sql(s)))
+        else Seq(sql(s))
     }
 
     /** The rows of `r` in `scope`: its keys and carried values, then `__ordinal` and `__val`. Without a scope the keys
@@ -1172,9 +1183,11 @@ object PlanEmit {
       case _ if Planner.isCodeable(t) || Planner.isConcept(t) => Seq(x)
       // HL7 CQL 1.5.3 Reference, Comparison Operators, Equal: quantities equal in a common unit are the same (LANG-QUANTITY).
       case _: QuantityType => QuantityForms.canonical(x)
+      // A FHIR element type held as its struct (a Reference) is that struct; a resource is its identity.
+      case NamedType(n) if Planner.isResource(t) && !FhirModel.resourceTypes.contains(FhirModel.localName(n)) => Seq(x)
       case _ if Planner.isResource(t) => Seq(SqlSites.resourceIdOf(x))
       // LANG-CHOICE-RESOURCE: a value of a tagged choice is its member's tag and that member's identity or value.
-      case _ if Planner.isTaggedChoice(t) => (Field(x, SystemColumns.Choice): SqlExpr) +: Planner.choiceMemberTypes(t).filter(Planner.hasValueField).flatMap { m =>
+      case _ if Planner.isTaggedChoice(t) => (Field(x, SystemColumns.Choice): SqlExpr) +: Planner.choiceMemberTypes(t).flatMap { m =>
         sameness(Field(x, SqlScalarForms.choiceSlotOf(Planner.tagOf(m))), m)
       }
       // LANG-INTERVAL: two intervals are the same by their bounds as they count.
@@ -1241,7 +1254,7 @@ object PlanEmit {
       // HL7 CQL 1.5.3 Reference, Query Evaluation, Sort: a null sorts lowest. Ties keep the input order.
       case Rel.Sort(in, a, sortKeys) =>
         val f = over(relation(in, scope), Some(a), scope, ordinalReads(in))
-        val ks = sortKeys.map(k => SqlRel.SortKey(f.orderKey(k.key), k.ascending, Some(k.ascending))) :+
+        val ks = sortKeys.flatMap(k => f.orderKeys(k.key).map(SqlRel.SortKey(_, k.ascending, Some(k.ascending)))) :+
           SqlRel.SortKey(Col(Ordinal))
         SqlRel.Select(keys ++ Seq(proj(Over(Call("row_number", Nil), partition, ks), Ordinal), valueCol),
           f.fromFor(Some(rowKeys + Ordinal + Value ++ ks.flatMap(_.expr.colRefs))))
