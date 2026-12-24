@@ -269,9 +269,22 @@ object SqlDifferential {
     val rb = Differential.UjsonResults
     // DATA-EXPORT: each define's CQL type, so a resource value renders by its type and `id`.
     val typeCtx = TypeEncoding.ctxOf(lib)
+    // A position the typer leaves `Any` (a FHIR element read off a resource) takes the translator's type, so a FHIR
+    // complex value (a Reference) renders by its fields.
+    def refine(t: com.databricks.cql.ir.CqlType, fromElm: com.databricks.cql.ir.CqlType): com.databricks.cql.ir.CqlType = {
+      import com.databricks.cql.ir.CqlType._
+      (t, fromElm) match {
+        case (AnyType, g)                       => g
+        case (ListType(a), ListType(b))         => ListType(refine(a, b))
+        case (TupleType(as), TupleType(bs)) if as.map(_._1) == bs.map(_._1) =>
+          TupleType(as.zip(bs).map { case ((n, a), (_, b)) => n -> refine(a, b) })
+        case (other, _)                         => other
+      }
+    }
     val defineTypes: Map[String, com.databricks.cql.ir.CqlType] = lib.statements.collect {
       case com.databricks.cql.ir.ExpressionDef(n, _, e) =>
-        n -> scala.util.Try(TypeEncoding.typeOf(e, typeCtx)).getOrElse(com.databricks.cql.ir.CqlType.AnyType)
+        val typed = scala.util.Try(TypeEncoding.typeOf(e, typeCtx)).getOrElse(com.databricks.cql.ir.CqlType.AnyType)
+        n -> e.elmResultType.map(g => refine(typed, com.databricks.cql.sema.TranslatorType.of(g))).getOrElse(typed)
     }.toMap
     def typeOf(n: String): com.databricks.cql.ir.CqlType = defineTypes.getOrElse(n, com.databricks.cql.ir.CqlType.AnyType)
     def elementOf(n: String): com.databricks.cql.ir.CqlType = typeOf(n) match {

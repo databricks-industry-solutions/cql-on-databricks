@@ -26,6 +26,18 @@ from cql_databricks.resolvers.interfaces import CallSite, ValueSetRef
 log = logging.getLogger(__name__)
 
 
+@dataclass(frozen=True)
+class ObservedPopulation:
+    """BUILD-CLIENT-OBSERVATION: the population define a measure observation observes, and the define of the members
+    taken out of it, if any, as the Measure states them (``cqfm-criteriaReference``)."""
+
+    population: str
+    exclusions: Optional[str] = None
+
+    def to_json(self) -> dict:
+        return {"population": self.population, **({"exclusions": self.exclusions} if self.exclusions else {})}
+
+
 @dataclass(frozen=True, kw_only=True)
 class CompileRequest:
     """Data-free compile input: the CQL library, the define to build, the fixed boundary set (RUNTIME
@@ -76,6 +88,9 @@ class CompileRequest:
     # fails at the compiler, naming its site.
     data: Mapping[str, Any] | None = None
     terminology: Mapping[str, Any] = field(default_factory=dict)
+    # BUILD-CLIENT-OBSERVATION: for an observation function a target names, the population it observes. A function
+    # left out observes the Measure Population less its exclusions. Sent only when set.
+    observations: Mapping[str, ObservedPopulation] = field(default_factory=dict)
 
     def to_json(self) -> dict:
         """BIND-CALL-SITE: the request with one field per role."""
@@ -99,6 +114,8 @@ class CompileRequest:
             **({"measurementPeriod": list(self.measurement_period)} if self.measurement_period else {}),
             **({"sessionParameters": {k: self.session_parameters[k] for k in sorted(self.session_parameters)}}
                if self.session_parameters else {}),
+            **({"observations": {k: self.observations[k].to_json() for k in sorted(self.observations)}}
+               if self.observations else {}),
         }
 
     @staticmethod

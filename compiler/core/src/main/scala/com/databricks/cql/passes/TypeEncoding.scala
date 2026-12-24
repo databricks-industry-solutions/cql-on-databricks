@@ -495,6 +495,7 @@ object TypeEncoding {
     def unwrap(t: CqlType): CqlType = t match {
       case NamedType(n) if ModelValueTypes.dateTimes("{http://hl7.org/fhir}" + n) && !FhirModel.isModeled(n) => DateTimeType()
       case NamedType(n) if ModelValueTypes.concepts("{http://hl7.org/fhir}" + n) && !FhirModel.isModeled(n) => NamedType("Concept")
+      case NamedType(n) if ModelValueTypes.strings("{http://hl7.org/fhir}" + n) && !FhirModel.isModeled(n) => StringType
       case NamedType(n) if fhir(n) => FhirModel.primitiveType(n).getOrElse(t)
       case ListType(e)             => ListType(unwrap(e))
       case IntervalType(p)         => IntervalType(unwrap(p))

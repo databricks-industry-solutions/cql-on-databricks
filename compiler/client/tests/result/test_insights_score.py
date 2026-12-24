@@ -10,12 +10,14 @@ import sqlite3
 
 import pytest
 
+from cql_databricks.compiler.providers import ObservedPopulation
 from cql_databricks.result.insights.evaluation import MetricsUnavailable
 from cql_databricks.result.insights.score import (
     MeasureObservation,
     ObservationValues,
     measure_score,
     observation_values,
+    observed_populations,
     parse_observation,
     parse_scoring,
     subjects_sql,
@@ -233,6 +235,37 @@ def test_the_observation_and_its_aggregate_method_are_read_from_the_measure_reso
     assert parse_observation(_measure([{**method, "valueCode": "mode"}])) is None
     assert parse_observation({"group": [{"population": []}]}) is None
     assert parse_observation(None) is None
+
+
+def _ratio_measure(denominator_ref="Denominator_1", exclusions=True):
+    def population(pid, code, expression, extensions=()):
+        return {"id": pid, "code": {"coding": [{"code": code}]}, "criteria": {"expression": expression},
+                "extension": list(extensions)}
+
+    def ref(target):
+        return {"url": "http://hl7.org/fhir/us/cqfmeasures/StructureDefinition/cqfm-criteriaReference",
+                "valueString": target}
+
+    return {"group": [{"population": [
+        population("Denominator_1", "denominator", "Denominator"),
+        *([population("DenominatorExclusion_1", "denominator-exclusion", "Denominator Exclusions")]
+          if exclusions else []),
+        population("Numerator_1", "numerator", "Numerator"),
+        population("Obs_1", "measure-observation", "Denominator Observation", [ref(denominator_ref)]),
+        population("Obs_2", "measure-observation", "Numerator Observation", [ref("Numerator_1")]),
+        population("Obs_3", "measure-observation", "Unreferenced Observation")]}]}
+
+
+def test_each_observation_observes_the_population_its_criteria_reference_names():
+    """BUILD-CLIENT-OBSERVATION — a ratio measure's observations observe its Denominator and its Numerator."""
+    assert observed_populations(_ratio_measure()) == {
+        "Denominator Observation": ObservedPopulation("Denominator", "Denominator Exclusions"),
+        "Numerator Observation": ObservedPopulation("Numerator")}
+    assert observed_populations(_ratio_measure(exclusions=False))["Denominator Observation"] == \
+        ObservedPopulation("Denominator")
+    assert observed_populations(None) == {}
+    with pytest.raises(ValueError, match="names no population"):
+        observed_populations(_ratio_measure(denominator_ref="Nowhere_1"))
 
 
 def test_observation_values_read_one_value_or_explode_a_list_per_patient():

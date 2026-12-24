@@ -88,6 +88,19 @@ ages added to a birth date (`FhirAgeOnsetPrevalence`), a picked resource's value
 helpers (`FhirMessageNullBranch`). Their patients are apart from `data/qicore/`, so they move no other fixture's
 answers.
 
+The QICore measure-form fixtures over `src/test/resources/data/qicore-measure-forms/` cover forms published QI-Core
+measures use: a correlated `with` whose condition has several single-alias terms (`FhirCorrelatedMultiTerm`), a sort by
+a Quantity (`FhirQuantitySortKey`, with `QuantitySortUnitsSpec` over `data/quantity-sort-units/` for units that do not
+convert), `same day as` on two intervals (`FhirIntervalSameAs`), an open Quantity bound (`FhirQuantityOpenBound`),
+`Min` of a union as a related source (`FhirMinUnionRelated`), choice elements read as values or returned in tuples
+(`FhirChoiceConceptValue`, `FhirTupleChoiceElement`, `FhirChoiceInTuple`), a list of interval tuples inside a tuple
+(`FhirTupleIntervalList`), a static `is Timing` (`FhirStaticIsTiming`), the bounds of a stored interval define
+(`FhirStoredWindowBounds`, `FhirPrevalenceWindowChain`), a DateTime list define as a source
+(`FhirLetDateTimeUnionSource`), `exists` over a query that returns tuples (`FhirExistsTupleQuery`) and a list selector
+of mixed types (`FhirMixedListSelector`). `FhirUsCoreChoiceInValueSet` reads the US Core pregnancy profile over
+`data/qicore-us-core/`. `FhirRatioObservation` runs a ratio measure's observations over `data/qicore/`.
+`EmptyRunSpec` runs two of these fixtures over no patients, with adaptive query execution off in its session only.
+
 `-Dcqldatabricks.skipMeasures=true` drops the measures from the executing gates for a fast focused run.
 
 The vendored operator tests are five files: aggregate functions, arithmetic functions, comparison

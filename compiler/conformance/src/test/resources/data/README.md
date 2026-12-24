@@ -48,6 +48,9 @@ reference (`CONF-REF-ANSWER-KEY`) and `MeasureScoreSpec` against the engine (`CO
 | `qicore-constructs/` | The QICore construct fixtures' patients (fluent functions written as queries over one value, reference follows to `Location`, union defines and unions of two Condition profiles, choice elements in `sort by`, Task keyed by `for`, partial birth dates for ages in months and hours, stays to `expand`, medication dispenses and Claims), apart from `qicore/` so they move no other fixture's answers. |
 | `qicore-prevalence/` | The patients of `FhirPrevalenceOrEffective` (conditions with onset and abatement members of every kind, a Range onset among them, and observations with effective members), apart from `qicore-constructs/` because the CQF reference raises on a Range onset read by another fixture's choice helper. |
 | `qicore-shapes/` | The patients of the fixtures that pin the stress measure's shapes (a Period with no end, a Period with no start that overlaps another, a CodeableConcept compared with a Code), apart from `qicore/` so they move no other fixture's answers. |
+| `qicore-measure-forms/` | The patients of the QICore measure-form fixtures (visits, orders, screening results, conditions of two profiles, medication requests and administrations, deaths), one resource per line in id order, since CQF returns an unsorted retrieve in file order and the engine in id order. |
+| `qicore-us-core/` | The patients of `FhirUsCoreChoiceInValueSet` (pregnancy status observations of the US Core profile only), apart from `qicore-measure-forms/` because CQF raises on an observation of no profile there. |
+| `quantity-sort-units/` | The patients of `QuantitySortUnitsSpec`: results whose units do not convert, which CQF refuses to compare, read by the engine alone. |
 | `fhir/` | A small general-purpose data set for operator and language tests, not tied to one measure. |
 
 ## Terminology

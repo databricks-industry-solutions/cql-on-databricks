@@ -7,8 +7,8 @@ import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatestplus.junit.JUnitRunner
 
-/** BUILD-MODEL-VALUE-TYPES: a translator type of a model type based on System.DateTime is a DateTime, and a model type
-  * based on another System type keeps its name. */
+/** BUILD-MODEL-VALUE-TYPES: a translator type of a model type based on System.DateTime, System.Concept or System.String
+  * is that System type, and a model type based on another System type keeps its name. */
 @RunWith(classOf[JUnitRunner])
 class TranslatorTypeSpec extends AnyFunSuite {
 
@@ -34,6 +34,13 @@ class TranslatorTypeSpec extends AnyFunSuite {
     val reason = TypeSpecifier.Named("{http://hl7.org/fhir}DoNotPerformReason")
     assert(TranslatorType.of(reason) == NamedType("Concept"))
     assert(TranslatorType.of(TypeSpecifier.ListOf(reason)) == ListType(NamedType("Concept")))
+  }
+
+  test("a model type based on System.String is a String, alone and in a tuple (BUILD-MODEL-VALUE-TYPES)") {
+    val status = TypeSpecifier.Named("{http://hl7.org/fhir}ServiceRequestStatus")
+    assert(ModelValueTypes.strings.contains("{http://hl7.org/fhir}ServiceRequestStatus"))
+    assert(TranslatorType.of(status) == StringType)
+    assert(TranslatorType.of(TypeSpecifier.TupleOf(Seq("s" -> status))) == TupleType(Seq("s" -> StringType)))
   }
 
   test("a model type based on another System type keeps its name, so a form that reads it is refused (BUILD-MODEL-VALUE-TYPES)") {

@@ -84,11 +84,20 @@ final case class CompileRequest(
     data: Option[DataBinding] = None,
     /** BIND-CALL-SITE: how the request binds each value-set site; each list in precedence order, a set read
       * from the first relation that holds it. Parsed from the wire's `terminology`. */
-    terminology: Option[TerminologyBinding] = None)
+    terminology: Option[TerminologyBinding] = None,
+    /** BUILD-CLIENT-OBSERVATION: for a measure observation function a target names, the population whose members
+      * it observes and the population whose members are taken out of them, as the Measure states them
+      * (`cqfm-criteriaReference`). A function it does not name observes the Measure Population less the Measure
+      * Population Exclusions. Parsed from the wire's `observations`. */
+    observations: Map[String, ObservedPopulation] = Map.empty)
+
+/** BUILD-CLIENT-OBSERVATION: the population define a measure observation observes, and the define of the members
+  * taken out of it, if any. */
+final case class ObservedPopulation(population: String, exclusions: Option[String] = None)
 
 object CompileRequest {
   /** Parse the wire JSON `{elm, cql?, knowledge?, deps?, target?, boundaries?, context?, overrides?,
-    * grainFirst?, parameters?, data?, terminology?, runtime?}`. `knowledge` (or `deps`) is the include closure
+    * grainFirst?, parameters?, data?, terminology?, runtime?, observations?}`. `knowledge` (or `deps`) is the include closure
     * (`BUILD-COMPILE-LINK`); `data` and `terminology` bind the call sites (`BIND-CALL-SITE`); `runtime.schema`
     * qualifies the `cql_*` calls (EMIT-UDF-QUALIFY). A `libraries` field, and `sources` or `dataSource` (the per-type
     * bindings `BIND-CALL-SITE` replaced), is refused, naming it. */
@@ -142,7 +151,12 @@ object CompileRequest {
       data = o.obj.get("data").filterNot(_.isNull).map(DataBinding.fromJson),
       terminology = o.obj.get("terminology").filterNot(_.isNull).map(TerminologyBinding.fromJson),
       // EMIT-SQL-OBJECT-PREFIX: absent/empty ⇒ None ⇒ bare object names (the default).
-      objectPrefix = o.obj.get("objectPrefix").filterNot(_.isNull).map(_.str).filter(_.nonEmpty))
+      objectPrefix = o.obj.get("objectPrefix").filterNot(_.isNull).map(_.str).filter(_.nonEmpty),
+      // BUILD-CLIENT-OBSERVATION: `{"<function>": {"population": "<define>", "exclusions": "<define>"?}}`.
+      observations = o.obj.get("observations").filterNot(_.isNull).map(_.obj.map { case (function, v) =>
+        function -> ObservedPopulation(v("population").str,
+          v.obj.get("exclusions").filterNot(_.isNull).map(_.str))
+      }.toMap).getOrElse(Map.empty))
   }
 }
 
@@ -753,7 +767,7 @@ object CompileService {
     require(req.target.isEmpty || req.targets.isEmpty, "a compile request has a target or targets, not both")
     req.targets.foreach(ts => require(ts.nonEmpty, "a compile request's targets name at least one define"))
     val requested = req.target.toSet ++ req.targets.getOrElse(Nil)
-    val (root, observations) = MeasureObservation.build(Pipeline().load(elmOf(req)), requested)
+    val (root, observations) = MeasureObservation.build(Pipeline().load(elmOf(req)), requested, req.observations)
     req.targets.foreach { ts =>
       val defines = root.statements.collect { case e: ExpressionDef => e.name }.toSet
       val unknown = ts.filterNot(defines.contains).distinct
@@ -764,7 +778,7 @@ object CompileService {
     val depsById = (req.deps ++ translatedDepCql(req)).iterator.map(Pipeline().load)
       .filterNot(_.id == LibraryLinker.FhirHelpers).map(d => d.id -> d).toMap
     val linked = if (depsById.isEmpty) root else LibraryLinker.link(root, depsById)
-    MeasureObservation.verifyOperandTypes(linked, observations)
+    MeasureObservation.verifyOperandTypes(linked, observations, req.observations)
     if (depsById.isEmpty && requested.isEmpty) (root, root)
     else (linked, LibraryLinker.prune(linked, pruneRoots(req, root)))
   }

@@ -246,6 +246,13 @@ object QuantityForms {
     Seq(Call("coalesce", Seq(v * factorOf(u), v)), Call("coalesce", Seq(base, u)))
   }
 
+  /** LANG-QUERY-SORT: the order of quantity `q`, as two sort keys: the base unit of its unit's dimension, then its value
+    * in that unit ([[canonical]]). HL7 CQL 1.5.3 Reference, Comparison Operators: quantities compare by their values in
+    * a common unit. Quantities whose units do not convert do not compare, and CQF fails the evaluation. One patient's
+    * data never fails a run (LANG-RUNTIME-COND), so they order apart, by base unit, each kind by value. A unit the UCUM
+    * table does not hold is its own base. */
+  def orderKeys(q: SqlExpr): Seq[SqlExpr] = canonical(q).reverse
+
   /** The UCUM factor of unit `u` (`Ucum.factors`), null for a unit the table does not hold. */
   private def factorOf(u: SqlExpr): SqlExpr =
     Call("try_element_at", Seq(Call("map", Ucum.factors.flatMap { case (n, f) => Seq(str(n), decimal(f)) }), u))

@@ -474,6 +474,59 @@ class CompileServiceSqlSpec extends AnyFunSuite {
     assert(refused(noPopulation, "Per Visit", population = false).contains("Measure Population"))
   }
 
+  /** An episode-based ratio library: its observations observe the Denominator and the Numerator, and no Measure
+    * Population is declared. */
+  private val ratioCql: String =
+    """library RatioObs version '1.0.0'
+      |using FHIR version '4.0.1'
+      |context Patient
+      |define "Initial Population": [Encounter]
+      |define "Denominator": "Initial Population"
+      |define "Denominator Exclusions": "Denominator" E where E.class is null
+      |define "Numerator": "Denominator" E where E.period is not null
+      |define function "Stay Count"(Visit Encounter):
+      |  Count({ Visit.period })
+      |define function "Finished Count"(Visit Encounter):
+      |  Count({ Visit.status })
+      |""".stripMargin
+
+  test("a ratio observation compiles over the population and exclusions the request states (BUILD-CLIENT-OBSERVATION)") {
+    val req = observationRequest(ratioCql).copy(targets = Some(Seq("Stay Count", "Finished Count")),
+      observations = Map("Stay Count" -> ObservedPopulation("Denominator", Some("Denominator Exclusions")),
+        "Finished Count" -> ObservedPopulation("Numerator")))
+    builtBody(req, "Stay Count") match {
+      case Query(Seq(QuerySource(_, Except(ExpressionRef("Denominator", None),
+          ExpressionRef("Denominator Exclusions", None)))), None, Some(_: FunctionRef), false, _, _, _, _) =>
+      case other => fail(s"unexpected observation define: $other")
+    }
+    builtBody(req, "Finished Count") match {
+      case Query(Seq(QuerySource(_, ExpressionRef("Numerator", None))), None, Some(_: FunctionRef), false, _, _, _, _) =>
+      case other => fail(s"unexpected observation define: $other")
+    }
+    assert(Set("Stay Count", "Finished Count").subsetOf(CompileService.compileSql(req).defines.toSet))
+    // With no stated population, the library's missing Measure Population refuses it, naming it.
+    val unstated = intercept[IllegalArgumentException](CompileService.compileSql(req.copy(observations = Map.empty)))
+    assert(unstated.getMessage.contains("Measure Population"))
+  }
+
+  test("a stated observed population the library cannot hold is refused (BUILD-CLIENT-OBSERVATION)") {
+    def refused(observed: Map[String, ObservedPopulation], targets: Seq[String] = Seq("Stay Count")): String =
+      intercept[IllegalArgumentException](CompileService.compileSql(observationRequest(ratioCql)
+        .copy(targets = Some(targets), observations = observed))).getMessage
+    assert(refused(Map("Stay Count" -> ObservedPopulation("Numerator Population"))).contains("Numerator Population"))
+    assert(refused(Map("Stay Count" -> ObservedPopulation("Denominator", Some("Numerator Exclusions"))))
+      .contains("Numerator Exclusions"))
+    assert(refused(Map("Finished Count" -> ObservedPopulation("Numerator"))).contains("no target names it"))
+  }
+
+  test("CompileRequest.fromJson parses observations, with and without exclusions (BUILD-CLIENT-OBSERVATION)") {
+    val req = CompileRequest.fromJson("""{"elm":"","observations":{"A":{"population":"Denominator",""" +
+      """"exclusions":"Denominator Exclusions"},"B":{"population":"Numerator"}}}""")
+    assert(req.observations == Map("A" -> ObservedPopulation("Denominator", Some("Denominator Exclusions")),
+      "B" -> ObservedPopulation("Numerator")))
+    assert(CompileRequest.fromJson("""{"elm":""}""").observations.isEmpty)
+  }
+
   test("CompileRequest.fromJson parses targets, and leaves them unset when absent (BUILD-CLIENT-QUERY)") {
     assert(CompileRequest.fromJson("""{"elm":"","targets":["A","B"]}""").targets.contains(Seq("A", "B")))
     assert(CompileRequest.fromJson("""{"elm":""}""").targets.isEmpty)

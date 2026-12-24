@@ -41,6 +41,16 @@ class UcumSpec extends AnyFunSuite {
     assert(conversion("foo", "g").isEmpty)
   }
 
+  test("a mass or substance concentration converts within its kind, exactly, and not across kinds (LANG-QUANTITY)") {
+    assert(conversion("g/L", "mg/dL").contains(BigDecimal(100)))
+    assert(conversion("mg/dL", "g/L").contains(BigDecimal("0.01")))
+    assert(conversion("ng/mL", "ug/L").contains(BigDecimal(1)))
+    assert(conversion("mmol/L", "umol/L").contains(BigDecimal(1000)))
+    assert(conversion("mg/dL", "mmol/L").isEmpty)
+    assert(conversion("mg/dL", "mg").isEmpty)
+    assert(dimensionBases.toMap.get("mg/dL").contains("g/L") && dimensionBases.toMap.get("mmol/L").contains("mol/L"))
+  }
+
   test("cross-unit magnitudes match after normalizing to a common base") {
     // 1 kg = 1000 g : 1 * factor(kg→g) == 1000 * factor(g→g)
     assert(BigDecimal(1) * conversion("kg", "g").get == BigDecimal(1000))

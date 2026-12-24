@@ -9,7 +9,7 @@ import com.databricks.cql.translate.CqlToElmCli
 import com.databricks.cql.spark.SystemColumns
 import com.databricks.cql.ir.CqlType._
 import com.databricks.cql.transpiler.emit.{SqlExpr, SqlNames, SqlRender}
-import com.databricks.cql.transpiler.lower.SqlEvalEnv
+import com.databricks.cql.transpiler.lower.{SqlEvalEnv, SqlScalarForms}
 import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatestplus.junit.JUnitRunner
@@ -259,10 +259,13 @@ class PlannerSpec extends AnyFunSuite {
       Scalar.Const(SqlExpr.Lit("false"), _)), BooleanType)), _, _) = plan.defines.head.value
   }
 
-  test("a filter reads its predicate as a generated value, so Spark does not copy columns into it (ARCH-PLAN-DAG)") {
+  test("a filter reads its predicate as a generated value of a column below it, so Spark does not copy columns into it (ARCH-PLAN-DAG)") {
     val sql = sqlOf(lib(edef("W", Exists(Query(Seq(QuerySource("X", ListExpr(Seq(int("1"), int("2"))))),
       Some(Greater(AliasRef("X"), int("1"))), None, false, Nil, None, Nil, Vector.empty)))))
-    assert(sql.contains("LATERAL VIEW explode(array((__val > 1))) __k AS __keep"), sql)
+    // The predicate is a column of a select below the generator, which reads that one column: Spark 4.1 loses a column
+    // above a generator that reads two fields of one struct beside another column.
+    assert(sql.contains("(__val > 1) AS __pred"), sql)
+    assert(sql.contains("LATERAL VIEW explode(array(__pred)) __k AS __keep"), sql)
     assert(sql.contains("WHERE __keep"), sql)
   }
 
@@ -1440,16 +1443,12 @@ class PlannerSpec extends AnyFunSuite {
     assert(e.getMessage.contains("List<Choice<Tuple{v: String}, Tuple{v: Integer}>>"), e.getMessage)
   }
 
-  test("a Timing is a tagged member with no value field, and a define publishing a choice that holds one fails by name (LANG-CHOICE-MODEL)") {
+  test("a Timing is a tagged member held as its FHIR struct, a slot of its own beside the other members (LANG-CHOICE-MODEL)") {
     val timing = NamedType("{http://hl7.org/fhir}Timing")
     val choice = ChoiceType(Seq(timing, DateTimeType()))
-    assert(Planner.isTaggedChoice(choice) && !Planner.hasValueField(timing) && Planner.hasValueField(DateTimeType()))
-    val timingSpec = TypeSpecifier.Named("{http://hl7.org/fhir}Timing")
-    val empty = ListExpr(Nil)
-    empty.elmResultType = Some(TypeSpecifier.ListOf(TypeSpecifier.ChoiceOf(Seq(timingSpec,
-      TypeSpecifier.Named("{urn:hl7-org:elm-types:r1}DateTime")))))
-    val e = intercept[UnsupportedNode](Planner.plan(lib(edef("Times", empty))))
-    assert(e.getMessage.contains("holds a Timing"), e.getMessage)
+    assert(Planner.isTaggedChoice(choice) && Planner.isTiming(timing))
+    assert(Planner.choiceMemberTypes(choice).map(Planner.tagOf).toSet == Set(Planner.tagOf(timing), "DateTime"))
+    assert(SqlScalarForms.choiceSlotOf(Planner.tagOf(timing)) != SqlScalarForms.choiceSlotOf("DateTime"))
   }
 
   test("a null cast to Concept is a typed null of the one Concept layout, which a CodeableConcept shares (LANG-TERMINOLOGY)") {
@@ -1800,9 +1799,12 @@ class PlannerSpec extends AnyFunSuite {
       val Seq(d) = Planner.plan(patientDefine(s"$x is FHIR.$t")).defines
       assert(d.value == Scalar.Const(SqlExpr.bool(false), BooleanType), s"$x is FHIR.$t: $d")
     }
-    // Patient.birthDate is a FHIR date the plan reads as a Date. Its own type is FHIR's, so `is FHIR.Timing` stays refused.
-    val e = intercept[UnsupportedNode](Planner.plan(patientDefine("Patient.birthDate is FHIR.Timing")))
-    assert(e.getMessage.contains("Timing"), e.getMessage)
+    // Patient.birthDate is a FHIR date the plan reads as a Date. Neither a Date nor a FHIR date is of a FHIR complex
+    // datatype, so `is FHIR.Timing` is false. Its own type is FHIR's, so `is FHIR.dateTime`, a primitive, stays refused.
+    val Seq(timing) = Planner.plan(patientDefine("Patient.birthDate is FHIR.Timing")).defines
+    assert(timing.value == Scalar.Const(SqlExpr.bool(false), BooleanType), s"$timing")
+    val e = intercept[UnsupportedNode](Planner.plan(patientDefine("Patient.birthDate is FHIR.dateTime")))
+    assert(e.getMessage.contains("dateTime"), e.getMessage)
   }
 
   test("an element read off an as to another member of a choice is a typed null, and ~ of it is planned on typed codings (LANG-CHOICE-MODEL, LANG-EQUIV)") {

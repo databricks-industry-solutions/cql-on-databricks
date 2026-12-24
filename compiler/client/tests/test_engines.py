@@ -8,7 +8,7 @@ from unittest import mock
 from cql_databricks.compiler import CqlClient, config
 from cql_databricks.compiler.engines import (EngineNotInstalled, EngineRequest, engine_for, parse_flag,
                                              parse_period)
-from cql_databricks.compiler.providers import CompileRequest, DefineShape
+from cql_databricks.compiler.providers import CompileRequest, DefineShape, ObservedPopulation
 
 from cql_databricks.compiler.providers import CompileProvider, LibraryGraph, SqlCompileResult, SqlStatement
 
@@ -120,6 +120,27 @@ class SessionPeriodTests(unittest.TestCase):
         self.assertNotIn("sessionParameters", CompileRequest(cql="x").to_json())
         body = CompileRequest(cql="x", session_parameters={"B": "2", "A": "1"}).to_json()
         self.assertEqual(list(body["sessionParameters"]), ["A", "B"])
+
+
+class ObservationTests(unittest.TestCase):
+    """BUILD-CLIENT-OBSERVATION — the population each observation observes rides on the compile request."""
+
+    def test_a_querys_observed_populations_are_sent_with_its_compile(self):
+        prov = _FakeProvider()
+        q = _builder(prov).build().cql(cql=CQL).with_observations(
+            {"Denominator Observation": ObservedPopulation("Denominator", "Denominator Exclusions")})
+        q.exec("Numerator")
+        self.assertEqual(prov.seen.observations,
+                         {"Denominator Observation": ObservedPopulation("Denominator", "Denominator Exclusions")})
+
+    def test_the_wire_states_each_observed_population_and_omits_none(self):
+        """BUILD-CLIENT-COMPAT — the body a caller sends today is byte-identical."""
+        self.assertNotIn("observations", CompileRequest(cql="x").to_json())
+        body = CompileRequest(cql="x", observations={"B": ObservedPopulation("Numerator"),
+                                                     "A": ObservedPopulation("Denominator", "Denominator Exclusions")})
+        self.assertEqual(body.to_json()["observations"],
+                         {"A": {"population": "Denominator", "exclusions": "Denominator Exclusions"},
+                          "B": {"population": "Numerator"}})
 
 
 class DispatchTests(unittest.TestCase):

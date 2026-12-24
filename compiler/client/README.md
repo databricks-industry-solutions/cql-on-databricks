@@ -293,6 +293,9 @@ Numerator.
 - A continuous-variable score combines the Measure Observation's values by the declared aggregate method.
   `parse_observation(measure_resource)` reads the function and its `cqfm-aggregateMethod`. Run the function as a
   target (`exec("<function>")`, `BUILD-CLIENT-OBSERVATION`), then pass the observation to `InlineRun.score(...)`.
+  A ratio measure's observations observe its Denominator and Numerator: pass
+  `with_observations(observed_populations(measure_resource))` before `exec`, so each one observes the population its
+  `cqfm-criteriaReference` names.
   Without an observation the score is reported unsupported. `selection_score(...)` reports it unsupported, because a
   saved selection holds no observation define.
 - The score carries its own counted numerator and base, which need not match the population counts.

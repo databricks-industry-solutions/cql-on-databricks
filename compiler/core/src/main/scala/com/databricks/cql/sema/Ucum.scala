@@ -30,6 +30,8 @@ object Ucum {
   private val Volume      = Dimension("volume", "L")
   private val Substance   = Dimension("substance", "mol")
   private val Unity       = Dimension("unity", "1")
+  private val MassConcentration      = Dimension("mass concentration", "g/L")
+  private val SubstanceConcentration = Dimension("substance concentration", "mol/L")
 
   /** Each known unit → (its dimension, its EXACT factor to the dimension base). UCUM annotation
     * units (`'1'`, `'%'`) and the metric-prefixed families cover the corpus and common quality-measure use;
@@ -63,7 +65,21 @@ object Ucum {
     // dimensionless
     "1"   -> (Unity, BigDecimal(1)),
     "%"   -> (Unity, BigDecimal("0.01"))
-  )
+  ) ++ concentrations
+
+  /** The concentrations lab results use, a mass or an amount of substance over a volume (`mg/dL`, `mmol/L`): each unit
+    * of the quotient `a/b` of a mass or substance unit `a` and a volume unit `b`, its factor theirs, exact. */
+  private def concentrations: Map[String, (Dimension, BigDecimal)] = {
+    val volumes = Seq("L" -> BigDecimal(1), "dL" -> BigDecimal("0.1"), "mL" -> BigDecimal("0.001"))
+    val mass = Seq("g" -> BigDecimal(1), "mg" -> BigDecimal("0.001"), "ug" -> BigDecimal("0.000001"),
+      "ng" -> BigDecimal("0.000000001"))
+    val substance = Seq("mol" -> BigDecimal(1), "mmol" -> BigDecimal("0.001"), "umol" -> BigDecimal("0.000001"))
+    (for {
+      (amounts, d) <- Seq(mass -> MassConcentration, substance -> SubstanceConcentration)
+      (a, fa)      <- amounts
+      (v, fv)      <- volumes
+    } yield s"$a/$v" -> (d, fa / fv)).toMap
+  }
 
   /** Is `unit` one the engine can convert? An unknown unit is not an error here — the caller
     * decides (a same-unit op needs no table entry). */

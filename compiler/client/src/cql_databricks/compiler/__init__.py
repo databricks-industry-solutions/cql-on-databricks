@@ -82,6 +82,7 @@ from .providers import (
     LibraryGraph,
     NoAuth,
     OAuth2TokenExchange,
+    ObservedPopulation,
     PipelinePlan,
     ReadCoordinates,
     RemoteProvider,
@@ -112,6 +113,8 @@ __all__ = [
     "publish_data_source", "PublishPlan",
     # CLIENT-RESOLVERS, CLIENT-PACKAGE-SPLIT: the resolvers and the environments are `cql_databricks.resolvers`.
     "CompileProvider", "RemoteProvider", "CompileRequest", "CompileError",
+    # BUILD-CLIENT-OBSERVATION: the population a measure observation observes (`CqlQuery.with_observations`).
+    "ObservedPopulation",
     "SqlCompileResult", "SqlStatement",
     # CLIENT-RESOURCE-SCHEMA: the model's `resource` struct per FHIR type (`CqlClient.resource_schema`).
     "ResourceSchema",
