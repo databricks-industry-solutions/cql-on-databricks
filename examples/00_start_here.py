@@ -119,13 +119,13 @@
 # MAGIC <a href="$./08_clinical_research">Open the notebook →</a>
 # MAGIC
 # MAGIC ### 09 SQL on FHIR Views
-# MAGIC *Tables made by ViewDefinitions · a check before every run · nothing written to a catalog*
+# MAGIC *Map your data any way you like · SQL on FHIR in four steps · a check before every run*
 # MAGIC
-# MAGIC Run a measure over tables made by SQL on FHIR ViewDefinitions, and get the answer its FHIR gives, or a refusal that names the fix.
+# MAGIC CQL needs your data in the shape its model reads, however you build it. Here SQL on FHIR ViewDefinitions build it, and a measure over their tables gives the answer its FHIR gives.
 # MAGIC
-# MAGIC - Four ViewDefinitions, run forward over the example FHIR, make the tables
-# MAGIC - The client rebuilds FHIR from the tables and labels what each view lost
-# MAGIC - A coverage report shows which example measures the tables can answer
-# MAGIC - A view that keeps only the first coding is refused, and a declaration checked against FHIR unblocks it
+# MAGIC - Part 1: your ViewDefinitions, your tables, bind them, and run a measure
+# MAGIC - The measure over the tables equals the measure over FHIR, for every patient
+# MAGIC - Part 2: what each view kept, which example measures the tables can answer, and a view the client refuses
+# MAGIC - A declaration, checked against FHIR, unblocks the refused view
 # MAGIC
 # MAGIC <a href="$./09_sql_on_fhir_views">Open the notebook →</a>
