@@ -29,6 +29,7 @@ Each feature's docs sit next to its code. Start with the feature you need.
 
 | File | What it covers |
 |---|---|
+| [benchmarks.md](benchmarks.md) | Measured run time, cost and correctness of published measures at about a million patients |
 | [deploy.md](deploy.md) | Deploying with the Asset Bundle, grants, local runs, making a release |
 | [structure.md](structure.md) | How the repository is organized, and naming |
 | [systems.md](systems.md) | What each feature owns and the dependency rules |

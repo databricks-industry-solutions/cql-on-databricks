@@ -68,9 +68,11 @@ gets built on top of it is up to you and the community.
 
 ### Published measures
 
-We ran 34 of the [2026 draft FHIR dQMs](https://ecqi.healthit.gov/dqm/draft-dqms) from the eCQI Resource Center,
-each over about a million synthetic patients. A measure took about 90 seconds on average, and the results match the CQF
-reference engine. We aim to support all CMS and HEDIS measures in the near future. If you have trouble with a specific
+We ran all 71 of the [2026 draft FHIR dQMs](https://ecqi.healthit.gov/dqm/draft-dqms) from the eCQI Resource
+Center, unchanged, each over about a million synthetic patients on one Medium SQL warehouse. 68 ran in full. The median
+measure took 71 seconds and cost $0.33 in compute at list price. Of the 58 measures with reference answers, 57 match the
+CQF reference engine on every patient. [docs/benchmarks.md](docs/benchmarks.md) has the method, every measure's result
+and the limits. We aim to support all CMS and HEDIS measures in the near future. If you have trouble with a specific
 measure, please open a GitHub issue.
 
 ### Example measures
