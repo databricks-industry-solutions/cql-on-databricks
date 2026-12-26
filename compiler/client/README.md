@@ -127,7 +127,7 @@ client = connect(spark, data=Overlay(DataFrameDataResolver({"Observation": obser
 
 | Role | Shipped resolvers |
 |---|---|
-| Data | `SchemaDataResolver` (an environment's `data` schema), `TableDataResolver`, `VolumeDataResolver`, `DataFrameDataResolver` |
+| Data | `SchemaDataResolver` (an environment's `data` schema), `TableDataResolver`, `VolumeDataResolver`, `DataFrameDataResolver`, `ViewDefinitionDataResolver` (tables made by SQL on FHIR ViewDefinitions) |
 | Terminology | `TableTerminologyResolver`, `FolderTerminologyResolver`, `DataFrameTerminologyResolver` |
 | Knowledge | `TableKnowledgeResolver`, `FolderKnowledgeResolver`, `CellsKnowledgeResolver` |
 
@@ -179,6 +179,28 @@ plan.run()            # refuses on any ERROR
 - Each view reads the whole table; the run filters above it.
 - It runs as you. You need `CREATE TABLE` on the environment's `data` schema.
 - `run(runner=...)` runs the same statements through a SQL warehouse runner instead of the session.
+
+## Tables made by SQL on FHIR ViewDefinitions
+
+`bind_view_definitions()` and `publish_view_definitions()` bind the tables SQL on FHIR v2 ViewDefinitions made as a
+data source (`BIND-VIEWDEF`). You give the ViewDefinitions and their tables, and write no mapping back to FHIR. The
+client rebuilds each FHIR type from its table. A run checks the measure first: it runs only when the tables kept
+everything it reads, and is refused otherwise, naming the fix.
+
+```python
+from cql_databricks.compiler import use_resolvers
+from cql_databricks.data_bindings.view_definitions import bind_view_definitions, read_view_definition
+
+views = [read_view_definition(raw) for raw in view_definitions_json]
+use_resolvers(data=bind_view_definitions(spark, view_definitions=views,
+                                         frames={v.name: spark.table(f"acme.analytics.{v.name}") for v in views}))
+```
+
+- `bind_view_definitions` keeps the rebuilds in this session and writes nothing. `publish_view_definitions` writes
+  them as views in a schema you name, for Jobs and SQL warehouses.
+- [docs/view-definitions.md](docs/view-definitions.md) says what is accepted, what each loss label means, how to read
+  a refusal, and how to write a declaration.
+- Notebook `09_sql_on_fhir_views` runs a measure over ViewDefinition tables of the example patients.
 
 ## The FHIR model
 

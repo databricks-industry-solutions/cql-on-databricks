@@ -75,6 +75,9 @@ that runs the measure, and a mapping error can surface months later as a wrong r
   compile fails and names it ([concepts.md](concepts.md#the-data-contract)).
 - **Check the mapping against the source.** Ask the same question of the source in plain SQL; CQL and SQL must name
   the same patients ([06_mapping_your_data](../examples/06_mapping_your_data.ipynb)).
+- **Tables made by SQL on FHIR ViewDefinitions need no mapping back.** Give the ViewDefinitions and their tables.
+  Each measure runs only when the tables kept everything it reads, and is refused otherwise, naming the fix
+  ([09_sql_on_fhir_views](../examples/09_sql_on_fhir_views.ipynb)).
 - **Data quality rules are CQL too.** A pregnancy recorded for a male patient, a pediatric screening for an
   80-year-old, or a surgical stay with no surgical procedure: each is a short define a clinician can read, run every
   night beside the measures. Charted over time, a define can show a feed problem, such as qualifying encounters
@@ -82,7 +85,7 @@ that runs the measure, and a mapping error can surface months later as a wrong r
 
 | Today | Planned |
 |---|---|
-| Views or a pipeline in FHIR shape; compile errors that name missing paths; a worked mapping with checks in notebook 06; data quality defines as ordinary CQL | Tools that draft mappings and their checks with AI for a person to approve (`DATA-MAPPING-VERIFY`) |
+| Views or a pipeline in FHIR shape; compile errors that name missing paths; a worked mapping with checks in notebook 06; tables made by SQL on FHIR ViewDefinitions, checked per measure, in notebook 09; data quality defines as ordinary CQL | Tools that draft mappings and their checks with AI for a person to approve (`DATA-MAPPING-VERIFY`) |
 
 ## Environments: who sees what
 

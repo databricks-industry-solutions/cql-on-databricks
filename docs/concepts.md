@@ -124,14 +124,20 @@ root columns (`BIND-CONTRACT`):
 - **Unused fields cost nothing.** The engine passes your `resource` through unchanged, and Spark reads only the
   paths the query uses (`ARCH-RETRIEVE-PROJECT`).
 - **The mapping is yours.** A view, a pipeline or a Job turns your tables into this shape. The engine adds no
-  mapping language of its own (`BIND-RELATION`). SQL on FHIR ViewDefinitions are not used (`BIND-STD-SCOPE`).
+  mapping language of its own (`BIND-RELATION`).
+- **Tables made by SQL on FHIR ViewDefinitions bind as they are.** Give the ViewDefinitions and their tables. The
+  client rebuilds each FHIR type from them and checks, per measure, that the tables kept everything the measure
+  reads. A measure gives the answer it gives over the original FHIR, or it is refused, naming what is missing and
+  how to fix it (`BIND-VIEWDEF`, `BIND-STD-SCOPE`).
 - **The full shape is published.** `CqlClient.resource_schema()` and the compiler service's `/resource-schema`
   return the stock struct for each type (`CLIENT-RESOURCE-SCHEMA`, `SVC-RESOURCE-SCHEMA`). That shape only gains
   fields or widens types safely, so a view written against it keeps working (`COMPAT-DATA` in
   [pr-checks.md](pr-checks.md)).
 
 [06_mapping_your_data](../examples/06_mapping_your_data.ipynb) maps a small non-FHIR source and checks the mapping
-against plain SQL over the source. The compiler's side of the contract is in
+against plain SQL over the source. [09_sql_on_fhir_views](../examples/09_sql_on_fhir_views.ipynb) runs a measure over
+tables made by ViewDefinitions, and [view-definitions.md](../compiler/client/docs/view-definitions.md) says how to
+bind them. The compiler's side of the contract is in
 [data-binding.md](../compiler/docs/data-binding.md).
 
 ## Results

@@ -117,3 +117,15 @@
 # MAGIC - A Python cell fits a logistic regression, scores it on held-out patients and bootstraps confidence intervals
 # MAGIC
 # MAGIC <a href="$./08_clinical_research">Open the notebook →</a>
+# MAGIC
+# MAGIC ### 09 SQL on FHIR Views
+# MAGIC *Tables made by ViewDefinitions · a check before every run · nothing written to a catalog*
+# MAGIC
+# MAGIC Run a measure over tables made by SQL on FHIR ViewDefinitions, and get the answer its FHIR gives, or a refusal that names the fix.
+# MAGIC
+# MAGIC - Four ViewDefinitions, run forward over the example FHIR, make the tables
+# MAGIC - The client rebuilds FHIR from the tables and labels what each view lost
+# MAGIC - A coverage report shows which example measures the tables can answer
+# MAGIC - A view that keeps only the first coding is refused, and a declaration checked against FHIR unblocks it
+# MAGIC
+# MAGIC <a href="$./09_sql_on_fhir_views">Open the notebook →</a>

@@ -47,6 +47,7 @@ order:
 | `06_mapping_your_data` | Mapping a non-FHIR source to FHIR and checking the mapping against plain SQL |
 | `07_quality_measurement` | An example measure run by name: per-patient results, the rate, a follow-up question |
 | `08_clinical_research` | A cohort, predictors and outcome in CQL, then a model in Python |
+| `09_sql_on_fhir_views` | A measure over tables made by SQL on FHIR ViewDefinitions, and the check before each run |
 
 **In Genie One.** Sign in once to the CQL on Databricks connection (Catalog, External data, Connections), then add
 the MCP Service as a connector in Genie One ([deploy guide](deploy.md#the-agent-in-genie-one)). Ask a population
@@ -94,6 +95,10 @@ reads a path your view leaves out, the compile fails and names it.
    # Once the views are in Unity Catalog: tables or views by name, on a warehouse too
    use_resolvers(data=TableDataResolver({"Patient": "acme.fhir.patient", "Encounter": "acme.fhir.encounter"}))
    ```
+
+   Tables made by SQL on FHIR ViewDefinitions need no mapping back to FHIR. Bind the ViewDefinitions and their
+   tables as they are ([view-definitions.md](../compiler/client/docs/view-definitions.md)).
+   [09_sql_on_fhir_views](../examples/09_sql_on_fhir_views.ipynb) shows it on the example patients.
 
 2. **Make it an environment for other people.** The Specification Explorer and Genie One see environments only. Create a catalog
    with the standard schemas, put one view per type in its `data` schema, and load its `knowledge`. If your tables
