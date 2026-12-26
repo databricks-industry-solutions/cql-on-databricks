@@ -139,13 +139,15 @@ The [deploy guide](deploy.md) lists what each deploy needs, every setting, and h
 ## Develop locally
 
 Work in a git worktree on a branch off `main`, one worktree per task, and leave the main checkout on `main`.
-Several tasks can then run at once without sharing a working tree. Create a worktree beside the main checkout:
+Several tasks can then run at once without sharing a working tree. Create each worktree in
+`cql-on-databricks-worktrees`, the folder beside the main checkout that some agent tools also use for theirs.
+An editor opened on the main checkout and that folder then shows every worktree.
 
 ```bash
 git fetch origin
-git worktree add --no-track -b feature/<task> ../cql-on-databricks-<task> origin/main
-cp databricks.local.yml .env ../cql-on-databricks-<task>/   # gitignored, so a new worktree has neither
-cd ../cql-on-databricks-<task>
+git worktree add --no-track -b feature/<task> ../cql-on-databricks-worktrees/<task> origin/main
+cp databricks.local.yml .env ../cql-on-databricks-worktrees/<task>/   # gitignored, so a new worktree has neither
+cd ../cql-on-databricks-worktrees/<task>
 ```
 
 `--no-track` leaves the branch with no upstream, so it never tracks `main`. Push it with
