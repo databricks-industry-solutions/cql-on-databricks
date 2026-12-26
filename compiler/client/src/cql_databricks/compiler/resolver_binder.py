@@ -16,6 +16,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import Any
 
+from .libraries import identity_of
 from .providers import CompileError, CompileRequest, LibraryGraph
 from .relations import BoundResolvers, ResolverError, bind, binds_by_rule
 from cql_databricks.resolvers.interfaces import DataResolver, ResultResolver, TerminologyResolver
@@ -87,7 +88,8 @@ def bind_request(request: CompileRequest, describe: Callable[[], LibraryGraph], 
                  shape_cache: dict[str, dict[str, str]] | None = None) -> tuple[CompileRequest, BoundResolvers]:
     """BIND-CALL-SITE: ``request`` with the ``data`` and ``terminology`` its resolvers give. ``describe`` (of this very
     request) is called only when a resolver binds per site, so a run bound by rule makes one compiler call. A durable
-    compile refuses a resolver that is not reusable (`CLIENT-RESOLVER-IDENTITY`). Every caller binds a compile here."""
+    compile refuses a resolver that is not reusable (`CLIENT-RESOLVER-IDENTITY`). A data resolver that binds per site
+    admits the library first (`BIND-VIEWDEF-CHECK`). Every caller binds a compile here."""
     sites = None
     if not binds_by_rule(data, terminology):
         graph = describe()
@@ -95,6 +97,10 @@ def bind_request(request: CompileRequest, describe: Callable[[], LibraryGraph], 
             raise CompileError("the compiler service does not report call sites (BIND-CALL-SITE); deploy a compiler "
                                "service from the same release as this client")
         sites = graph.sites
+        if data is not None:
+            # BIND-VIEWDEF-CHECK: a resolver that serves only some libraries refuses before it binds anything.
+            name = identity_of(request.cql)[0] if request.cql else identity_of(request.elm, elm=True)[0]
+            data.admit(graph, library=name, terminology=terminology, run=run)
     bound = bind(sites, data=data, terminology=terminology, run=run, spark=spark, schemas=schemas,
                  shape_cache=shape_cache)
     if durable and not bound.reusable:

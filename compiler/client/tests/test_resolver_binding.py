@@ -347,6 +347,30 @@ class ResolverBinderTest(unittest.TestCase):
         self.assertEqual(service.described, [request])
         self.assertEqual(bound.data["sites"]["retrieve_a"]["table"], "acme.fhir.patient")
 
+    def test_a_per_site_resolver_admits_the_library_before_it_binds(self):
+        """BIND-VIEWDEF-CHECK: the resolver sees the describe graph and the library's name first, and a refusal there
+        binds nothing."""
+        class Refusing(TableDataResolver):
+            def __init__(self):
+                super().__init__({"Patient": "acme.fhir.patient"})
+                self.admitted, self.asked = [], 0
+
+            def admit(self, graph, *, library, terminology, run):
+                self.admitted.append((library, graph.sites))
+                raise ResolverError("not this library")
+
+            def retrieve(self, site):
+                self.asked += 1
+                return super().retrieve(site)
+
+        data = Refusing()
+        binder = ResolverBinder(data=data, terminology=TERMS, run=_Runner, schemas=_schemas)
+        sites = (_retrieve("retrieve_a", "Patient"),)
+        with self.assertRaisesRegex(ResolverError, "not this library"):
+            bound_request(_library(binder, _Service(sites)), CompileRequest(cql="library Screening version '1'"))
+        self.assertEqual(data.admitted, [("Screening", sites)])
+        self.assertEqual(data.asked, 0)
+
     def test_resolvers_may_be_factories_called_on_first_compile(self):
         made = []
         binder = ResolverBinder(data=lambda: made.append(1) or SchemaDataResolver("acme.data"), terminology=None,

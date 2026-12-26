@@ -175,6 +175,115 @@ Each view replaces the one that selected the environment's store (`DATA-ENVIRONM
   Catalyst pushes the compiled plan's filters into it.
 - **Change logs** are optional in the layout, and publish writes none.
 
+## Tables made by ViewDefinitions — `BIND-VIEWDEF`
+
+Tables an organization made from FHIR with SQL on FHIR v2 ViewDefinitions bind as a data source, in notebooks and
+Jobs (`BIND-VIEWDEF`). The user gives the ViewDefinitions and their tables, and writes no reverse mapping. The
+reasoning is in [view-definition-binding.md](../../docs/decisions/view-definition-binding.md)
+(`DEC-VIEWDEF-BINDING`).
+
+**What the reader accepts** (`BIND-VIEWDEF-SUBSET`):
+
+| Part | Accepted | Opaque | Refused |
+|---|---|---|---|
+| Column path | element names, `[0]`, `ofType(T)`, `extension('<url>')`, `.where(<simple>)`, `first()`, `exists()`, `getResourceKey()`, `getReferenceKey(<Type>)`, `%rowIndex`, and `exists()` alone, which in a `forEachOrNull` marks each element present | any other function: `join()`, `iif()`, `toString()`, `substring()`, arithmetic | `resolve()`, any other `%`-variable |
+| Select | `column`, nested `select`, `forEach`, `forEachOrNull` | | `unionAll`, `repeat` |
+| View | `resource` of a modeled type, `constant` (substituted as a literal), `where` with `<simple>` | | a type the compiler doesn't model |
+
+`<simple>` is a path compared with a literal or a constant by `=` or `!=`, `exists(<simple>)`, `empty()` or `not()`,
+joined by `and` or `or`.
+
+**The rebuild** (`BIND-VIEWDEF-REBUILD`). `publish_view_definitions` writes one view per FHIR type, `<schema>.<type>`,
+in a schema the caller names. `bind_view_definitions` makes the same rebuilds for one Spark session, as DataFrames
+over DataFrames of the tables, and writes nothing to a catalog. A run binds those as it binds a
+`DataFrameDataResolver`'s (`BIND-RELATION`): a SQL warehouse run refuses them, and no result over them is kept. Each
+rebuild returns the type on the contract, built from the tables. A `forEach` table is regrouped
+by its resource key. A date the table holds as `DATE` becomes a FHIR date at day precision, never a dateTime. The
+view's `resource` holds only the paths a ViewDefinition keeps, and the run binds it without the reshape, so a CQL
+path outside it fails the compile (`DATA-PATH-IN-SCHEMA`).
+
+**Loss labels** (`BIND-VIEWDEF-LOSS`):
+
+| Construct | Rebuild | Label |
+|---|---|---|
+| A `column` path that only navigates | The value at the path | `exact` |
+| `getResourceKey()` | `id`. A surrogate key is fine | `exact` |
+| `getReferenceKey(T)` | `reference` is `T/` and the key | `exact` |
+| `forEach` | Regrouped by resource key | `subset` (a resource with no element is gone), `unordered` |
+| Sibling `forEach` selects | Each regrouped on its own from the cross product | `unordered`. Equal elements of one list collapse |
+| `forEachOrNull` | Regrouped, a resource with no element kept | `unordered`, and `subset` (an element with no kept value is gone) unless a column `exists()` marks each element. FHIR has no empty lists, so nothing else is lost |
+| `ofType(T)` | The `valueT` slot | `arm-only(T)` |
+| `extension('url').value.ofType(T)` | The extension with its `url` | `exact` for that extension |
+| View `where` | Only the resources that passed | `subset(φ)` |
+| `.where(...)` in a path | Only the elements that passed, with what φ fixes filled in (`system = 'x'` fills `system`) | `subset(φ)` on the element |
+| A column across a list, with no `forEach` | A one-element list | `first-only`, or `merged` for a `collection` column |
+| `first()` or `[0]` | A one-element list | `first-only` |
+| `forEach` with `%rowIndex` | Regrouped in index order | `subset` (a resource with no element is gone) |
+| A column typed `DATE` or `TIMESTAMP` on a date or time | The value at the column's precision | `truncated(p)` |
+| Any other function | Nothing | `opaque` |
+| A path no ViewDefinition selects | Left out of the shape | `absent` |
+
+**The check** (`BIND-VIEWDEF-CHECK`). The client reads the measure's data requirements from `describe`
+(`EMIT-DESCRIBE-DATA-REQUIREMENTS`) and compares each one with its path's label before the run binds the rebuild.
+A requirement is safe for a label when the loss can't change what the measure reads:
+
+| Label | Safe when |
+|---|---|
+| `exact` | always |
+| `subset(φ)` of resources | every retrieve of the type has a code filter, and every code in it passes φ |
+| `subset(φ)` of elements | every read under the list is a terminology test, and every code it tests passes φ |
+| `unordered`, `merged` | every read under the list is a terminology test, and none reads it by position |
+| `first-only` | never |
+| `arm-only(T)` | always: a read of another form reads a slot that is `absent` |
+| `truncated(p)` | the path is compared at year precision only, since a SQL `DATE` pads a coarser value to a day |
+| `opaque`, `absent` | never |
+
+A read of an element whole needs every path the model has under it, other than `id` and extensions. The data
+requirements say which reads are terminology tests and what they test (`EMIT-DESCRIBE-DATA-REQUIREMENTS`), and the
+check reads each tested value set's codes from the run's terminology tables. φ is decided on the smallest element
+holding the tested code, so `system = 'x'` passes exactly the codes in `x`. A φ the check can't decide is not safe.
+
+A refusal names the measure, the define, the path, the loss, the need and the fix:
+
+```text
+Condition.code keeps only SNOMED codings. "Diabetes Exclusion" reads a value set with ICD-10 codes.
+Keep code.coding as a forEach with system and code, or declare that your conditions use SNOMED only.
+```
+
+**Declarations** (`BIND-VIEWDEF-DECLARE`) sit in `declarations.json` beside the ViewDefinitions:
+
+```json
+{
+  "declarations": [
+    {"kind": "fact", "path": "Condition.code.coding", "fact": "single-element",
+     "measures": ["DiabetesScreening"]},
+    {"kind": "fact", "path": "Encounter.period.start", "fact": "precision", "value": "Day",
+     "measures": ["AnnualWellness"]},
+    {"kind": "approximation", "path": "Encounter.period.start", "accepts": "truncated(date)",
+     "measures": ["AnnualWellness"], "why": "visits are recorded by day"},
+    {"kind": "assertion", "view": "condition_flat", "column": "onset", "equals": "Condition.onsetDateTime",
+     "measures": ["DiabetesScreening"]}
+  ]
+}
+```
+
+A fact names the loss it rules out: `single-element` for `first-only` and `merged`, `all-match` for `subset(φ)`,
+`only-form` for the slots an `arm-only(T)` choice leaves out, and `precision`, with a `value`, for `truncated(p)` at that
+precision or coarser. A precision fact never covers a read finer than `p` keeps: a `DATE` keeps the day, so a source
+known to the second still lost its time of day. The fact's check ignores a time zone offset, which says nothing of a
+value's precision. An approximation names the label it `accepts`: its kind (`truncated`) or the whole label (`truncated(date)`). An assertion fills the path it `equals` with
+its column. A fact or an assertion is checked against FHIR for the same
+tables when `publish_view_definitions` or `bind_view_definitions` is given it, and a false one refuses the binding. The check report of a run lists
+every declaration it ran under, the run logs each at WARNING, and the resolver's identity covers them, so a kept result
+is tied to them.
+
+**Coverage** (`BIND-VIEWDEF-COVERAGE`) runs the check for a set of measures without running them, and reports each
+measure as runs, runs under declarations, or refused, with each refusal's fix.
+
+**Forward** (`BIND-VIEWDEF-FORWARD`) runs the ViewDefinitions over tables on the contract to make the tables they
+describe: `forward_sql` gives the SQL, and `run_forward` the DataFrame, typed by the table's own `resource` column.
+It makes the round trip check and the examples' tables.
+
 ## The compile request — `BIND-CALL-SITE`
 
 The compiler knows nothing of environments, users or results. It reports call sites and binds them from the

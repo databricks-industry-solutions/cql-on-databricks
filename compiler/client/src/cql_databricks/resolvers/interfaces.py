@@ -206,6 +206,13 @@ class DataResolver(abc.ABC):
         """DATA-CHANGE-LOG-PERIODS: the relation saying which evaluation periods changed, or none."""
         return None
 
+    def admit(self, graph, *, library: str | None, terminology: "TerminologyResolver | None", run) -> None:
+        """BIND-VIEWDEF-CHECK: called with the compile's ``describe`` graph before a resolver that binds per site is asked
+        for any relation. A resolver that can serve only some libraries raises here, naming why. ``library`` names the
+        library compiled, ``terminology`` is the run's terminology resolver and ``run`` the run's SQL runner. Admits
+        every library by default."""
+        return None
+
     def __str__(self) -> str:
         return f"{type(self).__name__}({self.identity()})"
 

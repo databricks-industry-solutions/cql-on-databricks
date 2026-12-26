@@ -175,6 +175,30 @@ class RemoteProviderTests(unittest.TestCase):
         self.assertEqual(args[0], "http://127.0.0.1:9999/describe")
         self.assertTrue(kwargs["json"]["grainFirst"])
 
+    def test_describe_parses_the_data_requirements(self):
+        """EMIT-DESCRIBE-DATA-REQUIREMENTS: each type's paths, with their defines, position and precision, and its
+        retrieves with their filters. A service that sends none gives None, never an empty map."""
+        body = {"defines": [], "dependencies": {}, "boundaries": [], "materializedDefines": [], "compilerVersion": "1",
+                "dataRequirements": {"Condition": {
+                    "whole": False,
+                    "paths": [{"path": "code.coding.code", "defines": ["Dx"], "positional": False, "precision": None,
+                               "whole": False},
+                              {"path": "onsetDateTime", "defines": ["Dx"], "positional": False, "precision": "Day",
+                               "whole": False}],
+                    "retrieves": [{"define": "Dx", "codePath": "code",
+                                   "codeFilter": {"valueSet": "http://example.org/vs/dx"}, "dateProperty": None}]}}}
+        provider = RemoteProvider("http://127.0.0.1:9999")
+        with mock.patch("requests.post", return_value=_resp(json_body=body)):
+            g = provider.describe(CompileRequest(elm="{...}"))
+        condition = g.data_requirements["Condition"]
+        self.assertEqual([p.path for p in condition.paths], ["code.coding.code", "onsetDateTime"])
+        self.assertEqual(condition.paths[1].precision, "Day")
+        self.assertEqual(condition.paths[0].defines, ("Dx",))
+        self.assertEqual(condition.retrieves[0].code_filter, {"valueSet": "http://example.org/vs/dx"})
+        del body["dataRequirements"]
+        with mock.patch("requests.post", return_value=_resp(json_body=body)):
+            self.assertIsNone(provider.describe(CompileRequest(elm="{...}")).data_requirements)
+
     def test_compile_pipeline_posts_and_parses(self):
         # PIPE-SQL-DAG-REUSE: one dataset recipe per materialized define; a dependent recipe DECLARES a read
         # of a published sibling dataset and references it by name in its statements.

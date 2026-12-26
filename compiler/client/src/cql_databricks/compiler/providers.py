@@ -345,6 +345,55 @@ class DatasetRecipe:
         return self.retrieve_read is not None
 
 
+@dataclass(frozen=True, kw_only=True)
+class PathRequirement:
+    """EMIT-DESCRIBE-DATA-REQUIREMENTS: one path a library reads on a type, in FHIR's physical names
+    (``code.coding.system``), with the defines that read it. ``positional``: a define reads the list on the path by
+    position. ``precision``: on a date or time path, ``full`` or the finest precision every comparison on it names
+    (``Day``); None on any other path. ``whole``: the element is read as a whole value. ``tests``: the value sets and
+    codes a terminology test compares it with, each ``{"valueSet": id}``, ``{"codes": [...]}`` or ``{"other": node}``.
+    ``other``: it is read other than through a terminology test. ``defines`` is empty for a field the analysis could
+    not trace, which is read whole."""
+    path: str
+    defines: Tuple[str, ...] = ()
+    positional: bool = False
+    precision: Optional[str] = None
+    whole: bool = False
+    tests: Tuple[Mapping[str, Any], ...] = ()
+    other: bool = True
+
+
+@dataclass(frozen=True, kw_only=True)
+class RetrieveRequirement:
+    """EMIT-DESCRIBE-DATA-REQUIREMENTS: one retrieve of a type: its define, the path its code filter tests, the filter
+    (``{"valueSet": id}``, ``{"codes": [{"system", "code"}]}`` or ``{"other": node}``) and its date property."""
+    define: str
+    code_path: Optional[str] = None
+    code_filter: Optional[Mapping[str, Any]] = None
+    date_property: Optional[str] = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class TypeRequirements:
+    """EMIT-DESCRIBE-DATA-REQUIREMENTS: the data a library reads on one FHIR type. ``whole``: a whole resource reaches
+    a function the analysis doesn't trace into, so every path is needed."""
+    whole: bool = False
+    paths: Tuple[PathRequirement, ...] = ()
+    retrieves: Tuple[RetrieveRequirement, ...] = ()
+
+    @staticmethod
+    def from_dict(raw: Mapping[str, Any]) -> "TypeRequirements":
+        return TypeRequirements(
+            whole=bool(raw.get("whole", False)),
+            paths=tuple(PathRequirement(path=p["path"], defines=tuple(p.get("defines", ())),
+                                        positional=bool(p.get("positional", False)), precision=p.get("precision"),
+                                        whole=bool(p.get("whole", False)), tests=tuple(p.get("tests", ())),
+                                        other=bool(p.get("other", True))) for p in raw.get("paths", ())),
+            retrieves=tuple(RetrieveRequirement(define=r["define"], code_path=r.get("codePath"),
+                                                code_filter=r.get("codeFilter"), date_property=r.get("dateProperty"))
+                            for r in raw.get("retrieves", ())))
+
+
 @dataclass(frozen=True)
 class PipelinePlan:
     """The compile-once PIPELINE PLAN (`PIPE-SQL-DAG-REUSE`): the whole measure lowered ONCE, then cut at
@@ -396,6 +445,9 @@ class LibraryGraph:
     sites: Optional[Tuple["CallSite", ...]] = None
     # BIND-CALL-SITE: every value set the linked library declares.
     value_sets: Tuple["ValueSetRef", ...] = ()
+    # EMIT-DESCRIBE-DATA-REQUIREMENTS: per FHIR type, the data the library reads. ``None`` when the service does not
+    # report it, which a caller that checks a source against it must refuse.
+    data_requirements: Optional[Dict[str, "TypeRequirements"]] = None
 
     def kind_of(self, define: str) -> str:
         """The row shape of ``define`` (:data:`SCALAR` | :data:`RELATION`), defaulting to :data:`SCALAR`
@@ -683,7 +735,9 @@ class _JsonProvider(CompileProvider):
             value_column=body.get("valueColumn", VALUE_COLUMN),
             retrieve_types=(sorted(body["retrieveTypes"]) if body.get("retrieveTypes") is not None else None),
             sites=(tuple(CallSite.from_dict(r) for r in body["sites"]) if body.get("sites") is not None else None),
-            value_sets=tuple(ValueSetRef(id=v["id"], version=v.get("version")) for v in body.get("valueSets", ())))
+            value_sets=tuple(ValueSetRef(id=v["id"], version=v.get("version")) for v in body.get("valueSets", ())),
+            data_requirements=({t: TypeRequirements.from_dict(n) for t, n in body["dataRequirements"].items()}
+                               if body.get("dataRequirements") is not None else None))
 
 
 class RemoteProvider(_JsonProvider):
