@@ -2,7 +2,8 @@ package com.databricks.cql.meta
 
 import com.databricks.cql.env.{Config, Context}
 import com.databricks.cql.ir.{CqlType, Expr, ExpressionDef, ExpressionRef, Library}
-import com.databricks.cql.passes.{BuildInfo, Optimize, Pipeline, RetrieveCatalog, RetrieveDemand, TypeEncoding}
+import com.databricks.cql.passes.{BuildInfo, DataRequirements, Optimize, Pipeline, RetrieveCatalog, RetrieveDemand,
+  TypeEncoding}
 import com.databricks.cql.spark.SystemColumns
 import com.databricks.cql.transpiler.lower.{CallSite, SqlEvalEnv, Lowering}
 
@@ -61,7 +62,11 @@ final case class LibraryGraph(
     sites: Seq[CallSite] = Seq.empty,
     /** BIND-CALL-SITE: every value set the linked library declares, `(id, version)`, distinct by id and
       * sorted, so the client asks its terminology source for exactly these. */
-    valueSets: Seq[(String, Option[String])] = Seq.empty)
+    valueSets: Seq[(String, Option[String])] = Seq.empty,
+    /** EMIT-DESCRIBE-DATA-REQUIREMENTS: per FHIR resource type, the data the library reads: every path at full
+      * depth, each retrieve's filters, and whether a whole resource escapes the analysis. A caller checks that a
+      * source holds it before a run (`BIND-VIEWDEF-CHECK`). */
+    dataRequirements: Map[String, DataRequirements.TypeNeeds] = Map.empty)
 
 /** Compute the neutral [[LibraryGraph]] for a library (the "describe" half of the compiler's public
   * surface, beside "compile"). It runs ONE generation-mode lowering of the SQL back end
@@ -123,19 +128,17 @@ object LibraryDescribe {
       case (rt, RetrieveDemand.Full)          => rt -> Seq("*")
       case (rt, RetrieveDemand.Narrow(fields)) => rt -> fields.toSeq.sorted
     }
-    // BIND-DESCRIBE-RETRIEVES: the SCAN contract (`passes.RetrieveCatalog`) is computed off this same
-    // optimized IR but is deliberately NOT published here yet — see the requirement note. Nothing
-    // consumes it, and its shape depends on a consumer design that is still open; publishing a guess
-    // would freeze the wrong contract.
+    // EMIT-DESCRIBE-DATA-REQUIREMENTS: the data the library reads, off the same optimized IR, with each retrieve's
+    // define, code property, code filter and date property from the scan contract (BIND-DESCRIBE-RETRIEVES).
+    val requirements = DataRequirements.analyze(optimized, typeOf)
     // EMIT-SQL-VALUE-COLUMN: the per-define ROW shape, read off the SAME lowering that chose the boundaries
     // (so describe and the deployed pipeline cannot disagree about how a result is shaped).
     val kinds = nodes.map(n => n -> (if (lowered.relationDefines.contains(n)) "relation" else "scalar")).toMap
-    // EMIT-DESCRIBE-RETRIEVE-TYPES: the scanned types alone, off the same optimized IR. The full scan
-    // contract (BIND-DESCRIBE-RETRIEVES) stays unpublished; only the types have a consumer.
+    // EMIT-DESCRIBE-RETRIEVE-TYPES: the scanned types alone, off the same optimized IR.
     val retrieveTypes = RetrieveCatalog.analyze(optimized).retrieves.map(_.resourceType).distinct.sorted
     LibraryGraph(nodes, deps, boundaries, materialized, BuildInfo.version, terminologyVersion, encoding, demand,
       defineKinds = kinds, retrieveTypes = retrieveTypes, sites = env.callSites.values.toSeq,
       valueSets = optimized.valueSets.groupBy(_.id).map { case (id, defs) => id -> defs.flatMap(_.version).headOption }
-        .toSeq.sortBy(_._1))
+        .toSeq.sortBy(_._1), dataRequirements = requirements)
   }
 }

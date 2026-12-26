@@ -162,9 +162,9 @@ final class MaterializePolicySpec extends AnyFunSuite {
 
   Corpus.linkMeasures.foreach { m =>
     test(s"${m.library}: the scan catalog agrees with the field-demand contract on which types are touched") {
-      // The catalog is compiler-INTERNAL for now (deliberately not on the `/describe` wire — see
-      // BIND-DESCRIBE-RETRIEVES), so this pins it against the contract that IS published: the two
-      // describe the same binding from different angles (which rows will be asked for vs which fields).
+      // The catalog's retrieves reach the `/describe` wire inside the data requirements
+      // (EMIT-DESCRIBE-DATA-REQUIREMENTS). This pins the catalog against the field-demand contract: the two describe
+      // the same binding from different angles (which rows will be asked for vs which fields).
       val lib = build(m)
       val cfg = config(m.library)
       val catalog = RetrieveCatalog.analyze(Optimize.run(lib, cfg))

@@ -23,7 +23,7 @@ Paths are lowercase kebab-case (`BUILD-URL-KEBAB`).
 |---|---|---|---|
 | `POST /compile-sql` | `{elm or cql, deps?, target? or targets?, boundaries?, context?, overrides?, parameters?, data?, terminology?, …}` | `{statements: [{name, kind, sql}], target, defines}` (`EMIT-SQL-EXECUTE`) | all |
 | `POST /compile-pipeline` | the same, plus `durable?` | `{compilerVersion, datasets: [...]}` ([pipeline-runtime.md](pipeline-runtime.md)) | all |
-| `POST /describe` | `{elm or cql, deps?, context?, …}` | the `LibraryGraph`: defines, dependencies, boundaries, versions, and every retrieved resource type (`EMIT-DESCRIBE-RETRIEVE-TYPES`) | all |
+| `POST /describe` | `{elm or cql, deps?, context?, …}` | the `LibraryGraph`: defines, dependencies, boundaries, versions, every retrieved resource type (`EMIT-DESCRIBE-RETRIEVE-TYPES`), and the data the library reads (`EMIT-DESCRIBE-DATA-REQUIREMENTS`, below) | all |
 | `GET /capabilities` | | the compiler version and protocol | all |
 | `GET /health` | | `{status: "ok"}` | App and local |
 | `POST /translate` | `{cql, includes?}` | `{elm, diagnostics, ok}` | App and local |
@@ -59,6 +59,50 @@ request carries the call's `value_set`, `codes`, `date_property`, `date_low`, `d
 so a binding can narrow what it returns; the plan re-applies every filter. The compiler doesn't know where
 data lives. The same compiled plan runs against the conformance corpus or
 your own tables. See [data-binding.md](data-binding.md).
+
+## Data requirements
+
+`describe` returns `dataRequirements`, the data a library reads, per FHIR type (`EMIT-DESCRIBE-DATA-REQUIREMENTS`). A
+caller can check that a source holds it before a run, as a ViewDefinition binding does (`BIND-VIEWDEF-CHECK`):
+
+```json
+"dataRequirements": {
+  "Condition": {
+    "whole": false,
+    "paths": [
+      {"path": "code.coding.system", "defines": ["Diabetes"], "positional": false, "precision": null,
+       "whole": false, "tests": [{"valueSet": "http://example.org/fhir/ValueSet/diabetes"}], "other": false},
+      {"path": "onsetDateTime", "defines": ["Diabetes"], "positional": false, "precision": "full", "whole": false,
+       "tests": [], "other": true}
+    ],
+    "retrieves": [
+      {"define": "Diabetes", "codePath": "code",
+       "codeFilter": {"valueSet": "http://example.org/fhir/ValueSet/diabetes"}, "dateProperty": null}
+    ]
+  }
+}
+```
+
+- `paths` lists every path read, at full depth, in FHIR's names. A path reads its parents, so a parent is listed
+  only when it is read whole, and then `whole` is true.
+- A terminology test (`in` a value set, `~` a code) of a CodeableConcept or a Coding reads its codings' `system` and
+  `code`, and `tests` lists what it compares them with. `other` is true when the path is also read some other way.
+  A cast of a choice reads the slots of its type. A choice read with no cast lists every slot.
+  A FHIRHelpers conversion to a System quantity, ratio or interval reads its argument whole. FHIRHelpers
+  `ToQuantity` reads the comparator, system and code too.
+- A query over a list of elements reads the list, unless it only tests that some element exists. So does `First`,
+  `Last` or an indexer.
+- `positional` is true when a define reads the list on the path by position: an indexer, `First`, `Last`, `Take`,
+  `Skip` or `Tail` on a list not sorted first.
+- `precision` is set on a date or time path. It is `full` unless every comparison on the path names a precision,
+  and then it is the finest one named.
+- The type's `whole` is true when a whole resource reaches a function the analysis doesn't trace into, so every
+  path is needed. A whole resource that flows anywhere else (a query's result, a define's value, `exists`, a
+  union, an equality) needs only its `id`: resources compare by id, and every later read of it is a navigation
+  the analysis follows.
+
+Where the analysis can't tell, it reports the strictest need. A field the projection demands (`retrieveDemand`) that
+no traced read covers is listed read whole, with no define.
 
 ## Clients
 

@@ -1,6 +1,7 @@
 package com.databricks.cql.service
 
 import com.databricks.cql.meta.LibraryGraph
+import com.databricks.cql.passes.{DataRequirements, RetrieveCatalog}
 
 /** The compile wire's JSON, written once for every host of a [[CompileService]]: the local [[OssCompileHost]] and
   * the Databricks compiler App. A host adds only what is its own, such as its compiler identity
@@ -80,5 +81,28 @@ object CompileWire {
     // BIND-CALL-SITE: every call site with its id and context.
     "sites"               -> ujson.Arr.from(g.sites.map(_.describeJson)),
     "valueSets"           -> ujson.Arr.from(g.valueSets.map { case (id, v) =>
-                               ujson.Obj("id" -> id, "version" -> v.map(ujson.Str(_)).getOrElse(ujson.Null)) }))
+                               ujson.Obj("id" -> id, "version" -> v.map(ujson.Str(_)).getOrElse(ujson.Null)) }),
+    // EMIT-DESCRIBE-DATA-REQUIREMENTS: the data the library reads, per type.
+    "dataRequirements"    -> ujson.Obj.from(g.dataRequirements.toSeq.sortBy(_._1).map { case (t, n) =>
+                               t -> dataRequirementsJson(n) }))
+
+  /** EMIT-DESCRIBE-DATA-REQUIREMENTS: one type's data requirements on the wire. */
+  def dataRequirementsJson(n: DataRequirements.TypeNeeds): ujson.Obj = {
+    def opt(v: Option[String]): ujson.Value = v.map(ujson.Str(_)).getOrElse(ujson.Null)
+    def filter(f: RetrieveCatalog.CodeFilter): ujson.Obj = f match {
+      case RetrieveCatalog.ValueSet(id, _) => ujson.Obj("valueSet" -> id)
+      case RetrieveCatalog.Codes(codes, _) =>
+        ujson.Obj("codes" -> ujson.Arr.from(codes.map { case (system, code) => ujson.Obj("system" -> system, "code" -> code) }))
+      case RetrieveCatalog.Other(elmType) => ujson.Obj("other" -> elmType)
+    }
+    ujson.Obj(
+      "whole" -> n.whole,
+      "paths" -> ujson.Arr.from(n.paths.map(p => ujson.Obj(
+        "path" -> p.path, "defines" -> ujson.Arr.from(p.defines), "positional" -> p.positional,
+        "precision" -> opt(p.precision), "whole" -> p.whole, "tests" -> ujson.Arr.from(p.tests.map(filter)),
+        "other" -> p.other))),
+      "retrieves" -> ujson.Arr.from(n.retrieves.map(r => ujson.Obj(
+        "define" -> r.define, "codePath" -> opt(r.codePath),
+        "codeFilter" -> r.codeFilter.map(filter).getOrElse(ujson.Null), "dateProperty" -> opt(r.dateProperty)))))
+  }
 }
