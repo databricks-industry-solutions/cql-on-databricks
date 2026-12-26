@@ -85,7 +85,7 @@ class PathLabels:
 
     def table(self) -> list[tuple[str, str]]:
         """Each kept path and its own losses as text, sorted, for reports. ``exact`` when it has none."""
-        return [(p or "(resource)", ", ".join(sorted(str(x) for x in ls)) or "exact")
+        return [(p or "(resource)", ", ".join(sorted({str(x) for x in ls})) or "exact")
                 for p, ls in sorted(self.kept.items())]
 
 
@@ -96,4 +96,44 @@ def merge(fhir_type: str, labels: Iterable[tuple[str, Loss | None]]) -> PathLabe
         kept.setdefault(path, set())
         if loss is not None:
             kept[path].add(loss)
+    return PathLabels(fhir_type, {p: frozenset(ls) for p, ls in kept.items()})
+
+
+def union(fhir_type: str, parts: Iterable[tuple[str, PathLabels]]) -> PathLabels:
+    """BIND-VIEWDEF-UNION: the labels of ``fhir_type`` rebuilt from several ViewDefinitions, ``(view, labels)`` each.
+
+    A path carries every loss each view that keeps it records. A path some view leaves out is also a ``subset``: only
+    the resources of the views that keep it hold it. The resources are a ``subset`` where some view's filter held,
+    unless a view keeps every resource."""
+    from . import fhirpath as fp
+
+    parts = list(parts)
+    if len(parts) == 1:
+        return parts[0][1]
+    kept: dict[str, set[Loss]] = {}
+    for path in sorted(set().union(*(set(lbl.kept) for _, lbl in parts)) - {""}):
+        holders = [view for view, lbl in parts if path in lbl.kept]
+        losses = set().union(*(lbl.kept[path] for _, lbl in parts if path in lbl.kept))
+        if len(holders) < len(parts):
+            losses.add(Loss(SUBSET, path, f"kept by {', '.join(holders)} only", element=True))
+        kept[path] = losses
+    root: set[Loss] = set()
+    filters = []
+    for view, lbl in parts:
+        own = [x for x in lbl.kept.get("", frozenset()) if x.kind == SUBSET and not x.element]
+        root |= {x for x in lbl.kept.get("", frozenset()) if not (x.kind == SUBSET and not x.element)}
+        filters.append(own)
+    if all(filters):
+        def conj(losses):
+            out = losses[0].criterion
+            for x in losses[1:]:
+                out = fp.Binary("and", out, x.criterion)
+            return out
+        criteria = [conj(f) for f in filters]
+        either = criteria[0]
+        for c in criteria[1:]:
+            either = fp.Binary("or", either, c)
+        text = " or ".join("(" + " and ".join(x.detail for x in f) + ")" for f in filters)
+        root.add(Loss(SUBSET, "", text, criterion=either))
+    kept[""] = root
     return PathLabels(fhir_type, {p: frozenset(ls) for p, ls in kept.items()})

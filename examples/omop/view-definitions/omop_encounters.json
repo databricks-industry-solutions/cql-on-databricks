@@ -1,0 +1,60 @@
+{
+  "resourceType": "ViewDefinition",
+  "name": "omop_encounters",
+  "resource": "Encounter",
+  "status": "active",
+  "select": [
+    {
+      "column": [
+        {
+          "name": "id",
+          "path": "getResourceKey()"
+        },
+        {
+          "name": "patient_id",
+          "path": "subject.getReferenceKey(Patient)"
+        },
+        {
+          "name": "class_system",
+          "path": "class.system"
+        },
+        {
+          "name": "class_code",
+          "path": "class.code"
+        },
+        {
+          "name": "type_system",
+          "path": "type.coding.first().system"
+        },
+        {
+          "name": "type_code",
+          "path": "type.coding.first().code"
+        },
+        {
+          "name": "start",
+          "path": "period.start"
+        },
+        {
+          "name": "end",
+          "path": "period.end"
+        },
+        {
+          "name": "discharge_system",
+          "path": "hospitalization.dischargeDisposition.coding.first().system"
+        },
+        {
+          "name": "discharge_code",
+          "path": "hospitalization.dischargeDisposition.coding.first().code"
+        }
+      ]
+    }
+  ],
+  "where": [
+    {
+      "path": "meta.profile = 'http://hl7.org/fhir/us/qicore/StructureDefinition/qicore-encounter'"
+    },
+    {
+      "path": "status = 'finished'"
+    }
+  ]
+}

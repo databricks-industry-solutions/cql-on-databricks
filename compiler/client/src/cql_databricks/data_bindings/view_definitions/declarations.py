@@ -11,10 +11,13 @@ global switch: a declaration covers only its path and its measures.
 
 A fact names what it rules out: ``single-element`` (a list holds at most one element, for ``first-only`` and
 ``merged``), ``all-match`` (every resource or element passes the ViewDefinition's filter, for ``subset``),
-``only-form`` (a choice holds only the form the ViewDefinition keeps, for the slots it leaves out) and ``precision``
+``only-form`` (a choice holds only the form the ViewDefinition keeps, for the slots it leaves out), ``same-answer``
+(the named measures give the same answer over the tables as over their FHIR, for the period its ``value`` names as
+``<start>/<end>``: it covers every loss on every type for them, and names no path) and ``precision``
 with a ``value`` (every value is at least that precise, offset aside, for ``truncated``: it covers a read at that
 precision or coarser, and never one finer than the SQL type keeps). An approximation names the loss it ``accepts``, as
-a label (``truncated``, ``first-only``). An assertion names the ``view``, its ``column`` and the FHIR
+a label (``truncated``, ``first-only``). An approximation that accepts ``absent`` makes the rebuild hold the path as
+null, so a measure that reads it compiles. An assertion names the ``view``, its ``column`` and the FHIR
 path it ``equals``.
 
 Paths are written with the type: ``Condition.code.coding``. The resource itself is the type alone.
@@ -33,6 +36,7 @@ from . import labels as lb
 FACT, APPROXIMATION, ASSERTION = "fact", "approximation", "assertion"
 
 SINGLE_ELEMENT, ALL_MATCH, ONLY_FORM, PRECISION = "single-element", "all-match", "only-form", "precision"
+SAME_ANSWER = "same-answer"
 
 #: BIND-VIEWDEF-DECLARE: the losses each fact rules out.
 FACT_COVERS = {
@@ -40,6 +44,7 @@ FACT_COVERS = {
     ALL_MATCH: {lb.SUBSET},
     ONLY_FORM: {lb.ABSENT},
     PRECISION: {lb.TRUNCATED},
+    SAME_ANSWER: set(lb.MEANING),
 }
 
 #: HL7 CQL 1.5.3 Reference, Date and Time Operators: the precisions, coarsest first, and how long an ISO value at
@@ -71,11 +76,22 @@ class Declaration:
         return self.path.split(".", 1)[0]
 
     @property
+    def period(self) -> tuple[str, str] | None:
+        """A same-answer fact's measurement period, ``(start, end)``, or None."""
+        if self.fact != SAME_ANSWER or not self.value:
+            return None
+        start, _, end = self.value.partition("/")
+        return start, end
+
+    @property
     def relative_path(self) -> str:
         return self.path.split(".", 1)[1] if "." in self.path else ""
 
     def covers(self, measure: str | None, loss: lb.Loss, fhir_type: str) -> bool:
         """Whether this declaration covers ``loss`` on ``fhir_type`` for ``measure``."""
+        if self.kind == FACT and self.fact == SAME_ANSWER:
+            # BIND-VIEWDEF-DECLARE: checked by running the measure both ways, so it covers every loss it reads.
+            return measure in self.measures
         if measure not in self.measures or fhir_type != self.fhir_type:
             return False
         if self.kind == APPROXIMATION:
@@ -92,11 +108,17 @@ class Declaration:
 
     def describe(self) -> str:
         """The declaration in plain words, as a result lists it."""
+        if self.kind == FACT and self.fact == SAME_ANSWER:
+            return (f"Declared fact: {', '.join(self.measures)} gives the same answer over these tables as over their "
+                    f"FHIR for {self.value.replace('/', ' to ')}.")
         if self.kind == FACT:
             what = {SINGLE_ELEMENT: "holds at most one element", ALL_MATCH: "always passes the ViewDefinition's filter",
                     ONLY_FORM: "is only ever in the form the ViewDefinition keeps",
                     PRECISION: f"is always at least {self.value} precise"}[self.fact]
             return f"Declared fact: {self.path} {what}."
+        if self.kind == APPROXIMATION and self.accepts == lb.ABSENT:
+            return f"Approximation: {self.path} is not kept, and is held as null, so results may differ." + \
+                (f" ({self.why})" if self.why else "")
         if self.kind == APPROXIMATION:
             return f"Approximation: the loss {self.accepts} on {self.path} is accepted, so results may differ." + \
                 (f" ({self.why})" if self.why else "")
@@ -117,7 +139,10 @@ def _declaration(raw: Mapping[str, Any], where: str) -> Declaration:
     measures = raw.get("measures")
     if kind not in (FACT, APPROXIMATION, ASSERTION):
         raise DeclarationError(f"{where}: kind must be fact, approximation or assertion, not {kind!r}")
-    if not isinstance(path, str) or not path:
+    same_answer = kind == FACT and raw.get("fact") == SAME_ANSWER
+    if same_answer:
+        path = path or ""
+    elif not isinstance(path, str) or not path:
         raise DeclarationError(f"{where}: a declaration names its path")
     if not isinstance(measures, list) or not measures or not all(isinstance(m, str) for m in measures):
         raise DeclarationError(f"{where}: a declaration names the measures it covers; there is no global declaration")
@@ -126,6 +151,10 @@ def _declaration(raw: Mapping[str, Any], where: str) -> Declaration:
                     equals=raw.get("equals"), why=raw.get("why", ""))
     if kind == FACT and d.fact not in FACT_COVERS:
         raise DeclarationError(f"{where}: a fact is one of {', '.join(sorted(FACT_COVERS))}, not {d.fact!r}")
+    if same_answer and d.path:
+        raise DeclarationError(f"{where}: a same-answer fact names its measures, not a path")
+    if same_answer and (not d.value or d.value.count("/") != 1):
+        raise DeclarationError(f"{where}: a same-answer fact names its period as <start>/<end>")
     if kind == FACT and d.fact == PRECISION and d.value not in PRECISIONS:
         raise DeclarationError(f"{where}: a precision fact names one of {', '.join(PRECISIONS)}")
     if kind == APPROXIMATION and not d.accepts:

@@ -471,6 +471,17 @@ resources:
       grants:
         - principal: ${var.environment_readers}
           privileges: [READ_VOLUME]
+    # BIND-VIEWDEF-OMOP — the example mapping to OMOP, as files: the ViewDefinitions, the mapping and the
+    # declarations, written by scripts/deploy/provision-omop.py for notebook 10.
+    omop_files:
+      catalog_name: ${var.uc_catalog}
+      schema_name: ${resources.schemas.omop.name}
+      name: files
+      volume_type: MANAGED
+      comment: "The example OMOP mapping: view-definitions/*.json, omop-mapping.json and declarations.json"
+      grants:
+        - principal: ${var.environment_readers}
+          privileges: [READ_VOLUME]
     environment_knowledge_files:
       catalog_name: ${var.uc_catalog}
       schema_name: ${resources.schemas.environment_knowledge.name}
@@ -530,6 +541,16 @@ resources:
       catalog_name: ${var.uc_catalog}
       name: ${var.schema_prefix}results
       comment: "Published results, written by their publishers"
+      grants:
+        - principal: ${var.environment_readers}
+          privileges: [USE_SCHEMA, SELECT]
+    # BIND-VIEWDEF-OMOP — OMOP CDM tables loaded from the default environment's FHIR through ViewDefinitions, by
+    # scripts/deploy/provision-omop.py. It has no environment tags, so it is not an environment: notebook 10 reads it
+    # back into FHIR. Readers read it, as they read the environment.
+    omop:
+      catalog_name: ${var.uc_catalog}
+      name: ${var.schema_prefix}omop
+      comment: "OMOP CDM tables loaded from the example FHIR through SQL on FHIR ViewDefinitions (an example)"
       grants:
         - principal: ${var.environment_readers}
           privileges: [USE_SCHEMA, SELECT]

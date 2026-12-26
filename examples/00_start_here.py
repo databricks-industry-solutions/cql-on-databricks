@@ -129,3 +129,15 @@
 # MAGIC - A declaration, checked against FHIR, unblocks the refused view
 # MAGIC
 # MAGIC <a href="$./09_sql_on_fhir_views">Open the notebook →</a>
+# MAGIC
+# MAGIC ### 10 OMOP from SQL on FHIR
+# MAGIC *The same patients in OMOP CDM tables · one mapping, both ways · proven per measure*
+# MAGIC
+# MAGIC The deploy loaded OMOP tables from the example FHIR through SQL on FHIR ViewDefinitions and a declared mapping. The same mapping reads OMOP back into FHIR, and measures run over it.
+# MAGIC
+# MAGIC - The mapping, and the OMOP tables it loaded
+# MAGIC - OMOP read back into FHIR, and what OMOP kept of each path
+# MAGIC - A measure over OMOP gives the FHIR answer, checked by running it both ways
+# MAGIC - A measure OMOP can't answer as FHIR does, refused, naming the patient
+# MAGIC
+# MAGIC <a href="$./10_omop_from_sql_on_fhir">Open the notebook →</a>

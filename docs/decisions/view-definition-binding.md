@@ -55,6 +55,14 @@ ViewDefinitions and the tables they made bind as a data source (`BIND-VIEWDEF`):
 - A user unblocks a refusal by changing a ViewDefinition, or by a declaration per path (`BIND-VIEWDEF-DECLARE`).
 - A coverage report says what runs, what runs under declarations, and what is refused (`BIND-VIEWDEF-COVERAGE`).
 - A forward runner makes tables from FHIR. It serves the round trip and the examples (`BIND-VIEWDEF-FORWARD`).
+- Several ViewDefinitions over one type rebuild it as their union (`BIND-VIEWDEF-UNION`).
+- OMOP CDM tables load from the ViewDefinitions' tables, and read back to them, through a mapping declared as data
+  (`BIND-VIEWDEF-OMOP`). A ViewDefinition can't look up a concept or number a key, so this step can't be one.
+
+Per-path declarations don't scale to a store that keeps much less than FHIR, such as OMOP: nearly every path a
+measure reads carries a loss. So a `same-answer` fact covers every loss for the measures it names, and is never
+taken unchecked: the measure runs over the FHIR and over the rebuild, and every answer must be equal. It proves the
+answer for that data and that period only, which is what a declaration about data can prove.
 
 Refuse unless shown safe. No setting skips the check. Where the analysis can't tell, the requirement is the
 strictest need.
@@ -68,3 +76,5 @@ the allowlist accepts, with no new dependency.
   them.
 - Environments and the Apps. A rebuild is bound in notebooks and Jobs only.
 - Reading `forEach` tables directly, without the regroup. That is a compiler rewrite, and a later speed step.
+- Proving that a measure gives the same answer over OMOP for any data. That needs the compiler to show which
+  records a measure can't see, and the binding takes no compiler change for it.

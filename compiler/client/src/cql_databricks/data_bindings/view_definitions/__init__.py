@@ -15,6 +15,7 @@ from .declarations import Declaration, DeclarationError, read_declarations
 from .fhirpath import FhirPathUnsupported
 from .forward import ForwardError, forward_sql
 from .labels import Loss, PathLabels
+from .omop import OmopMapping, OmopMappingError, load_omop, read_back, read_omop_mapping
 from .reader import Column, Select, ViewDefinition, ViewDefinitionUnsupported, read_view_definition, \
     read_view_definitions
 from .rebuild import Rebuild, RebuildError, rebuild
@@ -22,8 +23,8 @@ from .resolver import ViewDefinitionDataResolver, bind_view_definitions, publish
 
 __all__ = [
     "CheckReport", "Column", "CoverageReport", "Declaration", "DeclarationError", "FhirPathUnsupported",
-    "ForwardError", "Loss", "PathLabels", "Rebuild", "RebuildError", "Refusal", "Select", "ViewDefinition",
+    "ForwardError", "Loss", "OmopMapping", "OmopMappingError", "PathLabels", "Rebuild", "RebuildError", "Refusal", "Select", "ViewDefinition",
     "ViewDefinitionDataResolver", "ViewDefinitionRefused", "ViewDefinitionUnsupported", "bind_view_definitions",
-    "check", "coverage", "forward_sql", "publish_view_definitions", "read_declarations", "read_view_definition",
-    "read_view_definitions", "rebuild", "run_forward",
+    "check", "coverage", "forward_sql", "load_omop", "publish_view_definitions", "read_back", "read_declarations",
+    "read_omop_mapping", "read_view_definition", "read_view_definitions", "rebuild", "run_forward",
 ]

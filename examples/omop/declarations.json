@@ -1,0 +1,31 @@
+{
+  "declarations": [
+    {
+      "kind": "approximation",
+      "path": "Condition.onsetPeriod.end",
+      "accepts": "absent",
+      "measures": [
+        "DiabetesHighOrMissingA1c"
+      ],
+      "why": "OMOP keeps one start date for a condition"
+    },
+    {
+      "kind": "approximation",
+      "path": "Observation.effectivePeriod.start",
+      "accepts": "absent",
+      "measures": [
+        "DiabetesHighOrMissingA1c"
+      ],
+      "why": "OMOP keeps one time for a measurement, here the end"
+    },
+    {
+      "kind": "fact",
+      "fact": "same-answer",
+      "measures": [
+        "DiabetesHighOrMissingA1c"
+      ],
+      "value": "2026-01-01/2026-12-31",
+      "why": "Checked against the FHIR these tables came from"
+    }
+  ]
+}

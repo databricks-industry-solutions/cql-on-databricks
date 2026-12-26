@@ -17,10 +17,14 @@ How each construct comes back:
   value, ``merged`` for a ``collection`` column.
 - ``.where(...)`` keeps the elements that passed (``subset``). What the criterion fixes is filled in where no column
   keeps it, since every kept element holds it: ``system = 'x'`` fills ``system``, and ``coding.exists(code = 'x')``
-  fills one coding with that code (a ``subset`` of the codings). A view ``where`` fills the resource the same way. So
+  fills one coding with that code (a ``subset`` of the codings). ``profile = 'x'`` on a list of values fills the list
+  with ``x`` alone, since FHIRPath equality holds only for a list of one equal value. A view ``where`` fills the
+  resource the same way. So
   running the ViewDefinition forward over the rebuild passes the same filters.
 - ``ofType(T)`` fills the ``<name>T`` slot (``arm-only``). ``extension('url')`` fills an extension with that ``url``.
 - ``getResourceKey()`` (or the path ``id``) fills ``id``; ``getReferenceKey(T)`` fills ``reference`` as ``T/<key>``.
+  A column a table numbers its own rows by holds a surrogate key, so the ``id`` or ``reference`` it fills is
+  ``opaque``.
 - A date or time held as SQL ``DATE`` or ``TIMESTAMP`` becomes a FHIR string at the precision of that type, never
   finer (``truncated``). A ``DATE`` is a FHIR date, ``YYYY-MM-DD``, never a dateTime.
 - An opaque column fills nothing.
@@ -78,6 +82,20 @@ def _fields(dtype) -> dict[str, object] | None:
 
 def _element(dtype):
     return dtype.elementType if hasattr(dtype, "elementType") else None
+
+
+def _is_primitive(dtype) -> bool:
+    return dtype is not None and _fields(dtype) is None and _element(dtype) is None
+
+
+def _filled(literal, dtype) -> str:
+    """The value a filter fixes, at the model's type ``dtype``: a primitive, or a list of one."""
+    value = literal.value
+    lit = _literal(value) if isinstance(value, str) else str(value).lower()
+    if _is_primitive(dtype):
+        return f"CAST({lit} AS {dtype.simpleString().upper()})"
+    # FHIRPath N1 6.1.1 Equals: a list equals one value only when it holds that value alone.
+    return f"array(CAST({lit} AS {_element(dtype).simpleString().upper()}))"
 
 
 def _primitive_name(dtype) -> str:
@@ -279,8 +297,9 @@ class _SelectInfo:
 
 class _Builder:
     def __init__(self, view: ViewDefinition, struct, table_types: Mapping[str, str],
-                 assertions: Mapping[str, str]) -> None:
+                 assertions: Mapping[str, str], surrogate_keys: frozenset[str] = frozenset()) -> None:
         self.view = view
+        self.surrogate_keys = surrogate_keys
         self.assertions = dict(assertions)
         self.name = view.name
         self.struct = struct
@@ -359,7 +378,7 @@ class _Builder:
                 continue
             target = _join(path, name)
             if isinstance(sub, fp.Literal):
-                if _fields(dtype) is None and _element(dtype) is None:
+                if _is_primitive(dtype) or _is_primitive(_element(dtype)):
                     branch.literals[name] = sub
                     self.keep(target)
                 continue
@@ -448,6 +467,8 @@ class _Builder:
         if ref_branch.leaf is not None:
             raise RebuildError(self.name, f"{what} keeps {ref.path} a second time")
         ref_branch.leaf = _Leaf(col, "refkey", terminal[1])
+        if col.name in self.surrogate_keys:
+            self.loss(lb.OPAQUE, ref.path, "a surrogate key")
         self._source_type(col, "string")
         if terminal[1] == "Patient" and info.parent is None and info.select.for_each is None \
                 and node.path in SUBJECT_REFERENCES and self.patient_column is None:
@@ -460,6 +481,9 @@ class _Builder:
         node = self.child(self.root_branch, self.root, _Seg("id"), f"column {col.name!r}")
         b = self.branch(node, _Seg("id"), None, f"column {col.name!r}")
         b.leaf = _Leaf(col, "key")
+        if col.name in self.surrogate_keys:
+            # BIND-VIEWDEF-LOSS: the table numbers its own rows, so the key is not the resource's id.
+            self.loss(lb.OPAQUE, "id", "a surrogate key")
         if self.view.resource == "Patient":
             self.patient_column = col.name
 
@@ -595,10 +619,8 @@ class _Builder:
                 entries.append(f"{_literal(name)}, {expr}")
                 if not all(b.witness for b in child.branches.values()):
                     tests.append(f"({expr}) IS NULL")
-            elif name in branch.literals and _fields(dtype) is None and _element(dtype) is None:
-                value = branch.literals[name].value
-                lit = _literal(value) if isinstance(value, str) else str(value).lower()
-                entries.append(f"{_literal(name)}, CAST({lit} AS {dtype.simpleString().upper()})")
+            elif name in branch.literals:
+                entries.append(f"{_literal(name)}, {_filled(branch.literals[name], dtype)}")
         if not entries:
             raise RebuildError(self.name, "an element keeps no value")
         if present or branch.witness:
@@ -707,16 +729,20 @@ class _Builder:
                 entries.append(f"'resourceType', {_literal(self.view.resource)}")
             elif name in self.root_branch.children:
                 entries.append(f"{_literal(name)}, {self.node_sql(self.root_branch.children[name])}")
+            elif name in self.root_branch.literals:
+                entries.append(f"{_literal(name)}, {_filled(self.root_branch.literals[name], fields[name])}")
         return f"named_struct({', '.join(entries)})"
 
 
 def rebuild(view: ViewDefinition, *, table: str, table_types: Mapping[str, str], struct,
-            assertions: Mapping[str, str] | None = None) -> Rebuild:
+            assertions: Mapping[str, str] | None = None, surrogate_keys: frozenset[str] = frozenset()) -> Rebuild:
     """BIND-VIEWDEF-REBUILD: the rebuild of ``view.resource`` from ``table``, the table ``view`` made.
     ``table_types`` is each column's SQL type in the table; ``struct`` is the model's ``resource`` struct for the type
     (`CLIENT-RESOURCE-SCHEMA`), a PySpark ``StructType``. ``assertions`` maps an opaque column to the FHIR path, from
-    the resource, an assertion says it equals (`BIND-VIEWDEF-DECLARE`)."""
-    b = _Builder(view, struct, table_types, assertions or {})
+    the resource, an assertion says it equals (`BIND-VIEWDEF-DECLARE`). ``surrogate_keys`` names the columns that hold
+    the table's own number for a row in place of a key, as in OMOP: the ``id`` or ``reference`` each fills is
+    ``opaque``."""
+    b = _Builder(view, struct, table_types, assertions or {}, frozenset(surrogate_keys))
     b.build()
     return Rebuild(fhir_type=view.resource, view=view.name, table=table, sql=b.sql(table),
                    labels=lb.merge(view.resource, b.pairs), opaque=tuple(b.opaque),

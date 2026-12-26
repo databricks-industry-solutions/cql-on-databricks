@@ -202,19 +202,24 @@ by its resource key. A date the table holds as `DATE` becomes a FHIR date at day
 view's `resource` holds only the paths a ViewDefinition keeps, and the run binds it without the reshape, so a CQL
 path outside it fails the compile (`DATA-PATH-IN-SCHEMA`).
 
+Several ViewDefinitions over one type rebuild it together (`BIND-VIEWDEF-UNION`): each rebuilds its own resources,
+and the type is their union. A path some of them leave out is a `subset` kept by the others, and the resources are a
+`subset` of their filters joined by `or`. A resource two of them keep refuses the rebuild, naming both, so give each
+a `where` the others fail.
+
 **Loss labels** (`BIND-VIEWDEF-LOSS`):
 
 | Construct | Rebuild | Label |
 |---|---|---|
 | A `column` path that only navigates | The value at the path | `exact` |
-| `getResourceKey()` | `id`. A surrogate key is fine | `exact` |
+| `getResourceKey()` | `id` | `exact`, or `opaque` where the table numbers its rows in place of the id, as OMOP does |
 | `getReferenceKey(T)` | `reference` is `T/` and the key | `exact` |
 | `forEach` | Regrouped by resource key | `subset` (a resource with no element is gone), `unordered` |
 | Sibling `forEach` selects | Each regrouped on its own from the cross product | `unordered`. Equal elements of one list collapse |
 | `forEachOrNull` | Regrouped, a resource with no element kept | `unordered`, and `subset` (an element with no kept value is gone) unless a column `exists()` marks each element. FHIR has no empty lists, so nothing else is lost |
 | `ofType(T)` | The `valueT` slot | `arm-only(T)` |
 | `extension('url').value.ofType(T)` | The extension with its `url` | `exact` for that extension |
-| View `where` | Only the resources that passed | `subset(φ)` |
+| View `where` | Only the resources that passed, with what φ fixes filled in (`status = 'final'` fills `status`, and `meta.profile = 'p'` fills `meta.profile` with `p` alone, since FHIRPath equality on a list holds only for a list of one equal value) | `subset(φ)` |
 | `.where(...)` in a path | Only the elements that passed, with what φ fixes filled in (`system = 'x'` fills `system`) | `subset(φ)` on the element |
 | A column across a list, with no `forEach` | A one-element list | `first-only`, or `merged` for a `collection` column |
 | `first()` or `[0]` | A one-element list | `first-only` |
@@ -262,7 +267,11 @@ Keep code.coding as a forEach with system and code, or declare that your conditi
     {"kind": "approximation", "path": "Encounter.period.start", "accepts": "truncated(date)",
      "measures": ["AnnualWellness"], "why": "visits are recorded by day"},
     {"kind": "assertion", "view": "condition_flat", "column": "onset", "equals": "Condition.onsetDateTime",
-     "measures": ["DiabetesScreening"]}
+     "measures": ["DiabetesScreening"]},
+    {"kind": "approximation", "path": "Observation.effectivePeriod.start", "accepts": "absent",
+     "measures": ["DiabetesHighOrMissingA1c"], "why": "the tables keep one time for a result"},
+    {"kind": "fact", "fact": "same-answer", "value": "2026-01-01/2026-12-31",
+     "measures": ["DiabetesHighOrMissingA1c"]}
   ]
 }
 ```
@@ -271,8 +280,12 @@ A fact names the loss it rules out: `single-element` for `first-only` and `merge
 `only-form` for the slots an `arm-only(T)` choice leaves out, and `precision`, with a `value`, for `truncated(p)` at that
 precision or coarser. A precision fact never covers a read finer than `p` keeps: a `DATE` keeps the day, so a source
 known to the second still lost its time of day. The fact's check ignores a time zone offset, which says nothing of a
-value's precision. An approximation names the label it `accepts`: its kind (`truncated`) or the whole label (`truncated(date)`). An assertion fills the path it `equals` with
-its column. A fact or an assertion is checked against FHIR for the same
+value's precision. An approximation names the label it `accepts`: its kind (`truncated`) or the whole label (`truncated(date)`). An
+approximation that accepts `absent` holds its path as null, so a measure that reads it compiles. An assertion fills the
+path it `equals` with its column. A `same-answer` fact names measures and a measurement period, `<start>/<end>`, and
+no path. It covers every loss for those measures, so it is always checked: each measure runs over the FHIR and over
+the rebuild, bound directly, and every subject's answer in every population must be equal. A binding given one and no
+FHIR is refused. It holds for that period and that data only. A fact or an assertion is checked against FHIR for the same
 tables when `publish_view_definitions` or `bind_view_definitions` is given it, and a false one refuses the binding. The check report of a run lists
 every declaration it ran under, the run logs each at WARNING, and the resolver's identity covers them, so a kept result
 is tied to them.
@@ -283,6 +296,26 @@ measure as runs, runs under declarations, or refused, with each refusal's fix.
 **Forward** (`BIND-VIEWDEF-FORWARD`) runs the ViewDefinitions over tables on the contract to make the tables they
 describe: `forward_sql` gives the SQL, and `run_forward` the DataFrame, typed by the table's own `resource` column.
 It makes the round trip check and the examples' tables.
+
+**OMOP** (`BIND-VIEWDEF-OMOP`). A ViewDefinition can't look up a concept or number a key, so the step from its table
+to an OMOP CDM table is a mapping declared as data, `omop-mapping.json`. Each OMOP column comes from one column of a
+ViewDefinition's table in one form:
+
+| Form | Load | Read back |
+|---|---|---|
+| `{"key": c}` | an integer key from `c` | the key as a string, so the rebuild's `id` is `opaque` |
+| `{"person": c}` | the key of the patient `c` names | the person's `person_source_value` |
+| `{"copy": c, "as": t, "back": b}` | `c`, cast to `t` when given | `c`, at OMOP's type, or cast to `b` |
+| `{"concept": c, "system_column": s}` or `{"concept": c, "system": uri}` | the `concept_id` of code `c` in its code system | the code, and the system from `vocabulary` |
+| `{"constant": v}` | `v` | the filter that splits a table among the ViewDefinitions that feed it |
+| `{"year": c}`, `{"month": c}`, `{"day": c}`, `{"date": c}` | a part of the date or time `c` | nothing |
+
+`load_omop` writes `vocabulary`, `concept` and each mapped table. `vocabulary_reference` holds the FHIR code system
+URI, and `concept` holds every code the tables hold, with ids from 2,000,100,000 up, the range OMOP leaves for local
+concepts. A code system the mapping doesn't list fails the load, naming it. `read_back` gives each ViewDefinition's
+table again from the OMOP tables, and `bind_view_definitions` rebuilds FHIR from it, given
+`surrogate_keys=mapping.surrogate_keys(view_definitions)`. OMOP keeps no status and no record that did not happen, so
+each ViewDefinition's `where` keeps the records that happened, and the rebuild fills the status that `where` fixes.
 
 ## The compile request — `BIND-CALL-SITE`
 
