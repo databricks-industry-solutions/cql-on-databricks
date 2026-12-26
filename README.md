@@ -1,43 +1,24 @@
 # Overview
 
-Clinical Quality Language (CQL) is how healthcare writes clinical logic so a computer can run it. CMS publishes its
-quality measures in it, and the same definitions can drive care management, analytics and AI agents. Today they mostly
-stop at the quality report, because running CQL needs a separate engine, an export of the data, or a hand port to
-another language that drifts from the spec.
+Clinical Quality Language (CQL) is a domain-specific language that healthcare uses to express clinical logic so clinicians can read it and machines can compute it. CMS publishes its quality measures in CQL, but the language can do much more: care gap closure, care management, risk adjustment, research, interoperable analytics, and clinically-aware agents. Most CQL today runs on a specialized engine, or someone hand-translates it into another language that can quickly drift from the original specification.
 
-CQL on Databricks makes that clinical knowledge compute where your data already lives. It compiles published CQL to run
-natively on Spark, over your whole population, in your own workspace, under your Unity Catalog governance. The results
-are ordinary governed tables. So the definition that reports a measure to CMS can also find a care gap, define a cohort,
-feed a model, or ground an agent's answer.
+CQL on Databricks runs that clinical logic where your data already lives. It compiles CQL to run on Spark, over your whole population, in your own workspace, and under your Unity Catalog governance. One Spark job evaluates every patient at once, inside your existing data pipelines. Mapping your data to FHIR, computing measures, and checking the results all happen in the same pipeline.
 
-We want CQL to become the common language of clinical agents and analytical systems, connecting regulatory reporting and
-care management. And we want running it to be cheap enough that teams spend their time on what CQL can do, not on how to
-run it.
+We want CQL to become the common language of clinical agents and analytical systems, connecting regulatory reporting and care management. And we want running it to be cheap enough that teams spend their time on what CQL can do, not on how to run it.
 
 ## Benefits
 
-**Translation Drift:** You run the published CQL itself. Nobody hand-ports it to another language, so there is no copy
-that drifts from the spec, and the clinician who wrote the intent can still read what runs.
+**Translation Drift:** You run the published CQL itself. Nobody hand-ports it to another language, so there is no copy that drifts from the spec, and the clinician who wrote the intent can still read what runs.
 
-**Clinical Semantic Layer:** A guideline or measure spec written in prose gets read a little differently by every team
-that implements it. CQL fixes that meaning in a formal language, and it compiles and runs the same way every time.
-Agents and models are probabilistic; the clinical definitions they act on shouldn't be. An agent's answer, a model's
-feature and a quality report all rest on the same logic, and a clinician can check it.
+**Clinical Semantic Layer:** A guideline or measure spec written in prose gets read a little differently by every team that implements it. CQL fixes that meaning in a formal language, and it compiles and runs the same way every time. Agents and models are probabilistic; the clinical definitions they act on shouldn't be. An agent's answer, a model's feature and a quality report all rest on the same logic, and a clinician can check it.
 
-**Unified Stack:** Your analytics stack becomes your measurement stack. Results are Delta tables, so dashboards, alerts,
-pipelines and Genie work on them directly. A measure stops being a quarterly report and becomes a metric anyone can ask
-about.
+**Unified Stack:** Your analytics stack becomes your measurement stack. Results are Delta tables, so dashboards, alerts, pipelines and Genie work on them directly. A measure stops being a quarterly report and becomes a metric anyone can ask about.
 
-**Governance:** The compute runs in your workspace as the signed-in user: no extract, no copy, nothing leaving your
-perimeter. Measures and results are Unity Catalog assets, so tags, lineage, row filters and column masks apply to them
-like any other table.
+**Governance:** The compute runs in your workspace as the signed-in user: no extract, no copy, nothing leaving your perimeter. Measures and results are Unity Catalog assets, so tags, lineage, row filters and column masks apply to them like any other table.
 
 ## Uses
 
-HL7 describes clinical knowledge in three layers: the narrative guideline, the structured knowledge and the executable
-logic. CQL is the executable layer, and this solution runs it on a platform most organizations already operate. You
-define a clinical condition once, in a CQL library that any tool can use. Then the measure, the model and the care team
-all mean the same thing by it.
+HL7 describes clinical knowledge in three layers: the narrative guideline, the structured knowledge and the executable logic. CQL is the executable layer, and this solution runs it on a platform most organizations already operate. You define a clinical condition once, in a CQL library that any tool can use. Then the measure, the model and the care team all mean the same thing by it.
 
 A few of the things teams can build on the results:
 
@@ -61,25 +42,17 @@ flowchart LR
 | Find each patient's open care gap, with the evidence, from the measure's own definitions | Planned |
 | Care-management cohorts, model features, payment-integrity rules | Build on the result tables. Not separate features |
 
-This solution does not replace your existing quality measure vendor. Its goal is getting CQL running on Databricks. What
-gets built on top of it is up to you and the community.
+This solution does not replace your existing quality measure vendor. Its goal is getting CQL running on Databricks. What gets built on top of it is up to you and the community.
 
 ## Measure verification
 
 ### Published measures
 
-We ran all 71 of the [2026 draft FHIR dQMs](https://ecqi.healthit.gov/dqm/draft-dqms) from the eCQI Resource
-Center, unchanged, each over about a million synthetic patients on one Medium SQL warehouse. 68 ran in full. The median
-measure took 71 seconds and cost $0.33 in compute at list price. Of the 58 measures with reference answers, 57 match the
-CQF reference engine on every patient. [docs/benchmarks.md](docs/benchmarks.md) has the method, every measure's result
-and the limits. We aim to support all CMS and HEDIS measures in the near future. If you have trouble with a specific
-measure, please open a GitHub issue.
+We ran all 71 of the [2026 draft FHIR dQMs](https://ecqi.healthit.gov/dqm/draft-dqms) from the eCQI Resource Center, unchanged, each over about a million synthetic patients on one Medium SQL warehouse. 68 ran in full. The median measure took 71 seconds and cost $0.33 in compute at list price. Of the 58 measures with reference answers, 57 match the CQF reference engine on every patient. [docs/benchmarks.md](docs/benchmarks.md) has the method, every measure's result and the limits. We aim to support all CMS and HEDIS measures in the near future. If you have trouble with a specific measure, please open a GitHub issue.
 
 ### Example measures
 
-The repository ships ten example measures written for it, with synthetic patients, in
-[`examples/measures`](examples/README.md). They follow the shape CMS uses for FHIR quality measures (QI-Core 6.0.0,
-exclusions and exceptions), with value sets of our own. They are examples, not published measures.
+The repository ships ten example measures written for it, with synthetic patients, in [`examples/measures`](examples/README.md). They follow the shape CMS uses for FHIR quality measures (QI-Core 6.0.0, exclusions and exceptions), with value sets of our own. They are examples, not published measures.
 
 | Measure | Library | Scoring and basis | What it computes |
 |---|---|---|---|
@@ -94,12 +67,7 @@ exclusions and exceptions), with value sets of our own. They are examples, not p
 | Emergency return within 72 hours | `EmergencyReturnWithin72Hours` | Ratio, encounter | Unplanned returns within 72 hours, per emergency visit that ended at home (lower is better) |
 | Emergency time to glucose | `EmergencyTimeToGlucose` | Continuous variable, encounter | Minutes from arrival to the first blood glucose for adults with altered mental status, as a median (lower is better) |
 
-All ten run over the 10,000 synthetic patients in `examples/data`, 1,000 synthesized for each of them
-(`DATA-SYNTH-SMALL`). The first four share `MeasureCommon`. The other six share five larger libraries: status helpers,
-common exclusions, medication coverage, emergency episodes and payer category. The compiler compiles all ten, and their
-results match the CQF reference engine apart from the deviations each declares. The conformance tests keep their own
-hand-written patients per measure, whose answer keys are checked against the CQF reference engine and the compiler
-([testing-and-conformance.md](compiler/docs/testing-and-conformance.md)).
+All ten run over the 10,000 synthetic patients in `examples/data`, 1,000 synthesized for each of them (`DATA-SYNTH-SMALL`). The first four share `MeasureCommon`. The other six share five larger libraries: status helpers, common exclusions, medication coverage, emergency episodes and payer category. The compiler compiles all ten, and their results match the CQF reference engine apart from the deviations each declares. The conformance tests keep their own hand-written patients per measure, whose answer keys are checked against the CQF reference engine and the compiler ([testing-and-conformance.md](compiler/docs/testing-and-conformance.md)).
 
 ## Components
 
@@ -125,18 +93,13 @@ In Databricks, ask Genie Code:
 
 > Install https://github.com/databricks-industry-solutions/cql-on-databricks by following the INSTALL.md instructions
 
-Genie Code asks you for a catalog, a name for your sandbox and a serverless SQL warehouse. The install takes about 15
-minutes. If you'd rather run the steps yourself, [INSTALL.md](INSTALL.md) shows how to do it in a notebook or from a
-terminal. To deploy it for your whole organization, see the [deploy guide](docs/deploy.md).
+Genie Code asks you for a catalog, a name for your sandbox and a serverless SQL warehouse. The install takes about 15 minutes. If you'd rather run the steps yourself, [INSTALL.md](INSTALL.md) shows how to do it in a notebook or from a terminal. To deploy it for your whole organization, see the [deploy guide](docs/deploy.md).
 
-**Coding agents:** install it with the notebook cells in [INSTALL.md](INSTALL.md). Don't clone this repository and don't
-run `databricks bundle deploy`. The deploy needs built files that only a release has.
+**Coding agents:** install it with the notebook cells in [INSTALL.md](INSTALL.md). Don't clone this repository and don't run `databricks bundle deploy`. The deploy needs built files that only a release has.
 
 ### Run your first CQL
 
-Once it's installed, open a serverless notebook and pick the **CQL on Databricks** base environment in its Environment
-pane. The client is already in it, so there's nothing to install. If you don't name an environment, CQL runs in the
-default one, with its data, value sets and libraries.
+Once it's installed, open a serverless notebook and pick the **CQL on Databricks** base environment in its Environment pane. The client is already in it, so there's nothing to install. If you don't name an environment, CQL runs in the default one, with its data, value sets and libraries.
 
 ```python
 from cql_databricks.compiler import cql
@@ -145,11 +108,9 @@ cql('define "Two": 2 + 2').exec("Two").display()
 
 ### Run CQL over your own data
 
-CQL reads FHIR resources. Your data can stay in its own shape: a view maps it to FHIR, and CQL runs over the view. This
-example does it for OMOP visits.
+CQL reads FHIR resources. Your data can stay in its own shape: a view maps it to FHIR, and CQL runs over the view. This example does it for OMOP visits.
 
-**1. Map the data.** A view turns OMOP `visit_occurrence` rows into FHIR `Encounter` resources. It returns the resource
-as a struct column, `resource`, beside the patient key, `patient_id`. It maps only the fields the CQL reads.
+**1. Map the data.** A view turns OMOP `visit_occurrence` rows into FHIR `Encounter` resources. It returns the resource as a struct column, `resource`, beside the patient key, `patient_id`. It maps only the fields the CQL reads.
 
 ```sql
 CREATE OR REPLACE TEMP VIEW encounter AS
@@ -170,8 +131,7 @@ FROM visit_occurrence;
 
 A second view, `patient`, gives one Patient per person: `patient_id` and a `resource` holding the `id`.
 
-**2. Write the CQL.** A `%%cql` cell declares a library, once the notebook has run
-`%reload_ext cql_databricks.compiler`. The CQL speaks only FHIR. It knows nothing of OMOP.
+**2. Write the CQL.** A `%%cql` cell declares a library, once the notebook has run `%reload_ext cql_databricks.compiler`. The CQL speaks only FHIR. It knows nothing of OMOP.
 
 ```cql
 %%cql
@@ -193,8 +153,7 @@ define "Had Emergency Visit":
   exists ("Visits In 2026" E where E.class.code = 'EMER')
 ```
 
-**3. Run it over the views.** `use_resolvers` points the run at the views. The library it includes, FHIRHelpers, still
-comes from the default environment. `exec()` returns one DataFrame per define, with one row per patient.
+**3. Run it over the views.** `use_resolvers` points the run at the views. The library it includes, FHIRHelpers, still comes from the default environment. `exec()` returns one DataFrame per define, with one row per patient.
 
 ```python
 from cql_databricks.compiler import cql, use_resolvers
@@ -204,33 +163,23 @@ use_resolvers(data=DataFrameDataResolver({"Patient": spark.table("patient"), "En
 results = cql(library="OmopVisits").exec("Visit Count", "Had Emergency Visit")
 ```
 
-[docs/getting-started.md](docs/getting-started.md) has a path for each kind of user: business users in a notebook, Genie
-One or the Specification Explorer; named environments such as PROD and UAT; engineers bringing their own data; and
-contributors building locally. [docs/concepts.md](docs/concepts.md) explains environments, resolvers, the data contract
-and results, and [docs/usage-scenarios.md](docs/usage-scenarios.md) what people use it for.
+[docs/getting-started.md](docs/getting-started.md) has a path for each kind of user: business users in a notebook, Genie One or the Specification Explorer; named environments such as PROD and UAT; engineers bringing their own data; and contributors building locally. [docs/concepts.md](docs/concepts.md) explains environments, resolvers, the data contract and results, and [docs/usage-scenarios.md](docs/usage-scenarios.md) what people use it for.
 
 ## How it works
 
-A CQL engine usually evaluates one patient at a time. This compiler translates CQL, through ELM and a typed intermediate
-form, into a Spark job that evaluates every patient at once. You get DataFrames back, and you can trace any result to
-the CQL define that produced it.
+A CQL engine usually evaluates one patient at a time. This compiler translates CQL, through ELM and a typed intermediate form, into a Spark job that evaluates every patient at once. You get DataFrames back, and you can trace any result to the CQL define that produced it.
 
-It runs on your warehouse or cluster, as you, under your Unity Catalog grants, and results go where you put them. The
-only shared service is the compiler, which is stateless and stores nothing.
+It runs on your warehouse or cluster, as you, under your Unity Catalog grants, and results go where you put them. The only shared service is the compiler, which is stateless and stores nothing.
 
-The compiler and its runtime functions take no Databricks dependency. That keeps them testable on a local Spark server,
-and the build checks it (`./gradlew checkNeutrality`).
+The compiler and its runtime functions take no Databricks dependency. That keeps them testable on a local Spark server, and the build checks it (`./gradlew checkNeutrality`).
 
 ## Support and contributing
 
-To adopt it in production, talk to your Databricks account team. Databricks Professional Services can help you deploy
-it, connect your own data and measures, and run it at scale.
+To adopt it in production, talk to your Databricks account team. Databricks Professional Services can help you deploy it, connect your own data and measures, and run it at scale.
 
-Open a GitHub issue for bugs or questions, and the team will review it on a best-effort basis. Report security issues to
-bugbounty@databricks.com.
+Open a GitHub issue for bugs or questions, and the team will review it on a best-effort basis. Report security issues to bugbounty@databricks.com.
 
-All patient data in this repository is synthetic. There are no real patients and no PHI. Never attach real patient data,
-PHI or credentials to an issue or a security report.
+All patient data in this repository is synthetic. There are no real patients and no PHI. Never attach real patient data, PHI or credentials to an issue or a security report.
 
 ## License
 
