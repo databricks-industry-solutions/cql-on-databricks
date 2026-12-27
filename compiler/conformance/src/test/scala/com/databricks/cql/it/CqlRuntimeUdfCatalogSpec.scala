@@ -6,7 +6,7 @@ import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatestplus.junit.JUnitRunner
 
-/** EXEC-UDF-LIBRARY / EXEC-UDF-CATALOG (compiler/docs/execution-model.md) — the opaque-UDF catalog gate. Confirms the
+/** EXEC-UDF-LIBRARY / EXEC-UDF-CATALOG (compiler/docs/architecture.md) — the opaque-UDF catalog gate. Confirms the
   * catalog's shape (version pin, the emit↔runtime name agreement) and that the ported struct-param op
   * `cql_convert_quantity` — shipped to the Connect server and registered by name through the session seam
   * ([[SparkConnect.installUdfCatalog]]) — executes with its `CqlQuantity` case-class param (`EXEC-UC-STRUCT-ARG`,

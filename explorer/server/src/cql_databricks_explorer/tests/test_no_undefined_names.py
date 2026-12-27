@@ -45,7 +45,7 @@ import pytest
 #: sits rather than by what it is checking. The Specification Explorer's server moved out of the
 #: evaluator's distribution, and COMMON-LIBRARY moved the shared server code to `common/`, so the gate names each
 #: root the UI App runs (the evaluator's client included). It lives with the explorer feature because that feature
-#: sits above the evaluator (`docs/systems.md`); it reads the evaluator's source, never imports it.
+#: sits above the evaluator (`docs/architecture.md`); it reads the evaluator's source, never imports it.
 def _repo_root() -> pathlib.Path:
     for candidate in pathlib.Path(__file__).resolve().parents:
         if (candidate / "settings.gradle").is_file():

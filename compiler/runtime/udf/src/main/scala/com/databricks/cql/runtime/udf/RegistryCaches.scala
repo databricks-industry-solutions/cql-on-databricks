@@ -1,6 +1,6 @@
 package com.databricks.cql.runtime.udf
 
-/** EXEC-UDF-REGISTRY-CACHE (compiler/docs/execution-model.md) — expensive per-JVM registries
+/** EXEC-UDF-REGISTRY-CACHE (compiler/docs/architecture.md) — expensive per-JVM registries
   * (UCUM essence, timezone data, and, if ever bridged, a HAPI `FhirContext`) built ONCE per executor
   * JVM as lazy singletons, never per partition or per row. A UDF that rebuilt UCUM per call would
   * reproduce the "2 minutes for a handful of patients" trap CQF avoids by parsing once into a heap

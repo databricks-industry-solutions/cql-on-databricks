@@ -138,7 +138,7 @@ def _assert_variant_schema(spark: SparkSession, fqtn: str) -> None:
 
 
 def ensure_knowledge_table(spark: SparkSession, fqtn: str) -> None:
-    """Create a knowledge table with a ``VARIANT`` resource column (DEPLOY-LAKEBASE-SCHEMA)."""
+    """Create a knowledge table with a ``VARIANT`` resource column (CONTENT-FHIR-VARIANT)."""
     if spark.catalog.tableExists(fqtn):
         _assert_variant_schema(spark, fqtn)
         return

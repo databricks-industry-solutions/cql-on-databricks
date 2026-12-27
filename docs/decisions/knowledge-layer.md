@@ -1,101 +1,31 @@
-# Knowledge layer and the Specification Explorer
+# Knowledge Layer and the Specification Explorer
 
-An organization's clinical knowledge is the CQL it writes and the measures it imports from the organizations that
-publish them. This design makes that knowledge something Genie can find, explain and run, and that a clinician
-can check. The Specification Explorer, formerly the Designer, opens and runs what a link names, and nothing in it edits.
+The Specification Explorer opens and runs the clinical knowledge that an environment or a workspace folder holds. It does not edit that knowledge. This record says why knowledge stays in tables, why the Explorer is read-only, and how Genie uses the same knowledge. The rules are in the [requirements registries](../../docs/requirements.md).
 
-## Problem
+## Why Knowledge Stays in Tables
 
-- **Genie can't see the knowledge.** Business users ask questions in Genie One. The libraries in an
-  environment's `knowledge` reach Genie only when it happens to call one of the agent's tools.
-- **The Specification Explorer does too much.** It authors, runs and reads, and each part makes assumptions about how an
-  organization works. Authoring is better done by Genie Code and Genie One, with tools.
-- **Knowledge has no way in.** `DEC-NO-CONTENT-PUBLISHING` kept the product from ever writing an environment's
-  `knowledge`, to keep the product small. But a store that people share needs a way to put content into it.
+The `knowledge` tables (`library`, `measure`, and `valueset`) hold the only copy of the CQL that runs. A run needs an exact name and version for each library and each include, and a table gives each one a row. Each environment holds its own copy, so PROD and UAT can hold different versions. The schema's grants decide who changes the knowledge.
 
-## An environment brings the parts together
+## Why the Explorer Is Read-Only
 
-This is unchanged (`DEC-ENVIRONMENT`). An environment is the objects tagged with its name, each with a role: data,
-knowledge (libraries, measures and value sets), official results and draft results. A run that names no environment
-uses the default one. A run that doesn't use an environment gets each of these through a resolver it is given
-([concepts](../concepts.md#resolvers)).
+Nothing a user runs writes an environment's `knowledge` (`DEC-NO-CONTENT-PUBLISHING`). Publishing is a hand-off from one person's work to the organization's, and it needs review, approval, immutable releases, and an audit trail. The customer's own change control owns that. Building it here would rebuild the specialized stack the product replaces (`APP-COMMODITIZE`).
 
-## The store stays. Pages explain it
+The Explorer therefore opens a library from an environment's `knowledge` or from a workspace folder, and it shows the library with no editor, no auto-save, and no New or Save As. A run still writes the user's own draft results. Authoring is left to Genie Code and Genie One, which reach the agent's tools.
 
-The `knowledge` tables stay the only copy of the CQL that runs. Pages can't replace them:
+## Identifiers and Links
 
-| A run needs | The `knowledge` tables | Pages |
-|---|---|---|
-| A copy per environment, so PROD and UAT can hold different versions | One set of knowledge tables per environment | Account-wide, organized by domain |
-| An exact name and version, for the library and each include | Rows | No version history |
-| A grant boundary on who changes PROD's knowledge | The schema's grants | Access comes from the domain. By default every account user may publish |
-| Official results that match the libraries they came from | The library is a row in the same catalog | A Page can change at any time |
-| CQL and ELM the compiler can read | Yes | Rich text for people |
+A link names a library by its CQL identifier, with or without a version. A name and version read exactly that version. A name alone reads the newest version at the location (`KNOWLEDGE-LINK-IDENTIFIER`).
 
-Pages are where Genie learns what the knowledge means. Genie One prefers a Page over what it learns on its own,
-and cites it.
+The identifier says what, and the environment says where. The same library can sit in PROD and UAT, so an identifier does not need to be unique across environments. A URL can name an environment, a location (`store:` or `folder:`), a library, and a define. Without an environment, the link opens in the caller's default environment. A link in a Genie answer or a message therefore opens the same view as a link in the Explorer (`APP-EXPLORER-URL`).
 
-- **One Page per clinical topic**, such as diabetes, hypertension or depression. People write it, and Genie Code can
-  draft it. It says what the organization knows about the topic and links to the definitions that compute it.
-- **A domain for clinical knowledge.** Its curators certify the Pages they vouch for. Who may publish Pages there is
-  an account setting, the implementer's to restrict.
-- **Synonyms** map a user's words ("diabetic", "A1c control") to the topic.
-- **No Page holds the CQL.** A Page links to it.
-- **Every link is checked.** A link the store can't resolve is reported, so a Page doesn't silently point at a
-  removed library.
+## Experiments in Folders
 
-## Identifiers
-
-A link names a library by its CQL identifier, with or without a version:
-
-- **Name and version** read exactly that version.
-- **A name alone** reads the newest version in the environment's `knowledge` (`KNOWLEDGE-RESOLVE-API`).
-
-The identifier says *what*, and the environment says *where*. The same library can be in PROD and UAT, so an
-identifier doesn't need to be unique across environments. A link names an environment only when it means one.
-Otherwise it opens in the caller's environment, which for most users is the default.
-
-## Publishing
-
-This replaces `DEC-NO-CONTENT-PUBLISHING`. That decision kept the product small. But a shared store needs a way to
-put content into it, and writing a library into a table is little to maintain.
-
-- **A tool writes into an environment's `knowledge` as the caller.** Unity Catalog grants decide who may. Most
-  organizations will grant it to a few people, such as engineering.
-- **A published name and version is never overwritten.** A change is a new version.
-- **The skill asks first.** It shows what will be written, and where, and waits for the user to confirm.
-- **Review and audit beyond that stay the organization's.** That means its grants, the Unity Catalog audit log,
-  and its curators certifying Pages.
-- **Importing a published measure is one path.** With the import skill, Genie Code reads a measure package the
-  user names and imports it into a folder of the user's own or straight into an environment. The skill asks the
-  user to confirm they may use the content under its owner's terms.
-
-## The Specification Explorer
-
-The Specification Explorer is the Specification UI's name throughout the repository (`RENAME-EXPLORER`). The UI App serves it (`DEC-UI-HOST`).
-
-- **Read-only.** It opens a library from an environment's `knowledge` or from a workspace folder, and doesn't edit
-  it. There is no editor, auto-save, New, Save As or read-only banner.
-- **It still runs.** A run writes the user's own draft results, as today.
-- **A URL opens it.** The URL can name an environment, a location (`store:` or `folder:`), a library by identifier,
-  and a define. Without an environment it opens in the default. So a link in a Page, a tool's answer or a message
-  opens the same view.
-- **Experiments can be shared.** An experiment is a library in the author's workspace folder. Workspace folder
-  permissions decide who can open it. Each person who opens it runs it as themselves, so their numbers come from
-  the data they can read. Any include the folder doesn't hold comes from the environment's `knowledge`.
+An experiment is a library in its author's workspace folder. The folder's permissions decide who can open it. Each person who opens it runs it as themselves, so the numbers come from the data that person can read. Any include the folder does not hold comes from the environment's `knowledge`.
 
 ## Genie
 
-- **Genie One leads.** It finds a topic's Page, follows its link, and uses the agent's tools to explain, run,
-  compare, save a draft or publish. It runs as the user (`SEC-OBO`).
-- **Skills explain the product to Genie.** They cover how to read the knowledge and the Pages, how to run and
-  compare, how to publish, how to build a Specification Explorer link, and which tools do what. The deploy publishes them where
-  Genie One and Genie Code load skills (`DEPLOY-AGENT-SKILLS`).
-- **Genie inside the Specification Explorer.** The Genie panel hosts Genie One's own view, which the Genie One MCP server
-  returns from `view_ask`, with the open library, environment and define as context in the question. From there,
-  Genie One runs the agent's tools and loads its skills ([genie-panel.md](genie-panel.md), `APP-GENIE-PANEL`).
+Genie One leads, and it runs as the user (`SEC-OBO`). It uses the agent's tools to explain, run, compare, and save a draft. Skills explain the product to Genie One and Genie Code, and the deploy publishes them (`DEPLOY-AGENT-SKILLS`). The Genie panel hosts Genie One's own view inside the Explorer (`APP-GENIE-PANEL`), as [genie-panel.md](genie-panel.md) describes.
 
 ## Verification
 
-Clinicians still verify the logic before anyone relies on it. The Specification Explorer shows the CQL and its results, and
-Pages carry a curator's certification. Publishing doesn't wait for a sign-off.
+Clinicians check the logic before anyone relies on it. The Explorer shows the CQL and its results, so a reviewer can read both.

@@ -1,6 +1,6 @@
 // Gradle layout for the single build (ARCH-PURITY, BUILD-MODULES).
 //
-// The repository is organized as FEATURES and their COMPONENTS (docs/structure.md, BUILD-TAXONOMY); each
+// The repository is organized as FEATURES and their COMPONENTS (docs/architecture.md, BUILD-TAXONOMY); each
 // Gradle project is one of them and its directory name is its project name. Published artifacts are
 // named `cql-databricks-<name>` via
 // `archivesBaseName` in build.gradle, so a jar is identifiable outside the repo while the paths

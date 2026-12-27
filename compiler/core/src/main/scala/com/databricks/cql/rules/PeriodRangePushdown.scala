@@ -2,7 +2,7 @@ package com.databricks.cql.rules
 
 import com.databricks.cql.ir._
 
-/** Period-property date-range pushdown (ARCH-PUSHDOWN, `engine-design.md` section 7 step 6 — the
+/** Period-property date-range pushdown (ARCH-PUSHDOWN, `compiler/docs/architecture.md` step 6 — the
   * coarser Period twin of [[DateRangePushdown]]). For `[X] C where C.<period> during <literal
   * interval>` it folds a COARSE, non-lossy scan PRE-FILTER onto the retrieve — a half-open YEAR window
   * on the Period's raw `start`/`end` ISO strings (`Retrieve.periodScanFilter`) — so Delta/Parquet

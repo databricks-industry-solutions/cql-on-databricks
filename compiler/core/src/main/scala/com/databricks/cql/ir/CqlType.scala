@@ -1,7 +1,7 @@
 package com.databricks.cql.ir
 
 /** A resolved CQL type — the synthesized "type" attribute computed by the Type/Encoding
-  * step (ARCH-TYPE-ATTR, `engine-design.md` section 2.1).
+  * step (ARCH-TYPE-ATTR, `compiler/docs/architecture.md`).
   *
   * Types are a RECOMPUTABLE attribute, not state stored on the IR: `TypeEncoding.typeOf`
   * derives a node's type bottom-up on demand, so it survives every Normalize rewrite for

@@ -17,7 +17,7 @@
 // THE SCORING TYPE IS DECLARED, NOT INFERRED. It comes from `Measure.scoring` on the published FHIR
 // resource, falling back to `Identity/@scoring` on a Specification instance (`SPEC-XSD`) — the latter is
 // a hand transcription of the former and only three libraries carry one. Inferring it from which
-// populations exist was the first cut and it is the client-side approximation `coding-standards.md`
+// populations exist was the first cut and it is the client-side approximation `CONTRIBUTING.md`
 // forbids: the population names of a proportion and of a ratio overlap, so the inference cannot separate
 // them, and the failure is silent — a ratio rendered with the proportion formula reads authoritative and
 // is wrong.

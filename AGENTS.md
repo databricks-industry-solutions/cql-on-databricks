@@ -4,112 +4,36 @@ Instructions for any AI coding agent working in this repository.
 
 To install the product for a user rather than change it, follow [INSTALL.md](INSTALL.md).
 
-## How to communicate
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before you change anything. Its rules, commands, and citation conventions bind every change, by a person or an agent. This file adds only how an agent works with the person it's working for.
 
-- Say what you changed, what you checked, and what you did not check.
-- If something failed, show the error. Do not guess or round up.
-- If a request is unclear, ask one clear question instead of guessing.
-- Keep every fact, number, ID and qualifier exact. Do not drop a "may" or a "must".
+## How to Communicate
 
-## Commit messages
+- **Reporting:** Say what you changed, what you checked, and what you didn't check.
+- **Failures:** If something failed, show the error. Don't guess or round up.
+- **Unclear Requests:** If a request is unclear, ask one clear question instead of guessing.
+- **Exact Facts:** Keep every fact, number, ID, and qualifier exact. Don't drop a "may" or a "must".
 
-- Last line before any trailers, when the change realizes requirements: `Requirements:` and the IDs,
-  comma-separated. A change that realizes none, such as a typo fix or a rule edit, has no such line.
+## Git: Always Ask First
 
-## Git: always ask first
+- **Approval:** Never stage (`git add`), commit, create or switch branches, or push without approval in the current request.
+- **Scope of Approval:** Approval covers only the action approved. Ask again next time.
+- **Changed Files:** Leave changes in the working tree and list the files you touched.
+- **Destructive Commands:** Never discard or rewrite work (`reset --hard`, `checkout -- .`, `rebase`, `push --force`, `stash drop`) without approval.
 
-- Never stage (`git add`), commit, create or switch branches, or push without approval in the current request.
-- Work in a git worktree on a branch off `main`, one worktree per task. Leave the main checkout on `main`.
-  [Develop locally](docs/getting-started.md#develop-locally) shows how to create and set one up.
-- Approval covers only the action approved. Ask again next time.
-- Leave changes in the working tree and list the files you touched.
-- Never discard or rewrite work (`reset --hard`, `checkout -- .`, `rebase`, `push --force`, `stash drop`)
-  without approval.
+## Ask Before Building
 
-## Ask before building
+- **Proposals:** Propose the approach first for new requirements, architecture or data-model changes, new dependencies (a library, an action, or a service), and new derived data. Wait for a yes.
+- **Scope:** Stay in scope. Mention other problems you find, and don't fix them unasked.
 
-- Propose the approach first for: new requirements, architecture or data-model changes, new
-  dependencies, and new derived data. Wait for a yes.
-- Stay in scope. Mention other problems you find; do not fix them unasked.
-
-## Hard rules
-
-- No patient data. Every fixture is synthetic.
-- No hostnames, tokens, or credentials in tracked files. Workspace settings (host, profile, catalogs,
-  warehouse, Lakebase) go only in `databricks.local.yml`; local-run settings and secrets go in `.env`
-  (both gitignored; `SVC-LOCAL-CONFIG-BUNDLE`). Update the `*.example` templates instead.
-- Never hardcode a Databricks profile name. Read it from `databricks.local.yml`
-  (`scripts/lib/databricks-profile.sh`, `cql_databricks_common/databricks_profile.py`).
-- `compiler/core` and `compiler/runtime/udf` take no Databricks dependency. `./gradlew checkNeutrality` enforces it.
-- Lakebase DDL lives only in the deploy definition (`DEPLOY-LAKEBASE-SCHEMA`). Seed scripts do DML only.
-- One implementation path per feature. No silent fallbacks. Fail loud.
-- Do not regex-patch or string-patch output from an upstream dependency. Fix it upstream.
-
-## Optimization
-
-- Prefer the simplest general form that gives the right answer and stays inside the hard limits.
-- Do not add complexity only for speed unless a measurement on the warehouse, at real size, shows the need. Put
-  that measurement in the commit.
-- Smaller SQL or fewer statements alone is not a reason to add complexity.
-
-## Commands
-
-| What | Command |
-|---|---|
-| All JVM checks and conformance | `./gradlew checkAll` |
-| Platform wall | `./gradlew checkNeutrality` |
-| Offline tests | `scripts/test.sh` (same as `scripts/test.sh unit`) |
-| Live tests against the deployed workspace | `scripts/test.sh integration` |
-| Both | `scripts/test.sh all` |
-| Local setup | `scripts/setup.sh` |
-| Run the app locally | `scripts/run-app.sh --dev` |
-| Make a release (tag `v<version>` on `main` and push it, then check it out) | `scripts/release/publish.sh v<version>` (`docs/deploy.md`, "Make a release") |
-
-## Tests
-
-- New functionality ships with its tests in the same change: every new function, route, tool, option or deploy
-  step has a test that exercises it and cites its requirement ID.
-- Run the tests that cover your change before saying it works. Say which ones you ran.
-- Semantic compiler changes need a conformance test, not only a unit test.
-- A compiler gap, when found, gets a conformance test with its fix: the smallest CQL that causes and checks it,
-  under `compiler/conformance/src/test/resources/cql/operators/` or `fhir/`. Never a measure.
-
-## Specs and citations
-
-- Requirement IDs (`LANG-3VL`, `PIPE-DURABLE-IDENTITY`) are the source of truth. Cite the ID in the
-  docstring of code that implements it, and in tests (`PROC-CITE-REQ`).
-- Every ID is a meaningful mnemonic, `<TYPE>-<SLUG>`, never a bare number (`PROC-DESCRIPTIVE-ID`).
-  This applies to requirements, plan steps, phases, workstreams, decisions, options and tasks.
-  - Good: `SPLIT-PACKAGES`, `DEPLOY-LAKEBASE-SCHEMA`. Bad: `A6`, `W3`, `FR-001`, `T004`.
-  - The name says what it is, so a reader can follow a sentence without looking it up.
-  - If order matters, put it in a separate "after" column. Never encode order in the name, so
-    inserting a step renumbers nothing.
-  - Reuse an existing type prefix (see the registries below) before inventing a new one.
-- New work with no requirement adds one, in the same change, to its topic doc and its system's
-  registry.
-- `DEC-<SLUG>` is a decision, never a requirement. A settled one amends or creates a requirement, and its ID
-  is listed in `docs/decisions/README.md`. Code and docs cite requirements and settled decisions only, never a
-  plan step or an open question.
-- A requirement says what is true now, in full (`PROC-CURRENT-DEFINITION`). When it changes, rewrite it
-  as one current definition. No "Added", "Amended" or "Built" notes, no dates, and nothing about what it
-  used to say. History lives in git.
-- A requirement that stops being true is deleted from its registry, in the same change that removes every
-  citation of it. Search the whole repository for the ID first; none may remain. Git keeps its history.
-- For CQL semantics, cite the HL7 CQL spec clause in a code comment.
-- Never show a requirement ID in the product's UI text (`PROC-NO-ID-IN-UI`). Cite it in comments only.
-- Docs say what is true now. History lives in git. A durable design rationale goes in `docs/decisions/`.
-
-## Where to look
+## Where to Look
 
 | Topic | File |
 |---|---|
-| Docs map | `docs/README.md` |
-| Getting started, by kind of user | `docs/getting-started.md` |
-| Environments, resolvers, the data contract, results | `docs/concepts.md` |
-| What people use it for | `docs/usage-scenarios.md` |
-| A feature: what it does, components, build and test | `<feature>/README.md`, then `<feature>/docs/` |
-| Repo layout and feature names | `docs/structure.md`, `docs/systems.md` |
-| Code conventions (read before writing code) | `docs/coding-standards.md` |
+| Rules, commands, tests, code conventions, compatibility, and citations | `CONTRIBUTING.md` |
+| Getting started: installing, the tools, environments, and resolvers | `docs/getting-started.md` |
+| A feature: what it does, its components, and how to build and test it | `<feature>/README.md`, then `<feature>/docs/` |
+| The architecture: what each feature owns, how a calculation flows, where state lives, identity and trust, dependency rules, and customer contracts | `docs/architecture.md` |
+| Building and testing the compiler, its conformance gates, and its design principles | `compiler/docs/contributing.md` |
 | Requirements that span features, and where each registry is | `docs/requirements.md` |
 | A feature's requirements | `<feature>/docs/requirements.md` |
 | Decision records | `docs/decisions/` |

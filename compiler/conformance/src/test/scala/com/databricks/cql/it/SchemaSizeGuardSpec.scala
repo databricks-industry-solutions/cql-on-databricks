@@ -6,7 +6,7 @@ import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatestplus.junit.JUnitRunner
 
-/** Schema-size regression guard (`DATA-MODEL-SCHEMA`, `DATA-MODEL-CUTS`, `compiler/docs/data-model.md`): the
+/** Schema-size regression guard (`DATA-MODEL-SCHEMA`, `DATA-MODEL-CUTS`, `compiler/docs/data-contract.md`): the
   * loop cuts and the bounded extension keep every modeled resource's raw schema finite and small. A full
   * `Extension.value[x]`, or extensions on every element, would expand into thousands of leaf fields and
   * exhaust the Connect server; this fails here, loudly, before that reaches a run.

@@ -5,14 +5,14 @@ import org.apache.spark.sql.expressions.UserDefinedFunction
 
 import com.databricks.cql.runtime.eval.{CqlOps, CqlQuantity}
 
-/** EXEC-UDF-LIBRARY / EXEC-UDF-CATALOG (compiler/docs/execution-model.md) — the FIXED,
+/** EXEC-UDF-LIBRARY / EXEC-UDF-CATALOG (compiler/docs/architecture.md) — the FIXED,
   * pre-built catalog of opaque JVM UDFs the emitted SQL references by name (EXEC-OPAQUE-UDF). Catalyst
   * treats each as a black box: it does not recurse into it, so the analyzed plan cannot bloat THROUGH
   * it. The compiler never GENERATES a UDF; per call site it SELECTS the catalog variant whose return
   * type matches the resolved ELM type (compile-time polymorphism over a closed set).
   *
   * ==Spark exposure only — semantics live in `CqlOps` (EVAL-OPS-CORE)==
-  * This object is the `…runtime.udf` layer of `EVAL-OPS-CORE` (compiler/docs/execution-model.md): every
+  * This object is the `…runtime.udf` layer of `EVAL-OPS-CORE` (compiler/docs/architecture.md): every
   * `val` below is a thin [[UserDefinedFunction]] wrapper that DELEGATES into
   * [[com.databricks.cql.runtime.eval.CqlOps]] — the shared semantic core. Nothing here
   * re-implements CQL meaning; `CqlOps` is the single source of truth (also the caller a future coarse
@@ -39,7 +39,7 @@ import com.databricks.cql.runtime.eval.{CqlOps, CqlQuantity}
   * `spark.udf.register` backend above, the catalog is intended to ALSO deploy as **Unity Catalog Scala
   * UDFs** (`CREATE FUNCTION … LANGUAGE SCALA … USING JAR … HANDLER 'com.databricks.cql.runtime.eval.CqlOps.<method>'`),
   * which now run on all compute types incl. serverless (<https://docs.databricks.com/gcp/en/udf/scala-java-uc>).
-  * Design + spike results: `compiler/docs/execution-model.md`.
+  * Design + spike results: `compiler/docs/architecture.md`.
   *
   * A UC Scala UDF handler runs in a sandbox with **no Spark session / no Spark APIs**, and handler
   * selection is by a **Spark SQL encoder over the EXACT Scala parameter type**. The data-type "language

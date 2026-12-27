@@ -2197,7 +2197,7 @@
    `ToInterval` and `toInterval`, so the widest thing in the row was also the least distinguishing. The cap
    is presentational only: it hides nothing the open section does not state in full, and it makes no claim
    about the data (trimming the types out of the string here would be the client-side derivation
-   `coding-standards.md` forbids — the row wants the ELM's operand NAMES, which is a parser change). */
+   `CONTRIBUTING.md` forbids — the row wants the ELM's operand NAMES, which is a parser change). */
 /* RE-SIZED FOR THE 21px NAME: `meta` 12px. A signature at `caption` reads as a footnote to the name rather than as part of it; one step down from the name's register is the relationship this wants. */
 .mw-define-head .sig { font-family: var(--f-mono); font-size: 12px; color: var(--tink-2);
   max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

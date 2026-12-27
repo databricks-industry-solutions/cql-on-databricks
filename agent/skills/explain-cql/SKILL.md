@@ -17,7 +17,7 @@ plain clinical language.
 ## How
 
 1. Call `get_definition`. Find the define the user means. "The exclusion criteria" is usually the
-   `Denominator Exclusions` define. Follow the defines it references when they carry the meaning.
+   `Denominator Exclusions` define. Follow the defines it references when the meaning is in them.
 2. Quote the CQL of that define, in a `cql` code block, so the user can check your reading against it.
 3. Then explain it in plain prose for a clinician:
    - Who it includes or removes, in clinical terms: "patients in hospice care during the year".

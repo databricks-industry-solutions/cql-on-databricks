@@ -1,58 +1,39 @@
-# CQL on Databricks installer
+# Installer
 
-`cql-databricks-installer` installs a CQL on Databricks sandbox from a Databricks notebook, as the notebook's user
-(`DEPLOY-WORKSPACE-INSTALLER`, `DEPLOY-SANDBOX`). It needs no CLI, no profile and no token. Genie Code runs it when you
-ask: "Install https://github.com/databricks-industry-solutions/cql-on-databricks by following the INSTALL.md instructions".
+`cql-databricks-installer` is a Python package that installs a sandbox from a Databricks notebook. It is attached to each GitHub Release. For what users do with it, see [INSTALL.md](../INSTALL.md) and the [deploy guide](../docs/deploy.md).
 
-```python
-%pip install https://github.com/databricks-industry-solutions/cql-on-databricks/releases/latest/download/cql-databricks-installer.tar.gz
-dbutils.library.restartPython()
-```
+## Why a Notebook
 
-```python
-from cql_databricks_installer import install
-install()   # each missing answer, with its choices; changes nothing
-install(catalog="main", sandbox_name="pat_lee", warehouse="0123456789abcdef")
-```
+The installer makes a first install as short and painless as it can be: one sentence to Genie Code, or three notebook cells, and about 15 minutes later a working sandbox. The terminal install makes the same sandbox, but it needs a laptop with the Databricks CLI, a signed-in CLI profile, and Python 3.12, plus Python 3.11, JDK 17, and Node 22 or later when the checkout isn't a release tag. A notebook needs none of that setup, because it already meets the install's two needs:
 
-It ends on the example measure's counts and the Specification Explorer's welcome link. `uninstall(sandbox_name=..., catalog=...,
-yes=True)` removes what it made (`DEPLOY-UNINSTALL`).
+- **The User's Own Sign-In:** A sandbox belongs to the person who installs it (`DEPLOY-SANDBOX`), and the first run reaches the compiler App as that person (`DEPLOY-FIRST-RUN`). A notebook already runs as its user, and the Databricks SDK signs in there with no profile or token, so the install never handles a credential (`DEPLOY-WORKSPACE-INSTALLER`).
+- **A Built Release:** The Apps and the client run from built artifacts, and serverless compute has no Node or Python 3.11 to build them. The package holds a release that is already built and checked (`DEPLOY-RELEASE-ARTIFACTS`), so the notebook builds nothing.
 
-## What it does
+A notebook is also where Genie Code works, so an agent can run the same cells for a user who only asks for the install. The notebook's one cost is the bundle deploy, which the installer has to do itself (see the next section).
 
-The wheel carries one release (`DEPLOY-RELEASE-ARTIFACTS`) and the repository files the deploy reads, at their paths in
-the repository. It runs the deploy's steps in the order `scripts/deploy/deploy.sh` runs them for a sandbox, each the
-same code the laptop deploy runs:
+## What the Package Contains
 
-- the preflight, `scripts/deploy/preflight.py` (`DEPLOY-PREFLIGHT`)
-- staging, `scripts/deploy/stage-compiler.sh` and `stage-app.sh`
-- the Volume, `runtime_artifacts.py`; the base environment, `base_environment.py`; the functions the arrays lowering calls, `register_uc_udfs.py`
-- the App grants, `app_grants.py`; the notebooks, `publish_examples.py`; the skills, `publish_skills.py`
-- the default environment, `provision-examples.py`; the first run, `first_run.py`, through the notebook's token exchange
-
-A notebook can't run `databricks bundle deploy`, so `bundle.py` reads the resources from the release's `databricks.yml`
-and makes each one through the SDK by name: the schemas and Volumes with their grants, the three Apps, and the
-maintenance Job. A resource kind, key or reference it does not make stops it (`SVC-DEPLOY-BUNDLE`).
+The wheel contains one release (`DEPLOY-RELEASE-ARTIFACTS`) and the repository files the deploy reads, at their paths in the repository. The CLI signs in only with a profile or a token, so a notebook can't run `databricks bundle deploy`. Instead, `bundle.py` reads the resources from the release's `databricks.yml` and makes each one through the SDK by name. It stops on a resource kind, key, or reference it does not make (`SVC-DEPLOY-BUNDLE`).
 
 ## Components
 
 | File | What it is |
 |---|---|
-| `src/cql_databricks_installer/deploy.py` | `install()` and `uninstall()`: the answers, the steps, the result |
+| `src/cql_databricks_installer/deploy.py` | `install()` and `uninstall()`: the answers, the steps, and the result |
 | `src/cql_databricks_installer/bundle.py` | `databricks.yml` read and made through the SDK |
-| `src/cql_databricks_installer/payload.py` | The carried release, copied to local disk, with the deploy's modules importable |
+| `src/cql_databricks_installer/payload.py` | The wheel's release, copied to local disk, with the deploy's modules importable |
 | `build.sh` | Builds the installer over `build/release/` as `build/installer/cql-databricks-installer.tar.gz` |
 
-## Build and test
+## Build and Test
 
 ```bash
-scripts/release/build.sh      # or a release tag's scripts/release/prepare.sh
+scripts/release/build.sh      # or, on a release tag, scripts/release/prepare.sh, which makes build/release/
 installer/build.sh            # build/installer/cql-databricks-installer.tar.gz
 scripts/test.sh               # includes installer/tests
 ```
 
-A tag `v<version>` attaches it to that tag's GitHub Release through the release workflow
-(`.github/workflows/release.yml`). It is published nowhere else. `releases/latest/download/cql-databricks-installer.tar.gz`
-is the newest release's, and `releases/download/v<version>/cql-databricks-installer.tar.gz` is one release's. A
-pre-release tag, such as `v0.4.0rc1`, makes a GitHub pre-release, which `latest` skips: to test a branch, install its
-installer by the tag's URL.
+`build.sh` refuses to run unless `build/release/` holds a checked release. It writes the archive with a fixed name, so `releases/latest/download/cql-databricks-installer.tar.gz` always means the newest release.
+
+## Release Assets
+
+A tag `v<version>` attaches the installer to that tag's GitHub Release through the release workflow (`.github/workflows/release.yml`). `scripts/release/publish.sh` attaches it too when a release is made from a laptop. The installer is published nowhere else. `releases/download/v<version>/cql-databricks-installer.tar.gz` is one release's installer.

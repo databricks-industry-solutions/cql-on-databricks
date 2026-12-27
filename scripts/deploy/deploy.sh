@@ -48,7 +48,7 @@ while [[ $# -gt 0 ]]; do case "$1" in
   *) echo "!!! unknown argument: $1. Usage: scripts/deploy/deploy.sh [-t <target>] [-p <profile>] [--force-lock]" >&2; exit 2;;
 esac; done
 # No -p: the profile databricks.local.yml names (SVC-DEPLOY-ENV-LOCAL), so non-bundle CLI calls
-# (databricks postgres, databricks current-user) authenticate against the bundle's workspace.
+# (databricks current-user, databricks workspace-settings-v2) authenticate against the bundle's workspace.
 . "$here/scripts/lib/databricks-profile.sh"
 if [ ${#profile_args[@]} -eq 0 ]; then _p="$(config_profile -t "$target")"; [ -z "$_p" ] || profile_args=(-p "$_p"); fi
 

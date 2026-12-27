@@ -1,85 +1,63 @@
-# Decision and step IDs
+# Decision and Step IDs
 
+Code and docs cite these IDs. This index lists each settled decision with one line on what it decided, and a pointer to its record or to the requirement that states it. A settled decision amends or creates a requirement. Requirements are in [`../requirements.md`](../requirements.md) and the registries it lists. "Index only" means the decision has no record of its own, and its requirement text, where one exists, is in the registry.
 
-Code cites these IDs. This file says what each one decided, so a citation always leads somewhere.
-Requirements are in [`../requirements.md`](../requirements.md) and the feature registries it lists.
-
-| ID | What it decided |
-|---|---|
-| `API-CONTENT-ADDRESSED` | Expensive read routes are content-addressed GETs, so they can be cached. |
-| `BINDINGS-INTO-CLIENT` | Data Bindings moved into `compiler/client/` and ships in the `cql-databricks` distribution. |
-| `CALC-API` | Retired with the evaluator App's HTTP API. See `DEC-STATELESS-SERVICES`. |
-| `CALC-CONSOLE` | Retired: the evaluator has no admin UI. Data sources are tagged schemas. |
-| `CALC-ONLY` | A conformance comparison that times the calculation alone, without infrastructure (`MeasureCalcOnlySpec`). |
-| `CARVE-CONTENT` | Content became the importer, the synthesizer and the resolver. Its separate store and registry were removed. |
-| `CLIENT-RESOLVE` | One resolution path in the client: find a library closure by tag, read bindings and terminology, then compile. Every caller uses it. |
-| `COMMON-LIBRARY` | `common/` (`cql_databricks_common`) is its own small library that the servers and apps share. |
-| `DEC-AGENT-EXPLORER-CYCLE` | The Specification Explorer may depend on the agent, never the reverse: the agent never imports the Specification Explorer. |
-| `DEC-BINDINGS-IN-CLIENT` | Data Bindings is a subpackage of the `cql-databricks` client (`cql_databricks.data_bindings`), not its own distribution. |
-| `DEC-CLIENT-PER-FEATURE` | One Foundation client distribution with per-feature subpackages under the `cql_databricks` namespace. |
-| `DEC-COMMON-HOME` | `cql_databricks_common` is a small shared server library. It is not public interface, and the client doesn't use it. |
-| `DEC-CLIENT-PUBLISHES-DATA-SOURCE` | The client publishes a data source over tables: it writes the declaration (schema, `retrieve_<Type>` functions, tag), never data. The deploy's shipped sources write FHIR data, content and value sets (`BIND-PUBLISH`, `BUILD-SYSTEMS`). |
-| `DEC-CONSOLE-TOPOLOGY` | One App per feature that serves requests, each serving its own UI and API in one process. |
-| `DEC-CONTENT-FEATURE` | Retired: content split into Data Bindings (the resolver) and the loader (importer, synthesizer). See `DEC-DATA-BINDINGS-HOME`. |
-| `DEC-CONTENT-LOADERS-AND-RESOLVER` | Tagged UC tables are the store of record for content. No separate store, database or App. |
-| `DEC-DATA-BINDINGS-HOME` | Retired: Data Bindings is part of the client, not a feature of its own. See `BINDINGS-INTO-CLIENT`. |
-| `DEC-DATA-SOURCE-UC-TAG` | Superseded by `DEC-ENVIRONMENT`: an environment's members are found by its name and role tags; no schema is tagged `cql_databricks_data_source`. |
-| `DEC-GENIE-VIEW-ORIGIN` | Genie One's view runs in a sandboxed frame on the UI App's own origin, not on a second origin: it is Databricks' own code, and the backend forwards only the view's own tools and resource ([genie-panel.md](genie-panel.md)). |
-| `DEC-EXPLORER-ONE-MODULE` | The Specification Explorer has one module. Sharing, Mapping, Scheduling and Data Readiness are not part of it. |
-| `DEC-ENGINE-PLUGIN` | The client finds engines through the `cql_databricks.engines` entry-point group. None ships today. |
-| `DEC-ENGINE-SESSION-OPTIONS` | Engine options are session settings, set once up front with the same precedence as `BUILD-RESOLVE`, so each call is just `cql(...)`. |
-| `DEC-ENVIRONMENT` | Every run is in one environment: the catalogs, schemas and tables tagged with its name, each member holding data, knowledge (with terminology), draft results or official results by its governed role tag, the nearest tag winning (`CLIENT-ENVIRONMENT`, `DATA-ENVIRONMENT-LAYOUT`). Its members may sit in different catalogs, and a customer tags its own tables or views. A client given nothing runs in the default environment, so no business user is asked for one. Every dependency reaches a run through a resolver (`CLIENT-RESOLVERS`); the compiler stays pure, taking a rule or a per-call-site map per role (`BIND-CALL-SITE`). Rationale: [environments.md](environments.md). |
-| `DEC-EVALUATOR-APP-REHOME` | What the Python evaluator App did moved into the client and the Specification Explorer server, run as the signed-in user. See `RESULT-INTO-CLIENT`. |
-| `DEC-FEATURE-ORDER` | Feature order, lowest first: compiler (with the client), agent, explorer. |
-| `DEC-KNOWLEDGE-LAYOUT-HOME` | Data Bindings owns and checks the knowledge and terminology layouts. The deploy's shipped sources write them. |
-| `DEC-LIBRARY-OWNS-RESULTS` | A library version owns its results. A shared library's defines are computed once, in its own schema, for every measure that includes it. |
-| `DEC-MODEL-SUPERSET-BOUND` | The compiler's superset (`DATA-MODEL-SUBSET`) is FHIR R4 for the modeled resources: every element, every `value[x]` slot, and `extension` and `modifierExtension` on every complex element with all of FHIR's extension value types, at any depth. `contained` and extensions on primitive values (`_birthDate`) are outside it and fail as not supported by the compiler. |
-| `DEC-NO-CONTENT-PUBLISHING` | The product reads knowledge and terminology and never publishes them. A user authors, imports and runs in places of their own: `%%cql` cells, workspace folders and volumes, with results in `draft_results` or a schema they own; a run may layer them over an environment's knowledge. Nothing a user runs writes an environment's `knowledge`: there is no Publish in the Specification Explorer, no publishing function in the client and no store interface (`CLIENT-RESOLVER-READ-WRITE`), and the import writes files into the caller's folder (`CONTENT-IMPORT-MEASURES`). The deploy writes the example content, and otherwise who writes `knowledge`, and how content becomes official there, is the implementer's, as official results are (`RUN-CLIENT-PUBLISHED`). Rationale: publication is a hand-off from a person's work to an organization's, which needs review, approval, immutable releases and an audit trail; a customer's own change control owns that, and building it here would rebuild the specialized stack the product replaces (`APP-COMMODITIZE`). |
-| `DEC-NO-CONVENTION-NAMES` | Superseded by `DEC-ENVIRONMENT`: an environment's members are found by tag, and its tables and views have standard names (`DATA-ENVIRONMENT-LAYOUT`). The UC role tag (`cqldatabricks.role`) and the old default names (`fhir`, `fhir.valueset_expansion`) stay removed. |
-| `DEC-NOTEBOOK-DEFAULT-RESOLVER` | A notebook's `connect()` with no resolvers named runs in the default environment (`CLIENT-ENVIRONMENT`, `CLIENT-ENVIRONMENT-RESOLVER`); it never picks among data sources. Rationale: [environments.md](environments.md). |
-| `DEC-ONE-VERB-ENGINE-OPTION` | Retired: there is no evaluator engine. `cql()` runs on the caller's compute. See `DEC-STATELESS-SERVICES`. |
-| `DEC-POINT-UC-FUNCTION` | Retired: point evaluation runs in a separate point App, not a UC function. See `POINT-EVALUATOR-APP`. |
-| `DEC-PROVIDER-RELATION` | A retrieve gets its rows from the relation its data resolver returns, which names where they are and carries no mapping (`BIND-RELATION`). Data in FHIR shape, or a mapping SQL can express, is a Delta table or UC view; published data is an environment's views, bound by name (`BIND-PUBLISHED-VIEW`). A source chosen per retrieve is a custom resolver that picks the relation per call site, in notebooks and Jobs (`BIND-CALL-SITE`); the Apps read published views only. No table function is bound. A mapping that needs PySpark is materialized to Delta by the customer's pipeline or Job; a DataFrame is for development on Spark only. The SQL warehouse is the fast path and the only compute an App's user token reaches, so published data must be readable by SQL alone, and a DataFrame on a warehouse run fails, naming the resolver. Nothing is materialized behind the caller's back. Rationale and measurements: [providers.md](providers.md), [environments.md](environments.md). |
-| `DEC-PUBLISHED-STORE-LOCATION` | Published data and knowledge, and their stores, live in an environment's standard schemas (`DATA-ENVIRONMENT-LAYOUT`), not in schemas each customer names or in `runtime`. `runtime` stays the deployment's (`SVC-CATALOG-LAYOUT`). Rationale: [environments.md](environments.md). |
-| `DEC-RELATIONAL-LOWERING` | The compiler has one SQL lowering, with no lambda, no higher-order function and no catalog or SQL UDF. A list a computation iterates is a relation keyed by its parent's key and an ordinal, and a list only carried stays an array. Statements are cut where the plan changes grain or a node has readers in two statements, never by size, and each cut is its own recipe on every run path. It replaces the array lowering, its carriers, the SQL sharing pass and the UDF catalog. Rationale and measurements: [relational-lowering.md](relational-lowering.md). |
-| `DEC-RESOURCE-VARIANT` | `__resource` stays a typed struct, not a `VARIANT`: FHIR R4 JSON with fields left out, never moved or renamed, with loop cuts instead of a depth cap and bounded extensions (`DATA-MODEL-STATIC-STRUCT`, `DATA-MODEL-SCHEMA`, `DATA-MODEL-CUTS`, `DATA-PATH-IN-SCHEMA`). Rationale: [resource-schema.md](resource-schema.md). |
-| `DEC-RESULT-IDENTITY` | A result is identified by what it computes: its emitted SQL, its parameter values, the identities of the defines it reads, the bound data and terminology, and the codes of the value sets it uses (`RUN-CLIENT-RESULT-IDENTITY`). A value set is small and its version should be fixed content, so its codes are hashed; data is identified by name, since hashing it means reading it. Not by where it is stored or who ran it, which can change, nor by the compiler version, since any compiler change that matters changes the SQL. Freshness is the data source's convention (serve as-of data), not part of the hash. Runtime-function fixes are handled by release notes that say to refresh everything, so a compatible runtime change never forces a refresh. A non-deterministic define is never reused. |
-| `DEC-RESULT-SCOPE` | A run finds results in two layers, through its result resolver (`RUN-CLIENT-RESULT-OWNERSHIP`): the caller's own, owner-only, then the environment's official `results`, whoever wrote them. Own results stay owner-only because Unity Catalog shows a caller only the tables it holds a privilege on, and the same view can return different rows to different callers, so a fingerprint match across identities proves nothing about the rows. `results` is different by construction: it is the authority, like the published views, and the implementer decides who writes it through grants, so whatever is there is official and needs no owner or publisher check. Its tables carry the row filters and column masks of their source data, a deployment concern; its writers must read the data unfiltered. The resolver owns the lookup chain so no run composes layers, and the environment builds it (`CLIENT-ENVIRONMENT-RESOLVER`). See [environments](environments.md). |
-| `DEC-RUN-LOG-FAILURE` | The run log is written in the background and never delays a run. A failed write is logged at ERROR with the run ID. |
-| `DEC-RUN-LOG-LOCATION` | The run log lives in a deploy-created `explorer` schema in the `explorer_catalog` bundle variable. |
-| `DEC-RUN-LOG-SCOPE` | The run log records Refresh and Automatic runs, including failures, with the measurement period. Reopening a measure isn't logged. |
-| `DEC-RUN-LOG-SHAPE` | The run log is two tables, `explorer.runs` and `explorer.run_steps`, so a run that fails before any step still has a row. |
-| `DEC-SAME-ANSWER` | One compiled artifact per library version serves every strategy, and conformance runs each supported strategy. |
-| `DEC-SDP-ONLY-BULK` | Retired with SDP. Bulk runs are durable client calculations. See `RUN-CLIENT-DURABLE`. |
-| `DEC-SESSION-MOUNT` | Retired: session data is a DataFrame or volume data provider, and a dev override is an `Overlay`. See `DEC-PROVIDER-RELATION`. |
-| `DEC-SPA-OUTPUT` | The UI App serves one SPA, the shell with every UI it lists, built into `ui/web/dist` and shipped in the release as `ui-dist`. No other build of a UI is served. |
-| `DEC-SPEC-SPLIT` | The Specification document model belongs to the Specification Explorer. Measure repository metadata belongs to Data Bindings. |
-| `DEC-SPECIFICATION-SCOPE` | Content holds Library and Measure resources only. Specification overlays and other Specification Explorer customizations stay with the Specification Explorer. |
-| `DEC-STATELESS-SERVICES` | The compiler service is stateless. Shared calling code lives in the Python client and runs as the caller. |
-| `DEC-SUBJECT-PARAMETER` | Retired: no caller scoped a compile to patients. It passed the patient list as one named parameter, `:__subject_ids`, a JSON array string, the only parameter marker the compiler emitted. |
-| `DEC-UI-HOST` | Every UI people open in a browser is served by one App, the UI App `cql-databricks-ui`, not one App per UI. Each UI is its own feature and the App lists them (`APP-UI-HOST`). Rationale: review UIs, the welcome tour and later UIs would each otherwise cost an App's compute, a URL, a consent and a grant, and the App's name could not change after people save its links. The cost is that the UIs share one deploy, one process and one set of user API scopes (`APP-UI-SCOPES`). The compiler and the agent's MCP server stay their own Apps. |
-| `DEC-UNCERTAIN-INTEGER` | A duration, difference or age whose operand is less precise than its unit is kept as its uncertainty interval, a low and a high end, inside an expression. A comparison or an `in` decides it three-valued, `+` and `-` move both ends, and any other use, a define's returned value included, reads its one value or null. No result column changes type. Requirement `LANG-INTERVAL-UNCERTAINTY`. |
-| `DEC-TERMINOLOGY-UC-TAG` | The terminology table is found by the `cql_databricks_terminology` tag. Value sets arrive already expanded. |
-| `DEC-TOOLCHAIN-VS-EXECUTION` | The compiler is the toolchain: it turns CQL into SQL and ships the runtime and conformance. The client runs that SQL as the caller (`RESULT-INTO-CLIENT`). |
-| `DEPLOY-OWNS-PRINCIPALS` | The deploy creates the service principals that Jobs run as: the maintenance principal before `bundle deploy`, since it is the `cql-databricks-explorer-maintenance` Job's run-as. The client holds no deploy code. |
-| `DERIVATIONS-TO-LIBRARY` | The explain, flow, strata and metrics derivations live in the client (`cql_databricks.result.insights`). The Specification Explorer and agent call them there. |
-| `EXPLORER-ONE-MODULE` | The Specification Explorer keeps one module, for authoring and testing. The other modules were removed. |
-| `DESIGNER-RUNS-SDP` | Retired with SDP. The Specification Explorer runs CQL through the client. See `RUN-CLIENT-MIGRATION`. |
-| `EVALUATOR-REMOVE` | The Python evaluator App was removed. Code other features import moved into the evaluator's client, then out of it with `EVALUATOR-RETIRE`. |
-| `EVALUATOR-RETIRE` | The evaluator feature is removed: the point client, the point service and the point App. Its other code moved to its owners (`RESULT-INTO-CLIENT`, `SHIPPED-SOURCES-IN-LOADER`). The last version is on the `feature/evaluator` branch. |
-| `LOADER-RETIRE` | The loader feature is removed. The synthesizer and the scripts that generate and land synthetic populations are not in this repository: it receives the example patients (`DATA-SYNTH-SMALL`), and the large population lands through the shipped sources (`DATA-SYNTH-LARGE`). Its content requirements are in `docs/requirements.md`. |
-| `MERGE-COMPILER-FEATURE` | `runtime/`, `client/` and `conformance/` moved under `compiler/`. Published jar names stayed the same. |
-| `MOVE-DERIVATIONS` | The result derivations moved out of the Specification Explorer server. See `DERIVATIONS-TO-LIBRARY`. |
-| `POINT-APP-RENAME` | Retired with the point App. See `EVALUATOR-RETIRE`. |
-| `POINT-BRANCH-SPLIT` | Point evaluation moved to the `feature/evaluator` branch. `compiler/cqf` stays on `main` as the conformance oracle. See `EVALUATOR-RETIRE`. |
-| `POINT-CQF-UC-FUNCTION` | Retired: running the CQF engine as a UC function was not adopted. See `POINT-EVALUATOR-APP`. |
-| `POINT-EVALUATOR-APP` | Retired: the point App is removed. The CQF engine (`compiler/cqf`) remains the conformance oracle. See `EVALUATOR-RETIRE`. |
-| `RESULT-INTO-CLIENT` | Durable bulk calculations, result reading, the result views and the private-result expiry are `cql_databricks.result`, shipped in the `cql-databricks` client. Listing data sources is `cql_databricks.compiler.data_source`; the knowledge-view bind and the data-source declaration are `cql_databricks.data_bindings`. |
-| `RENAME-EXPLORER` | The Specification UI is the Specification Explorer. The UI shows that name, and the docs use it. Code, paths and IDs use `explorer`: the `explorer/` directory, the `cql_databricks_explorer` and `@cql-databricks/explorer` packages, its `/explorer` paths, the `EXPLORER-*` requirement IDs, and the bundle's maintenance Job, variables and run-log schema. The App that serves it is the UI App (`DEC-UI-HOST`). "Visualizer" read as a chart builder in Databricks, and "Measure Explorer" is another product's name in this field. |
-| `SCRIPTS-BY-OWNER` | A script lives with what it serves: the deploy's in `scripts/deploy/`, Job entry points in `scripts/jobs/`, eCQM vendoring in `compiler/conformance/ecqm/`, the Specification Explorer's fixture build in `explorer/scripts/`. `scripts/` keeps dev tooling. |
-| `SHIPPED-SOURCES-IN-LOADER` | Retired: the data sources this repository ships are the deploy's, not the loader's. See `SPLIT-IMPORTER`. |
-| `SPLIT-COMPILER` | The compiler split into `compiler/{core,service,server}`. |
-| `SPLIT-CONTENT` | Content split into Data Bindings, in Foundation, and the loader. |
-| `SPLIT-IMPORTER` | The loader has no importer. `import_measures` is in the client, as `cql_databricks.data_bindings.measure_import` (`CONTENT-IMPORT-MEASURES`). The example preload and the shipped sources' lander are the deploy's, in `scripts/deploy/shipped_sources` (`DEPLOY-SHIPPED-SOURCES`). The import skill is one of the agent's skills (`CONTENT-IMPORT-SKILL`). |
-| `SPLIT-LAKEBASE` | Retired: no feature uses Lakebase. |
-| `SPLIT-PACKAGES` | The single App package split into per-feature packages. |
+| ID | What it decided | Pointer |
+|---|---|---|
+| `API-CONTENT-ADDRESSED` | Expensive read routes in the Specification Explorer are content-addressed GETs, so they can be cached. | Index only |
+| `BINDINGS-INTO-CLIENT` | Data Bindings ships inside the `cql-databricks` client, in `compiler/client/`. | Index only |
+| `CALC-API` | Retired with the evaluator App's HTTP API. | `DEC-STATELESS-SERVICES` |
+| `CALC-ONLY` | A conformance comparison times the calculation alone, without infrastructure (`MeasureCalcOnlySpec`). | Index only |
+| `CARVE-CONTENT` | Content became the importer, the synthesizer, and the resolver. Its separate store and registry were removed. | `DEC-CONTENT-LOADERS-AND-RESOLVER` |
+| `COMMON-LIBRARY` | `common/` (`cql_databricks_common`) is a small library that the servers and apps share. | Index only |
+| `DEC-AGENT-EXPLORER-CYCLE` | The Specification Explorer may depend on the agent, never the reverse. | Index only |
+| `DEC-BINDINGS-IN-CLIENT` | Data Bindings is a subpackage of the client (`cql_databricks.data_bindings`), not its own distribution. | Index only |
+| `DEC-CLIENT-PER-FEATURE` | One client distribution holds per-feature subpackages under the `cql_databricks` namespace. | Index only |
+| `DEC-CLIENT-PUBLISHES-DATA-SOURCE` | The client publishes a data source as views over tables, and it never writes data. | `BIND-PUBLISH` |
+| `DEC-COMMON-HOME` | `cql_databricks_common` is a small shared server library. It is not public interface, and the client doesn't use it. | Index only |
+| `DEC-CONSOLE-TOPOLOGY` | Each feature that serves requests runs as one App, which serves its own UI and API in one process. | Index only |
+| `DEC-CONTENT-LOADERS-AND-RESOLVER` | Tagged UC tables are the store of record for content. There is no separate store, database, or App. | Index only |
+| `DEC-ENGINE-PLUGIN` | The client finds engines through the `cql_databricks.engines` entry-point group. | Index only |
+| `DEC-ENGINE-SESSION-OPTIONS` | Engine options are session settings, set once up front, so each call is `cql(...)`. | Index only |
+| `DEC-ENVIRONMENT` | Every run is in one environment, which is the objects tagged with its name, each with a role. A client given nothing runs in the default environment. | [environments.md](environments.md), `CLIENT-ENVIRONMENT` |
+| `DEC-EVALUATOR-APP-REHOME` | The Python evaluator App's work moved into the client and the Specification Explorer server, run as the signed-in user. | `RESULT-INTO-CLIENT` |
+| `DEC-EXPLORER-ONE-MODULE` | The Specification Explorer has one module. Sharing, Mapping, Scheduling, and Data Readiness are not part of it. | `EXPLORER-ONE-MODULE` |
+| `DEC-FEATURE-ORDER` | Feature order, lowest first: compiler (with the client), agent, and explorer. | Index only |
+| `DEC-GENIE-VIEW-ORIGIN` | Genie One's view runs in a sandboxed frame on the UI App's own origin, not on a second origin. | [genie-panel.md](genie-panel.md) |
+| `DEC-KNOWLEDGE-LAYOUT-HOME` | The client owns and checks the knowledge and terminology layouts. The deploy's shipped sources write them. | Index only |
+| `DEC-LIBRARY-OWNS-RESULTS` | A library version owns its results. A shared library's defines are computed once, in its own schema, for every measure that includes it. | [compiler requirements](../../compiler/docs/requirements.md) |
+| `DEC-MODEL-SUPERSET-BOUND` | The compiler's superset is FHIR R4 for the modeled resources, with every element and every `value[x]` slot. | [data-shapes.md](data-shapes.md), `DATA-MODEL-SUBSET` |
+| `DEC-NO-CONTENT-PUBLISHING` | The product reads knowledge and terminology and never publishes them. Users author and run in places of their own, and their results go to `draft_results` or a schema they own. | `CLIENT-RESOLVER-READ-WRITE`, `CONTENT-IMPORT-MEASURES`, [knowledge-layer.md](knowledge-layer.md) |
+| `DEC-NOTEBOOK-DEFAULT-RESOLVER` | A notebook's `connect()` with no resolvers named runs in the default environment, and it never picks among data sources. | [environments.md](environments.md), `CLIENT-ENVIRONMENT-RESOLVER` |
+| `DEC-ONE-VERB-ENGINE-OPTION` | Retired: there is no evaluator engine. `cql()` runs on the caller's compute. | `DEC-STATELESS-SERVICES` |
+| `DEC-POINT-UC-FUNCTION` | Retired: point evaluation runs in a separate point App, not a UC function. | `EVALUATOR-RETIRE` |
+| `DEC-PROVIDER-RELATION` | A retrieve reads the relation its data resolver returns. A DataFrame is for development on Spark only, and published data must be readable by SQL alone. | [providers.md](providers.md), `BIND-RELATION`, `BIND-PUBLISHED-VIEW` |
+| `DEC-PUBLISHED-STORE-LOCATION` | Published data, knowledge, and their stores live in an environment's standard schemas, not in schemas each customer names. | [environments.md](environments.md), `DATA-ENVIRONMENT-LAYOUT` |
+| `DEC-RELATIONAL-LOWERING` | The relational lowering is the compiler's only SQL lowering. It emits no lambda, higher-order function, catalog function, or SQL UDF. | [relational-lowering.md](relational-lowering.md) |
+| `DEC-RESOURCE-VARIANT` | `__resource` stays a typed struct, not a `VARIANT`: FHIR R4 JSON with some fields left out and loops cut. | [resource-schema.md](resource-schema.md), `DATA-MODEL-STATIC-STRUCT`, `DATA-MODEL-CUTS` |
+| `DEC-RESULT-IDENTITY` | A result is identified by what it computes: its SQL, its parameter values, the defines it reads, the data and terminology it binds, and the codes of its value sets. | `RUN-CLIENT-RESULT-IDENTITY` |
+| `DEC-RESULT-SCOPE` | A run finds results in two layers: the caller's own results, owner only, and then the environment's official results. | `RUN-CLIENT-RESULT-OWNERSHIP`, [environments.md](environments.md) |
+| `DEC-RUN-LOG-FAILURE` | The run log is written in the background and never delays a run. A failed write is logged at ERROR with the run ID. | [run-log.md](../../explorer/docs/run-log.md) |
+| `DEC-RUN-LOG-LOCATION` | The run log lives in a deploy-created `explorer` schema in the `explorer_catalog` bundle variable. | [run-log.md](../../explorer/docs/run-log.md) |
+| `DEC-RUN-LOG-SCOPE` | The run log records Refresh and Automatic runs, including failures, with the measurement period. | [run-log.md](../../explorer/docs/run-log.md) |
+| `DEC-RUN-LOG-SHAPE` | The run log is two tables, `explorer.runs` and `explorer.run_steps`, so a run that fails early still has a row. | [run-log.md](../../explorer/docs/run-log.md) |
+| `DEC-SAME-ANSWER` | One compiled artifact per library version serves every strategy, and conformance runs each supported strategy. | Index only |
+| `DEC-SPA-OUTPUT` | The UI App serves one SPA, built into `ui/web/dist` and shipped in the release as `ui-dist`. | Index only |
+| `DEC-SPEC-SPLIT` | The Specification document model belongs to the Specification Explorer, and measure repository metadata belongs to Data Bindings. | Index only |
+| `DEC-SPECIFICATION-SCOPE` | Content holds Library and Measure resources only. Specification overlays stay with the Specification Explorer. | Index only |
+| `DEC-STATELESS-SERVICES` | The compiler service is stateless. Shared calling code lives in the Python client and runs as the caller. | Index only |
+| `DEC-TERMINOLOGY-UC-TAG` | The terminology table is found by the `cql_databricks_terminology` tag, and value sets arrive already expanded. | Index only |
+| `DEC-TOOLCHAIN-VS-EXECUTION` | The compiler is the toolchain that turns CQL into SQL, and the client runs that SQL as the caller. | Index only |
+| `DEC-UI-HOST` | Every UI that people open in a browser is served by one App, the UI App, which lists each UI as its own feature. | `APP-UI-HOST` |
+| `DEC-UNCERTAIN-INTEGER` | A duration, difference, or age less precise than its unit keeps its uncertainty interval inside an expression. No result column changes type. | `LANG-INTERVAL-UNCERTAINTY` |
+| `DEPLOY-OWNS-PRINCIPALS` | The deploy creates the service principals that Jobs run as, before `bundle deploy`. The client holds no deploy code. | Index only |
+| `DERIVATIONS-TO-LIBRARY` | The explain, flow, strata, and metrics derivations live in the client (`cql_databricks.result.insights`). | Index only |
+| `EVALUATOR-REMOVE` | The Python evaluator App was removed, and the code that other features import moved into the client. | `EVALUATOR-RETIRE` |
+| `EVALUATOR-RETIRE` | The evaluator feature is removed: its point client, point service, and point App. | Index only |
+| `EXPLORER-ONE-MODULE` | The Specification Explorer keeps one module, for authoring and testing. | Index only |
+| `MERGE-COMPILER-FEATURE` | `runtime/`, `client/`, and `conformance/` live under `compiler/`. The published jar names did not change. | Index only |
+| `POINT-CQF-UC-FUNCTION` | Retired: the CQF engine was not run as a UC function. | `EVALUATOR-RETIRE` |
+| `RESULT-INTO-CLIENT` | Durable bulk calculations, result reading, result views, and private-result expiry live in `cql_databricks.result`, shipped in the client. | Index only |
+| `SCRIPTS-BY-OWNER` | A script lives with what it serves. `scripts/` keeps dev tooling. | Index only |
+| `SPLIT-LAKEBASE` | Retired: no feature uses Lakebase. | Index only |
+| `SPLIT-PACKAGES` | The single App package is split into per-feature packages. | Index only |

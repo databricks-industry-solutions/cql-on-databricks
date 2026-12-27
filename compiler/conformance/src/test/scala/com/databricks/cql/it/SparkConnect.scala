@@ -88,7 +88,7 @@ object SparkConnect {
       }
   }
 
-  /** EXEC-UDF-LIBRARY (compiler/docs/execution-model.md): ship the opaque-UDF catalog JAR to the
+  /** EXEC-UDF-LIBRARY (compiler/docs/architecture.md): ship the opaque-UDF catalog JAR to the
     * Connect server (`addArtifact`) and register the catalog by name — ONCE per session, wired into this
     * seam (not per query), exactly where the recipe (UdfFeasibilitySpec) proved it. The JAR path comes
     * from the build (`cqldatabricks.udfJar`); absent (or a Spark that can't accept it) it is a best-effort

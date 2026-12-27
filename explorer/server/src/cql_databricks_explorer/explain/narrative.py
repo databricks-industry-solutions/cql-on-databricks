@@ -460,7 +460,7 @@ class _Parser:
                 self.report(f"by= applies to a histogram only, on #{name}")
             return MetricReference(library=library, define=name, grain=grain, rendering=rendering)
         if chart not in BUILT_CHARTS:
-            self.report(f"the {chart} chart is not built (explorer/docs/narrative-tags.md)")
+            self.report(f"the {chart} chart is unsupported (explorer/docs/narrative-tags.md)")
             return fallback
         if rendering != "count":
             self.report(f"a chart takes no share parameter, on #{name}")

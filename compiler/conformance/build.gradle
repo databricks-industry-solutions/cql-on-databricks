@@ -1,4 +1,4 @@
-// The single testing component (testing-and-conformance.md, modules.md). It holds:
+// The single testing component (compiler/docs/contributing.md, compiler/README.md). It holds:
 //   * CQL→ELM translation, our own tool on the cqframework cql-to-elm library (TECH-ELM-INPUT);
 //   * the ground-truth reference — the maintained Java CQL engine (engine-jvm), run
 //     IN-PROCESS (no Node subprocess) (CONF-GROUND-TRUTH);
@@ -15,7 +15,7 @@ dependencies {
     // EMIT-SQL-EXECUTE (Phase 5): the SQL back end (`…cqldatabricks.transpiler.*`) is folded into the
     // compiler, which the service dep above already brings transitively — the SQL-path differential
     // lowers a library to a script and diffs it (executed via spark.sql) against the Java reference.
-    // EXEC-UDF-LIBRARY (compiler/docs/execution-model.md): the opaque-UDF catalog. The
+    // EXEC-UDF-LIBRARY (compiler/docs/architecture.md): the opaque-UDF catalog. The
     // conformance suite (the EXEC-SELFDIFF gate) installs it into the shared Connect session seam
     // (SparkConnect.session -> CqlRuntimeUdfs.install): ship the JAR (`addArtifact`) + register by name.
     // testImplementation because the install is test-only wiring (the production doorway is the client).

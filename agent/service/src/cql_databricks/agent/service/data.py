@@ -19,7 +19,7 @@ for every other client, and the other clients are the point (`SVC-MCP-TOOLS`).
 **The warehouse arrives as a seam** (:class:`Warehouse`), not as an import of the SQL execution
 helper: these are the tools an external agent reaches, so they are tested against a fake rather than
 a workspace. Structural satisfaction, no inheritance — the storage-seam pattern in
-``docs/coding-standards.md``.
+``CONTRIBUTING.md`` (Python, Models).
 """
 from __future__ import annotations
 

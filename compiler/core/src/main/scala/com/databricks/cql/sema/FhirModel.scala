@@ -8,7 +8,7 @@ import com.databricks.cql.sema.generated.FhirR4Model.{Element, FhirType}
 /** The FHIR model-typing facade (`TYPE-FHIR-MODEL`, `LANG-CHOICE-MODEL`, `DATA-RETRIEVER`).
   *
   * The single engine-facing interpretation of the build-time-generated FHIR R4 element model
-  * ([[FhirR4Model]], `BUILD-FHIR-CODEGEN`, `compiler/docs/data-model.md`). It supersedes the old
+  * ([[FhirR4Model]], `BUILD-FHIR-CODEGEN`, `compiler/docs/data-contract.md`). It supersedes the old
   * hand-maintained partial model (the `ChoiceElements`/`DateElements`/`choiceOfSlot` lists) — every
   * fact here is now DERIVED from the generated model, so there is one source of truth. Profile
   * extensions (e.g. the us-core-sex extension for `Patient.sex`) are NOT in the base FHIR XSD and
@@ -35,7 +35,7 @@ object FhirModel {
   /** The modeled FHIR RESOURCE type names — the entities a retrieve can bind against (`Patient`,
     * `Encounter`, `Observation`, …), EXCLUDING datatypes / backbones / primitives pulled into the model
     * by the closure (`CodeableConcept`, `Quantity`, `code`, …). Derived from the generated allow-list
-    * closure (`BUILD-FHIR-CODEGEN`, `compiler/docs/data-model.md`) filtered by the model's `isResource`
+    * closure (`BUILD-FHIR-CODEGEN`, `compiler/docs/data-contract.md`) filtered by the model's `isResource`
     * flag (the XSD `base` chain reaching `Resource`). The single ENUMERATION over the modeled set — the
     * per-type companion of [[isModeled]]/[[isPatientContext]] — served over HTTP so Specification Explorer's Data Rooms
     * editor offers only bindable entities (`SVC-RESOURCE-SCHEMA`). Deterministic (a `Set`); callers sort

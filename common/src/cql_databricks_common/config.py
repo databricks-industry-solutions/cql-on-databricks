@@ -181,7 +181,7 @@ def runtime_schema() -> str:
     return os.environ.get("CQL_RUNTIME_SCHEMA") or "runtime"
 
 
-#: The `materialize.retrieves` values the engine accepts (`pipeline-runtime.md`).
+#: The `materialize.retrieves` values the engine accepts (`compiler/docs/compiler-service.md`).
 MATERIALIZE_RETRIEVES = ("none", "costly", "all")
 
 

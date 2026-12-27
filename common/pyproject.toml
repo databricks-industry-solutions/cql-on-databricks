@@ -1,5 +1,5 @@
 # COMMON-LIBRARY (`DEC-COMMON-HOME`) — shared server infrastructure for the Specification Explorer, the agent and the local
-# tools. Not part of Foundation's public interface; the client does not depend on it.
+# tools. Not part of the compiler's public interface; the client does not depend on it.
 [build-system]
 requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"

@@ -1,6 +1,6 @@
 package com.databricks.cql.platform
 
-/** `SVC-RUNTIME-UDF-UC` (docs/deploy.mda) — the Databricks-side generator that turns the
+/** `SVC-RUNTIME-UDF-UC` (docs/deploy.md) — the Databricks-side generator that turns the
   * engine's platform-neutral UC manifest (`EXEC-UC-MANIFEST`, `com.databricks.cql.runtime.udf.UcFunctionManifest`)
   * into the `CREATE OR REPLACE FUNCTION … LANGUAGE SCALA` DDL that registers the opaque `cql_*` catalog as
   * **persistent Unity Catalog Scala UDFs**. Registered once, the functions resolve on every compute type —
@@ -13,7 +13,7 @@ package com.databricks.cql.platform
   * and the `catalog`.`schema` the functions live in. It re-implements no CQL semantics (`ACC-ENGINE-CLIENT`)
   * — the handlers are the engine's `CqlOps` methods named by the manifest.
   *
-  * The generated shape (per compiler/docs/execution-model.md, spike-validated on Environment Version 4 =
+  * The generated shape (per compiler/docs/architecture.md, spike-validated on Environment Version 4 =
   * Scala 2.13.16 / JDK 17):
   *
   * {{{

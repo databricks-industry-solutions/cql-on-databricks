@@ -453,7 +453,7 @@ export function landingChip(l: Landing): string { return LANDING_CHIP[l]; }
  *  `landingChip`, the funnel pins and `PATHWAY_BY_DEFINE`, to change the behaviour of a surface that
  *  currently has no data. There is also no designed vocabulary for where a subject "lands" in a
  *  continuous-variable measure, and inventing one to fill a type is the speculative abstraction
- *  `coding-standards.md` forbids.
+ *  `CONTRIBUTING.md` forbids.
  *
  *  So: this is correct for a proportion and states nothing useful for anything else. Generalize it when
  *  the per-member path lands (`APP-STEP-INTO-PATIENT`), together with the landing vocabulary. */
@@ -490,7 +490,7 @@ export function patientRows(run: RunResult | null): PatientRow[] {
 // saying nothing about how a criterion is actually defined, and it would be indistinguishable on the page
 // from prose the measure's author wrote. Narration comes from the CQL's own annotation tags or
 // from the Specification overlay, each labelled with its provenance; a define nobody has narrated
-// shows nothing at all, which is honest (`coding-standards.md`, "Data provenance").
+// shows nothing at all, which is honest (`CONTRIBUTING.md`, "Derived Data").
 
 // ── Knowledge-Architecture up-trace (ACC-KA-TRACE) ───────────────────────────────────────────────
 // The KA reference makes the clinical lineage NAVIGABLE: from an

@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 
 // The tests run from explorer/web.
 const ROOT = "../..";
-const REGISTRIES = ["docs", "compiler/docs", "agent/docs", "explorer/docs", "ui/docs", "welcome/docs"]
+const REGISTRIES = ["docs", "compiler/docs", "agent/docs", "explorer/docs", "ui/docs"]
   .map((d) => join(ROOT, d, "requirements.md"));
 const SOURCES = ["explorer/web/src", "ui/web/src", "ui/kit/src", "welcome/src"].map((d) => join(ROOT, d));
 

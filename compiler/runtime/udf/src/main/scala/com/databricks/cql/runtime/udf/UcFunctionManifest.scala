@@ -12,7 +12,7 @@ final case class UcFunctionSpec(
   returnType: String,
   deterministic: Boolean = true)
 
-/** EXEC-UC-MANIFEST (compiler/docs/execution-model.md) — the platform-NEUTRAL description of the opaque UDF catalog
+/** EXEC-UC-MANIFEST (compiler/docs/architecture.md) — the platform-NEUTRAL description of the opaque UDF catalog
   * as **Unity Catalog Scala UDFs**. A downstream host (e.g. CQL on Databricks) consumes this to
   * generate the `CREATE FUNCTION … LANGUAGE SCALA … ENVIRONMENT(java_dependencies=…, environment_version='4')
   * HANDLER '<fqn>'` DDL, upload the fat jar to a UC Volume, and place the functions on the SQL search path

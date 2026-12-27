@@ -2,7 +2,7 @@ package com.databricks.cql.platform
 
 import org.apache.spark.sql.SparkSession
 
-/** CQL on Databricks notebook session entry point (`SVC-RUNTIME-UDF`, docs/deploy.mda).
+/** CQL on Databricks notebook session entry point (`SVC-RUNTIME-UDF`, docs/deploy.md).
   *
   * `CqlDatabricks.init(spark)` prepares the current Spark session to run compiled CQL: today it registers the
   * engine's opaque `cql_*` UDF catalog (`EXEC-UDF-LIBRARY`) so emitted SQL resolves the temporal /

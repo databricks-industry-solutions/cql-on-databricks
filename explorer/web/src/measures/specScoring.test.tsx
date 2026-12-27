@@ -33,7 +33,7 @@ describe("scoringMethodology", () => {
 
   it("says nothing at all unless the scoring type is DECLARED as a proportion", () => {
     // Inferring it from population names cannot separate a proportion from a ratio, and the failure is
-    // silent (`coding-standards.md`: raise the gap, do not approximate).
+    // silent (`CONTRIBUTING.md`: raise the gap, do not approximate).
     expect(scoringMethodology(null, PROPORTION)).toBeNull();
     expect(scoringMethodology(undefined, PROPORTION)).toBeNull();
     expect(scoringMethodology("ratio", PROPORTION)).toBeNull();
