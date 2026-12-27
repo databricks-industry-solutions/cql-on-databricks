@@ -458,7 +458,7 @@ object ElmCodec {
         val closedSrcs = Seq("lowClosedExpression", "highClosedExpression").flatMap(k => field(v, k)).map(loadExpr)
           .collect { case Property(Some(src), _, p) if p == "lowClosed" || p == "highClosed" => src }
         // LANG-INTERVAL: with one source, the interval is the source's closedness over these bounds
-        // ([[IntervalPromotion]]); the array lowering reads it as the closed interval this was before.
+        // ([[IntervalPromotion]]).
         if (closedSrcs.isEmpty) iv
         else If(closedSrcs.distinct.map(s => IsNull(s): Expr).reduce(Or(_, _)), NullExpr(),
           closedSrcs.distinct match { case Seq(src) => IntervalPromotion(src, iv); case _ => iv })

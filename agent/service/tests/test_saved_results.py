@@ -23,7 +23,7 @@ PREPARED = SimpleNamespace(library="Diabetes", version="1", targets=("Diabetes.N
 
 def env():
     return saved.SavedResultsEnv(run=object(), content=object(), compiler=object(), resolvers=RESOLVERS,
-                                 readers=lambda address: RESOLVERS, runtime_catalog="runtime", runtime_schema="runtime",
+                                 readers=lambda address: RESOLVERS,
                                  scoring_for=lambda *a: "proportion")
 
 

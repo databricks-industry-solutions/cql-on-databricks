@@ -74,7 +74,7 @@ Each component has a `README.md` in its folder. Docs that span components start 
 | Component | Code | What it does |
 |---|---|---|
 | [Python client](compiler/client/README.md) (`cql-databricks`) | `compiler/client` | Runs CQL from a notebook or Job and returns a DataFrame. Includes Data Bindings and [durable calculations](compiler/client/docs/calculation-architecture.md), which compute the requested defines and their dependencies into Delta tables you own, and reuse results already computed |
-| [Compiler](compiler/README.md) | `compiler/{core,service,server,runtime}` | Compiles CQL to run on Spark. Includes the runtime functions, plus the compile service and its App, which are stateless and store nothing |
+| [Compiler](compiler/README.md) | `compiler/{core,service,server}` | Compiles CQL to run on Spark, plus the compile service and its App, which are stateless and store nothing |
 | Conformance | `compiler/conformance`, `compiler/cqf` | Measure corpus, test patients, expected results, and the CQF reference engine |
 | [Specification Explorer](explorer/README.md) | `explorer/`, `explorer/server/` | An App to read, edit, run, and review measures |
 | [Agent](agent/README.md) | `agent/` | MCP tools and skills over the results |

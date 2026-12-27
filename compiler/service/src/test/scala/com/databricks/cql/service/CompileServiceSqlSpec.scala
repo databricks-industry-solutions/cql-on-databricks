@@ -10,7 +10,7 @@ import org.scalatestplus.junit.JUnitRunner
 
 /** Phase 4 test for the SQL compile path (EMIT-SQL-EXECUTE): `CompileService.compileSql` lowers a real
   * CQL library (translated in-process to ELM) to a SQL SCRIPT — server-free, no Spark session. It locks
-  * the service wiring (front end -> SqlFrameLowering -> rendered statements + target + defines); the live
+  * the service wiring (front end -> RelationalLowering -> rendered statements + target + defines); the live
   * proto-vs-SQL diff is the Phase-5 gate. */
 @RunWith(classOf[JUnitRunner])
 class CompileServiceSqlSpec extends AnyFunSuite {
@@ -232,69 +232,6 @@ class CompileServiceSqlSpec extends AnyFunSuite {
     val hash = segments.last
     assert(hash.length == 8 && hash.forall("0123456789abcdef".contains(_)),
       s"expected 8-char hex hash, got '$hash' in name '$name'")
-  }
-
-  // --- EMIT-UDF-QUALIFY: schema-qualified cql_* UDF calls -------------------------------------------
-
-  /** EMIT-UDF-QUALIFY: only the array lowering calls `cql_` UDFs, so these tests compile under it. */
-  private val ArrayLowering = Map("lowering" -> "arrays")
-
-  test("udfSchema qualifies cql_* UDF calls in compileSql output (EMIT-UDF-QUALIFY)") {
-    // CalculateAgeInYearsAt triggers a `cql_age_at` UDF call.
-    val ageCql =
-      """library UdfTest version '1.0.0'
-        |using FHIR version '4.0.1'
-        |include FHIRHelpers version '4.0.1' called FHIRHelpers
-        |context Patient
-        |define "Age": CalculateAgeInYearsAt(Patient.birthDate, @2026-01-01)
-        |""".stripMargin
-    val ageElm = CqlToElmCli.translateText(ageCql, Seq(FhirHelpersCql.text)).elmJson.getOrElse(fail("no ELM"))
-    // Without udfSchema — bare function names.
-    val bare = CompileService.compileSql(
-      CompileRequest(data = TestBindings.Data, terminology = TestBindings.Terminology, elmJson = ageElm, target = Some("Age"),
-        overrides = ArrayLowering))
-    assert(bare.script.contains("cql_age_at("), s"expected bare cql_age_at call:\n${bare.script}")
-    assert(!bare.script.contains("runtime.cql_age_at"),
-      s"bare mode must not qualify:\n${bare.script}")
-    // With udfSchema — qualified function names.
-    val qualified = CompileService.compileSql(
-      CompileRequest(data = TestBindings.Data, terminology = TestBindings.Terminology, elmJson = ageElm, target = Some("Age"),
-        udfSchema = Some("acme.runtime"), overrides = ArrayLowering))
-    assert(qualified.script.contains("acme.runtime.cql_age_at("),
-      s"expected qualified cql_age_at call:\n${qualified.script}")
-    // Non-cql_* functions stay unqualified.
-    assert(!qualified.script.contains("acme.runtime.coalesce"),
-      s"non-cql_* functions must not be qualified:\n${qualified.script}")
-  }
-
-  test("udfSchema qualifies cql_* UDF calls in compilePipeline output (EMIT-UDF-QUALIFY)") {
-    val ageCql =
-      """library PipeUdfTest version '1.0.0'
-        |using FHIR version '4.0.1'
-        |include FHIRHelpers version '4.0.1' called FHIRHelpers
-        |context Patient
-        |define "Age": CalculateAgeInYearsAt(Patient.birthDate, @2026-01-01)
-        |""".stripMargin
-    val ageElm = CqlToElmCli.translateText(ageCql, Seq(FhirHelpersCql.text)).elmJson.getOrElse(fail("no ELM"))
-    val plan = CompileService.compilePipeline(
-      CompileRequest(data = TestBindings.Data, terminology = TestBindings.Terminology, elmJson = ageElm, udfSchema = Some("rt"),
-        overrides = Map("materialize.mode" -> "all") ++ ArrayLowering))
-    assert(plan.datasets.nonEmpty)
-    // Both the statements SQL and the declarative query must be qualified.
-    val recipe = plan.datasets.find(_.define == "Age").getOrElse(fail("no Age recipe"))
-    assert(recipe.query.contains("rt.cql_age_at("),
-      s"expected qualified cql_age_at in query:\n${recipe.query}")
-    assert(recipe.sqlFile.contains("rt.cql_age_at("),
-      s"expected qualified cql_age_at in sqlFile:\n${recipe.sqlFile}")
-  }
-
-  test("CompileRequest.fromJson parses runtime.schema (EMIT-UDF-QUALIFY)") {
-    val json = s"""{"elm": ${ujson.Str(elm)}, "runtime": {"schema": "acme.rt"}}"""
-    val req = CompileRequest.fromJson(json)
-    assert(req.udfSchema.contains("acme.rt"))
-    // Absent runtime → None.
-    val json2 = s"""{"elm": ${ujson.Str(elm)}}"""
-    assert(CompileRequest.fromJson(json2).udfSchema.isEmpty)
   }
 
   // --- BUILD-COMPILE-LINK / ARCH-SCHEDULE-ACYCLIC: multi-library measures ---------------------------
@@ -543,74 +480,6 @@ class CompileServiceSqlSpec extends AnyFunSuite {
       "a same-named cross-library re-export must not overflow the Schedule pass (ARCH-SCHEDULE-ACYCLIC)")
     assert(thrown.isInstanceOf[UnsupportedNode],
       s"expected a loud UnsupportedNode for the unresolved cross-library ref, got ${thrown.getClass.getName}")
-  }
-
-  // --- DATA-RETRIEVE-BARRIER-OPT: materialized reads published as dataset recipes -------------------
-
-  /** A measure whose SAME value-set read is read by two defines — the shape the reuse gate rewards. */
-  private val sharedReadCql =
-    """library ReadTest version '1.0.0'
-      |using FHIR version '4.0.1'
-      |valueset "Diabetes": 'urn:oid:2.999.1.101'
-      |context Patient
-      |define "DiabetesA": [Condition: "Diabetes"]
-      |define "DiabetesB": [Condition: "Diabetes"]
-      |define "Both": exists "DiabetesA" and exists "DiabetesB"
-      |""".stripMargin
-
-  private def readPlan(retrieves: String): PipelinePlan =
-    CompileService.compilePipeline(
-      CompileRequest(data = TestBindings.Data, terminology = TestBindings.Terminology, 
-        elmJson   = CqlToElmCli.translateText(sharedReadCql).elmJson.getOrElse(fail("no ELM")),
-        context   = Some("Patient"),
-        // DATA-RETRIEVE-BARRIER-OPT: read recipes are the array lowering's (the relational lowering refuses them).
-        overrides = Map("materialize.mode" -> "all", "materialize.retrieves" -> retrieves, "lowering" -> "arrays")))
-
-  test("retrieves=none publishes no read datasets (the default is inert on the pipeline path too)") {
-    assert(readPlan("none").datasets.forall(_.retrieveRead.isEmpty))
-  }
-
-  test("a materialized read becomes its own DatasetRecipe carrying its coordinates") {
-    val reads = readPlan("all").datasets.filter(_.retrieveRead.isDefined)
-    assert(reads.sizeIs == 1, s"expected one read recipe, got ${reads.map(_.name)}")
-    val s = reads.head
-    val c = s.retrieveRead.get
-
-    assert(c.resourceType == "Condition")
-    assert(c.codeFilterKind == "valueset")
-    assert(c.valueSetId.contains("urn:oid:2.999.1.101"))
-    assert(c.consumedBy.toSet == Set("DiabetesA", "DiabetesB"))
-    assert(c.callSites == 2)
-
-    // The published dataset shape is the mount's rows post-filter: no `__ordinal`, payload `__resource`.
-    assert(s.kind == DefineShape.Resource)
-    assert(s.valueColumn == SystemColumns.Resource)
-    // A read has no define to name it — its provenance is the coordinates above.
-    assert(s.define.isEmpty)
-    // It reads only the EXTERNAL mount + terminology table, so it is a SOURCE node of the dataset graph
-    // — which is exactly what lets N measures share one task for it.
-    assert(s.reads.isEmpty, s"a read recipe should declare no sibling reads, got ${s.reads}")
-    assert(s.sqlFile.contains("CREATE OR REFRESH MATERIALIZED VIEW"))
-  }
-
-  test("consuming defines declare the read dataset as a read — the SDP dependency edge") {
-    val plan  = readPlan("all")
-    val read  = plan.datasets.find(_.retrieveRead.isDefined).get
-    val users = plan.datasets.filter(d => Set("DiabetesA", "DiabetesB").contains(d.define))
-    assert(users.sizeIs == 2)
-    users.foreach { u =>
-      assert(u.reads.contains(read.name), s"${u.define} should read ${read.name}, got ${u.reads}")
-      assert(u.query.contains(read.name), s"${u.define}'s query should read the published read by name")
-    }
-    // The read is declared BEFORE its consumers, so the dataset list stays in dependency order.
-    assert(plan.datasets.indexWhere(_.retrieveRead.isDefined) < plan.datasets.indexWhere(_.define == "DiabetesA"))
-  }
-
-  test("read dataset names are library-qualified and disjoint from the retrieve_<Type> mount namespace") {
-    val s = readPlan("all").datasets.find(_.retrieveRead.isDefined).get
-    assert(s.name.matches("readtest_1_0_0__read_condition_diabetes_[0-9a-f]{8}"),
-      s"unexpected read dataset name '${s.name}'")
-    assert(!s.name.contains("retrieve_"))
   }
 
   // -- EMIT-SQL-OBJECT-PREFIX ------------------------------------------------------------------

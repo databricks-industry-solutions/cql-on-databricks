@@ -8,7 +8,7 @@ library FhirUnknownStartCollapse version '1.0.0'
 // DATA (`data/qicore-shapes/`): us1 has a period with an end only, then a closed period that starts later. The two
 // do not overlap. us2 has a period with an end only that ends after the start of a closed period. The two overlap
 // in time, and the start of the first is unknown.
-//   Merged Span Count: us1 2   us2 2   (us2 is the disagreement: the array lowering merges it to 1)
+//   Merged Span Count: us1 2   us2 2
 using QICore version '6.0.0'
 
 include FHIRHelpers version '4.0.1' called FHIRHelpers

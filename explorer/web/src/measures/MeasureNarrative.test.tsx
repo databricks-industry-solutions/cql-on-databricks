@@ -1069,7 +1069,7 @@ describe("MeasureNarrative — selection reveals its section", () => {
 
 /** The document, with one define narrated by prose that names a read. */
 function renderReadRef(
-  opts: { profile?: string; counts?: Map<string, number>; selected?: Selection } = {},
+  opts: { profile?: string; selected?: Selection } = {},
 ) {
   const f = fixtures.demo;
   const info = parseElmDefines(f.elm)!;
@@ -1099,7 +1099,6 @@ function renderReadRef(
   const picked: string[] = [];
   const view = render(
     <MeasureNarrative definition={DEFINITION} metrics={null} funnel={null} live={false}
-      readCounts={opts.counts ?? null}
       selected={opts.selected ?? null}
       onSelect={(s: Selection) => picked.push(selectionToken(s))}
       onNavigate={(s: Selection) => picked.push(selectionToken(s))}
@@ -1183,25 +1182,6 @@ describe("MeasureNarrative — a read named in the prose (SPEC-READ-REF)", () =>
       .toHaveAttribute("aria-pressed", "true");
   });
 
-  it("shows no figure when the evaluation did not materialize the read", () => {
-    // SPEC-METRIC — absence, never a zero. A "0" beside "problem list" claims the data holds nothing;
-    // the truth is that nobody counted.
-    const { container } = renderReadRef({ profile: "Observation" });
-    expect(container.querySelector(".mw-readref .ct")).toBeNull();
-  });
-
-  it("carries the count when the evaluation did materialize it", () => {
-    // Still a real branch of the RENDERER, and tested directly, even though production does not supply
-    // a count: `CQL_MATERIALIZE_RETRIEVES` is a live authoring switch and this is what it looks like
-    // (kept as the override's surface).
-    const first = renderReadRef({ profile: "Observation" });
-    const key = first.retrieves.find((r) => r.profiles.includes("Observation"))!.key;
-    first.unmount();
-
-    const { container } = renderReadRef({ profile: "Observation", counts: new Map([[key, 4218]]) });
-    expect(container.querySelector(".mw-readref .ct")!.textContent).toBe("4,218");
-  });
-
   it("opens the INSPECTOR's read scope, not a summary of it (SPEC-REF-LENS)", () => {
     // The lens renders `ReadScope` — the same component the pane renders for a selected read — so what a
     // reader gets from a phrase in a sentence and what they get from pinning it are one rendering. The
@@ -1280,7 +1260,7 @@ function renderTermRef(opts: { library?: string; name?: string;
   if (opts.parameters) doc.appendix.parameters.push(...opts.parameters);
   const view = render(
     <MeasureNarrative definition={DEFINITION} metrics={null} funnel={null} live={false}
-      readCounts={null} selected={null} onSelect={() => {}} onNavigate={() => {}} onRunCell={() => {}}
+      selected={null} onSelect={() => {}} onNavigate={() => {}} onRunCell={() => {}}
       spec={model} elmInfo={info} overlay={overlay}
       doc={doc}
       retrieves={retrieves}
@@ -1453,7 +1433,7 @@ function renderOverviewParam(opts: { params?: Record<string, string>; tail?: str
   };
   return render(
     <MeasureNarrative definition={DEFINITION} metrics={null} funnel={null} live={false}
-      readCounts={null} selected={null} onSelect={() => {}} onNavigate={() => {}} onRunCell={() => {}}
+      selected={null} onSelect={() => {}} onNavigate={() => {}} onRunCell={() => {}}
       spec={model} elmInfo={lib.info} overlay={overlay}
       doc={buildDoc(model, elmByLibrary, overlay)}
       namedTerminology={{ valueSets: new Set(), codes: new Set() }}
@@ -1520,7 +1500,7 @@ function renderWithOverlay(opts: {
   };
   return render(
     <MeasureNarrative definition={{ ...DEFINITION, src: opts.src ?? DEFINITION.src }} metrics={opts.metrics ?? null}
-      funnel={null} live={opts.live ?? false} readCounts={null} selected={null} onSelect={() => {}}
+      funnel={null} live={opts.live ?? false} selected={null} onSelect={() => {}}
       onNavigate={() => {}} onRunCell={() => {}} spec={model} elmInfo={lib.info} overlay={overlay}
       doc={buildDoc(model, new Map([["Doc", lib.elm]]), overlay)}
       namedTerminology={{ valueSets: new Set(), codes: new Set() }}

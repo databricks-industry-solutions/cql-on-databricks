@@ -36,15 +36,6 @@ env:
   - name: "UC_CATALOG"
     value: "__UC_CATALOG__"
 
-  # SVC-RUNTIME-UDF-UC, RUN-CLIENT-MIGRATION — the catalog holding the cql_* runtime UDFs and knowledge
-  # views. The Specification Explorer's runs compile and execute against it (calculation_env.py refuses to run without it).
-  - name: "CQL_RUNTIME_CATALOG"
-    value: "__CQL_RUNTIME_CATALOG__"
-
-  # SVC-CATALOG-LAYOUT, DEPLOY-SANDBOX — the runtime functions' schema (uc_schema), prefixed in a sandbox.
-  - name: "CQL_RUNTIME_SCHEMA"
-    value: "__CQL_RUNTIME_SCHEMA__"
-
   # DEPLOY-SANDBOX — the deploy kind, sandbox or shared, which the Apps read as config.deployment().
   - name: "CQL_DATABRICKS_DEPLOYMENT"
     value: "__CQL_DATABRICKS_DEPLOYMENT__"

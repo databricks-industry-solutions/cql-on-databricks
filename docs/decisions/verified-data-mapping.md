@@ -78,7 +78,7 @@ task.
   `Full` demand is everything the view returns. Lowering reads only the `value[x]` slots the shape
   holds: a slot the view leaves out holds no value, so `value is Ratio` is false there and no SQL names it.
 - **One demand analysis (not built).** `passes.RetrieveDemand` lists the top-level fields a library navigates.
-  Demand would go to full paths (`passes.RetrieveDemand`, `passes.ChoiceDemand`), so one analysis gives
+  Demand would go to full paths (`passes.RetrieveDemand`), so one analysis gives
   pruning, the shape check and data requirements (`APP-DATA-REQS`). The shape check uses the path walk
   (`passes.SchemaPaths`), so a field-demand gap for a field read off a nested element
   (an extension or a component) does not affect it.

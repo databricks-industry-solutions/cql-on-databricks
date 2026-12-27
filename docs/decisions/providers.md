@@ -27,8 +27,7 @@ Problems with this:
   `BatchInputs.scala`, which nothing calls.
 - **Terminology is a snapshot.** `runtime.valuesets` unions the schemas tagged when its owner built it, in the
   deployer's scopes, not the reader's. `runtime.measures` and `runtime.libraries` have no readers.
-- **The compiler request mixes namespaces.** `sources` holds FHIR types beside two reserved keys, `valuesets` and
-  `udfs`. Data has two forms (`dataSource`, `sources`), and so does knowledge (`deps`, `libraries`).
+- **The compiler request mixes namespaces.** `sources` holds FHIR types beside the reserved key `valuesets`. Data has two forms (`dataSource`, `sources`), and so does knowledge (`deps`, `libraries`).
 - **Kept results can go stale.** A result's identity covers the data source's address, not its logic or its
   value sets, so an edited mapping reuses an old score.
 - **No dev overrides for data or terminology.** Knowledge can override one library on top of a store. Data and
@@ -155,10 +154,10 @@ for function tags, and a kept result's address is a `catalog.schema`.
 ### Compiler request
 
 The request carries one field per role (`BIND-CALL-SITE`), in place of `dataSource`, `sources` (with its
-`valuesets` and `udfs` keys) and `deps`/`libraries`:
+`valuesets` key) and `deps`/`libraries`:
 
 ```json
-{"data": {"<retrieve id>": <relation>, ...}, "terminology": [<relation>, ...], "knowledge": [...], "runtime": {"schema": "..."}}
+{"data": {"<retrieve id>": <relation>, ...}, "terminology": [<relation>, ...], "knowledge": [...]}
 ```
 
 `describe`, which the client already calls before binding, returns each retrieve with an id and its request. The

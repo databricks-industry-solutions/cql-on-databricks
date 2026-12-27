@@ -10,8 +10,8 @@ import com.databricks.cql.ir._
   * sorted (e.g. `sort by end of effective.effectiveSpan()` — `effective` is a property of the
   * sort element, the result of a single-source, no-`return` query). The sort element of such a query IS
   * the source alias's element, so `IdentifierRef(effective)` means `O.effective`:
-  * rewrite it to `Property(scope = Some(<source alias>), path = name)`, which the existing sort-key
-  * lowering resolves against the bound element (the alias → element mapping in `SqlQueryLowering`).
+  * rewrite it to `Property(scope = Some(<source alias>), path = name)`, which the sort-key lowering resolves against
+  * the bound element.
   *
   * Scope is the enclosing query's sort clause only — an `IdentifierRef` anywhere else, or in a
   * multi-source query's sort (where the element is a tuple, not a single alias's value), is rejected

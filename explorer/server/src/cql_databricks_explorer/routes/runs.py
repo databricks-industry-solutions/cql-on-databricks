@@ -44,7 +44,6 @@ from cql_databricks.result.insights.flow import (GateRequest, cohort_flow as bui
                                                  combinations_by_stratum)
 from cql_databricks.result.insights.metrics import Cohort, measure_metrics as build_measure_metrics
 from cql_databricks.result.insights.profile import define_profile as build_define_profile
-from cql_databricks.result.insights.reads import read_metrics as build_read_metrics
 from cql_databricks.result.insights.score import selection_score
 from cql_databricks.result.selection_reading import (SelectionClosure, open_selection, selection_address,
                                                        selection_counts)
@@ -57,7 +56,7 @@ from cql_databricks.result.insights.trend import movement, rolling_windows, wind
 from cql_databricks_explorer.dto import (CohortFlowRequest, CompareRequest, FitnessRequest, MeasureMetricsRequest,
                                          MemberDetailRequest, MembersRequest, MemberStandingRequest,
                                          MemberTimelineRequest, MemberWindowsRequest, MovementRequest,
-                                         RateAtRiskRequest, ReadMetricsRequest, RunRequest, StrataRequest,
+                                         RateAtRiskRequest, RunRequest, StrataRequest,
                                          StratumCombinationsRequest, ValueSetHitsRequest)
 from cql_databricks_explorer.result_record import Record, ResultRecords, record_key, standing
 from cql_databricks_explorer.run_log import RunContext, RunLogEntry, RunRecorder
@@ -70,10 +69,7 @@ RECORDED = "recorded complete result (APP-RESULT-RECORD)"
 
 @dataclass(frozen=True)
 class CalculationSettings:
-    """SVC-CATALOG-LAYOUT, RUN-CLIENT-DRAFT-RESULTS — the runtime schema every environment's runs use, and bounded
-    interactive storage."""
-    runtime_catalog: str
-    runtime_schema: str = "runtime"
+    """RUN-CLIENT-DRAFT-RESULTS — bounded interactive storage."""
     capacity: int = 10_000
 
 
@@ -150,11 +146,6 @@ class ResultReadRequest(BaseModel):
 
 class MetricsBody(MeasureMetricsRequest):
     """APP-COMPUTE-TARGET — a metrics read on the chosen warehouse."""
-    warehouse_id: str | None = Field(default=None, alias="warehouseId")
-
-
-class ReadsBody(ReadMetricsRequest):
-    """APP-COMPUTE-TARGET — a read-metrics read on the chosen warehouse."""
     warehouse_id: str | None = Field(default=None, alias="warehouseId")
 
 
@@ -296,7 +287,6 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
         resolvers = a.resolvers(capacity=a.settings.capacity)
         prepared = prepare_calculation(content=a.content, run=a.run, compiler=compiler,
             resolvers=resolvers, period=period, cql=req.cql,
-            runtime_catalog=a.settings.runtime_catalog, runtime_schema=a.settings.runtime_schema,
             targets=tuple(req.defines) if req.defines is not None else None,
             location=req.location, files=a.files)
         recorder.compiled(prepared.library, prepared.version, compile_started, a.environment.name)
@@ -585,7 +575,6 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
             resolvers = a.resolvers()
             prepared = prepare_calculation(content=a.content, run=a.run, compiler=compiler,
                 resolvers=resolvers, period=period, cql=req.cql,
-                runtime_catalog=a.settings.runtime_catalog, runtime_schema=a.settings.runtime_schema,
                 location=req.location, files=a.files)
             instance = x_explorer_instance or ""
             session = _session(instance, prepared.library, prepared.version, prepared.population, period,
@@ -634,15 +623,6 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
             declared = list(opts["closure"].libraries[name].relations) if name in opts["closure"].libraries else []
             score = selection_score(**opts, scoring=req.scoring, declared=declared) if req.scoring else None
             return {**metrics, "score": score.to_dict() if score else None}
-        except _REFUSED as error:
-            return refused(error)
-
-    @router.post("/api/explorer/libraries/{name}/{version}/reads")
-    def read_metrics(name: str, version: str, req: ReadsBody):
-        try:
-            a = acting(req.warehouse_id, req.environment)
-            opts = options(a, name, version, req.draft, (req.period_start, req.period_end), req.result_set)
-            return build_read_metrics(**opts, reads=[r.model_dump() for r in req.reads])
         except _REFUSED as error:
             return refused(error)
 

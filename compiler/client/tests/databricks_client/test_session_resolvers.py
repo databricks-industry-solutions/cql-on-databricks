@@ -9,7 +9,7 @@ from cql_databricks.resolvers import DataFrameTerminologyResolver, FolderKnowled
 from cql_databricks.resolvers.interfaces import DataFrameRelation
 from cql_databricks.compiler.session_state import reset, session_resolvers
 
-from .test_client import UDF_SCHEMA, _ws
+from .test_client import _ws
 
 
 class _Frame:
@@ -57,9 +57,7 @@ class UseResolversTest(unittest.TestCase):
     tearDown = setUp
 
     def _cql(self):
-        with mock.patch("cql_databricks.compiler.provider._workspace", _ws()), \
-                mock.patch("cql_databricks.compiler.zeroconfig.discover_udf_schema", return_value=UDF_SCHEMA), \
-                mock.patch("cql_databricks.compiler.zeroconfig.register_runtime_udfs"):
+        with mock.patch("cql_databricks.compiler.provider._workspace", _ws()):
             client_mod.cql("library T version '1'\ndefine \"Two\": 2 + 2")
         return client_mod._default_client
 

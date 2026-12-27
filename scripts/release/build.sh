@@ -25,10 +25,10 @@ dirty=""; [ -z "$(git -C "$here" status --porcelain --untracked-files=no 2>/dev/
 source_desc="${CQL_RELEASE_VERSION:+tag v$CQL_RELEASE_VERSION, }commit $sha$dirty"
 compiler_version="${CQL_RELEASE_VERSION:-engine-$sha+svc-$sha$dirty}"
 echo "==> release $version from $source_desc (DEPLOY-RELEASE-ARTIFACTS)"
-rm -rf "$out"; mkdir -p "$out/compiler-app" "$out/runtime" "$out/wheels"
+rm -rf "$out"; mkdir -p "$out/compiler-app" "$out/wheels"
 
-echo "==> [1/5] the JVM: compiler App and runtime jars (Gradle, through mavenRepoUrl when set)"
-( cd "$here" && ./gradlew -q :compiler:server:installDist :compiler:runtime:udf:jar :compiler:runtime:uc:jar )
+echo "==> [1/5] the JVM: compiler App (Gradle, through mavenRepoUrl when set)"
+( cd "$here" && ./gradlew -q :compiler:server:installDist )
 dist="$here/compiler/server/build/install/compiler-app"
 cp -R "$dist/." "$out/compiler-app/"
 # The three public jars over the App's 10 MB file limit stay out: the deploy fetches them, pinned (SVC-PACKAGING).
@@ -41,17 +41,6 @@ print(' '.join(f'{a}-{v}.jar' for _,a,v in manifest.maven_jars()))"); do
   [ -f "$out/compiler-app/lib/$jar" ] || { echo "!!! $jar is not in the installDist output; bootstrap.py MAVEN_JARS and Gradle disagree"; exit 1; }
   mv "$out/compiler-app/lib/$jar" "$cache/$jar"
 done
-for pattern in udf uc; do
-  jar="$(ls -t "$here"/compiler/runtime/$pattern/build/libs/cql-databricks-runtime-$pattern-*.jar 2>/dev/null | head -1)"
-  [ -n "$jar" ] || { echo "!!! the runtime $pattern jar was not built"; exit 1; }
-  cp "$jar" "$out/runtime/"
-done
-# SVC-RUNTIME-UDF-UC — the UC function DDL, from the engine manifest (EXEC-UC-MANIFEST), as a template the deploy fills
-# in (scripts/deploy/register_uc_udfs.py), so no deploy runs Gradle.
-( cd "$here" && ./gradlew -q :compiler:runtime:uc:printUcDdl \
-    --args="--catalog __CQL_RUNTIME_CATALOG__ --schema __CQL_RUNTIME_SCHEMA__ --jar __CQL_UDF_JAR__" ) > "$out/runtime/uc-ddl.json"
-python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));sys.exit(0 if d and all(isinstance(s,str) for s in d) else "!!! uc-ddl.json is not a list of statements")' "$out/runtime/uc-ddl.json"
-
 echo "==> [2/5] the UI App's shell SPA, with every UI it lists (npm, APP-UI-HOST)"
 ( cd "$here" && npm ci --no-audit --no-fund --silent && npm run -s ui:build )
 cp -R "$here/ui/web/dist" "$out/ui-dist"

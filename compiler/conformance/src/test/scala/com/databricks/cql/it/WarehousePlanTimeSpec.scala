@@ -3,7 +3,8 @@ package com.databricks.cql.it
 import com.databricks.cql.env.Config
 import com.databricks.cql.passes.Optimize
 import com.databricks.cql.transpiler.emit.{SqlRender, SqlStmt}
-import com.databricks.cql.transpiler.lower.{Lowering, SqlEvalEnv}
+import com.databricks.cql.plan.RelationalLowering
+import com.databricks.cql.transpiler.lower.{SqlEvalEnv}
 import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatestplus.junit.JUnitRunner
@@ -114,10 +115,10 @@ final class WarehousePlanTimeSpec extends AnyFunSuite {
     test(s"warehouse plan time: $name (CONF-GATE-WAREHOUSE-PLAN, ARCH-STMT-CUT)") {
       val spark = SparkConnect.session()
       val c = Corpus.all.find(_.label.takeWhile(_ != ':') == name).getOrElse(fail(s"no corpus entry $name")).mk()
-      val config = Differential.evalConfig(c.library).copy(lowering = Config.Lowering.Relational)
+      val config = Differential.evalConfig(c.library)
       val optimized = Optimize.run(Differential.buildLibrary(c), config)
       val env = SqlDifferential.providerEnv(spark, c, optimized, SqlEvalEnv(c.context, config))
-      val lowered = Lowering.lower(optimized, env)
+      val lowered = RelationalLowering.lower(optimized, env)
       withSchema {
         // The harness's views, each a table of its rows. A view with no rows is an empty table of its schema.
         spark.sql("SHOW VIEWS IN global_temp").collect().foreach { r =>

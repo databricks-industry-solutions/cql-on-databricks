@@ -54,11 +54,9 @@ subprojects {
     // ONE exception: `:compiler:core` publishes as `cql-databricks-compiler`, because the compiler
     // library is the artifact an outside consumer would name, and `-core` is a component role that
     // means nothing outside this repository.
-    // The components MERGE-COMPILER-FEATURE moved under `compiler/` keep the names they published before
-    // (`cql-databricks-runtime-udf`, ...): the uploaded jar's basename is what the registered UC functions
-    // name, so a rename here would be a deployment change hiding inside a directory move.
+    // `:compiler:conformance` keeps the name it published before it moved under `compiler/`.
     base {
-        def merged = [':compiler:runtime:udf', ':compiler:runtime:uc', ':compiler:conformance']
+        def merged = [':compiler:conformance']
         archivesName = project.path == ':compiler:core'
             ? 'cql-databricks-compiler'
             : 'cql-databricks' + (project.path in merged ? project.path.replaceFirst(':compiler', '') : project.path).replace(':', '-')
@@ -114,14 +112,14 @@ subprojects {
 
 // ARCH-PURITY, decision 1: the neutrality wall, enforced by the build rather than by review.
 //
-// `compiler` and `runtime` must keep compiling and running on open-source Apache Spark, so they stay
-// testable on a local Spark server. No Databricks or platform artifact may resolve into either — not
+// `compiler` must keep compiling and running on open-source Apache Spark, so it stays
+// testable on a local Spark server. No Databricks or platform artifact may resolve into it — not
 // directly, and not transitively, which is why this walks the fully resolved runtime classpath rather
 // than the declared dependencies. The Python client is outside this wall (decision 10).
 //
 // A breach fails CI. If this task ever seems to be in the way, that is the signal to argue the
 // architecture in a PR, not to widen the allowlist.
-def NEUTRAL_PROJECTS = [':compiler:core', ':compiler:runtime:udf']
+def NEUTRAL_PROJECTS = [':compiler:core']
 def FORBIDDEN_DEPS = ['databricks-sdk', 'databricks-connect', 'databricks-jdbc', 'unitycatalog']
 
 tasks.register('checkNeutrality') {
@@ -151,7 +149,7 @@ tasks.register('checkNeutrality') {
             throw new GradleException(
                 "ARCH-PURITY breach: a platform dependency reached a platform-neutral project.\n  " +
                 offenders.unique().join('\n  ') +
-                "\n\nThe compiler and runtime must build and run on open-source Apache Spark. Move the " +
+                "\n\nThe compiler must build and run on open-source Apache Spark. Move the " +
                 "platform concern downstream (service/app/client) rather than widening this check.")
         }
         logger.lifecycle("ARCH-PURITY: ${NEUTRAL_PROJECTS.join(', ')} are free of platform dependencies.")

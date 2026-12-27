@@ -190,7 +190,6 @@ class CqlQuery:
         if not tset:
             raise ValueError("nothing to evaluate: the library has no defines")
         sp = self._spark or _active_spark()
-        _ship_udf_catalog(sp, self._lib)
         reusing = self._reusing()
         if reusing is not None:
             if boundaries is not None:
@@ -326,7 +325,6 @@ def _request(lib, *, target: Optional[str] = None, boundaries: Optional[Iterable
         durable=durable,
         deps=tuple(getattr(lib, "deps", ()) or ()),
         object_prefix=getattr(lib, "object_prefix", None),
-        udf_schema=getattr(lib, "udf_schema", None),
         session_parameters=getattr(lib, "session_parameters", None) or {},
         observations=dict(getattr(lib, "observations", None) or {}))
 
@@ -412,53 +410,6 @@ def _lazy_client(*, spark=None, endpoint: Optional[str] = None):
 def _active_spark():
     from pyspark.sql import SparkSession  # lazy
     return SparkSession.active()
-
-
-#: `(id(session), jar)` pairs already shipped, so the per-`exec` upload hook is idempotent. Keyed by
-#: session identity rather than globally: two sessions in one process each need their own upload.
-_SHIPPED_UDF_JARS = set()
-
-
-def _ship_udf_catalog(spark, lib) -> None:
-    """EXEC-UDF-LIBRARY (compiler/docs/execution-model.md): ship the opaque-UDF catalog JAR to the
-    Connect server (``spark.addArtifact``) so emitted SQL that references ``cql_*`` UDFs (EXEC-OPAQUE-UDF)
-    resolves. This is the OSS/local half — the client's genuine responsibility is UPLOADING the artifact.
-
-    The functions must then be REGISTERED by name. On Databricks that is a governed, one-time deploy step
-    (UC ``CREATE FUNCTION … USING JAR``), so the JAR path is unset there and this is a no-op. On OSS/local
-    the JVM side registers the Scala catalog (a Scala lambda cannot be registered by name over a *Python*
-    Connect client), so a pure-Python OSS run currently relies on that registration already being in place.
-    Wiring finalizes with Phase 2, when the emit begins referencing these UDFs.
-
-    The JAR path comes from ``spark.cqldatabricks.runtime.udfJar`` (conf/override) or ``CQL_DATABRICKS_UDF_JAR``
-    (env); absent → no-op (the pre-UDF status quo)."""
-    jar = getattr(lib, "udf_jar", None)
-    if not jar:
-        return
-    add = getattr(spark, "addArtifact", None)
-    if add is None:
-        # A Spark build with no `addArtifact` (a classic non-Connect session) cannot ship an artifact at
-        # all — the status quo before this hook existed. Not an error: the JAR is then a deploy-step
-        # concern, exactly as it is on Databricks (`CREATE FUNCTION … USING JAR`).
-        return
-    # ONCE PER (session, jar). This hook runs on EVERY `exec()`, and Spark Connect rejects re-adding an
-    # artifact it already holds — so without this guard the second query in a session would fail on a
-    # duplicate upload that is not a real problem at all.
-    key = (id(spark), jar)
-    if key in _SHIPPED_UDF_JARS:
-        return
-    # A genuinely FAILED first upload is LOUD (`CORE-NO-SILENT-MISLOWER`). Swallowing it turned a missing
-    # artifact into a cryptic "function cql_temporal_cmp not found" thousands of lines into the emitted
-    # SQL, with no trace back to this hook.
-    try:
-        add(jar)
-    except Exception as e:
-        raise CompileError(
-            f"failed to ship the opaque-UDF catalog JAR '{jar}' to the Spark session ({e}). The emitted "
-            f"SQL references `cql_*` UDFs that will not resolve without it. Fix the path "
-            f"(`{config.CONF_UDF_JAR}` conf / `{config.ENV_UDF_JAR}` env), or unset it if the catalog is "
-            f"already registered at the server as a deploy step.") from e
-    _SHIPPED_UDF_JARS.add(key)
 
 
 #: EMIT-SQL-ANSI-MODE: the Spark setting a run needs on.

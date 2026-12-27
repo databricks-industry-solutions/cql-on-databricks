@@ -9,9 +9,7 @@ import com.databricks.cql.plan.Scalar._
 import com.databricks.cql.spark.SystemColumns
 import com.databricks.cql.transpiler.emit.{SqlExpr, SqlNames, SqlRel, SqlScript, SqlStmt}
 import com.databricks.cql.transpiler.emit.SqlExpr._
-import com.databricks.cql.transpiler.lower.{SqlEvalEnv, SqlMaterialization, SqlScalarForms, SqlSites}
-import com.databricks.cql.transpiler.lower.SqlFrameLowering
-import com.databricks.cql.transpiler.lower.SqlFrameLowering.SqlLoweredLibrary
+import com.databricks.cql.transpiler.lower.{Cut, SqlEvalEnv, SqlLoweredLibrary, SqlMaterialization, SqlScalarForms, SqlSites}
 import com.databricks.cql.transpiler.lower.SqlScalarForms._
 
 import scala.collection.mutable
@@ -43,7 +41,7 @@ object PlanEmit {
     val base = SqlSites.baseView(prefix)
     val stmts = mutable.ArrayBuffer[SqlStmt](SqlStmt.CreateView(base, SqlSites.baseRel(env, lib)))
     val decisions = mutable.ArrayBuffer(SqlMaterialization.Decision(base, "view", "base"))
-    // DATA-MATERIALIZE-POLICY: each define is a view or a stored barrier, as the policy decides for either lowering.
+    // DATA-MATERIALIZE-POLICY: each define is a view or a stored barrier, as the policy decides.
     // DATA-MATERIALIZE-STORAGE: a define stored as a `table` is `<schema>.<object>`, the name its readers read, and the
     // result reports it (`storedObjects`) so a consumer reads it there too.
     val storedDefines = mutable.LinkedHashSet.empty[String]
@@ -51,9 +49,9 @@ object PlanEmit {
     val bodies = lib.statements.collect { case d: ExpressionDef => d.name -> d.expression }.toMap
     val relDefs = plan.defines.collect { case RowsDefine(n, _) => n }.toSet
     // PIPE-SQL-DAG-REUSE: on the pipeline cut a reader reads a stored define by its published dataset, so each stored
-    // define is its own recipe and its readers' recipes read it, as under the array lowering.
+    // define is its own recipe and its readers' recipes read it.
     def ref(define: String, obj: String): String =
-      if (env.cutSiblings.isDefined && storedDefines.contains(define))
+      if (env.pipelineCut && storedDefines.contains(define))
         SqlNames.datasetName(define, env.datasetNameCtx.getOrElse(throw new IllegalStateException(
           "a pipeline cut has a dataset naming context")))
       else storedObjects.getOrElse(obj, obj)
@@ -71,7 +69,7 @@ object PlanEmit {
           val value = f.sql(v)
           SqlNames.obj(name, prefix) -> SqlRel.Select(Seq(SqlRel.Proj(Col(Subject)), SqlRel.Proj(value, Some(Value))),
             f.fromFor(Some(Set(Subject) ++ value.colRefs)))
-        // A list of resources is stored as its rows, `(__subject_id, __ordinal, __val)`, as the array lowering stores it.
+        // A list of resources is stored as its rows, `(__subject_id, __ordinal, __val)`.
         case RowsDefine(name, rows) => SqlNames.rel(name, prefix) -> emitter.relation(rows)
       }
       val (materialize, reason) =
@@ -358,14 +356,14 @@ object PlanEmit {
     /** The define being emitted, which names the statements cut below it. */
     var define: String = ""
     /** BIND-CALL-SITE, BIND-RETRIEVE-REQUEST: the env a site of [[define]] is recorded under, so the site names its
-      * define and library and carries the parameters the define reads, as under the array lowering. */
+      * define and library and carries the parameters the define reads. */
     private def siteEnv: SqlEvalEnv = env.copy(currentDefine = Some(define))
     /** The values of [[define]]'s plan with two or more readers there ([[PlanEmit.shared]]). */
     var shared: Set[Scalar] = Set.empty
     private val cuts = mutable.ArrayBuffer[SqlStmt]()
-    private val cutsMade = mutable.ArrayBuffer[SqlFrameLowering.Cut]()
+    private val cutsMade = mutable.ArrayBuffer[Cut]()
     /** Every statement cut, in dependency order. */
-    def cutList: Seq[SqlFrameLowering.Cut] = cutsMade.toList
+    def cutList: Seq[Cut] = cutsMade.toList
     private val cutNames = mutable.HashMap[SqlRel, SqlRel]()
     /** Each frame input written as a common table expression, by name, in the order they were named. */
     private val cteInputs = mutable.LinkedHashMap[String, SqlRel]()
@@ -461,9 +459,9 @@ object PlanEmit {
       cuts ++= out
       // EMIT-SQL-CUT-RECIPE: on the pipeline cut a reader reads the cut by the name of its own recipe, the owning
       // define's dataset name and the cut's, so the cut is stored before its readers run and never folded into them.
-      val published = env.datasetNameCtx.filter(_ => env.cutSiblings.isDefined)
+      val published = env.datasetNameCtx.filter(_ => env.pipelineCut)
         .map(ctx => SqlNames.datasetName(define, ctx) + s"__${kind}_$hash")
-      cutsMade += SqlFrameLowering.Cut(name, published, define)
+      cutsMade += Cut(name, published, define)
       val readAs = published.getOrElse(if (env.qualifiesTables) env.storedName(name) else name)
       tableColumns(readAs) = columnsOf(rel)
       storedRels(rel) = readAs
@@ -788,9 +786,9 @@ object PlanEmit {
             val neverNull = args(0) match { case Const(c, _) => c != Null; case _ => false }
             if (choice || neverNull || Planner.isResource(args(0).tpe)) struct else SqlExpr.Case(Seq(a.isNull -> Null), Some(struct))
           case ScalarOp.ChoiceCase        =>
-            throw UnsupportedNode("Choice", "a choice read as a value, which the relational lowering does not lower")
+            throw UnsupportedNode("Choice", "a choice read as a value, which the compiler does not lower")
           case ScalarOp.Choice(t, base)   =>
-            throw UnsupportedNode("Choice", s"the choice $t.$base read as a value, which the relational lowering does not lower")
+            throw UnsupportedNode("Choice", s"the choice $t.$base read as a value, which the compiler does not lower")
           case ScalarOp.Bound(high)       => Field(cols.bind(go(args(0))), iv.counted(high))
           case ScalarOp.Predecessor | ScalarOp.Successor if temporal =>
             TemporalForms.step(a, op == ScalarOp.Predecessor, cols.bind)
@@ -1376,8 +1374,7 @@ object PlanEmit {
           throw UnsupportedNode("Retrieve", s"code-filtered retrieve [$rt] has no codeProperty to test membership on")))
         SqlSites.codingsOf(resource, Some(rt), cp, FhirModel.isListElement(rt, cp))
       }
-      // LANG-TERMINOLOGY: one code is a pair the codings contain. A value set is the equi-semi-join both lowerings
-      // share.
+      // LANG-TERMINOLOGY: a code matches when the codings contain its pair, a value set when they overlap its codes.
       // DATA-MODEL-SUBSET: a code property whose codings, system or code the bound data leaves out holds no code a
       // retrieve matches: no row passes the test.
       val codedHeld = ViewSlots.holds("CodeableConcept", "coding") && ViewSlots.holds("Coding", "system") &&
@@ -1511,7 +1508,7 @@ object PlanEmit {
         // the CQF reference folds the list from the left and takes the next value only when it is certainly greater
         // (less, for Min), so an uncertain order (`@2012` against `@2012-05-01`) keeps the running value. That answer
         // depends on the order, and an uncertain comparison is no total order, so no aggregate without a lambda gives
-        // it. The fold is one of the two lambdas the relational lowering writes, beside Product (CONF-GATE-STRUCTURE):
+        // it. The fold is one of the two lambdas the lowering writes, beside Product (CONF-GATE-STRUCTURE):
         // a leaf over two scalars, the running value and the next one, over the values in list order.
         case Reduction.Min | Reduction.Max if foldsMinMax(r) =>
           val values = Field(Call("sort_array", Seq(Call("collect_list", Seq(Struct(Seq("o" -> o, "v" -> v)))))), "v")
@@ -1557,7 +1554,7 @@ object PlanEmit {
         // HL7 CQL 1.5.3 Reference, Aggregate Functions, Product: the exact product of the values, nulls ignored, and
         // null when no value is left. Spark SQL has no exact product aggregate, so it is a left fold in the operand's
         // exact type (Integer, Long or Decimal) over the values in list order, a null item a factor of one. It is the
-        // second fold the relational lowering writes beside Min and Max (CONF-GATE-STRUCTURE).
+        // second fold the lowering writes beside Min and Max (CONF-GATE-STRUCTURE).
         // Spark keeps at most 6 places of a DECIMAL(28,8) times a DECIMAL(28,8). A Decimal item is held as
         // DECIMAL(17,8), so the running DECIMAL(28,8) times it is a DECIMAL(38,8) and keeps all 8 places. An item of
         // 10^9 or more raises an error before the cast (CORE-NO-SILENT-MISLOWER). The cast alone would give null with

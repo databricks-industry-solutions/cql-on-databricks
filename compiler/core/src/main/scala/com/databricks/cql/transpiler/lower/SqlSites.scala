@@ -26,8 +26,7 @@ object SqlSites {
         from = SqlRel.AliasRel(SqlRel.OneRow, "__one")))
 
   /** The per-subject context resource as a relation exposing `__subject_id` + a struct column named for
-    * the context (`Patient`) — the SQL twin of `FrameLowering.contextFrame`, over the context retrieve
-    * mount. `None` for an ungrouped context.
+    * the context (`Patient`), over the context retrieve mount. `None` for an ungrouped context.
     *
     * The context base has NO retrieve predicates, but it is still passed the compilation-global
     * arguments (`library`, `parameters`) — those do not depend on a retrieve, and a binding for the
@@ -209,26 +208,6 @@ object SqlSites {
       val c = navPath(resourceExpr, s"$codeProperty.coding")
       if (codeIsList) Call("flatten", Seq(c)) else c
     }
-
-  /** LANG-TERMINOLOGY: the rows of `mount` with a coding in value set `vsId`, with no lambda. Each resource's codings
-    * are exploded to `(id, system, code)` rows and equi-semi-joined to the expansion `USING (system, code)`. The
-    * matching ids, made distinct, are equi-semi-joined back to the mount: two hash joins. */
-  private[cql] def valueSetSemiJoin(mount: SqlRel, resourceExpr: SqlExpr, codings: SqlExpr, vsId: String,
-                                    lib: Library, env: SqlEvalEnv): SqlRel = {
-    val idExpr = resourceIdOf(resourceExpr) // stable resource identity
-    val exploded = SqlRel.Select(
-      projections = Seq(
-        SqlRel.Proj(idExpr, "__mid"),
-        SqlRel.Proj(Field(Col("__coding"), "system"), "system"),
-        SqlRel.Proj(Field(Col("__coding"), "code"), "code")),
-      from = SqlRel.LateralView(mount, Call("explode", Seq(codings)), "__cx", Seq("__coding")))
-    val matched = SqlRel.Select(
-      projections = Seq(SqlRel.Proj(Col("__mid"))), distinct = true,
-      from = SqlRel.Join(SqlRel.AliasRel(exploded, "__ex"), SqlRel.AliasRel(valueSetMount(vsId, lib, env), "__vs"),
-        SqlRel.JoinKind.LeftSemi, using = Seq("system", "code")))
-    SqlRel.Join(mount, SqlRel.AliasRel(matched, "__mids"), SqlRel.JoinKind.LeftSemi,
-      on = Some(Infix("=", idExpr, Col("__mid"))))
-  }
 
   /** LANG-RETRIEVE-PROFILE: keep rows conforming to the retrieve's SPECIALISED profile
     * (`Retrieve.profileConstraint`), tested against `meta.profile`.

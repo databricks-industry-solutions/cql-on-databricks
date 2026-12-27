@@ -258,8 +258,6 @@ def test_the_default_environment_and_its_maintenance_grant_ship_together():
     assert ("v", "sp-ui", ["USE_CATALOG"], []) in shared and not any(c[0] == "v" and c[1] == "sp-agent" for c in shared)
     assert not any("USE_CATALOG" in remove for *_, remove in shared + sandbox)
     assert '"$here/scripts/deploy/app_grants.py"' in (_ROOT / "scripts" / "deploy" / "grant-app-access.sh").read_text()
-    # RUN-CLIENT-MIGRATION — Specification Explorer runs refuse to start without the runtime catalog (calculation_env.py).
-    assert 'name: "CQL_RUNTIME_CATALOG"\n    value: "__CQL_RUNTIME_CATALOG__"' in descriptor
     assert "\n  catalogs:" not in bundle.split("\nresources:", 1)[1]
 
 
@@ -303,16 +301,15 @@ def test_run_log_ddl_and_grants_ship_together():
     assert "provision-run-log.py" in deploy and "run_log_readers_group is empty" in deploy
     assert "for _v in environment_readers run_log_readers; do" in deploy
     assert deploy.index("bundle deploy -t") < deploy.index('"$here/scripts/deploy/provision-run-log.py"')
-    step = deploy.split('echo "==> [5.8]', 1)[1].split('echo "==> [6.7', 1)[0]
+    step = deploy.split('echo "==> [5.5]', 1)[1].split('echo "==> [6/7]', 1)[0]
     assert 'if [ "$_audience" = "shared" ]; then' in step and "sandbox: no run log" in step
     descriptor = (_UI_ROOT / "deploy" / "app.yaml").read_text()
     stage = (_ROOT / "scripts" / "deploy" / "stage-app.sh").read_text()
     for placeholder in ("__CQL_EXPLORER_CATALOG__", "__CQL_APP_VERSION__"):
         assert placeholder in descriptor and placeholder in stage
-    # DEPLOY-SANDBOX, SVC-CATALOG-LAYOUT — both Python Apps learn the deploy kind and the runtime schema.
+    # DEPLOY-SANDBOX — both Python Apps learn the deploy kind.
     agent = (_ROOT / "agent" / "server" / "deploy" / "app.yaml").read_text()
-    for name, placeholder, source in (("CQL_DATABRICKS_DEPLOYMENT", "__CQL_DATABRICKS_DEPLOYMENT__", "BUNDLE_VAR_audience"),
-                                      ("CQL_RUNTIME_SCHEMA", "__CQL_RUNTIME_SCHEMA__", "BUNDLE_VAR_uc_schema")):
+    for name, placeholder, source in (("CQL_DATABRICKS_DEPLOYMENT", "__CQL_DATABRICKS_DEPLOYMENT__", "BUNDLE_VAR_audience"),):
         for app in (descriptor, agent):
             assert f'name: "{name}"\n    value: "{placeholder}"' in app
         assert f'"{placeholder}": os.environ.get("{source}", "")' in stage

@@ -40,31 +40,14 @@ def _chosen(warehouse: str | None) -> str:
 
 
 def _settings() -> CalculationSettings:
-    catalog = config.runtime_catalog()
-    if not catalog:
-        raise RuntimeError("CQL_RUNTIME_CATALOG is not configured")
-    return CalculationSettings(catalog, config.runtime_schema())
-
-
-#: APP-COMPUTE-TARGET — warehouse types that cannot run the runtime's ``cql_*`` UC functions, so are not offered.
-UNSUPPORTED_WAREHOUSE_TYPES = frozenset({"REALTIME"})
-
-
-def _supported(warehouses: list[dict]) -> list[dict]:
-    """APP-COMPUTE-TARGET — the listable warehouses, minus types that do not support the UC functions.
-
-    Takes the REST API's own records: the SDK's ``EndpointInfoWarehouseType`` (0.138) has no ``REALTIME``
-    member and parses that type as None, which would hide exactly the type this filters.
-    """
-    listed = [{"id": w["id"], "name": w.get("name"), "state": w.get("state")}
-              for w in warehouses if w.get("warehouse_type") not in UNSUPPORTED_WAREHOUSE_TYPES]
-    return sorted(listed, key=lambda w: (w["name"] or "").lower())
+    return CalculationSettings()
 
 
 def _warehouses() -> dict:
     """APP-COMPUTE-TARGET — SQL warehouses the signed-in user can see (SEC-OBO), never the App's list."""
     body = user_client().api_client.do("GET", "/api/2.0/sql/warehouses")
-    return {"default": _warehouse(), "warehouses": _supported(body.get("warehouses") or [])}
+    listed = [{"id": w["id"], "name": w.get("name"), "state": w.get("state")} for w in body.get("warehouses") or []]
+    return {"default": _warehouse(), "warehouses": sorted(listed, key=lambda w: (w["name"] or "").lower())}
 
 
 def _run_context(warehouse: str | None) -> RunContext:

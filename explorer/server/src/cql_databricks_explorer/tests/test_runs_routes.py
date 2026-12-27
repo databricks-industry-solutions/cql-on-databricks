@@ -57,8 +57,7 @@ def setup(monkeypatch):
             durable=DurableIdentity(format="cql-result-identity-v1",
                                     fingerprint=hashlib.sha256(kwargs.get("cql", "").encode()).hexdigest(),
                                     reusable=True, parameters={}))], "synthetic-compiler")
-        request = {key: kwargs[key] for key in ("cql", "library", "version", "runtime_catalog",
-                   "runtime_schema", "period") if key in kwargs}
+        request = {key: kwargs[key] for key in ("cql", "library", "version", "period") if key in kwargs}
         request["environment"] = kwargs["resolvers"].environment
         request["period"] = list(request["period"])
         request["targets"] = ["Synthetic.Output"]
@@ -190,7 +189,7 @@ def setup(monkeypatch):
     monkeypatch.setattr(runs, "materialize", compute)
     state.listing = {"default": "wh-default", "warehouses": [{"id": "wh-default", "name": "Shared", "state": "RUNNING"}]}
     env = runs.CalculationEnv(user_session=user_session,
-        settings=lambda: runs.CalculationSettings("synthetic_runtime"),
+        settings=lambda: runs.CalculationSettings(),
         warehouses=lambda: state.listing, files=lambda: state.files,
         run_context=lambda warehouse: RunContext(user="synthetic-user", warehouse_id=warehouse or "wh-default",
                                                  app_version="synthetic-build"),
@@ -339,7 +338,7 @@ def test_explorer_instance_header_supplies_the_logical_session(setup):
 
 
 def test_all_derivation_routes_receive_one_current_closure(setup, monkeypatch):
-    """PIPE-RESULT-DERIVATIONS — profile, metrics, reads and flow share the same request."""
+    """PIPE-RESULT-DERIVATIONS — profile, metrics and flow share the same request."""
     client, state = setup
     result = client.post("/api/explorer/run", json=BODY).json()
     request = result_request(result)
@@ -349,12 +348,11 @@ def test_all_derivation_routes_receive_one_current_closure(setup, monkeypatch):
         assert kwargs["closure"].results.selection.selection_id == result["resultSet"]["selection_id"]
         return SimpleNamespace(to_dict=lambda: {"ok": True})
     monkeypatch.setattr(runs, "build_measure_metrics", derive)
-    monkeypatch.setattr(runs, "build_read_metrics", lambda **kw: derive(**kw).to_dict())
     monkeypatch.setattr(runs, "build_cohort_flow", derive)
     monkeypatch.setattr(runs, "build_define_profile", derive)
-    for suffix in ("reads", "metrics", "flow", "defines/Output/profile"):
+    for suffix in ("metrics", "flow", "defines/Output/profile"):
         assert client.post(f"/api/explorer/libraries/Synthetic/1/{suffix}", json=request).status_code == 200
-    assert len(captured) == 4 and len(state.writes) == 1
+    assert len(captured) == 3 and len(state.writes) == 1
 
 
 def test_analytics_routes_read_one_current_closure_and_pass_the_question_through(setup, monkeypatch):
@@ -614,12 +612,16 @@ def test_warehouse_list_is_the_callers(setup):
     assert failed.status_code == 502 and "signed-in caller" in failed.json()["error"]
 
 
-def test_realtime_warehouses_are_not_offered():
-    """APP-COMPUTE-TARGET — a REALTIME warehouse cannot run the cql_* UC functions, so it is not listed."""
+def test_warehouses_list_every_warehouse_the_user_can_see_sorted_by_name(monkeypatch):
+    """APP-COMPUTE-TARGET — the listing is the user's warehouses as the workspace returns them, whatever their type."""
     from cql_databricks_explorer import calculation_env
     listed = [{"id": "wh-rt", "name": "rt", "state": "STOPPED", "warehouse_type": "REALTIME"},
               {"id": "wh-pro", "name": "Default", "state": "RUNNING", "warehouse_type": "PRO"}]
-    assert calculation_env._supported(listed) == [{"id": "wh-pro", "name": "Default", "state": "RUNNING"}]
+    client = SimpleNamespace(api_client=SimpleNamespace(do=lambda method, path: {"warehouses": listed}))
+    monkeypatch.setattr(calculation_env, "user_client", lambda: client)
+    monkeypatch.setattr(calculation_env.config, "warehouse_id", lambda: "wh-pro")
+    assert calculation_env._warehouses() == {"default": "wh-pro", "warehouses": [
+        {"id": "wh-pro", "name": "Default", "state": "RUNNING"}, {"id": "wh-rt", "name": "rt", "state": "STOPPED"}]}
 
 
 def test_warehouse_choice_defaults_only_when_none_is_named(monkeypatch):

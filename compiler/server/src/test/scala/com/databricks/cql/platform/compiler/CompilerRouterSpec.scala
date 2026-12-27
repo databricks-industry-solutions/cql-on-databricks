@@ -251,7 +251,7 @@ class CompilerRouterSpec extends AnyFunSuite {
   }
 
   test("BUILD-CLIENT-COMPAT: the App writes every compile endpoint's JSON as the engine's OssCompileHost does " +
-       "(EMIT-SQL-VALUE-COLUMN, LANG-DATETIME-OFFSET, EMIT-DESCRIBE-ENCODING, DATA-RETRIEVE-BARRIER-OPT, PIPE-SQL-DAG-REUSE)") {
+       "(EMIT-SQL-VALUE-COLUMN, LANG-DATETIME-OFFSET, EMIT-DESCRIBE-ENCODING, PIPE-SQL-DAG-REUSE)") {
     // The App once wrote a shape with no valueRead, and a describe and pipeline plan with fewer fields than the
     // engine's host, so the client refused every run through it, or read a default. Each body here is posted to both
     // hosts over one CompileService. Only the App's compiler identity may differ (SVC-COMPILER-IDENTITY).

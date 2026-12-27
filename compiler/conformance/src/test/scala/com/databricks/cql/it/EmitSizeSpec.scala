@@ -2,7 +2,8 @@ package com.databricks.cql.it
 
 import com.databricks.cql.passes.Optimize
 import com.databricks.cql.transpiler.emit.SqlRender
-import com.databricks.cql.transpiler.lower.{SqlEvalEnv, SqlFrameLowering}
+import com.databricks.cql.plan.RelationalLowering
+import com.databricks.cql.transpiler.lower.{SqlEvalEnv}
 
 import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
@@ -14,7 +15,7 @@ import org.scalatestplus.junit.JUnitRunner
   * JOIN / LEFT SEMI / CASE / cql_* operator counts per the doc's evidence table.
   *
   * This is a MEASUREMENT tool for the plan-shape optimization on `perf-test`, not a gate: it does NOT
-  * touch Spark (no Connect server, no execution — only `SqlFrameLowering.lower`, which emits text). It
+  * touch Spark (no Connect server, no execution — only `RelationalLowering.lower`, which emits text). It
   * SKIPS GREEN unless `-Dcqldatabricks.emitSize=true`. Config:
   *   - `-Dcqldatabricks.emitSizeMeasure=<library>` — one measure library name, or `ALL` (default `ALL`).
   *   - `-Dcqldatabricks.materialize.mode=all|costly|none` — the same knob the differential/scale path reads
@@ -62,7 +63,7 @@ final class EmitSizeSpec extends AnyFunSuite {
         val config    = Differential.evalConfig(c.library)
         val optimized = Optimize.run(lib, config)
         val env       = SqlEvalEnv(c.context, config).describing
-        val lowered   = SqlFrameLowering.lower(optimized, env)
+        val lowered   = RelationalLowering.lower(optimized, env)
 
         val rendered = lowered.script.statements.map(s => s.name -> SqlRender.render(s))
 

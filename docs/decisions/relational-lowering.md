@@ -1,7 +1,7 @@
 # Relational lowering
 
-Status: settled in review (`DEC-RELATIONAL-LOWERING`). It is built behind the `lowering` key. The array lowering is
-still the default. The requirements it settles are in the [compiler registry](../../compiler/docs/requirements.md).
+Status: settled in review and built (`DEC-RELATIONAL-LOWERING`). It is the compiler's only SQL lowering. The
+requirements it settles are in the [compiler registry](../../compiler/docs/requirements.md).
 The design is in [engine-design.md](../../compiler/docs/engine-design.md), section 10.
 
 ## Problem
@@ -241,16 +241,14 @@ With an explicit evaluation offset of `+05:30`, the relational lowering passes a
 
 ## Where it stands
 
-- The `lowering` key picks the SQL lowering: `relational` (the default) or `arrays` (`EMIT-SQL-LOWERING-KEY`).
-  `Config.Lowering` has both values. Any other value is a config error.
-- `Lowering.lower` is the one entry every caller uses. It calls one lowering only. Neither lowering falls back to the
-  other.
-- The relational lowering plans each construct as it is built. A construct it does not plan yet fails the compile
-  with `UnsupportedNode`.
-- Cuts are recipes on the pipeline cut only (`EMIT-SQL-CUT-RECIPE`). The inline warehouse path and the
-  session result store do not yet run under relational.
-- No client code sets the `lowering` key. Client runs use the default, the relational lowering.
-- `compiler/conformance/src/test/resources/relational-ratchet.txt` lists the gate cases that still fail under
-  relational, and it is empty. CI runs the gates under the default and again under `arrays`.
-- The relational lowering is the default. The array lowering, its carriers and the UDF catalog are removed in a later
-  release. The `lowering` key goes with them.
+- `RelationalLowering.lower` is the one SQL lowering every caller uses. The array lowering, its carriers, the SQL
+  sharing pass, the retrieve barriers and the `cql_*` UDF catalog are removed.
+- A request that sends the `lowering` setting, or another setting only the array lowering read, is refused, naming
+  the setting (`SVC-PROTOCOL`).
+- The lowering plans each construct as it is built. A construct it does not plan yet fails the compile with
+  `UnsupportedNode`.
+- Cuts are recipes on the pipeline cut only (`EMIT-SQL-CUT-RECIPE`). On `/compile-sql`, which the inline warehouse
+  path uses, each cut is a statement of the one script.
+- A retrieve's folded date range stays on its scan, so the request carries the window and the relation is
+  coarse-filtered by its `min_date` and `max_date` (`BIND-PREFILTER`). The plan applies the exact date test above the
+  scan.

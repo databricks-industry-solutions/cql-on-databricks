@@ -851,8 +851,6 @@ export function MeasureWorkspace({ chrome }: {
                  cohort: { allOf, noneOf } };
       });
   }, [specModel, metricCohorts]);
-  const readRequest = useMemo(
-    () => retrieves.map((r) => ({ key: r.key, type: r.type, profiles: r.profiles })), [retrieves]);
   const flowGates = useMemo(
     () => buildFlowRequest(specDoc, overlay?.scoring ?? null), [specDoc, overlay]);
   // RUN-CLIENT-RESULT-SETS — every figure on the document arrives together from these exact pins.
@@ -862,7 +860,7 @@ export function MeasureWorkspace({ chrome }: {
       library: resultLibrary, version: resultVersion,
       scope: { environment: runEnvironment, periodStart, periodEnd, draft, resultSet: run.resultSet,
                warehouseId: chosenWarehouse },
-      defines: metricDefines, reads: readRequest, gates: flowGates, scoring: overlay?.scoring ?? null,
+      defines: metricDefines, gates: flowGates, scoring: overlay?.scoring ?? null,
     } : null);
   // APP-ERROR-DISMISS — the failed read the reader closed. The hook returns one object per settled read,
   // so comparing identity hides exactly that failure.
@@ -883,8 +881,6 @@ export function MeasureWorkspace({ chrome }: {
   const metrics = useMemo(
     () => buildMetricSet(derivations.metrics, overlay?.scoring ?? null, metricCohorts),
     [derivations.metrics, overlay, metricCohorts]);
-  const readCounts = useMemo(() => derivations.reads
-    ? new Map(derivations.reads.reads.map((r) => [r.key, r.subjects])) : null, [derivations.reads]);
   const flow = useMemo(() => buildFlow(computed ? derivations.flow : null), [derivations.flow, computed]);
 
   // The mode gates what the document DISPLAYS: with no data source the published specification reads on
@@ -1212,7 +1208,6 @@ export function MeasureWorkspace({ chrome }: {
                       })}</p>
                     )}
                     <MeasureNarrative definition={definition} metrics={dispMetrics} live={computed}
-                      readCounts={computed ? readCounts : null}
                       funnel={dispFunnel}
                       selected={selected} onSelect={selectInSpec} onNavigate={selectFromNav}
                       onRunCell={runCell}

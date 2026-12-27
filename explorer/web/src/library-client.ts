@@ -598,33 +598,6 @@ export async function fetchMeasureMetrics(
     figures<MeasureMetricsDto>);
 }
 
-/** SPEC-READ-REF — how much data is behind each READ, from the tables the engine materialized for
- *  them (`RUN-READ-BARRIER`). Keyed by the client's own retrieve key, so the join needs no knowledge
- *  of table names on either side.
- *
- *  A read the evaluation did not materialize is simply ABSENT from the response — never zero
- *  (`SPEC-METRIC`). Materialization is an override that is off by default, so an empty set is the
- *  ordinary case rather than a fault, and `null` here is the server's 409 (`figures`). */
-export interface ReadMetricDto { key: string; subjects: number; elements?: number }
-export interface ReadMetricsDto {
-  library: string;
-  version: string;
-  provenance: string;
-  generated: string;
-  reads: ReadMetricDto[];
-}
-
-export async function fetchReadMetrics(
-  name: string, version: string,
-  reads: { key: string; type: string; profiles: string[] }[],
-  scope: ResultReadScope,
-): Promise<ReadMetricsDto | null> {
-  return cachedPost(
-    `/api/explorer/libraries/${encodeURIComponent(name)}/${encodeURIComponent(version)}/reads`,
-    { reads, ...scope },
-    figures<ReadMetricsDto>);
-}
-
 // ── APP-ANALYTICS — the Analytics view's reads ─────────────────────────────────────────────────
 
 const libraryPath = (name: string, version: string, rest: string) =>

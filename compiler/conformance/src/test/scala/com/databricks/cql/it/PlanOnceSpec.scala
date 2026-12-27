@@ -18,7 +18,7 @@ final class PlanOnceSpec extends AnyFunSuite {
   Corpus.all.foreach { e =>
     test(s"plan once: ${e.label.takeWhile(_ != ':')} (ARCH-PLAN-DAG)") {
       val c = e.mk()
-      val config = Differential.evalConfig(c.library).copy(lowering = Config.Lowering.Relational)
+      val config = Differential.evalConfig(c.library)
       val lib = Optimize.run(Differential.buildLibrary(c), config)
       val planner = new Planner(lib)
       val planned = planner.eachDefine.count(_._2.isRight)

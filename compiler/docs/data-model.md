@@ -198,7 +198,7 @@ mechanisms narrow it. Both use the static model, never a runtime schema read.
   fields.
 - Heterogeneous choices (`ARCH-RESOURCE-HANDLE`, `EMIT-SQL-FLAT-CHOICE`): `[A] union [B]` carries a
   handle, not every arm's full body. The handle is the identity columns (`__choice`, `__resource_type`,
-  `__resource_id`, `__subject_id`, `__ordinal`) plus the fields consumers navigate (`passes.ChoiceDemand`),
+  `__resource_id`, `__subject_id`, `__ordinal`) plus the fields consumers navigate (`passes.RetrieveDemand`),
   as top-level slots.
 
 ## 5. Two views of the model

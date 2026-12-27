@@ -50,7 +50,7 @@ def test_maps_bundle_to_env(repo):
     assert local_env.bundle_values(run=run) == {
         "DATABRICKS_HOST": "https://example.cloud.databricks.com",
         "DATABRICKS_CONFIG_PROFILE": "p1",
-        "UC_CATALOG": "cat", "CONTENT_CATALOG": "cat", "CQL_RUNTIME_CATALOG": "cat",
+        "UC_CATALOG": "cat", "CONTENT_CATALOG": "cat",
         "CQL_EXPLORER_CATALOG": "cat_shared",
         "WAREHOUSE_ID": "wh1",
     }
@@ -97,7 +97,7 @@ def test_dotenv_repeating_a_workspace_setting_is_refused(repo):
 
 
 def test_dotenv_with_local_settings_only_passes(repo):
-    (repo / ".env").write_text("DATABRICKS_SERVERLESS=1\nCQL_MATERIALIZE_RETRIEVES=all\n")
+    (repo / ".env").write_text("DATABRICKS_SERVERLESS=1\nCQL_DATABRICKS_ENGINE=evaluator\n")
     local_env.check_dotenv()
 
 
@@ -105,11 +105,11 @@ def test_load_sets_env_once_and_bundle_wins(repo, monkeypatch, capsys):
     monkeypatch.setenv("UC_CATALOG", "from-shell")
     monkeypatch.setattr(local_env, "bundle_values",
                         lambda target=None, *, root=None: {"UC_CATALOG": "cat"})
-    (repo / ".env").write_text("CQL_MATERIALIZE_RETRIEVES=all\n")
-    monkeypatch.delenv("CQL_MATERIALIZE_RETRIEVES", raising=False)
+    (repo / ".env").write_text("CQL_DATABRICKS_ENGINE=evaluator\n")
+    monkeypatch.delenv("CQL_DATABRICKS_ENGINE", raising=False)
     local_env.load_local_env()
     assert os.environ["UC_CATALOG"] == "cat"
-    assert os.environ["CQL_MATERIALIZE_RETRIEVES"] == "all"
+    assert os.environ["CQL_DATABRICKS_ENGINE"] == "evaluator"
     assert os.environ[local_env.LOADED_MARKER] == "default"
     assert "from-shell" in capsys.readouterr().err  # replaced loudly, not silently
     # A second call (a child of run-app.sh) does nothing.

@@ -17,8 +17,7 @@ class RoleRequestTest(unittest.TestCase):
             data={"rule": {"schema": "acme.data", "identity": "acme.data"},
                   "sites": {"retrieve_0c41d2e6a95f": {"table": "hist.data.patient", "identity": "hist.data"}}},
             terminology={"rule": [{"table": "acme.terminology.valueset", "identity": "acme.terminology"}]},
-            deps=(LibrarySource("Helpers", "1.0.0", cql="library Helpers version '1.0.0'"),),
-            udf_schema="acme.runtime")
+            deps=(LibrarySource("Helpers", "1.0.0", cql="library Helpers version '1.0.0'"),))
         body = request.to_json()
         self.assertEqual(body["data"]["rule"], {"identity": "acme.data", "schema": "acme.data"})
         self.assertEqual(body["data"]["sites"]["retrieve_0c41d2e6a95f"]["table"], "hist.data.patient")
@@ -26,7 +25,6 @@ class RoleRequestTest(unittest.TestCase):
                                                          "table": "acme.terminology.valueset"}]})
         self.assertEqual(body["knowledge"], [{"cql": "library Helpers version '1.0.0'", "name": "Helpers",
                                               "version": "1.0.0"}])
-        self.assertEqual(body["runtime"], {"schema": "acme.runtime"})
         for replaced in ("sources", "dataSource", "deps", "libraries"):
             self.assertNotIn(replaced, body)
 

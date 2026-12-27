@@ -79,13 +79,6 @@ class ClosureWireTests(unittest.TestCase):
                          ['{"library":{}}'])
 
 
-class RuntimeWireTests(unittest.TestCase):
-    def test_udf_schema_rides_in_runtime(self):
-        """EMIT-UDF-QUALIFY: the schema of the `cql_*` functions is `runtime.schema` on the wire."""
-        body = CompileRequest(elm="{}", udf_schema="acme.runtime").to_json()
-        self.assertEqual(body["runtime"], {"schema": "acme.runtime"})
-
-
 class ObjectPrefixWireTests(unittest.TestCase):
     def test_prefix_is_omitted_by_default(self):
         self.assertNotIn("objectPrefix", CompileRequest(elm="{}").to_json())

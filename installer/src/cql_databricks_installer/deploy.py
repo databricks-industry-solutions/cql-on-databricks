@@ -163,7 +163,6 @@ def _deploy(workspace, work: Path, release_version: str, bundle: dict, *, user: 
     import check_app_user_authorization
     import publish_examples
     import publish_skills
-    import register_uc_udfs
     import runtime_artifacts
 
     variables = bundle_mod.sandbox_variables(bundle, user=user, catalog=catalog, sandbox_name=sandbox_name,
@@ -178,7 +177,7 @@ def _deploy(workspace, work: Path, release_version: str, bundle: dict, *, user: 
 
     def step(title: str) -> None:
         steps[0] += 1
-        print(f"==> [{steps[0]}/14] {title} ({time.monotonic() - started:.0f} s)", flush=True)
+        print(f"==> [{steps[0]}/13] {title} ({time.monotonic() - started:.0f} s)", flush=True)
 
     step("stage each App's payload from the release (SVC-PACKAGING)")
     _stage(work, variables, volume, release_version)
@@ -206,9 +205,6 @@ def _deploy(workspace, work: Path, release_version: str, bundle: dict, *, user: 
     step("publish the base environment that carries the client wheel (DEPLOY-BASE-ENVIRONMENT)")
     base_environment.publish(workspace, volume=volume, version=release_version,
                              default=str(variables["default_base_environment"]).lower() == "true")
-    step("register the cql_* functions in Unity Catalog (SVC-RUNTIME-UDF-UC)")
-    register_uc_udfs.register(workspace, warehouse, register_uc_udfs.statements(
-        release, catalog=variables["uc_catalog"], schema=variables["uc_schema"], volume=volume))
     step("grant each App's service principal its access (DEPLOY-APP-GRANTS)")
     app_grants.run(workspace, catalog=variables["uc_catalog"], explorer_catalog=variables["explorer_catalog"],
                    audience="sandbox", ui_app=app_names["cql_databricks_ui"],
@@ -237,7 +233,7 @@ def _deploy(workspace, work: Path, release_version: str, bundle: dict, *, user: 
     print(f"    {name}: {', '.join(f'{k}={v}' for k, v in sorted(counts.items()))}")
     step("run one example measure, as you (DEPLOY-FIRST-RUN)")
     measure, seconds = first_run.run_measure(workspace, catalog=variables["uc_catalog"],
-                                             runtime_schema=variables["uc_schema"], warehouse=warehouse,
+                                             warehouse=warehouse,
                                              compiler_app=app_names["cql_databricks_compiler"], sign_in="notebook")
     for line in first_run.summary(measure, seconds):
         print(line)

@@ -29,12 +29,12 @@ Each recipe (`DatasetRecipe`, Python `DatasetRecipe` in `providers.py`) has:
 | `query` | The same logic as one `WITH … SELECT * FROM <target>`, with no DDL, for a declarative orchestrator |
 | `library`, `libraryVersion`, `define` | The ELM coordinates, with the define's raw name |
 | `sqlFile` | A deploy-ready `CREATE OR REFRESH MATERIALIZED VIEW` (or `VIEW`) statement (`PIPE-EMIT-SQL`) |
-| `kind`, `valueColumn` | The row shape (`scalar`, `relation`, `resource`) and its payload column |
+| `kind`, `valueColumn` | The row shape (`scalar` or `relation`) and its payload column |
 | `durable` | The durable identity, when the request asks for it (section 4) |
 
 The row shape travels with the recipe, so a reader never probes the schema (`ARCH-NO-RUNTIME-SCHEMA`).
 Scalars publish `(__subject_id, __val)`. Relations publish `(__subject_id, __ordinal, __val)`
-(`EMIT-SQL-VALUE-COLUMN`). Under the arrays lowering, null sidecars are views that re-inline in each consumer.
+(`EMIT-SQL-VALUE-COLUMN`).
 
 ### Dataset names
 
@@ -49,14 +49,6 @@ and `'s'`, joined into `its`. So a string goes into SQL as one literal with each
 quote written `\'` (`SqlExpr.quote` in the compiler, `relation.literal` in the client). A CQL string arrives
 unescaped from the translator, so `'kg\'m'` in CQL is the four characters `kg'm` and reaches SQL as `'kg\'m'`.
 The fixture `QuotedLiteral` covers each CQL escape, and a code, display, parameter and tuple element name.
-
-### Shared reads as datasets — `PIPE-READ-DATASET`
-
-`materialize.retrieves` (default `none`) can publish filtered retrieves as their own recipes: `costly`
-publishes reads used at `materialize.retrieve_min_reuse` (default 2) or more call sites, `all` publishes
-every filtered read. Bare retrieves are never published. A read recipe has `kind = "resource"`, payload
-`__resource`, no `reads`, and a content-addressed name `read_<type>[_<filter>]_<hash8>`
-(`passes/RetrieveReads.scala`). It is ordered before the define recipes. The relational lowering accepts only `none` and refuses any other value.
 
 ## 3. Libraries
 
@@ -138,16 +130,6 @@ The session sets the evaluation offset the same way (`LANG-EVALUATION-OFFSET`). 
 | Builder | Conf | Env | Override |
 |---|---|---|---|
 | `evaluation_offset("+05:30")` | `spark.cqldatabricks.evaluationOffset` | `CQL_DATABRICKS_EVALUATION_OFFSET` | `evaluation.offset` |
-
-The session picks the SQL lowering the same way (`EMIT-SQL-LOWERING-KEY`). Unset, the compiler uses `relational`. The
-compiler refuses any value but `arrays` or `relational`, and the run fails with its message.
-
-| Builder | Conf | Env | Override |
-|---|---|---|---|
-| `lowering("relational")` | `spark.cqldatabricks.lowering` | `CQL_DATABRICKS_LOWERING` | `lowering` |
-
-`run_inline` and `prepare_calculation` take the same setting as their `lowering=` argument, or read the environment
-variable.
 
 A `table` barrier's object is `<schema>.<object>`, and `exec` quotes each part of it. OSS Spark has no temporary
 tables, so a local run uses `table`.

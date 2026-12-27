@@ -40,9 +40,7 @@ object Differential {
       observations: Map[String, String] = Map.empty,
       /** BUILD-CLIENT-OBSERVATION: the population each of [[observations]] observes, as a client states it from the
         * Measure (a ratio measure's Denominator or Numerator). An observation left out observes the Measure Population. */
-      observed: Map[String, com.databricks.cql.service.ObservedPopulation] = Map.empty,
-      /** A run that fails under one lowering by a known bug, as the ratchet holds a relational one ([[KnownFailure]]). */
-      knownFailure: Option[KnownFailure] = None)
+      observed: Map[String, com.databricks.cql.service.ObservedPopulation] = Map.empty)
 
   /** A DECLARED, JUSTIFIED divergence from the Java CQF reference (`CONF-REF-DEVIATION`).
     *
@@ -58,42 +56,11 @@ object Differential {
   sealed trait Deviation {
     def define: String
     def reason: String
-    /** The lowering the divergence belongs to, or `None` when it is the reference's and holds under every lowering
-      * (EMIT-SQL-LOWERING-KEY). */
-    def lowering: Option[Config.Lowering] = None
-  }
-
-  /** The same elements in a different ORDER. Accepted only if the two lists are permutations of each
-    * other, so a genuine VALUE change on the same define still fails. */
-  final case class OrderOnly(define: String, reason: String,
-                             override val lowering: Option[Config.Lowering] = None) extends Deviation
-
-  /** A fixture whose run fails under `lowering` by a known bug of that lowering (a failed statement fails the whole run,
-    * so no value deviation can hold it). The run must fail with a message holding `fragment`; it is then cancelled with
-    * `reason`. A run that passes fails, so the entry is removed once the bug is fixed. */
-  final case class KnownFailure(lowering: Config.Lowering, fragment: String, reason: String) {
-    def check(library: String)(body: => Unit): Unit = {
-      val failure =
-        try { body; None }
-        catch {
-          case c: org.scalatest.exceptions.TestCanceledException => throw c
-          case t: Throwable                                       => Some(t)
-        }
-      failure match {
-        case None => throw new AssertionError(
-          s"$library passes under the ${lowering.key} lowering: remove its known failure ($reason)")
-        case Some(t) if String.valueOf(t.getMessage).contains(fragment) =>
-          throw new org.scalatest.exceptions.TestCanceledException(
-            s"$library fails under the ${lowering.key} lowering as known: $reason", 0)
-        case Some(t) => throw t
-      }
-    }
   }
 
   /** A specific `(subject, define)` pair whose value differs by design. Narrow on purpose: a sibling
     * subject's divergence on the same define is still a failure. */
-  final case class ValueFor(define: String, subject: String, reason: String,
-                            override val lowering: Option[Config.Lowering] = None) extends Deviation
+  final case class ValueFor(define: String, subject: String, reason: String) extends Deviation
 
   /** A multi-library measure to flatten before lowering (CONF-GATE-MEASURE): the loaded dependency
     * libraries to merge into `library`, and the population define names the slice prunes to. */
@@ -129,35 +96,6 @@ object Differential {
       "FhirResourceExport", "FhirTemporalDynamic", "FhirTemporalWhere", "FhirValueSetQuery",
       "FhirValueSetWhere", "FhirListDefineVsFilter", "FhirConditional")
 
-  /** ARCH-COND-UNION opt-in (Phase A same-type + Phase C nested): the fixtures whose list-valued
-    * `if`/`case` lowers via the relation-UNION rewrite (`optimize.conditional_union`). These are
-    * grain-first (the union is a `Relation` define). Extra names: `-Dcqldatabricks.conditionalUnion=<csv>`. */
-  val conditionalUnionFixtures: Set[String] = Set("FhirConditionalUnion", "FhirNullableList", "FhirConditional")
-
-  /** ARCH-COND-UNION Phase B opt-in (heterogeneous branches → `Choice`-tagged union): a heterogeneous
-    * *list* conditional has NO boxed baseline, so these are differential-only, gated vs the Java reference. */
-  val conditionalUnionHetFixtures: Set[String] =
-    Set("FhirConditionalUnionHet",
-      "FhirChoiceUnionResources", "FhirChoiceConditionalResources", "FhirChoiceResourcePrimitive",
-      "FhirChoiceUnionLabsMeds",
-      // Navigates a field on the het union element (the SQL path lowers it via the opaque
-      // `cql_choice_nav` UDF, EXEC-OPAQUE-UDF).
-      "FhirChoiceUnionNav",
-      // An INLINE het-union query source with per-member value[x] navigation.
-      "FhirHetUnionValueX",
-      // Its 5th arm is a temporal exists over a het union (a shared exclusion library's diagnosis arm).
-      "FhirDisjunctiveTemporalExists")
-
-  /** Apply the conditional-union flag to `config` iff `library` is opted in (either curated set, or the
-    * `-Dcqldatabricks.conditionalUnion` override). */
-  def withConditionalUnion(library: String, config: Config): Config = {
-    val extra = sys.props.get("cqldatabricks.conditionalUnion").toSeq
-      .flatMap(_.split(",")).map(_.trim).filter(_.nonEmpty).toSet
-    val on = conditionalUnionFixtures.contains(library) ||
-      conditionalUnionHetFixtures.contains(library) || extra.contains(library)
-    config.copy(optimizeConditionalUnion = on)
-  }
-
   /** Apply the grain-first flag to `config` iff `library` is opted in (the curated set, or the
     * `-Dcqldatabricks.grainFirst` override). `-Dcqldatabricks.noGrainFirst=<csv>` force-OFF an opted-in fixture. */
   def withGrainFirst(library: String, config: Config): Config = {
@@ -183,13 +121,6 @@ object Differential {
     * compiler/production default stays `Costly`. Overridable per run with
     * `-Dcqldatabricks.materialize.mode=all|costly|none` and `-Dcqldatabricks.materialize.cost_threshold=<long>`.
     *
-    * `DATA-RETRIEVE-BARRIER-OPT` rides the same seam: `-Dcqldatabricks.materialize.retrieves=all` re-runs the
-    * WHOLE corpus with every filtered read promoted to its own barrier object. The barrier is a pure
-    * restructuring — the object holds exactly the rows the inlined form produced — so a full-corpus run
-    * under `all` must diff CLEAN against the reference, exactly as the optimized-vs-unoptimized self-diff
-    * does. That run is the correctness gate for the feature; the compiler-level
-    * specs only prove the emit SHAPE. Defaults to the production `none`, so an ordinary run is unchanged.
-    *
     * DATA-MATERIALIZE-STORAGE: barriers are tables in this JVM's own schema ([[SparkConnect.barrierSchema]]), as OSS
     * Spark has no temporary tables. */
   def withMaterialize(config: Config): Config =
@@ -199,12 +130,7 @@ object Differential {
       materializeMode = sys.props.get("cqldatabricks.materialize.mode")
         .flatMap(Config.MaterializeMode.fromKey).getOrElse(Config.MaterializeMode.All),
       materializeCostThreshold = sys.props.get("cqldatabricks.materialize.cost_threshold")
-        .flatMap(s => scala.util.Try(s.toLong).toOption).getOrElse(config.materializeCostThreshold),
-      materializeRetrieves = sys.props.get("cqldatabricks.materialize.retrieves")
-        .flatMap(Config.RetrieveMode.fromKey).getOrElse(config.materializeRetrieves),
-      materializeRetrieveMinReuse = sys.props.get("cqldatabricks.materialize.retrieve_min_reuse")
-        .flatMap(s => scala.util.Try(s.toInt).toOption).filter(_ >= 1)
-        .getOrElse(config.materializeRetrieveMinReuse))
+        .flatMap(s => scala.util.Try(s.toLong).toOption).getOrElse(config.materializeCostThreshold))
 
   /** The per-CQL keyword filter shared by every gate: `-Dcqldatabricks.only=<substring>` runs only fixtures
     * whose library name contains the (case-insensitive) substring; the rest cancel cleanly. `a|b` runs those that
@@ -222,11 +148,10 @@ object Differential {
       }
 
   /** The default evaluation config for a fixture (PROC-DRY): grain-first, materialization policy (every
-    * define a barrier), conditional-union, cte-defs. All perf enhancements (opaque temporal catalog UDFs,
-    * temporal-CSE, retrieve projection) are ON unconditionally in the compiler now. Shared so an
-    * out-of-band driver (e.g. the measure scale harnesses) exercises byte-identical wiring to the gate. */
+    * define a barrier) and cte-defs, from `Config.defaults`. Shared so an out-of-band driver (e.g. the measure
+    * scale harnesses) exercises byte-identical wiring to the gate. */
   def evalConfig(library: String): Config =
-    withCteDefs(library, withMaterialize(withConditionalUnion(library, withGrainFirst(library, harnessDefaults))))
+    withCteDefs(library, withMaterialize(withGrainFirst(library, Config.defaults)))
       .copy(evaluationOffset = evaluationOffset(library))
 
   /** LANG-EVALUATION-OFFSET: the fixtures that run at an evaluation offset other than `+00:00`, on both sides: the
@@ -240,11 +165,6 @@ object Differential {
   /** The reference's evaluation offset for `library`, `None` for the default. */
   def referenceOffset(library: String): Option[java.time.ZoneOffset] =
     evaluationOffsets.get(library).map(o => java.time.ZoneOffset.ofTotalSeconds(o.minutes * 60))
-
-  /** The defaults every gate starts from: `Config.defaults` with the lowering `-Dcqldatabricks.lowering` names
-    * (EMIT-SQL-LOWERING-KEY), resolved as a request's `lowering` key is, so a bad value fails the run. */
-  lazy val harnessDefaults: Config =
-    sys.props.get("cqldatabricks.lowering").fold(Config.defaults)(v => Config.resolve(Map("lowering" -> v)))
 
   /** Build the normalized engine library for a case (PROC-DRY): a multi-library measure is flattened
     * (link) and pruned to its population slice before the single-library pipeline runs; a self-contained

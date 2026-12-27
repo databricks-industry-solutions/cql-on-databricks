@@ -3,13 +3,14 @@ package com.databricks.cql.it
 import com.databricks.cql.env.{Config, Context}
 import com.databricks.cql.passes.{Optimize, Pipeline}
 import com.databricks.cql.transpiler.emit.SqlRender
-import com.databricks.cql.transpiler.lower.{SqlEvalEnv, SqlFrameLowering}
+import com.databricks.cql.plan.RelationalLowering
+import com.databricks.cql.transpiler.lower.{SqlEvalEnv}
 import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatestplus.junit.JUnitRunner
 
 /** Offline-compile gate (`TYPE-OFFLINE-COMPILE`, `compiler/docs/data-model.md`): typing +
-  * `Optimize` + `SqlFrameLowering.lower` perform ZERO Spark round-trips. With the SQL back end this is
+  * `Optimize` + `RelationalLowering.lower` perform ZERO Spark round-trips. With the SQL back end this is
   * STRUCTURAL, not merely observed: the SQL emitter is Spark-free (it constructs no `Column`/`DataFrame`,
   * touches no `SparkSession`), so lowering CANNOT reach a server — it emits text from the static FHIR
   * model (`DATA-SCHEMA-CONTRACT`). This gate stays as the NON-VACUOUS regression guard: build and lower a
@@ -26,9 +27,9 @@ final class OfflineCompileSpec extends AnyFunSuite {
     * not live providers. */
   private def lowerOffline(c: Differential.Case): String = {
     val lib = Differential.buildLibrary(c)
-    val config = Differential.withConditionalUnion(c.library, Differential.withGrainFirst(c.library, Config.defaults))
+    val config = Differential.withGrainFirst(c.library, Config.defaults)
     val env = SqlEvalEnv(c.context, config).describing
-    val lowered = SqlFrameLowering.lower(Optimize.run(lib, config), env)
+    val lowered = RelationalLowering.lower(Optimize.run(lib, config), env)
     lowered.script.statements.map(SqlRender.render).mkString(";\n\n")
   }
 
@@ -51,7 +52,7 @@ final class OfflineCompileSpec extends AnyFunSuite {
   }
 
   // Heterogeneous `Choice` (LANG-CHOICE-RESOURCE) once forced a compile-time `.schema` round-trip
-  // (`tagChoiceArms` read each arm's `__val` DataType). The SQL het-union encoding reconstructs member
+  // The het-union encoding reconstructs member
   // types from the static model, so these MUST lower with no session too.
   for (fixture <- Seq("FhirChoiceUnionResources", "FhirConditionalUnionHet", "FhirChoiceResourcePrimitive")) {
     test(s"heterogeneous Choice lowers with ZERO round-trips ($fixture, TYPE-OFFLINE-COMPILE)") {

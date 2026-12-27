@@ -24,8 +24,7 @@ Work in a notebook cell by cell. Show the user each cell that writes a file or c
 Ask for anything the user has not said:
 
 - The library, by name, and the measurement period.
-- The SQL warehouse the tasks run on. Use a serverless or Pro warehouse: the compiled SQL calls the deployment's
-  `cql_*` functions.
+- The SQL warehouse the tasks run on. Use a serverless or Pro warehouse.
 - The output schema, as `catalog.schema`. Every table of one plan goes in this one schema, because a task reads
   the tables it depends on by bare name. Use a schema the user owns. Never use an environment's `results` or
   `draft_results` schema: the client writes those.
@@ -126,6 +125,6 @@ Say which path fits when the user's goal differs:
 - **A Spark Declarative Pipeline.** Write one SQL file per library, with one
   `CREATE OR REFRESH MATERIALIZED VIEW <name> AS <query>` per recipe, and put every file in one pipeline: names
   are bare, so all of them must share the pipeline's schema. A pipeline runs on its own serverless compute, not
-  on a SQL warehouse. Each update starts fresh compute, and the `cql_*` functions start cold each time. The
+  on a SQL warehouse. Each update starts fresh compute. The
   materialized views recompute in full on every update.
 - **Another orchestrator.** Any tool that can run SQL statements in dependency order can run the same recipes.

@@ -4,19 +4,16 @@ How `materialize()` decides what to compute and where results go (`RUN-CLIENT-DU
 
 ## What runs
 
-The client compiles the query. The compiler returns one definition per define, and per materialized
-retrieve, each with its fingerprint and whether it may be reused. The client runs only the closure of the defines you ask
+The client compiles the query. The compiler returns one definition per define, each with its fingerprint and whether it may be reused. The client runs only the closure of the defines you ask
 for. Each define starts as soon as the defines it reads are done, up to 4 at once by default
 (`parallelism=`), so a long define holds up only the defines that read it (`RUN-CLIENT-PARALLEL-DEFINES`). On a SQL
 warehouse they run side by side in your one session; on Spark, one at a time. The first failed write cancels every
 statement still running, starts nothing more, and is never recorded as complete.
 
 On a SQL warehouse, hold one `warehouse_session(...)` the way you hold a Spark session, pass it as `run=`,
-and close it when you are done (`RUN-CLIENT-SESSION-REUSE`). The runtime functions' sandbox starts once per
-session, so only the first statement that calls them pays that start; later statements, runs and measures
-run warm. The session's statements share one connection. The background tag writes use its
-side connections and never wait on it. An App holds one session per signed-in user for its process
-(`cql_databricks_common.warehouse`).
+and close it when you are done (`RUN-CLIENT-SESSION-REUSE`). The session's statements share one connection. The
+background tag writes use its side connections and never wait on it. An App holds one session per signed-in user for
+its process (`cql_databricks_common.warehouse`).
 
 Every statement sent to a SQL warehouse goes through that session; nothing calls the Statement Execution API
 (`RUN-CLIENT-WAREHOUSE-CONNECTOR`). Rows come back typed, as Spark's do. ARRAY, STRUCT and MAP values come
@@ -43,7 +40,7 @@ checked: freshness is the data source's. A non-deterministic define, and every d
 reused. `recompute` mode always computes. `computed_since` sets a cutoff: a result completed before it is passed
 over.
 
-The client doesn't watch your source data. Refresh when your data, value sets or runtime functions change
+The client doesn't watch your source data. Refresh when your data or value sets change
 (`RUN-CLIENT-REFRESH`).
 
 ## Where results are found and written

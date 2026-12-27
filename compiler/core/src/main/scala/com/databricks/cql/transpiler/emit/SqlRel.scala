@@ -1,7 +1,6 @@
 package com.databricks.cql.transpiler.emit
 
-/** The RELATIONAL node of the SQL AST (EMIT-SQL-EXECUTE) — the SQL-target analogue of the compiler's
-  * `DataFrame` result (`FrameLowering`/`QueryLowering` relation encoding). [[SqlRender]] renders it to a
+/** The RELATIONAL node of the SQL AST (EMIT-SQL-EXECUTE). [[SqlRender]] renders it to a
   * `SELECT … FROM …` statement (or a bare table reference), never to a Spark plan.
   *
   * A define lowers to a [[SqlRel]] and is emitted as one named view/table by [[SqlScript]]; sharing is

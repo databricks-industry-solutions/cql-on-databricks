@@ -134,7 +134,7 @@ object JsonNormalize {
     r.schema != null && r.schema.fieldNames.headOption.contains("__choice")
 
   /** The populated member of a Choice struct: the slot named by the `__choice` discriminator. The slot
-    * name sanitizes the tag to an identifier (`ColumnLowering.choiceSlot`), so a resource/composite tag
+    * name sanitizes the tag to an identifier, so a resource/composite tag
     * (`FHIR.Encounter`, `Interval<DateTime>`) maps to `asFHIR_Encounter` / `asInterval_DateTime_` — apply
     * the SAME sanitization here, not a bare `"as" + tag`, or such a slot is never found (LANG-CHOICE-RESOURCE). */
   private def choiceValue(r: org.apache.spark.sql.Row): Any = {

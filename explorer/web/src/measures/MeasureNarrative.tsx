@@ -57,7 +57,7 @@ import {
 
 type SectionKey = "overview" | "libraries" | "datareq" | "terminology" | "terms" | "howto" | `inc-${string}`;
 
-export function MeasureNarrative({ definition, metrics, readCounts, funnel, live, selected, onSelect, onNavigate, onRunCell, results, spec, elmInfo, overlay, doc, retrieves = [], dataRequirementsError = null, namedTerminology, parameters = {}, profileScope = null }: {
+export function MeasureNarrative({ definition, metrics, funnel, live, selected, onSelect, onNavigate, onRunCell, results, spec, elmInfo, overlay, doc, retrieves = [], dataRequirementsError = null, namedTerminology, parameters = {}, profileScope = null }: {
   definition: Definition;
   /** SPEC-REF-LENS / APP-DATA-PROFILE — which evaluation a reference lens profiles when a reader opens
    *  one. The lens renders the inspector's own tabs, and a profile is a fact about ONE evaluation, so the
@@ -73,10 +73,6 @@ export function MeasureNarrative({ definition, metrics, readCounts, funnel, live
   /** APP-SPEC-MODEL — every figure this document renders, from one payload. The nav reads the
    *  same set through the same resolver, so a row and its section cannot print different numbers. */
   metrics: MetricSet | null;
-  /** SPEC-READ-REF — subjects behind each READ, keyed by the retrieve key. A read this evaluation did
-   *  not materialize is ABSENT from the map rather than zero (`SPEC-METRIC`), which is what lets a
-   *  bound phrase render its words with no chip instead of claiming nothing matched. */
-  readCounts?: Map<string, number> | null;
   /** SPEC-REPORTED-RESULT — the population funnel, derived from the same figures. */
   funnel: Funnel | null;
   /** APP-LIVING-MEASURE — false = the pure published spec; true = figures computed into it. */
@@ -197,7 +193,7 @@ export function MeasureNarrative({ definition, metrics, readCounts, funnel, live
   // disagree about what a reference means, with both still rendering a plausible link.
   const lens = useSpecLens({
     definitionId: definition.id, spec, doc, metrics, live, funnel, profileScope, retrieves,
-    namedTerminology, readCounts: readCounts ?? null, parameters, selected, onSelect, onNavigate,
+    namedTerminology, parameters, selected, onSelect, onNavigate,
   });
   const { byName, defineEntry, resolveRetrieve, terminology, inspector: inspectorCtx,
     reads: readLens } = lens;
@@ -1308,7 +1304,6 @@ function ReadPhrase({ ref_, reads, cite }: {
   // Unbound, the words survive — and so does the anchor, because a phrase whose binding did not resolve
   // is still a claim about a line and a reader can still check it.
   if (!reads || !retrieve) return <>{ref_.text}{cite?.(ref_.sourceSpan)}</>;
-  const count = reads.count(retrieve.key);
   const selected = reads.selectedKey === retrieve.key;
   const filter = retrieve.valueSet ?? retrieve.code;
   return (
@@ -1316,10 +1311,6 @@ function ReadPhrase({ ref_, reads, cite }: {
       {/* NO `title` — the lens is the tooltip (see `DefineLink`). */}
       <button className={"mw-readref" + (selected ? " on" : "")} {...pop.trigger}>
         <span className="ph">{ref_.text}</span>
-        {/* SPEC-METRIC — no figure, no chip. A "not computed" chip on every bound phrase would be four
-            words of chrome inside a clinical sentence, repeated down the page; the compute pill states
-            the document's data state once, in the toolbar. */}
-        {count != null && <span className="ct tnum">{count.toLocaleString()}</span>}
       </button>
       {/* SPEC-INLINE-ANCHOR — the phrase's OWN line, outside the button so pressing the anchor opens the
           CQL rather than the lens. A bullet naming two reads must not carry one span over both, since

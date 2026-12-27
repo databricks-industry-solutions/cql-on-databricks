@@ -71,36 +71,6 @@ class MetricDefineDto(BaseModel):
     #: SPEC-POPULATION-CASCADE — required: a define with no stated cohort has no counted figure.
     cohort: MetricCohortDto
 
-class ReadDto(BaseModel):
-    """SPEC-READ-REF — one READ the client wants a figure for, as IT derived the read from the ELM.
-
-    The client owns what a measure reads (`specRetrieves.ts`, `APP-SPEC-MODEL`); this carries just
-    enough of that determination to identify the materialized scan answering it. `key` is the client's
-    own dedupe key and comes straight back on the response, so neither side has to know the other's
-    identifiers.
-    """
-
-    key: str
-    #: Unqualified FHIR resource type — `Condition`, `Encounter`.
-    type: str
-    #: The QICore / US Core profiles this read resolves against, last segment only. The EXACT
-    #: discriminator where one resource type is read through more than one profile.
-    profiles: list[str] = []
-
-class ReadMetricsRequest(BaseModel):
-    """SPEC-READ-REF — the read-metrics request body. Module scope, for the reason `MeasureMetricsRequest`
-    records: postponed annotations make a locally-defined body model silently degrade to a query param."""
-
-    model_config = {"populate_by_name": True}
-    reads: list[ReadDto] = []
-    #: DOC-ENVIRONMENT-PICKER — the environment the figures are read in; None is the default.
-    environment: str | None = None
-    period_start: str | None = Field(default=None, alias="periodStart")
-    period_end: str | None = Field(default=None, alias="periodEnd")
-    #: RUN-CLIENT-RESULT-SETS — the label of the complete selection to read, as its run returned it.
-    draft: str = ""
-    result_set: dict | None = Field(default=None, alias="resultSet")
-
 class FlowCriterionDto(BaseModel):
     """One sibling criterion of a gate, library-qualified."""
 

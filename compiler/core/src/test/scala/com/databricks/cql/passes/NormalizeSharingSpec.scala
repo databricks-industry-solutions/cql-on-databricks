@@ -87,7 +87,7 @@ class NormalizeSharingSpec extends AnyFunSuite {
 
   test("normalize keeps an inlined function's operand one node through every pass (ARCH-IR, LANG-FUNCTION)") {
     val elm = CqlToElmCli.translateText(calls, Seq(fhirHelpers)).elmJson.getOrElse(fail("no ELM"))
-    val normalized = Pipeline(Config.resolve(Map("lowering" -> "relational"))).normalize(elm)
+    val normalized = Pipeline(Config.defaults).normalize(elm)
     val deep = normalized.copy(statements = normalized.statements.filter {
       case d: ExpressionDef => d.name == "Deep"
       case _                => false

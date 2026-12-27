@@ -27,7 +27,7 @@ final class BatchCompileSpec extends AnyFunSuite {
           measurementPeriod = Some(s"$year-01-01" -> s"$year-12-31"),
           data = Some(DataBinding(Some(DataBinding.Rule("synthetic.data", Some("synthetic.data"))), Map.empty, StockShapes.all)),
           terminology = Some(TerminologyBinding(Some(Seq(RetrieveRelation("synthetic.terminology.valueset",
-            Some("synthetic.terminology")))), Map.empty)), udfSchema = Some("synthetic.runtime"))
+            Some("synthetic.terminology")))), Map.empty)))
         val legacy = request.copy(cql = None, elmJson = rootElm, depCql = Seq.empty, deps = depElms,
           measurementPeriod = None,
           parameters = Map("Measurement Period" -> s"Interval[@$year-01-01T00:00:00.000, @$year-12-31T23:59:59.999]"))

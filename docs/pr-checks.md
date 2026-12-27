@@ -33,7 +33,7 @@ An automated reviewer reports. It never gives an `APPROVAL` itself.
 
 | ID | Check | On fail |
 |---|---|---|
-| `CHECK-CI` | CI is green (`.github/workflows/ci.yml`): the neutrality wall, the conformance gate, the JVM, client, Python and frontend tests, the gates under the array lowering until it is removed, and the differential with no optimizations (`CONF-RELATIONAL-RATCHET`, `CONF-GATE-NO-OPTIMIZATIONS`) | `BLOCK` |
+| `CHECK-CI` | CI is green (`.github/workflows/ci.yml`): the neutrality wall, the conformance gate, the JVM, client, Python and frontend tests, and the differential with no optimizations (`CONF-GATE-NO-OPTIMIZATIONS`) | `BLOCK` |
 | `CHECK-TESTS-COVER` | Changed behaviour has a test that fails without the change and cites the requirement ID. Real objects over mocks | `BLOCK` |
 | `CHECK-TESTS-NEW` | New functionality ships with its tests in the same PR: every new function, method, route, MCP tool, resolver, option, deploy step or script is exercised by a test that cites its requirement ID. Docs-only and pure-rename changes are `N/A` | `BLOCK` |
 | `CHECK-CONFORMANCE` | A change to CQL semantics or emitted SQL has a conformance test. A compiler gap's fix ships the smallest CQL that shows it, under `compiler/conformance/src/test/resources/cql/operators/` or `fhir/`, never a measure | `BLOCK` |
@@ -66,11 +66,10 @@ note at the end of this section. The level decides the outcome.
 | `COMPAT-ADDITIVE` | Nothing breaks | None |
 
 Additive and free: a new resolver class, a new optional keyword or field with a default, a new MCP tool, a new
-endpoint, a new `cql_*` function name, a new bundle variable with a default.
+endpoint, a new bundle variable with a default.
 
 | Contract | Where | Level if broken | How to change it compatibly |
 |---|---|---|---|
-| `cql_*` runtime functions the arrays lowering calls: names, signatures, results | `UcFunctionManifest.scala` | `COMPAT-SILENT` | New behaviour gets a new name. A fingerprint doesn't cover the functions, so a kept result is never recomputed |
 | How a retrieve, value-set membership or `__subject_id` resolves | `SqlEvalEnv.scala`, `reshape.py` | `COMPAT-SILENT` | Never change it in place. Membership keys on `valueset_id` alone |
 | `RetrieveRequest` filters are advisory; the plan re-applies them (`BIND-CAPABILITY`) | `resolvers/interfaces.py` | `COMPAT-SILENT` | Never let the compiler trust a resolver's filtering |
 | Translator, FHIR and FHIRHelpers versions | `gradle.properties`, `data-model.md` | `COMPAT-SILENT` | Upgrade with a conformance run and a release note |
@@ -133,7 +132,7 @@ Release note: <the text customers will read>
 |---|---|---|
 | `CHECK-DESIGN-AGREED` | An architecture, data-model or new derived-data change was proposed and agreed before the PR | `APPROVAL` |
 | `CHECK-FEATURE-DEPS` | Feature dependencies go one way, HTTP included, and the Apps use Foundation only through its clients and HTTP API ([structure.md](structure.md)). Not automated yet | `BLOCK` |
-| `CHECK-NEUTRALITY` | `compiler/core` and `compiler/runtime/udf` take no Databricks dependency (`./gradlew checkNeutrality`) | `BLOCK` |
+| `CHECK-NEUTRALITY` | `compiler/core` takes no Databricks dependency (`./gradlew checkNeutrality`) | `BLOCK` |
 | `CHECK-ONE-PATH` | One implementation path. No silent fallback, no "try X, then Y", no swallowed error. A failure raises a typed error with useful text | `BLOCK` |
 | `CHECK-NO-UPSTREAM-PATCH` | No regex or string patching of a third-party dependency's output. Our own compiler's output is fixed in the compiler, or adapted under a requirement that says why | `BLOCK` |
 | `CHECK-DERIVED-DATA` | The frontend doesn't compute from regex or source scans what the compiler provides. Regex that edits source text, or derives what the compiler doesn't provide, is fine | `BLOCK` |

@@ -167,21 +167,3 @@ def app_version() -> str | None:
     return os.environ.get("CQL_APP_VERSION") or None
 
 
-def runtime_catalog() -> str | None:
-    """SVC-RUNTIME-UDF-UC — the UC catalog holding the `cql_*` runtime UDFs the emitted SQL calls (BARE:
-    `cql_age_at(...)`, `cql_to_interval(...)`, …). The engine emits these unqualified and there is no
-    per-request UDF-catalog override (the four `CompileRequest.overrides` keys don't include one), so on a
-    Databricks (serverless/cluster) run the session must resolve them by search path.
-    None locally (the OSS session registers the UDFs itself)."""
-    return os.environ.get("CQL_RUNTIME_CATALOG") or None
-
-
-def runtime_schema() -> str:
-    """The schema (under `runtime_catalog()`) holding the `cql_*` UDFs; default 'runtime' (SVC-RUNTIME-UDF-UC)."""
-    return os.environ.get("CQL_RUNTIME_SCHEMA") or "runtime"
-
-
-#: The `materialize.retrieves` values the engine accepts (`pipeline-runtime.md`).
-MATERIALIZE_RETRIEVES = ("none", "costly", "all")
-
-

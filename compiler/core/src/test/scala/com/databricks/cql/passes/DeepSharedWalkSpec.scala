@@ -3,7 +3,8 @@ package com.databricks.cql.passes
 import com.databricks.cql.env.{Config, Context}
 import com.databricks.cql.ir.{Expr, ExpressionDef}
 import com.databricks.cql.meta.LibraryDescribe
-import com.databricks.cql.transpiler.lower.{Lowering, SqlEvalEnv}
+import com.databricks.cql.plan.RelationalLowering
+import com.databricks.cql.transpiler.lower.SqlEvalEnv
 import com.databricks.cql.translate.CqlToElmCli
 import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
@@ -46,9 +47,9 @@ class DeepSharedWalkSpec extends AnyFunSuite {
     try Await.result(Future(f), 30.seconds)
     catch { case _: TimeoutException => fail(s"$what did not end within 30 s: a walk visits a shared node once per path") }
 
-  test("a define 32 queries deep over a retrieve and a choice compiles and describes under relational (ARCH-IR)") {
+  test("a define 32 queries deep over a retrieve and a choice compiles and describes (ARCH-IR)") {
     val elm = CqlToElmCli.translateText(cql, Seq(fhirHelpers)).elmJson.getOrElse(fail("no ELM"))
-    val overrides = Map("lowering" -> "relational")
+    val overrides = Map.empty[String, String]
     val config = Config.resolve(overrides)
     val lib = within("normalize")(Pipeline(config).normalize(elm))
     // The define is the shape the test is for: few nodes, and a tree of more than 2^32.
@@ -59,7 +60,7 @@ class DeepSharedWalkSpec extends AnyFunSuite {
     }
     val deep = lib.statements.collectFirst { case d: ExpressionDef if d.name == "Deep" => d.expression }.getOrElse(fail("no Deep"))
     assert(tree(deep) > (1L << depth) && seen.size < 50 * depth, s"${seen.size} distinct nodes, ${tree(deep)} tree nodes")
-    val lowered = within("compile")(Lowering.lower(Optimize.run(lib, config), SqlEvalEnv(Context.Patient, config).describing))
+    val lowered = within("compile")(RelationalLowering.lower(Optimize.run(lib, config), SqlEvalEnv(Context.Patient, config).describing))
     assert(lowered.names.contains("Deep"), lowered.names)
     val graph = within("describe")(LibraryDescribe.describe(elm, Context.Patient, overrides))
     assert(graph.retrieveTypes.contains("Condition"), graph.retrieveTypes)

@@ -50,7 +50,7 @@ class PlannerSpec extends AnyFunSuite {
     assert(nullBranch == Scalar.Const(SqlExpr.Cast(SqlExpr.Null, "INT"), IntegerType))
   }
 
-  test("a define of a type it does not lower yet fails, naming the define (EMIT-SQL-LOWERING-KEY)") {
+  test("a define of a type it does not lower yet fails, naming the define (CORE-NO-SILENT-MISLOWER)") {
     val e = intercept[UnsupportedNode](Planner.plan(lib(edef("L", ListExpr(Seq(ListExpr(Seq(ListExpr(Seq(int("1")))))))))))
     assert(e.elmType == "List")
     assert(e.getMessage.contains("define 'L'"))
@@ -79,7 +79,7 @@ class PlannerSpec extends AnyFunSuite {
     assert(!sql.contains("__l3"), sql)
   }
 
-  test("Floor gives an Integer, and a Round precision that is not a literal fails, naming it (EMIT-SQL-LOWERING-KEY)") {
+  test("Floor gives an Integer, and a Round precision that is not a literal fails, naming it (CORE-NO-SILENT-MISLOWER)") {
     val dec = Literal("{urn:hl7-org:elm-types:r1}Decimal", Some("1.5"))
     assert(Planner.plan(lib(edef("F", Floor(dec)))).defines.head.value.tpe == IntegerType)
     val e = intercept[UnsupportedNode](Planner.plan(lib(edef("R", Round(dec, Some(Add(int("1"), int("1"))))))))
@@ -138,7 +138,7 @@ class PlannerSpec extends AnyFunSuite {
     assert(sql.contains("USING (__subject_id, __ordinal)"), sql)
   }
 
-  test("a value bound by no query row in a list fails, naming it (EMIT-SQL-LOWERING-KEY)") {
+  test("a value bound by no query row in a list fails, naming it (CORE-NO-SILENT-MISLOWER)") {
     val inner = Query(Seq(QuerySource("Y", ListExpr(Seq(int("3"))))), where = Some(Equal(AliasRef("Y"), AliasRef("V"))),
       returnExpr = None)
     // `V` is bound to one value, by substitution, so the inner list reads no row binder of it.
@@ -173,12 +173,15 @@ class PlannerSpec extends AnyFunSuite {
   private def sqlOf(library: Library): String =
     SqlRender.render(PlanEmit.emit(Planner.plan(library), library, SqlEvalEnv(Context.Unfiltered), None).script)
 
-  test("a retrieve with a date range is the range's `in` over the scan's rows (ARCH-PUSHDOWN, DATA-RETRIEVER)") {
+  test("a retrieve with a date range is the range's `in` over the scan's rows, and the scan keeps the range (ARCH-PUSHDOWN, BIND-PREFILTER)") {
     val r = retrieve("Encounter", Some(interval(dateTime(2024, 1, 1), dateTime(2024, 12, 31))))
       .copy(dateProperty = Some("period.start"), datePointConverter = Some("ToDateTime"))
     val Scalar.Reduce(Reduction.Exists, Rel.Filter(Rel.Scan(scanned, _), "$date", _), Nil, BooleanType) =
       Planner.plan(lib(edef("E", Exists(r)))).defines.head.value
-    assert(scanned.dateRange.isEmpty && scanned.dateProperty.isEmpty)
+    // BIND-PREFILTER, BIND-RETRIEVE-REQUEST: the scan keeps the range and its property for the request and the coarse
+    // filter; the `in` above is the exact test.
+    assert(scanned.dateRange == r.dateRange && scanned.dateProperty.contains("period.start"))
+    assert(scanned.datePointConverter.isEmpty)
   }
 
   test("a date-time literal is its time, precision and offset, and a define publishes its text (EXEC-CANON-TYPE)") {
@@ -228,7 +231,7 @@ class PlannerSpec extends AnyFunSuite {
     assert(!open.contains("2147483647") && !open.contains("IS NULL THEN true"), open)
   }
 
-  test("a date moves by a calendar quantity, and another unit fails, naming it (LANG-INTERVAL, EMIT-SQL-LOWERING-KEY)") {
+  test("a date moves by a calendar quantity, and another unit fails, naming it (LANG-INTERVAL, CORE-NO-SILENT-MISLOWER)") {
     val Scalar.Op(ScalarOp.AddCalendar("month", false), _, DateType(None)) =
       Planner.plan(lib(edef("M", Add(date(2024, 1, 31), QuantityExpr(BigDecimal(1), Some("month")))))).defines.head
         .value.asInstanceOf[Scalar.Op].args.head
@@ -1865,7 +1868,7 @@ class PlannerSpec extends AnyFunSuite {
     assert(e.getMessage.contains("(in define 'D')"), e.getMessage)
   }
 
-  test("a refusal in a function a define calls names the define (EMIT-SQL-LOWERING-KEY)") {
+  test("a refusal in a function a define calls names the define (CORE-NO-SILENT-MISLOWER)") {
     val e = intercept[UnsupportedNode](Planner.plan(normalizedCql(
       """library Calls version '1.0.0'
         |using FHIR version '4.0.1'
@@ -1890,14 +1893,12 @@ class PlannerSpec extends AnyFunSuite {
       |  [ConditionProblemsHealthConcerns] C return end of "Onset As Period"(C)
       |""".stripMargin
 
-  test("an interval the translator promotes keeps its source's closedness, and the arrays lowering reads it closed (LANG-INTERVAL)") {
+  test("an interval the translator promotes keeps its source's closedness (LANG-INTERVAL)") {
     val elm = CqlToElmCli.translateText(uncastLibrary, Seq(fhirHelpers)).elmJson.getOrElse(fail("no ELM"))
     assert(elm.contains("highClosedExpression"), "the translator gave no promotion")
     val library = Pipeline().normalize(elm)
     def promotions(x: com.databricks.cql.ir.IrNode): Int = x.collect { case p: IntervalPromotion => p }.size
     assert(promotions(library) > 0, library)
-    // The arrays lowering reads each promotion as the closed interval it promotes.
-    assert(promotions(IntervalPromotion.closed(library)) == 0)
     // ELM out and back keeps the promotion's closedness.
     val emitted = com.databricks.cql.load.ElmCodec.emitString(library)
     assert(emitted.contains("highClosedExpression"), emitted)

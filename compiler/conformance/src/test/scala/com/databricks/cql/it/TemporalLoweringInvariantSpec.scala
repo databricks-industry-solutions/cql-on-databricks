@@ -1,10 +1,10 @@
 package com.databricks.cql.it
 
-import com.databricks.cql.env.{Config, Context}
-import com.databricks.cql.error.UnsupportedNode
+import com.databricks.cql.env.Context
 import com.databricks.cql.passes.{Optimize, Pipeline}
+import com.databricks.cql.plan.RelationalLowering
 import com.databricks.cql.transpiler.emit.SqlRender
-import com.databricks.cql.transpiler.lower.{Lowering, SqlEvalEnv}
+import com.databricks.cql.transpiler.lower.SqlEvalEnv
 import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatestplus.junit.JUnitRunner
@@ -31,7 +31,7 @@ import org.scalatestplus.junit.JUnitRunner
   *
   *  - No temporal string is cast to a Quantity's DECIMAL. `substr(<x>.start|.end, 1, n) AS DECIMAL` can
   *    only arise from reading a Period endpoint where a Quantity bound belongs (defect 1). This also
-  *    guards the general shape, since a bound value (`SqlCse`) is evaluated whenever its expression is:
+  *    guards the general shape, since a bound value is evaluated whenever its expression is:
   *    a cast that a `CASE` would never select may still be evaluated, so a type-inappropriate cast is a
   *    hard runtime failure and not a dormant branch.
   *  - No `cql_date_add` receives the dimensionless `'1'` as its unit. A calendar-duration Quantity read
@@ -41,20 +41,17 @@ import org.scalatestplus.junit.JUnitRunner
   * These are INVARIANTS of the emitted text, so they need no `SparkSession` and no rows, and they cover
   * every define in every measure rather than only the ones sample data happens to exercise
   * (`CORE-NO-SILENT-MISLOWER`). Pairs with [[SqlDifferentialSpec]]: that gate proves the VALUES agree
-  * with the Java reference where data reaches; this one proves the emitted SQL is well-typed everywhere.
-  *
-  * Each case is lowered under both lowerings while `arrays` is the default. Under `arrays` a fixture whose lowering
-  * is refused is skipped, as the differential cancels it ([[Ratchet.refusalSkips]]). */
+  * with the Java reference where data reaches; this one proves the emitted SQL is well-typed everywhere. */
 @RunWith(classOf[JUnitRunner])
 final class TemporalLoweringInvariantSpec extends AnyFunSuite {
 
   /** Lower a case to SQL text with no session in scope (see [[OfflineCompileSpec]] for why this is
-    * structurally possible: the SQL emitter is Spark-free), with the configuration and the lowering the differential
-    * runs the case with ([[Differential.evalConfig]], [[Lowering.lower]]), so the text checked is the text run. */
-  private def lower(c: Differential.Case, lowering: Config.Lowering): Seq[(String, String)] = {
+    * structurally possible: the SQL emitter is Spark-free), with the configuration the differential runs the case
+    * with ([[Differential.evalConfig]]), so the text checked is the text run. */
+  private def lower(c: Differential.Case): Seq[(String, String)] = {
     val lib = Differential.buildLibrary(c)
-    val config = Differential.evalConfig(c.library).copy(lowering = lowering)
-    val lowered = Lowering.lower(Optimize.run(lib, config), SqlEvalEnv(c.context, config).describing)
+    val config = Differential.evalConfig(c.library)
+    val lowered = RelationalLowering.lower(Optimize.run(lib, config), SqlEvalEnv(c.context, config).describing)
     lowered.script.statements.map { st =>
       val sql = SqlRender.render(st)
       (sql.linesIterator.take(2).mkString(" ").trim.take(120), sql)
@@ -111,22 +108,12 @@ final class TemporalLoweringInvariantSpec extends AnyFunSuite {
         s"${dimensionless.size} occurrence(s):\n  ${dimensionless.distinct.take(5).mkString("\n  ")}")
   }
 
-  private val lowerings = Seq(Config.Lowering.Arrays, Config.Lowering.Relational)
-
-  /** The lowered statements of `c`, or None where `lowering` refuses it and the differential skips it. */
-  private def lowerOrSkip(c: Differential.Case, lowering: Config.Lowering): Option[Seq[(String, String)]] =
-    try Some(lower(c, lowering))
-    catch { case _: UnsupportedNode if Ratchet.refusalSkips(lowering) => None }
-
-  for (lowering <- lowerings; md <- Corpus.linkMeasures)
-    test(s"${md.library} under ${lowering.key}: emitted temporal SQL is well-typed (CONF-GATE-EMIT-INVARIANT)") {
-      lowerOrSkip(measureCase(md), lowering) match {
-        case Some(statements) => check(md.library, statements)
-        case None             => cancel(s"[${md.library}] SQL lowering not yet supported under ${lowering.key}")
-      }
+  for (md <- Corpus.linkMeasures)
+    test(s"${md.library}: emitted temporal SQL is well-typed (CONF-GATE-EMIT-INVARIANT)") {
+      check(md.library, lower(measureCase(md)))
     }
 
-  for (lowering <- lowerings) test(s"every FHIR fixture under ${lowering.key}: emitted temporal SQL is well-typed (CONF-GATE-EMIT-INVARIANT)") {
+  test("every FHIR fixture: emitted temporal SQL is well-typed (CONF-GATE-EMIT-INVARIANT)") {
     val libraries = Option(new java.io.File(Paths.cqlDir, "fhir").listFiles())
       .getOrElse(Array.empty).filter(_.getName.endsWith(".cql"))
       .map(_.getName.stripSuffix(".cql")).sorted.toSeq
@@ -139,15 +126,10 @@ final class TemporalLoweringInvariantSpec extends AnyFunSuite {
     assert(untranslated.isEmpty,
       s"authored FHIR fixture(s) produced no ELM — translation failed and `translateCorpus` skipped them, " +
         s"so they are silently untested: ${untranslated.mkString(", ")}")
-    val skipped = libraries.filter { lib =>
-      lowerOrSkip(Differential.Case(lib, Context.Patient, link = Corpus.fixtureLink(lib, Corpus.fixtureDeps(lib)),
-        parameters = periodOf(lib)), lowering) match {
-        case Some(statements) => check(lib, statements); false
-        case None             => true
-      }
+    libraries.foreach { lib =>
+      check(lib, lower(Differential.Case(lib, Context.Patient, link = Corpus.fixtureLink(lib, Corpus.fixtureDeps(lib)),
+        parameters = periodOf(lib))))
     }
-    if (skipped.nonEmpty) info(s"not yet lowered under ${lowering.key}, skipped as the differential cancels them: " +
-      skipped.mkString(", "))
   }
 
   /** A fixture that declares `Measurement Period` with no default is lowered over [[Corpus.coveragePeriod]], as its

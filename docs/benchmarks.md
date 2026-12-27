@@ -26,7 +26,7 @@ warehouse.
 
 ### What ran
 
-- **Engine:** CQL on Databricks at commit `b2596755`, with its default relational lowering. The Compiler Service
+- **Engine:** CQL on Databricks at commit `b2596755`, with its relational lowering. The Compiler Service
   turns each measure's CQL into SQL. It only compiles. Every statement runs on the warehouse.
 - **Measures:** the 71 packages of the eCQI 2026 Draft FHIR dQMs, with their CQL and libraries as published.
   We changed nothing in them. Each measure is named here by its CMS identifier only.

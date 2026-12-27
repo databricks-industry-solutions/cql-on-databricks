@@ -2,7 +2,7 @@
 
 Two small CQL programs traced through the passes in [engine-design.md](engine-design.md) section 2, from
 CQL to emitted Spark SQL. The SQL below is the output of the local compile host
-(`./gradlew :compiler:service:runCompileHost`) for `POST /compile-sql` with the override `lowering` set to `arrays`.
+(`./gradlew :compiler:service:runCompileHost`) for `POST /compile-sql`.
 
 Only two steps cross a representation: Load (ELM to IR) and Lower (IR to SQL). The rest are IR to IR.
 
@@ -13,7 +13,7 @@ Only two steps cross a representation: Load (ELM to IR) and Lower (IR to SQL). T
 | Resolve | IR → IR | [`Pipeline.resolve`](../core/src/main/scala/com/databricks/cql/passes/Pipeline.scala), [`DefineGraph`](../core/src/main/scala/com/databricks/cql/verify/Verifier.scala) |
 | Normalize | IR → IR | [`FunctionInliner`](../core/src/main/scala/com/databricks/cql/passes/FunctionInliner.scala), [`ParameterResolver`](../core/src/main/scala/com/databricks/cql/passes/ParameterResolver.scala) and others in `Pipeline.runNormalize` |
 | Optimize | IR → IR | [`Optimize`](../core/src/main/scala/com/databricks/cql/passes/Optimize.scala) |
-| Lower | IR → Spark SQL | Relational (default): [`RelationalLowering`](../core/src/main/scala/com/databricks/cql/plan/RelationalLowering.scala), [`Planner`](../core/src/main/scala/com/databricks/cql/plan/Planner.scala), [`PlanEmit`](../core/src/main/scala/com/databricks/cql/plan/PlanEmit.scala). Arrays: [`SqlFrameLowering`](../core/src/main/scala/com/databricks/cql/transpiler/lower/SqlFrameLowering.scala), [`SqlColumnLowering`](../core/src/main/scala/com/databricks/cql/transpiler/lower/SqlColumnLowering.scala), [`SqlQueryLowering`](../core/src/main/scala/com/databricks/cql/transpiler/lower/SqlQueryLowering.scala) |
+| Lower | IR → Spark SQL | [`RelationalLowering`](../core/src/main/scala/com/databricks/cql/plan/RelationalLowering.scala), [`Planner`](../core/src/main/scala/com/databricks/cql/plan/Planner.scala), [`PlanEmit`](../core/src/main/scala/com/databricks/cql/plan/PlanEmit.scala).|
 | Schedule | order the define graph | [`Schedule`](../core/src/main/scala/com/databricks/cql/passes/Schedule.scala) |
 
 The IR is the case classes in [`Ir.scala`](../core/src/main/scala/com/databricks/cql/ir/Ir.scala). Load
@@ -118,7 +118,7 @@ CREATE OR REPLACE TEMP VIEW Score AS
 SELECT
   __subject_id,
   ((2 * 2) + 3) AS __val
-FROM __frame_base
+FROM __frame_base AS __b
 ```
 
 | `__subject_id` | `__val` |
@@ -133,10 +133,11 @@ decimal places:
 
 ```sql
 CASE WHEN (CAST(7 AS DECIMAL(28,8)) = 0) THEN NULL
-     ELSE round((CAST(22 AS DECIMAL(28,8)) / CAST(7 AS DECIMAL(28,8))), 8) END AS __val
+     ELSE round((CAST(CAST(22 AS DECIMAL(28,8)) AS DECIMAL(28,8)) / CAST(CAST(7 AS DECIMAL(28,8)) AS DECIMAL(28,8))), 8)
+     END AS __val
 ```
 
-See `SqlScalarForms.divide` (`SqlScalarForms.scala`), which both lowerings use. Under the arrays lowering, a repeated pure-scalar operator instead lowers to an opaque UDF (`EXEC-UDF-FIRST`, [execution-model.md](execution-model.md)). The relational lowering writes it in native SQL.
+See `SqlScalarForms.divide` (`SqlScalarForms.scala`).
 
 ## Example B: a FHIR retrieve
 
@@ -171,11 +172,11 @@ Resolve, Normalize and Schedule change nothing: no references, functions or para
 
 ### Lower
 
-The SQL below is arrays lowering output. The Patient context becomes a base frame over the relation bound to the `[Patient]` call site. Each retrieve
+The Patient context becomes a base frame over the relation bound to the `[Patient]` call site. Each retrieve
 reads its bound relation's `resource` struct, untouched, as the engine's `__resource`, and its patient_id as `__subject_id`
 ([data-binding.md](data-binding.md)). Each `<… mount>` below stands for that read of the table its call site is
-bound to. `exists` is a left join to
-the subjects that have a Condition row, with absent subjects coalesced to `false`.
+bound to. `exists` counts each subject's Condition rows, grouped by `__subject_id`, and the base frame left-joins
+that count, so a subject with none is `false`.
 
 ```sql
 CREATE OR REPLACE TEMP VIEW __frame_base AS
@@ -187,28 +188,29 @@ FROM (<Patient mount>)
 CREATE OR REPLACE TEMP VIEW HasAnyCondition AS
 SELECT
   __subject_id,
-  coalesce(__exists_HasAnyCondition_0, false) AS __val
-FROM (
-  SELECT * FROM __frame_base LEFT OUTER JOIN (
+  coalesce(__r0, false) AS __val
+FROM __frame_base AS __b LEFT OUTER JOIN (
+  SELECT
+    __subject_id,
+    (count(__val) > 0) AS __r0
+  FROM (
     SELECT
       __subject_id,
-      true AS __exists_HasAnyCondition_0
-    FROM (
-      SELECT DISTINCT
-        __subject_id
-      FROM (<Condition mount>) AS __sp
-    ) AS __pr
-  ) AS __j0 USING (__subject_id)
-) AS __h
+      row_number() OVER (PARTITION BY __subject_id ORDER BY CAST(__resource.id AS STRING) ASC) AS __ordinal,
+      __resource AS __val
+    FROM (<Condition mount>) AS __m
+  ) AS __i
+  GROUP BY __subject_id
+) AS __rj0 USING (__subject_id)
 ```
 
 ### Value-set membership
 
 `exists [Condition: "Diabetes"]` differs only in how the subjects with a match are found. The retrieve
-request carries the value set as `value_set`, and the lowering adds a semi-join of each
-Condition's codings against the value-set table, filtered to that set
-(`LANG-TERMINOLOGY`). The relational lowering uses a `LeftSemi` join on the value-set table (`plan/PlanEmit.scala`). The arrays lowering uses `SqlQueryLowering.membershipSemiJoin`. The local compile host has no terminology, so
-it rejects this example; the Compiler Service App compiles it.
+request carries the value set as `valueSet`, and the lowering joins each Condition to the value set's one row of
+codes, read from the value-set table, and keeps a Condition whose codings overlap them (`arrays_overlap`,
+`LANG-TERMINOLOGY`, `plan/PlanEmit.scala`). A request that binds no terminology is refused, naming the value set
+(`BIND-CALL-SITE`).
 
 ## What each step guarantees
 
