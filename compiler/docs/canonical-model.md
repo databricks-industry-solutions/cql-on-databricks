@@ -47,7 +47,8 @@ and the original stays beside them.
 
 ## The example model
 
-[`examples/canonical/`](../../examples/canonical/) holds `model.json` and the ViewDefinitions it names:
+[`examples/canonical/`](../../examples/canonical/) holds `model.json` and the ViewDefinitions it names. How the
+tables link is [below](#how-the-tables-link).
 
 | Table | One row per | Columns besides `id`, `patient_id`, `profile`, `data_source` and `resource` |
 |---|---|---|
@@ -81,6 +82,240 @@ and the original stays beside them.
 
 `code*` is `code_system`, `code` and `code_display`, from the first coding. `start`, `end` and `recorded` are
 TIMESTAMPs in UTC.
+
+### How the tables link
+
+Each table's keys and the references between them. Every resource table also holds the columns listed above, its
+`data_source` and its `resource`. A `coding` row names the row it belongs to by `resource_type` and `resource_id`, so
+it links to every patient table; the diagram draws only its link to `patient`.
+
+```mermaid
+erDiagram
+    patient {
+        string id PK
+        string data_source
+        struct resource
+    }
+    encounter {
+        string id PK
+        string patient_id FK
+        string data_source
+        struct resource
+    }
+    condition {
+        string id PK
+        string patient_id FK
+        string encounter_id FK
+        string data_source
+        struct resource
+    }
+    observation {
+        string id PK
+        string patient_id FK
+        string encounter_id FK
+        string data_source
+        struct resource
+    }
+    procedure {
+        string id PK
+        string patient_id FK
+        string encounter_id FK
+        string data_source
+        struct resource
+    }
+    immunization {
+        string id PK
+        string patient_id FK
+        string encounter_id FK
+        string data_source
+        struct resource
+    }
+    medication_request {
+        string id PK
+        string patient_id FK
+        string encounter_id FK
+        string medication_id FK
+        string data_source
+        struct resource
+    }
+    medication {
+        string id PK
+        string data_source
+        struct resource
+    }
+    service_request {
+        string id PK
+        string patient_id FK
+        string encounter_id FK
+        string data_source
+        struct resource
+    }
+    device_request {
+        string id PK
+        string patient_id FK
+        string encounter_id FK
+        string data_source
+        struct resource
+    }
+    coverage {
+        string id PK
+        string patient_id FK
+        string data_source
+        struct resource
+    }
+    adverse_event {
+        string id PK
+        string patient_id FK
+        string encounter_id FK
+        string data_source
+        struct resource
+    }
+    allergy_intolerance {
+        string id PK
+        string patient_id FK
+        string encounter_id FK
+        string data_source
+        struct resource
+    }
+    claim {
+        string id PK
+        string patient_id FK
+        string data_source
+        struct resource
+    }
+    communication {
+        string id PK
+        string patient_id FK
+        string encounter_id FK
+        string data_source
+        struct resource
+    }
+    device {
+        string id PK
+        string patient_id FK
+        string data_source
+        struct resource
+    }
+    diagnostic_report {
+        string id PK
+        string patient_id FK
+        string encounter_id FK
+        string data_source
+        struct resource
+    }
+    location {
+        string id PK
+        string managing_organization_id FK
+        string part_of_id FK
+        string data_source
+        struct resource
+    }
+    medication_administration {
+        string id PK
+        string patient_id FK
+        string encounter_id FK
+        string medication_id FK
+        string request_id FK
+        string data_source
+        struct resource
+    }
+    medication_dispense {
+        string id PK
+        string patient_id FK
+        string encounter_id FK
+        string medication_id FK
+        string data_source
+        struct resource
+    }
+    medication_statement {
+        string id PK
+        string patient_id FK
+        string encounter_id FK
+        string medication_id FK
+        string data_source
+        struct resource
+    }
+    organization {
+        string id PK
+        string part_of_id FK
+        string data_source
+        struct resource
+    }
+    practitioner {
+        string id PK
+        string data_source
+        struct resource
+    }
+    specimen {
+        string id PK
+        string patient_id FK
+        string data_source
+        struct resource
+    }
+    task {
+        string id PK
+        string patient_id FK
+        string encounter_id FK
+        string data_source
+        struct resource
+    }
+    coding {
+        string resource_type
+        string resource_id FK
+        string patient_id FK
+        string element
+    }
+    observation_component {
+        string observation_id FK
+        string patient_id FK
+    }
+    patient ||--o{ encounter : "patient_id"
+    patient ||--o{ condition : "patient_id"
+    encounter ||--o{ condition : "encounter_id"
+    patient ||--o{ observation : "patient_id"
+    encounter ||--o{ observation : "encounter_id"
+    patient ||--o{ procedure : "patient_id"
+    encounter ||--o{ procedure : "encounter_id"
+    patient ||--o{ immunization : "patient_id"
+    encounter ||--o{ immunization : "encounter_id"
+    patient ||--o{ medication_request : "patient_id"
+    encounter ||--o{ medication_request : "encounter_id"
+    medication ||--o{ medication_request : "medication_id"
+    patient ||--o{ service_request : "patient_id"
+    encounter ||--o{ service_request : "encounter_id"
+    patient ||--o{ device_request : "patient_id"
+    encounter ||--o{ device_request : "encounter_id"
+    patient ||--o{ coverage : "patient_id"
+    patient ||--o{ adverse_event : "patient_id"
+    encounter ||--o{ adverse_event : "encounter_id"
+    patient ||--o{ allergy_intolerance : "patient_id"
+    encounter ||--o{ allergy_intolerance : "encounter_id"
+    patient ||--o{ claim : "patient_id"
+    patient ||--o{ communication : "patient_id"
+    encounter ||--o{ communication : "encounter_id"
+    patient ||--o{ device : "patient_id"
+    patient ||--o{ diagnostic_report : "patient_id"
+    encounter ||--o{ diagnostic_report : "encounter_id"
+    organization ||--o{ location : "managing_organization_id"
+    location ||--o{ location : "part_of_id"
+    patient ||--o{ medication_administration : "patient_id"
+    encounter ||--o{ medication_administration : "encounter_id"
+    medication ||--o{ medication_administration : "medication_id"
+    medication_request ||--o{ medication_administration : "request_id"
+    patient ||--o{ medication_dispense : "patient_id"
+    encounter ||--o{ medication_dispense : "encounter_id"
+    medication ||--o{ medication_dispense : "medication_id"
+    patient ||--o{ medication_statement : "patient_id"
+    encounter ||--o{ medication_statement : "encounter_id"
+    medication ||--o{ medication_statement : "medication_id"
+    organization ||--o{ organization : "part_of_id"
+    patient ||--o{ specimen : "patient_id"
+    patient ||--o{ task : "patient_id"
+    encounter ||--o{ task : "encounter_id"
+    patient ||--o{ coding : "patient_id"
+    observation ||--o{ observation_component : "observation_id"
+    patient ||--o{ observation_component : "patient_id"
+```
 
 A resource table's ViewDefinition is a plain SQL on FHIR v2 ViewDefinition with two column tags, which the
 specification leaves to implementations:
