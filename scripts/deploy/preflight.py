@@ -28,10 +28,6 @@ AUDIENCES = ("sandbox", "shared")
 #: DEPLOY-ENVIRONMENT-TAG-POLICIES — the account role that may assign a governed tag.
 ASSIGNER = "roles/tagPolicy.assigner"
 
-#: APP-COMPUTE-TARGET — warehouse types that can't run the runtime's ``cql_*`` UC functions. Read from the REST
-#: record: the SDK parses ``REALTIME`` as None.
-UNSUPPORTED_WAREHOUSE_TYPES = frozenset({"REALTIME"})
-
 #: DEPLOY-WORKSPACE-SETTINGS — the workspace setting that lets Apps act as the signed-in user (``SEC-OBO``).
 USER_AUTHORIZATION_SETTING = "enable_obo_user_apps"
 
@@ -68,9 +64,8 @@ class Report:
 
 
 def serverless_warehouses(records: list[dict]) -> list[dict[str, str]]:
-    """DEPLOY-PREFLIGHT, APP-COMPUTE-TARGET — the serverless warehouses that can run the ``cql_*`` functions, by name."""
-    picked = [{"id": r["id"], "name": r.get("name") or r["id"]} for r in records
-              if r.get("enable_serverless_compute") and r.get("warehouse_type") not in UNSUPPORTED_WAREHOUSE_TYPES]
+    """DEPLOY-PREFLIGHT — the serverless warehouses the deployer can use, whatever their type, by name."""
+    picked = [{"id": r["id"], "name": r.get("name") or r["id"]} for r in records if r.get("enable_serverless_compute")]
     return sorted(picked, key=lambda w: w["name"].lower())
 
 
@@ -101,20 +96,20 @@ def check_user_authorization(workspace) -> Check:
 
 
 def check_warehouse(warehouses: list[dict[str, str]], warehouse_id: str) -> Check:
-    """The named warehouse is one of the deployer's serverless warehouses that can run the ``cql_*`` functions."""
+    """The named warehouse is one of the deployer's serverless warehouses."""
     if not warehouse_id:
         if warehouses:
             return Check("warehouse", None, "no warehouse chosen yet; serverless warehouses you can use: "
                          + ", ".join(f"{w['name']} ({w['id']})" for w in warehouses))
         return Check("warehouse", False, "you can use no serverless SQL warehouse",
-                     "Give me CAN USE on a serverless SQL warehouse (not a REALTIME one).")
+                     "Give me CAN USE on a serverless SQL warehouse.")
     for w in warehouses:
         if w["id"] == warehouse_id:
             return Check("warehouse", True, f"warehouse {w['name']} ({warehouse_id}) is serverless")
     return Check("warehouse", False,
                  f"warehouse {warehouse_id} is not a serverless warehouse you can use; pick one of: "
                  + (", ".join(f"{w['name']} ({w['id']})" for w in warehouses) or "none"),
-                 "Give me CAN USE on a serverless SQL warehouse (not a REALTIME one).")
+                 "Give me CAN USE on a serverless SQL warehouse.")
 
 
 def _held(workspace, catalog: str, user: str) -> set[str]:
