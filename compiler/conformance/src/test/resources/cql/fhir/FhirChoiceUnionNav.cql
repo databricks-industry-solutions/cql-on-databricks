@@ -11,10 +11,9 @@ library FhirChoiceUnionNav version '1.0.0'
 //     … with ( A union B ) I such that <field-of>(I)
 // shape, where the field is a Coalesce over a timing element that each arm names differently.
 //
-// The het union is realized (FrameLowering union-of-relations → tagChoiceArms → choiceStructOfTyped)
+// The het union is realized (a union of relations, tagged per arm, into one Choice struct)
 // as a discriminated struct where each arm's `__val` embeds the COMPLETE schema of BOTH resource
-// types and casts null to the full nested struct for the dead arm (ColumnLowering.dataTypeOf →
-// ResourceStruct.structType). Navigating a field then dispatches per arm over that giant struct. That
+// types and casts null to the full nested struct for the dead arm. Navigating a field then dispatches per arm over that giant struct. That
 // is the encoding whose plan explodes when materialized (blocker #8). Isolated from the rest of a measure
 // (no value sets, no medication reference join, no correlated-exists-in-disjunction) so the generated
 // plan is small enough to read. Requires grain-first + the heterogeneous-Choice union path.
@@ -24,7 +23,7 @@ include FHIRHelpers version '4.0.1' called FHIRHelpers
 context Patient
 
 // The heterogeneous resource union, as its OWN define (whole body) — the shape that routes to the
-// grain-first union-of-relations / Choice-tagged relation path (FrameLowering line ~345).
+// grain-first union-of-relations / Choice-tagged relation path.
 define "MixedInterventions": [Observation] union [MedicationRequest]
 
 // Consume it as a query source and NAVIGATE a field off the Choice element (`I.status`, present on

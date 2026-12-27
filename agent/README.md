@@ -16,7 +16,7 @@ The main modules are `service/src/cql_databricks/agent/service/data.py`, `defini
 
 Every tool runs in the default environment (`AGENT-DEFAULT-ENVIRONMENT`). No tool takes an environment argument, and the agent never asks for one. Some tools take a `location` (`store:<catalog>.<schema>` or `folder:<path>`) to read a library from somewhere other than the environment's knowledge.
 
-Result tools take an explicit result-set locator from the Specification Explorer or a publishing Job:
+Result tools take an explicit result-set locator from the Explorer or a publishing Job:
 
 | Tool | What it answers |
 |---|---|
@@ -38,7 +38,7 @@ The tools fall into three groups: the result tools, the research tools (which in
 | `check_cql` | Translates a library and reports its diagnostics, with a diff against a baseline |
 | `run_cql` | Runs a library inline and returns its counts, its score and the CQL that ran (`AGENT-INLINE-EXPERIMENTS`) |
 | `compare_cql` | Runs a baseline and an edit inline, and reports what changed and who moved |
-| `save_library` | Saves a draft measure and returns a Specification Explorer link that opens it (`AGENT-SAVE-DRAFT-LIBRARY`, `AGENT-EXPLORER-LINK`) |
+| `save_library` | Saves a draft measure and returns an Explorer link that opens it (`AGENT-SAVE-DRAFT-LIBRARY`, `AGENT-EXPLORER-LINK`) |
 
 ## Write Rules
 
@@ -48,7 +48,7 @@ The tools fall into three groups: the result tools, the research tools (which in
 - **New Names Only:** A draft takes a new name. The tool refuses a name the environment's knowledge holds, and it refuses a name and version the folder already holds unless `overwrite` is true.
 - **Experiments Save Nothing:** `run_cql` and `compare_cql` run on the caller's SQL warehouse session through the client's inline path (`CLIENT-INLINE-WAREHOUSE`). They create temporary views and temporary tables only, and they drop them before returning. Their figures are labelled `experiment`, never the measure's result.
 - **Run Without Review:** The agent runs the CQL it writes without waiting for a review, and it offers the CQL that ran with its results (`AGENT-CQL-REVIEW`).
-- **No Selection State:** No tool reads a selection or conversation state. An external client gets the same answers as the Specification Explorer, because the result tools take the explicit locator above. The agent never imports the Specification Explorer.
+- **No Selection State:** No tool reads a selection or conversation state. An external client gets the same answers as the Explorer, because the result tools take the explicit locator above. The agent never imports the Explorer.
 
 ## Skills
 
@@ -74,7 +74,7 @@ The agent's requirements are in [docs/requirements.md](docs/requirements.md).
 
 ```bash
 .venv/bin/python -m pytest -q agent     # the tests of all three components (extra: [test])
-scripts/run-app.sh --dev                # runs the MCP server locally on :3002/mcp, with the Specification Explorer
+scripts/run-app.sh --dev                # runs the MCP server locally on :3002/mcp, with the Explorer
 ```
 
-`scripts/setup.sh` installs the three components editable. `scripts/test.sh` runs the agent tests. `scripts/deploy/stage-app.sh` installs all three into the App's payload, `agent/server/build/app`, and into the Specification Explorer's, for deploy.
+`scripts/setup.sh` installs the three components editable. `scripts/test.sh` runs the agent tests. `scripts/deploy/stage-app.sh` installs all three into the App's payload, `agent/server/build/app`, and into the Explorer's, for deploy.

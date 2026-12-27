@@ -1,23 +1,23 @@
 # The Genie Panel
 
-The Specification Explorer hosts Genie One's own view in a panel at the right edge of the workspace (`APP-GENIE-PANEL`). This record says why the panel is built the way it is.
+The Explorer hosts Genie One's own view in a panel at the right edge of the workspace (`APP-GENIE-PANEL`). This record says why the panel is built the way it is.
 
 ## Genie One's View, Not a Chat of Its Own
 
 The Genie One MCP server returns an interactive view from `view_ask`, but only to a client that declares the MCP Apps extension (`io.modelcontextprotocol/ui`). The view shows Genie One's progress, its answer, tables, and charts. Genie One reaches the agent's tools through the agent's MCP Service once the user has signed in to its connection (`DEPLOY-AGENT-REGISTRATION`), and it loads the agent's skills. So the panel needs no model, no tool loop, and no chat UI of its own. Genie One does all three, as the user.
 
-## The View Runs on the UI App's Own Origin
+## The View Runs on the Explorer App's Own Origin
 
-**Decision (`DEC-GENIE-VIEW-ORIGIN`):** The view runs in a sandboxed frame of the Specification Explorer's own page, on the UI App's origin, not on a second origin.
+**Decision (`DEC-GENIE-VIEW-ORIGIN`):** The view runs in a sandboxed frame of the Explorer's own page, on the Explorer App's origin, not on a second origin.
 
 The MCP Apps spec asks web hosts to load a view through a sandbox proxy on a different origin. The rule comes from hosts such as Claude and ChatGPT, which render views from any MCP server, and it protects the host from the view. The browser doesn't require it. A frame with `allow-scripts` and `allow-same-origin` on the host's own origin is allowed, but it isn't isolated from the host.
 
-Genie One's view is Databricks' own code, loaded from Databricks' asset domain. A second origin would mean another Databricks App to deploy, grant, and keep running, plus a user signed in to it inside a frame of the Specification Explorer. Neither is worth it for first-party code. What the view can do on that origin, it could already do through the user's own Genie One session.
+Genie One's view is Databricks' own code, loaded from Databricks' asset domain. A second origin would mean another Databricks App to deploy, grant, and keep running, plus a user signed in to it inside a frame of the Explorer. Neither is worth it for first-party code. What the view can do on that origin, it could already do through the user's own Genie One session.
 
 What keeps it in bounds:
 
 - **Frame Policy:** The frame's policy is what the view's resource declares (`_meta.ui.csp`), plus `'unsafe-eval'`.
-- **Backend Forwarding:** The Specification Explorer's backend forwards only the view's own tools (`view_poll_response`, `view_fetch_query_results`, and `view_respond_approval`) and its own resource. It refuses `view_ask`, `genie_ask`, and anything else the view might ask for.
+- **Backend Forwarding:** The Explorer's backend forwards only the view's own tools (`view_poll_response`, `view_fetch_query_results`, and `view_respond_approval`) and its own resource. It refuses `view_ask`, `genie_ask`, and anything else the view might ask for.
 
 ## What the View Needs From Its Host
 
@@ -26,7 +26,7 @@ Tested on the workspace with a local host:
 - **Same Origin:** `allow-same-origin` is required. Without it, the view fails with "Not connected" and shows "Something went wrong".
 - **Script Policy:** `'unsafe-eval'` is required in the script policy. Without it, the frame stays empty.
 - **Tool Context:** The full `view_ask` tool is required in the host context (`toolInfo.tool`), input schema included. Without it, the view rejects `ui/initialize` and never starts.
-- **MCP Session:** One MCP session per user that declared MCP Apps support is required. Outside such a session, the view's tools are `Unknown tool`. The Specification Explorer's backend holds that session, so the browser never holds a token.
+- **MCP Session:** One MCP session per user that declared MCP Apps support is required. Outside such a session, the view's tools are `Unknown tool`. The Explorer's backend holds that session, so the browser never holds a token.
 
 ## Context Travels as Text
 

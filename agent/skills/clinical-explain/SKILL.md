@@ -11,7 +11,7 @@ description: "How to write a measure's narrative tags in its CQL source, so a cl
 
 # Writing the narrative for a clinical measure
 
-You write the narrative tags in a measure's CQL source. The Specification Explorer renders them as the measure's
+You write the narrative tags in a measure's CQL source. The Explorer renders them as the measure's
 Specification, and a clinician reads that page. The reader knows medicine. They do not know CQL, ELM,
 FHIR, set theory or how the code is organised. They should not have to open the CQL.
 
@@ -43,7 +43,7 @@ If a sentence would not be said aloud to a colleague, rewrite it. Earn the cover
 
 A tag is a `@name: value` line in the comment block directly above a declaration. The value runs to the
 next tag or to the end of the comment. It may run over several lines. Put root tags above the `library`
-line. Put element tags above a `define`. The Specification Explorer ignores a tag name it does not know, without a
+line. Put element tags above a `define`. The Explorer ignores a tag name it does not know, without a
 message, so check each spelling.
 
 ```cql
@@ -336,7 +336,7 @@ claim about one date cites that date's line, not the whole define.
 ## Vocabulary
 
 The check flags the words and phrases below. It matches whole words, in any case. Inline code is not
-checked. The lists here equal the lists in `explorer/server/src/cql_databricks_explorer/explain/narrative_check.py`,
+checked. The lists here equal the lists in `explorer/server/src/cql_databricks_explorer/specification/explain/narrative_check.py`,
 and a test holds them equal.
 
 ### Checked words
@@ -427,7 +427,7 @@ built once, with `./gradlew :compiler:server:installDist`. Zero findings means t
 The rules are `reference`, `coverage`, `figure`, `description`, `overview`, `vocabulary` and `tag-text`.
 
 An agent outside this repository cannot run the script. Call the server function `check()` in
-`cql_databricks_explorer.explain.narrative_check` instead. It takes the ELM of each library and a map from
+`cql_databricks_explorer.specification.explain.narrative_check` instead. It takes the ELM of each library and a map from
 each library name to its CQL text. It returns findings with the library, the define, the rule and the
 message.
 

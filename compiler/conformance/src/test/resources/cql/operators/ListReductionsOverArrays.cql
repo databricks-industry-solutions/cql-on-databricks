@@ -4,7 +4,6 @@ library ListReductionsOverArrays version '1.0.0'
 // elements, an index out of range, and a define's list of Dates and DateTimes. HL7 CQL 1.5.3 Reference, List
 // Operators. Expected values are in the comments.
 
-// The array lowering answers the two below null and true, a declared arrays-only deviation.
 define "ExistsNullList": exists (null as List<Integer>)                              // false
 define "ExistsOnlyNulls": exists { null as Integer, null as Integer }                // false
 define "ExistsSomeValue": exists { null, 1 }                                         // true
@@ -35,7 +34,6 @@ define "LastDateTime": Last("DateTimes")                                        
 // Each row's own list: a list element of a tuple, one of them null.
 define "Rows": { Tuple { l: { 1, null, 3 } }, Tuple { l: null as List<Integer> } }
 define "CountPerRow": "Rows" R return all Count(R.l)                                 // { 2, 0 }
-// The array lowering answers this one { true, null }, a declared arrays-only deviation.
 define "ExistsPerRow": "Rows" R return all exists R.l                                // { true, false }
 define "FirstPerRow": "Rows" R return all First(R.l)                                 // { 1, null }
 define "ThreeInPerRow": "Rows" R return all (3 in R.l)                               // { true, false }

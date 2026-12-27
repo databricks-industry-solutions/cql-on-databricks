@@ -44,23 +44,12 @@ CONF_OBJECT_PREFIX = "spark.cqldatabricks.objectPrefix"
 CONF_ENGINE = "spark.cqldatabricks.engine"                      # local (default) | evaluator
 CONF_MEASUREMENT_PERIOD = "spark.cqldatabricks.measurementPeriod"  # "<start>/<end>", ISO 8601 interval form
 CONF_RECOMPUTE = "spark.cqldatabricks.recompute"                # true: run what the evaluator would skip
-# EXEC-UDF-LIBRARY (compiler/docs/compiler-internals.md): the opaque-UDF catalog JAR to ship to the
-# Connect server (`spark.addArtifact`) on the OSS/local path, so emitted SQL referencing `cql_*` UDFs
-# resolves. On Databricks the catalog is instead a UC-governed `CREATE FUNCTION … USING JAR` deployed
-# once, so this is unset there (registration is a deploy step, not a per-session client action).
-CONF_UDF_JAR = "spark.cqldatabricks.runtime.udfJar"
-# EMIT-UDF-QUALIFY: the schema qualifying emitted `cql_*` UDF calls (`runtime.schema` on the wire),
-# for a session whose search path does not include the schema the catalog was registered in.
-CONF_UDF_SCHEMA = "spark.cqldatabricks.udfSchema"
 # DATA-MATERIALIZE-STORAGE: how the compiler stores each barrier (`materialize.as` on the wire: `temp_table` or
 # `table`), and the schema or catalog.schema a `table` barrier goes in (`materialize.schema`). Unset, the compiler
 # applies its own default. The compiler checks both values.
 CONF_MATERIALIZE_AS = "spark.cqldatabricks.materializeAs"
 CONF_MATERIALIZE_SCHEMA = "spark.cqldatabricks.materializeSchema"
 CONF_EVALUATION_OFFSET = "spark.cqldatabricks.evaluationOffset"
-# EMIT-SQL-LOWERING-KEY: the SQL lowering, `arrays` or `relational`. Unset, the client sends nothing and the compiler
-# uses `relational`. The compiler refuses any other value.
-CONF_LOWERING = "spark.cqldatabricks.lowering"
 
 # Auth (all standard; the provider is auth-mechanism-agnostic — it just gets headers).
 CONF_AUTH_KIND = "spark.cqldatabricks.auth.kind"            # none | bearer | oauth2-token-exchange | <plugin>
@@ -91,12 +80,9 @@ ENV_ENGINE = "CQL_DATABRICKS_ENGINE"
 ENV_ENVIRONMENT = "CQL_DATABRICKS_ENVIRONMENT"
 ENV_MEASUREMENT_PERIOD = "CQL_DATABRICKS_MEASUREMENT_PERIOD"
 ENV_RECOMPUTE = "CQL_DATABRICKS_RECOMPUTE"
-ENV_UDF_JAR = "CQL_DATABRICKS_UDF_JAR"
-ENV_UDF_SCHEMA = "CQL_DATABRICKS_UDF_SCHEMA"
 ENV_MATERIALIZE_AS = "CQL_DATABRICKS_MATERIALIZE_AS"
 ENV_MATERIALIZE_SCHEMA = "CQL_DATABRICKS_MATERIALIZE_SCHEMA"
 ENV_EVALUATION_OFFSET = "CQL_DATABRICKS_EVALUATION_OFFSET"
-ENV_LOWERING = "CQL_DATABRICKS_LOWERING"
 ENV_AUTH_KIND = "CQL_DATABRICKS_AUTH_KIND"
 ENV_AUTH_TOKEN = "CQL_DATABRICKS_AUTH_TOKEN"
 
@@ -139,7 +125,6 @@ OVERRIDE_TERMINOLOGY_VERSION = "terminology.version"
 OVERRIDE_MATERIALIZE_AS = "materialize.as"
 OVERRIDE_MATERIALIZE_SCHEMA = "materialize.schema"
 OVERRIDE_EVALUATION_OFFSET = "evaluation.offset"
-OVERRIDE_LOWERING = "lowering"
 
 
 class ConfigResolutionError(ValueError):
@@ -198,11 +183,3 @@ def resolve(conf: Mapping[str, str], key: str, env: Optional[str] = None,
     ``none``). A thin shim over [[resolve_setting]]."""
     return resolve_setting(key, conf=conf, conf_key=key, env=env, default=default)
 
-
-def lowering_setting(explicit: Optional[str] = None, conf: Optional[Mapping[str, str]] = None) -> Optional[str]:
-    """EMIT-SQL-LOWERING-KEY, by `BUILD-RESOLVE`: the SQL lowering the run asks for, carried as set.
-
-    Returns ``None`` when no tier sets it, and the caller then sends no ``lowering`` override, so the compiler
-    uses its default. The value is not checked here: the compiler refuses any value but ``arrays`` and
-    ``relational``, and the refusal reaches the caller."""
-    return resolve_setting("lowering", explicit=explicit, conf=conf, conf_key=CONF_LOWERING, env=ENV_LOWERING)

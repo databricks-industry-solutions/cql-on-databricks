@@ -10,18 +10,13 @@ import org.scalatestplus.junit.JUnitRunner
   * `CONF-GROUND-TRUTH`).
   *
   * The SQL emitter is the SOLE execution substrate (two-layer eval,
-  * `compiler/docs/compiler-internals.md`), so this suite runs by default (no flag). A fixture
-  * whose SQL lowering is not yet ported is CANCELLED (skipped).  Skips the whole suite when no Spark
+  * `compiler/docs/compiler-internals.md`), so this suite runs by default (no flag). Skips the whole suite when no Spark
   * Connect server is reachable. */
 @RunWith(classOf[JUnitRunner])
 final class SqlDifferentialSpec extends AnyFunSuite {
   Corpus.all.foreach { e =>
     test("SQL: " + e.label) {
-      val c = e.mk()
-      c.knownFailure.filter(_.lowering == Differential.harnessDefaults.lowering) match {
-        case Some(k) => k.check(c.library)(SqlDifferential.run(SparkConnect.session(), c))
-        case None    => Ratchet.check(s"differential:${c.library}")(SqlDifferential.run(SparkConnect.session(), c))
-      }
+      SqlDifferential.run(SparkConnect.session(), e.mk())
     }
   }
 }

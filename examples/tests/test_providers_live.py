@@ -1,10 +1,10 @@
 """Guarded LIVE tests of the resolvers (CLIENT-ENVIRONMENT-RESOLVER, CLIENT-DATA-RESOLVER, CLIENT-TERMINOLOGY-RESOLVER,
 BIND-CALL-SITE, BIND-PUBLISHED-VIEW, BIND-RELATION), as the caller.
 
-On a SQL warehouse, the paths the Specification Explorer and the agent's MCP tools run in an environment (`CLIENT-ENVIRONMENT`): an
+On a SQL warehouse, the paths the Explorer and the agent's MCP tools run in an environment (`CLIENT-ENVIRONMENT`): an
 inline run through ``run_inline`` (the agent's ``run_cql``), a code lookup through the environment's terminology (its
 ``value_sets_with_code``), and a durable preparation and materialization into the environment's draft schema (the
-Specification Explorer's run), then the same run reused. On serverless Spark, one run on each shipped data resolver: the
+Explorer's run), then the same run reused. On serverless Spark, one run on each shipped data resolver: the
 environment's views, tables, a volume folder and DataFrames, and value sets from a volume folder.
 
 Every run is in the environment ``CQL_DATABRICKS_ENVIRONMENT`` names, else the default one; scratch copies of its
@@ -14,7 +14,7 @@ value set is the example measures' synthetic diabetes set.
 SKIPS unless the live prerequisites are present. ``scripts/test.sh integration`` sets them all, and fails the run if
 this skips: CQL_DATABRICKS_LIVE=1, DATABRICKS_SERVERLESS=1 with Databricks auth (DATABRICKS_CONFIG_PROFILE);
 CQL_DATABRICKS_ENDPOINT and CQL_DATABRICKS_TOKEN (the compiler); CQL_DATABRICKS_PUBLISH_CATALOG (the bundle's
-``uc_catalog``, where the runtime functions are in ``runtime``); CQL_DATABRICKS_WAREHOUSE_ID.
+``uc_catalog``); CQL_DATABRICKS_WAREHOUSE_ID.
 """
 import io
 import json
@@ -98,7 +98,7 @@ def scratch(warehouse, environment):
         warehouse(f"DROP SCHEMA IF EXISTS {target} CASCADE")
 
 
-# ------------------------------------------------------------------ warehouse: the Specification Explorer and the agent
+# ------------------------------------------------------------------ warehouse: the Explorer and the agent
 
 
 def test_an_inline_run_reads_the_environments_views(warehouse, environment):
@@ -107,7 +107,7 @@ def test_an_inline_run_reads_the_environments_views(warehouse, environment):
 
     environments, env, content = environment
     with run_inline(content=content, run=warehouse, compiler=_compiler(), resolvers=environments.resolvers(env),
-                    cql=CQL, runtime_catalog=CATALOG, period=("2026-01-01", "2026-12-31")) as run:
+                    cql=CQL, period=("2026-01-01", "2026-12-31")) as run:
         counts = run.counts()
     assert counts["Initial Population"] > 0
     assert 0 < counts["Numerator"] < counts["Initial Population"]
@@ -122,7 +122,7 @@ def test_a_code_is_found_in_the_environments_terminology(environment):
 
 
 def test_a_draft_run_is_kept_then_reused_by_its_owner(warehouse, environment):
-    """RUN-CLIENT-DRAFT-RESULTS, RUN-CLIENT-RESULT-OWNERSHIP: the Specification Explorer's run, then the same run reused."""
+    """RUN-CLIENT-DRAFT-RESULTS, RUN-CLIENT-RESULT-OWNERSHIP: the Explorer's run, then the same run reused."""
     from cql_databricks.result import materialize, prepare_calculation
 
     environments, env, content = environment
@@ -130,7 +130,7 @@ def test_a_draft_run_is_kept_then_reused_by_its_owner(warehouse, environment):
 
     def run():
         prepared = prepare_calculation(content=content, run=warehouse, compiler=_compiler(), resolvers=resolvers,
-                                       cql=CQL, runtime_catalog=CATALOG, period=("2026-01-01", "2026-12-31"))
+                                       cql=CQL, period=("2026-01-01", "2026-12-31"))
         return materialize(prepared, *prepared.targets, results=resolvers.results, run=warehouse)
 
     run()
@@ -141,7 +141,7 @@ def test_a_draft_run_is_kept_then_reused_by_its_owner(warehouse, environment):
 
     with run_inline(content=content, run=warehouse, compiler=_compiler(),
                     resolvers=environments.resolvers(env, environments.results(env)), cql=CQL,
-                    runtime_catalog=CATALOG, period=("2026-01-01", "2026-12-31")) as inline:
+                    period=("2026-01-01", "2026-12-31")) as inline:
         assert set(inline.reused) == set(inline.defines)
 
 
@@ -159,7 +159,7 @@ def _exec(spark, environment, data, terminology):
     compiler = _compiler()
     binder = ResolverBinder(data=data, terminology=terminology, run=lambda: spark_runner(spark), spark=spark,
                             schemas=compiler.resource_schemas)
-    client = (CqlClient.builder().provider(compiler).spark(spark).udf_schema(f"{CATALOG}.runtime")
+    client = (CqlClient.builder().provider(compiler).spark(spark)
               .library_provider(library_provider(environments.knowledge(env, content))).data_binder(binder).build())
     frames = client.cql(CQL).exec("Initial Population", "Numerator")
     return {name: frame.filter("__val").count() for name, frame in frames.items()}

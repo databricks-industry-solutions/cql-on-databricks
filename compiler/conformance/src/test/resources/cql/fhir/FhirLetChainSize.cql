@@ -5,7 +5,7 @@ library FhirLetChainSize version '1.0.0'
 // Author's Guide, Queries, Let: a let has its expression's type, so `A + 1 hour` with `A` a start of a period adds
 // an hour to a DateTime (CQL Reference, Date and Time Operators, Add).
 //
-// ARCH-SQL-CSE, LANG-FUNCTION: a per-encounter define reads a first-of-kind singleton, which a fluent function picks
+// LANG-FUNCTION: a per-encounter define reads a first-of-kind singleton, which a fluent function picks
 // with `First(... sort by)`, from several `where` and `with` predicates, against a stay helper with a `Last(...)` let;
 // and a let chain twelve deep, each let reading the two before it. Each reference reads the one value its let or
 // call names, so the SQL holds each value once.

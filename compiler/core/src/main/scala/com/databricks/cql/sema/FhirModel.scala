@@ -37,7 +37,7 @@ object FhirModel {
     * by the closure (`CodeableConcept`, `Quantity`, `code`, …). Derived from the generated allow-list
     * closure (`BUILD-FHIR-CODEGEN`, `compiler/docs/data-contract.md`) filtered by the model's `isResource`
     * flag (the XSD `base` chain reaching `Resource`). The single ENUMERATION over the modeled set — the
-    * per-type companion of [[isModeled]]/[[isPatientContext]] — served over HTTP so Specification Explorer's Data Rooms
+    * per-type companion of [[isModeled]]/[[isPatientContext]] — served over HTTP so the Explorer's Data Rooms
     * editor offers only bindable entities (`SVC-RESOURCE-SCHEMA`). Deterministic (a `Set`); callers sort
     * at the wire (`TECH-DETERMINISM`). FHIR R4 only — OMOP/QDM are mapped to FHIR in a customer's view (`BIND-RELATION`), never here. */
   def resourceTypes: Set[String] =
@@ -191,12 +191,6 @@ object FhirModel {
 
   /** True iff a navigated element leaf `path` is a genuine FHIR `value[x]` choice element. */
   def isChoiceElement(path: String): Boolean = ChoiceElements.contains(path)
-
-  /** True iff `path` is a `value[x]` choice element of FHIR type `typeName` itself (LANG-CHOICE-MODEL). A name can
-    * be a choice on one type and a plain element on another: `quantity` is `ServiceRequest.quantity[x]` but a
-    * plain Quantity on `MedicationDispense`. An unmodeled type falls back to [[isChoiceElement]]. */
-  def isChoiceElementOf(typeName: String, path: String): Boolean =
-    if (isModeled(localName(typeName))) choiceSlots(typeName, path).nonEmpty else isChoiceElement(path)
 
   /** The choice element a physical typed slot belongs to, e.g. `valueQuantity` → `value`,
     * `onsetDateTime` → `onset` (`LANG-CHOICE-MODEL`). `None` for an ordinary field. Derived from the

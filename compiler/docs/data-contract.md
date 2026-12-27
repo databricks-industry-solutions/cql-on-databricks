@@ -129,8 +129,7 @@ Each role has a `rule`, a `sites` map, or both. For each site, the compiler uses
 {"data": {"rule": {"schema": "acme.data", "identity": "acme.data"},
           "shapes": {"observation": "struct<patient_id:string,resource:struct<id:string,status:string,code:struct<…>,…>>"}},
  "terminology": {"rule": [{"table": "acme.knowledge.valueset", "identity": "acme.knowledge"}]},
- "knowledge": ["<dependency ELM>", {"cql": "…", "name": "Helpers", "version": "1.0.0"}],
- "runtime": {"schema": "acme.runtime"}}
+ "knowledge": ["<dependency ELM>", {"cql": "…", "name": "Helpers", "version": "1.0.0"}]}
 ```
 
 The data rule binds a retrieve of `Observation` to `acme.data.observation`. A resolver that binds per site calls `describe` first, then sends its answers by site id:

@@ -34,7 +34,7 @@ targets:
       # each schema's environment tags), and the deployer must own the catalog or hold MANAGE on it. The catalog
       # itself must carry no cql_databricks_environment tag. Required: there is no default.
       uc_catalog: "<catalog>"
-      # SVC-RUNTIME-UDF-UC — a SERVERLESS SQL warehouse. Required by scripts/deploy/deploy.sh.
+      # A SERVERLESS SQL warehouse, used by the run log, the example provisioning and the first run. Required by scripts/deploy/deploy.sh.
       warehouse_id: "<serverless-warehouse-id>"
       # APP-PER-FEATURE, DEPLOY-DEFAULT-ENVIRONMENT — account group granted CAN_USE on the Apps, and read access to
       # the default environment with CREATE TABLE on its draft schema, draft_results.
@@ -53,7 +53,7 @@ targets:
       # explorer_catalog: "<catalog>"
       # APP-RUN-LOG — the account group that may read the run log. Required by scripts/deploy/deploy.sh.
       run_log_readers_group: "<operators-group>"
-      # APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — true sets up the Specification Explorer's Genie panel (Genie One's own View).
+      # APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — true sets up the Explorer's Genie panel (Genie One's own View).
       # The deploy checks that you can reach Genie One first. Leave it false on a workspace without Genie One.
       genie_panel: false
       # DEPLOY-AGENT-SKILLS — the catalog.schema the agent's skills are published in as UC skills; created if

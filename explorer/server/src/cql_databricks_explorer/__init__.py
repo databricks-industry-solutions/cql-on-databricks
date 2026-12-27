@@ -1,8 +1,15 @@
-"""Specification Explorer — the living Specification document, as a UI of the UI App (`APP-UI-CONTRACT`).
+"""The Explorer's server (`APP-UI-HOST`): the one Databricks App that serves every module of the Explorer.
 
-What it owns (`docs/architecture.md`): the Specification document (narrative and its provenance, lenses, outline, composition),
-the derivations for reading it (`explain/`, the narration loader, the sample deck), opening and running a library
-without editing it, the run log and the Genie panel. It owns no bindings and does not run measures: it asks the
-client, like any other caller. ``ui.py`` is what the UI App mounts. The App itself, its shared routes and the SPA it
-serves are the UI App's (`cql_databricks_ui`).
+``contract.py`` says what a module provides, and ``app.py`` lists the modules with routes and builds the App from them.
+Each module with routes is a subpackage (``specification/``), and the welcome tour has no routes.
 """
+
+__all__ = ["create_app"]
+
+
+def create_app():
+    """Lazy re-export so `python -m cql_databricks_explorer` and tests can import the package without importing FastAPI
+    until the app is actually built."""
+    from .app import create_app as _create
+
+    return _create()

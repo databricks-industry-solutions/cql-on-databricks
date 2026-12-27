@@ -4,7 +4,8 @@ import com.databricks.cql.env.{Config, Context}
 import com.databricks.cql.ir.{CqlType, Expr, ExpressionDef, ExpressionRef, Library}
 import com.databricks.cql.passes.{BuildInfo, Optimize, Pipeline, RetrieveCatalog, RetrieveDemand, TypeEncoding}
 import com.databricks.cql.spark.SystemColumns
-import com.databricks.cql.transpiler.lower.{CallSite, SqlEvalEnv, Lowering}
+import com.databricks.cql.plan.RelationalLowering
+import com.databricks.cql.transpiler.lower.{CallSite, SqlEvalEnv}
 
 /** A NEUTRAL, pipeline-agnostic description of a CQL library's compiled graph. This repo does
   * not generate a pipeline — it DESCRIBES one: an external pipeline (e.g. the parameterized SDP in the
@@ -65,12 +66,12 @@ final case class LibraryGraph(
 
 /** Compute the neutral [[LibraryGraph]] for a library (the "describe" half of the compiler's public
   * surface, beside "compile"). It runs ONE generation-mode lowering of the SQL back end
-  * ([[SqlFrameLowering]]) and reads back the defines the SQL materialization classifier stages as
+  * ([[RelationalLowering]]) and reads back the defines the SQL materialization classifier stages as
   * barriers, plus the define graph off the IR. SPARK-FREE: the SQL lowering is pure text, so describing a
   * library needs no `SparkSession`, no data adapter, and no reachable server — the compiler DESCRIBES
   * without running (a strict strengthening of the former session-light path).
   *
-  * `describe` reading the SAME classifier the runtime lowers with (`SqlFrameLowering`) is what keeps the
+  * `describe` reading the SAME classifier the runtime lowers with (`SqlMaterialization.classify`) is what keeps the
   * reported boundary set EQUAL to what the deployed pipeline actually materializes — the two are one
   * function, so they cannot drift. */
 object LibraryDescribe {
@@ -102,7 +103,7 @@ object LibraryDescribe {
     // parameters are inlined (BIND-RETRIEVE-REQUEST).
     val env = SqlEvalEnv(context, config,
       defineParameters = com.databricks.cql.passes.ParameterScope.of(lib0)).describing
-    val lowered = Lowering.lower(optimized, env)
+    val lowered = RelationalLowering.lower(optimized, env)
 
     val nodes = lowered.names
     val nodeSet = nodes.toSet

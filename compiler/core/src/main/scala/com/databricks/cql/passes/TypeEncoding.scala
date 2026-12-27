@@ -103,10 +103,6 @@ object TypeEncoding {
     case f        => f
   }
 
-  /** [[extend]] with a rule that needs no recursive typer. */
-  def extendWith(base: Expr => CqlType)(pf: PartialFunction[Expr, CqlType]): Expr => CqlType =
-    extend(base)((e, _) => pf.lift(e))
-
   /** The physical encoding implied by a type (DATA-LIST-ENCODING): **`Relation` is the default for
     * lists** (rows + `__subject_id` + `__ordinal`), because filtering/projection/existence/
     * membership/set-ops/aggregates are all native set operations there. Everything else is scalar.
@@ -115,8 +111,8 @@ object TypeEncoding {
     * boundary, a list that is a tuple/struct field, a nested `List<List<T>>` (inner list pinned to
     * `Array`), and whole-list operators (`Count`/`Indexer`/list `=`/`~`/order-or-position-dependent
     * ops). Those are CONTEXTUAL lowering-site decisions (the box is inserted where the value flows
-    * into such a position), not properties of the type alone, so they are realized in the lowering
-    * (`FrameLowering`/`QueryLowering.collectList`), not encoded here. A list-valued define therefore
+    * into such a position), not properties of the type alone, so they are realized in the lowering, not encoded
+    * here. A list-valued define therefore
     * materializes as a `Relation` frame (DATA-DEFINE-DF), boxed to `Array` only at those boundaries. */
   def encodingOf(t: CqlType): Encoding = t match {
     case _: ListType => Encoding.Relation
@@ -382,8 +378,7 @@ object TypeEncoding {
         }
         val srcTypes = srcTypesRev.reverse
         // A query whose sources are all single values returns a single value, not a list (CQL Author's Guide, Queries;
-        // CQL Developer's Guide, Non-Retrieve Queries: a query is a list when any source is), matching the Array
-        // lowering of a single-value source (`SqlQueryLowering.sourceIsOneValue`) and LANG-QUERY-MULTISOURCE.
+        // CQL Developer's Guide, Non-Retrieve Queries: a query is a list when any source is), LANG-QUERY-MULTISOURCE.
         val singleValue = srcTypes.nonEmpty && srcTypes.forall(t => !t.isInstanceOf[ListType] && t != AnyType)
         // `let` bindings are query-iteration-scoped VALUES (not list elements): each sees the source
         // aliases + earlier lets, so type them in order into the scope (LANG-QUERY-LET).

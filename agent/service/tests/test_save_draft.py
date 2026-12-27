@@ -1,5 +1,5 @@
 """AGENT-SAVE-DRAFT-LIBRARY, AGENT-EXPLORER-LINK — save_library writes a draft measure into the user's own folder,
-refuses what it must, and links to the Specification Explorer."""
+refuses what it must, and links to the Explorer."""
 from __future__ import annotations
 
 import base64

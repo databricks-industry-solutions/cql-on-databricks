@@ -18,43 +18,12 @@ package com.databricks.cql.transpiler.emit
   * collect harness, the client) agree on the object a define maps to. The mapping is FORWARD only
   * (define name -> object name); it is intentionally not inverted anywhere (`sanitize` is not injective).
   *
-  * SCOPE: this is the SQL-EMIT object namespace ONLY. The compiler proto path's materialize-seam keys
-  * (`def_`/`cse_`/`ctx_`, `Config.materializeBoundaries`) are a SEPARATE, recorded contract over
-  * RAW define names and are deliberately left untouched. */
+  * SCOPE: this is the SQL-EMIT object namespace ONLY. The materialize-seam keys (`Config.materializeBoundaries`) are a
+  * separate, recorded contract over RAW define names. */
 object SqlNames {
 
   /** Sanitize a CQL define name to a plain SQL identifier. */
   def sanitize(name: String): String = name.replaceAll("[^A-Za-z0-9]", "_")
-
-  /** EXEC-OPAQUE-UDF: the reserved `FunctionRef.libraryName` marker the het-union-nav rewrite tags an
-    * opaque catalog-UDF call with, so `SqlColumnLowering` lowers it to a raw `Call(<udf name>, …)`
-    * instead of treating it as a CQL/FHIRHelpers function. Not a real CQL library — an emit-internal tag. */
-  val UdfMarkerLib = "__cqldatabricks_udf"
-
-  /** EMIT-SQL-TEMPORAL-UDF-OPAQUE (opaque): the opaque JVM catalog-UDF names the temporal-operator collapse emits
-    * (`Config.opaqueTemporalUdf`), each rendered to a raw `Call(name, …)` in `SqlColumnLowering`. These
-    * MUST match the catalog keys in
-    * [[com.databricks.cql.runtime.udf.CqlRuntimeUdfs.catalog]] (the emit<->UDF wire contract —
-    * duplicated by value, since the runtime-udf module cannot import the transpiler). */
-  val TemporalCmp      = "cql_temporal_cmp"      // precision-aware compare (during/overlaps/before/after/same as)
-  val TemporalSamePrec = "cql_temporal_same_prec" // same as at an explicit precision
-  val TemporalStep     = "cql_temporal_step"     // successor/predecessor + open-bound close
-  val DateAdd          = "cql_date_add"          // Date/DateTime ± calendar Quantity
-  val AgeAt            = "cql_age_at"             // CalculateAge (Year)
-  val TemporalBoundary = "cql_temporal_boundary" // Low/HighBoundary
-  val ToInterval       = "cql_to_interval"       // FHIRHelpers.ToInterval
-  val ConvertQuantity  = "cql_convert_quantity"  // ELM ConvertQuantity, dynamic (runtime) source unit
-
-  /** EMIT-UDF-QUALIFY: qualify a `cql_*` UDF name with the caller's schema prefix (`udfSchema`).
-    * Each dot-separated segment of the schema is backtick-quoted when needed (matching
-    * [[SqlRender.quoteIdent]]); the function name itself (a simple `cql_*` identifier) is left
-    * unquoted. An already-qualified name (contains `.`) is returned unchanged (defensive). When
-    * `schema` is `None` or empty, the bare name is returned (backward-compatible). */
-  def qualifyUdf(schema: Option[String], fn: String): String = schema match {
-    case Some(s) if s.nonEmpty && !fn.contains('.') && fn.startsWith("cql_") =>
-      (s.split('.').map(SqlRender.quoteIdent) :+ fn).mkString(".")
-    case _ => fn
-  }
 
   /** EMIT-SQL-OBJECT-PREFIX: apply the session-object namespace. An EMPTY prefix (the default) returns
     * the bare name unchanged, so every existing emit is byte-identical; a non-empty one yields
@@ -71,9 +40,6 @@ object SqlNames {
     * scalar define (`obj`); CQL define names are unique within a library so the two kinds never
     * collide (EMIT-SQL-DROP-REL-PREFIX). */
   def rel(name: String, prefix: String = ""): String = qualify(sanitize(name), prefix)
-
-  /** A define's per-subject nullity sidecar view (`null_<name>`, ARCH-LIST-NULL-SIDECAR). */
-  def nullView(name: String, prefix: String = ""): String = qualify("null_" + sanitize(name), prefix)
 
   /** PIPE-SQL-DAG-REUSE — the PUBLISHED dataset name for a MATERIALIZED define: the single source of truth
     * for the cross-dataset DAG cut on the SQL back end. It is used for BOTH ends of the cut — the name a

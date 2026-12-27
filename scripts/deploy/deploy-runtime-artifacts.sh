@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
-# Populate the runtime UC Volume (SVC-RUNTIME-UDF, SVC-PACKAGING) from the release (DEPLOY-RELEASE-ARTIFACTS): the
-# compiler App's three oversized public jars, the runtime function jars and the wheels. Called by
+# Populate the runtime UC Volume (SVC-PACKAGING) from the release (DEPLOY-RELEASE-ARTIFACTS): the compiler App's three
+# oversized public jars and the wheels. Called by
 # scripts/deploy/deploy.sh AFTER `bundle deploy` (the volume exists by then) and BEFORE the Apps are started, so the
 # compiler App finds its jars in the volume on first boot. The volume comes from the VALIDATED bundle config.
-#
-# It does NOT register the `cql_*` functions: scripts/deploy/register-uc-udfs.sh does, next (SVC-RUNTIME-UDF-UC).
 #
 # Prereqs: `databricks auth login` / a profile, and build/release/ (scripts/release/prepare.sh).
 # Usage: scripts/deploy/deploy-runtime-artifacts.sh [-t <target>] [-p <profile>]   (default target: default)

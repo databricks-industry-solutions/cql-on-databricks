@@ -5,7 +5,8 @@ import com.databricks.cql.ir._
 import com.databricks.cql.meta.LibraryDescribe
 import com.databricks.cql.passes.{LibraryLinker, Optimize, Pipeline, RetrieveCatalog}
 import com.databricks.cql.translate.CqlToElmCli
-import com.databricks.cql.transpiler.lower.{SqlEvalEnv, SqlFrameLowering}
+import com.databricks.cql.plan.RelationalLowering
+import com.databricks.cql.transpiler.lower.{SqlEvalEnv}
 import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatestplus.junit.JUnitRunner
@@ -34,11 +35,10 @@ final class MaterializePolicySpec extends AnyFunSuite {
   /** The production/describe config: DEFAULT materialize mode so the semantic classifier actually
     * decides, everything else mirroring the gate wiring. */
   private def config(library: String): Config =
-    Differential.withCteDefs(library,
-      Differential.withConditionalUnion(library, Differential.withGrainFirst(library, Config.defaults)))
+    Differential.withCteDefs(library, Differential.withGrainFirst(library, Config.defaults))
 
   /** An INDEPENDENT reimplementation of "does this define prune rows" — deliberately NOT a call into
-    * `SqlFrameLowering.classify`, so the gate cross-checks the classifier instead of restating it. A
+    * the lowering's own pruning decision, so the gate cross-checks it instead of restating it. A
     * define prunes rows iff its body holds a scan-filtered `Retrieve` or a `Query` with a
     * `where`/`with`/`without`. An `ExpressionRef` to a sibling is a leaf (its filter belongs upstream). */
   private def prunesRows(e: Expr): Boolean = e.exists {
@@ -61,7 +61,7 @@ final class MaterializePolicySpec extends AnyFunSuite {
         "the policy gate must run the semantic classifier, not a forced materialize mode")
 
       val optimized = Optimize.run(build(m), cfg)
-      val lowered = SqlFrameLowering.lower(optimized, SqlEvalEnv(Context.Patient, cfg).describing)
+      val lowered = RelationalLowering.lower(optimized, SqlEvalEnv(Context.Patient, cfg).describing)
       val bodies = optimized.statements.collect { case d: ExpressionDef => d.name -> d.expression }.toMap
       val staged = lowered.materializedDefines
 

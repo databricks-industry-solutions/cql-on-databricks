@@ -1,7 +1,7 @@
 """RUN-CLIENT-MIGRATION, SEC-OBO — agent reads share the durable client and caller SQL credentials.
 
 RUN-CLIENT-SESSION-REUSE — every tool reads on the signed-in user's held warehouse session
-(``cql_databricks_common.warehouse``), the same one the Specification Explorer's runs use in its process.
+(``cql_databricks_common.warehouse``), the same one the Explorer's runs use in its process.
 """
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ def user_writer() -> WorkspaceFolderWriter:
 
 
 def assistant_server() -> FastMCP:
-    """RUN-CLIENT-RESULT-SETS — exact complete selections from Specification Explorer or publishing Jobs, read only."""
+    """RUN-CLIENT-RESULT-SETS — exact complete selections from the Explorer or publishing Jobs, read only."""
     def runner():
         warehouse = config.warehouse_id()
         if not warehouse:
@@ -107,13 +107,6 @@ def research(runner) -> Research:
     def compiler():
         return compile_provider(config.compiler_endpoint(), config.compiler_token())
 
-    def runtime() -> tuple[str, str]:
-        catalog = config.runtime_catalog()
-        if not catalog:
-            raise RuntimeError("CQL_RUNTIME_CATALOG is not configured: inline runs and value-set lookups read "
-                               "its runtime schema")
-        return catalog, config.runtime_schema()
-
     def corpus():
         return content(runner()).corpus()
 
@@ -134,14 +127,13 @@ def research(runner) -> Research:
 
     def inline(cql: str, period, location: str | None = None):
         run = runner()
-        catalog, schema = runtime()
         environments, environment = tool_environment(run)
         # AGENT-INLINE-EXPERIMENTS, CLIENT-RESULT-RESOLVER: reuses the user's own and the official results, keeps
         # nothing.
         return run_inline(content=environments.content(environment), run=run,
                           compiler=compiler(),
                           resolvers=environments.resolvers(environment, environments.results(environment)), cql=cql,
-                          runtime_catalog=catalog, runtime_schema=schema, period=period, location=location,
+                          period=period, location=location,
                           files=user_files() if location else None)
 
     def scoring_for(library: str, version: str, location: str | None = None) -> str | None:
@@ -152,13 +144,12 @@ def research(runner) -> Research:
 
     def saved() -> SavedResultsEnv:
         run = runner()
-        catalog, schema = runtime()
         environments, environment = tool_environment(run)
         def readers(address: dict):
             return address_resolvers(environments, environments.get(_named(address)), address)
         return SavedResultsEnv(run=run, content=environments.content(environment), compiler=compiler(),
                                resolvers=environments.resolvers(environment, environments.results(environment)),
-                               readers=readers, runtime_catalog=catalog, runtime_schema=schema,
+                               readers=readers,
                                scoring_for=scoring_for, files=user_files())
 
     def home() -> str:

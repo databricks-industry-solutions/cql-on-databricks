@@ -32,7 +32,7 @@ A target may name a measure observation function. A ratio measure picks the popu
 
 ## Write and Reuse Results
 
-In a notebook, the environment's draft schema is the usual place for your results. `environments.draft_store(env)` reuses your own results, then the official ones, and writes what it computes to your draft tables. The Specification Explorer's runs use the same store.
+In a notebook, the environment's draft schema is the usual place for your results. `environments.draft_store(env)` reuses your own results, then the official ones, and writes what it computes to your draft tables. The Explorer's runs use the same store.
 
 ```python
 from cql_databricks.data_bindings import spark_runner
@@ -120,7 +120,7 @@ What isn't found is computed and written to the store's schema, as you. `resolve
 
 | Store | Destination | Who uses it |
 |---|---|---|
-| `EnvironmentResolver.draft_store(env)` | the environment's `draft_results`, shared, with each user's tables their own | the Specification Explorer |
+| `EnvironmentResolver.draft_store(env)` | the environment's `draft_results`, shared, with each user's tables their own | the Explorer |
 | `EnvironmentResolver.official_store(env)` | the environment's `results`, only for the environment's own content | the implementer's publishing Jobs |
 | `Overlay(SchemaResultStore((catalog, schema)), ...)` | a schema of your own | notebooks and Jobs |
 | `Overlay(SessionResultStore(), ...)` | the session's temporary tables, gone when it ends | notebooks and Jobs |
@@ -158,9 +158,9 @@ The client finds environments with one statement, as the caller, over `system.in
 - **`official_store(env)`:** Puts a store over the official schema first. It takes only the environment's own content (`RUN-CLIENT-DRAFT-RESULTS`).
 - **`reader(env, destination)`:** Reopens a result-set address written to the draft or the official schema, and fails for any other schema, naming it.
 
-Two visible defaults fail, naming both environments. No visible default fails, naming the tag. A name that is not found fails, naming the names that are found. The Specification Explorer, the agent, and Genie's MCP tools resolve through `EnvironmentResolver` on a SQL warehouse, as the user.
+Two visible defaults fail, naming both environments. No visible default fails, naming the tag. A name that is not found fails, naming the names that are found. The Explorer, the agent, and Genie's MCP tools resolve through `EnvironmentResolver` on a SQL warehouse, as the user.
 
-An App keeps the environments that each signed-in user can see for the life of its process, in one `EnvironmentCache` (`CLIENT-ENVIRONMENT-CACHE`). The cache is shared by the Specification Explorer's picker, runs, knowledge reads, and Publish, and by the agent's tools. A list is kept under the email that the Apps platform forwards, which is also the key of the user's warehouse session, and it is never handed to another user. The cache holds environments, never a runner. A list is found again when it is older than 300 seconds, when the user reloads the picker or the knowledge, and once when a name, or a single default, is not in it, before that lookup fails. A newly tagged environment is found at once, and an object retagged while its old environment still exists is seen within 300 seconds. In a shared deploy, the cache refuses a list while the role or default key is not governed. A restart or another replica finds the lists again. A notebook or Job keeps its client's environments for the client's life and has no cache.
+An App keeps the environments that each signed-in user can see for the life of its process, in one `EnvironmentCache` (`CLIENT-ENVIRONMENT-CACHE`). The cache is shared by the Explorer's picker, runs, knowledge reads, and Publish, and by the agent's tools. A list is kept under the email that the Apps platform forwards, which is also the key of the user's warehouse session, and it is never handed to another user. The cache holds environments, never a runner. A list is found again when it is older than 300 seconds, when the user reloads the picker or the knowledge, and once when a name, or a single default, is not in it, before that lookup fails. A newly tagged environment is found at once, and an object retagged while its old environment still exists is seen within 300 seconds. In a shared deploy, the cache refuses a list while the role or default key is not governed. A restart or another replica finds the lists again. A notebook or Job keeps its client's environments for the client's life and has no cache.
 
 Discovery overlaps its lookups. `connect()` resolves the compiler App's endpoint while, unless every role has a resolver, the environments are read on the session in the background. A run waits for the environments when it first needs one. A failed discovery raises there, as the caller, and never at `connect()`. The governance check runs beside the environment query, and its warning is given on the thread that takes the list (`CLIENT-DISCOVERY-PARALLEL`).
 
@@ -193,7 +193,7 @@ A kept result's fingerprint covers the identities of the data and terminology re
 from cql_databricks.result import run_inline
 
 with run_inline(content=content, run=session, compiler=compiler, resolvers=resolvers,
-                cql=library_text, runtime_catalog="acme", period=("2026-01-01", "2026-12-31")) as run:
+                cql=library_text, period=("2026-01-01", "2026-12-31")) as run:
     run.counts()               # distinct subjects per define, as written
     run.score("proportion")    # the measure's score
     run.reused                 # the defines read from kept results, and their tables

@@ -2,7 +2,7 @@
 
 ``find_results`` · ``get_population_summary``.
 
-**NOTICE, THEN ASK.** A population question usually has an answer already: a Specification Explorer run in the environment's
+**NOTICE, THEN ASK.** A population question usually has an answer already: an Explorer run in the environment's
 ``draft_results``, or a Job's published results in its ``results`` (`RUN-CLIENT-DRAFT-RESULTS`). ``find_results``
 says whether the caller's own, or an official one, exists for exactly this measure, environment and period, and when
 it was computed (`RUN-CLIENT-RESULT-OWNERSHIP`). It never computes; the model tells the user and asks whether to reuse it.
@@ -34,8 +34,6 @@ class SavedResultsEnv:
     compiler: Any
     resolvers: Resolvers
     readers: Callable[[dict], Resolvers]
-    runtime_catalog: str
-    runtime_schema: str
     scoring_for: Callable[[str, str, str | None], str | None]
     #: RUN-ADDRESS-LOCATION — reads a folder location as the caller; a reopen replays through it.
     files: Any = None
@@ -49,7 +47,6 @@ def find_results(library: str, version: str | None, period: tuple[str | None, st
     KNOWLEDGE-LINK-IDENTIFIER — with no ``version`` it looks up the newest version, which the answer names."""
     prepared = prepare_calculation(content=env.content, run=env.run, compiler=env.compiler,
                                    resolvers=env.resolvers, library=library, version=version, period=period,
-                                   runtime_catalog=env.runtime_catalog, runtime_schema=env.runtime_schema,
                                    location=location, files=env.files)
     try:
         results = resolve_results(prepared, *prepared.targets, results=env.resolvers.results, run=env.run)

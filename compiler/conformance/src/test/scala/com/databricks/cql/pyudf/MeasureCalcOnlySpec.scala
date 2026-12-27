@@ -6,7 +6,8 @@ import com.databricks.cql.it._
 import com.databricks.cql.passes.Optimize
 import com.databricks.cql.spark.SystemColumns
 import com.databricks.cql.transpiler.emit.{SqlNames, SqlRender}
-import com.databricks.cql.transpiler.lower.{SqlEvalEnv, SqlFrameLowering}
+import com.databricks.cql.plan.RelationalLowering
+import com.databricks.cql.transpiler.lower.{SqlEvalEnv}
 import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatestplus.junit.JUnitRunner
@@ -78,7 +79,7 @@ final class MeasureCalcOnlySpec extends AnyFunSuite {
     val env       = SqlEvalEnv(c.context, config,
       data = Some(DataBinding(Some(DataBinding.Rule("global_temp")), Map.empty, com.databricks.cql.it.StockShapes.all)),
       terminologyBinding = Some(TerminologyBinding(Some(Seq(RetrieveRelation(ValueSetView))), Map.empty)))
-    val lowered   = SqlFrameLowering.lower(optimized, env)
+    val lowered   = RelationalLowering.lower(optimized, env)
 
     // Mount all retrieved types (empty frame for a data-less reference-follow type), + valuesets.
     import com.databricks.cql.ir.{ExpressionDef, Retrieve}

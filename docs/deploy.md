@@ -54,9 +54,9 @@ cp databricks.local.yml.example databricks.local.yml
 | `workspace.host`, `workspace.profile` | The workspace and the CLI profile. Scripts read the profile from here |
 | `uc_catalog` | The catalog for the runtime schema and the Volume. The deploy builds the default environment in it: its schemas, the example measures and patients, and its tags (`DEPLOY-DEFAULT-ENVIRONMENT`). Required |
 | `warehouse_id` | The serverless SQL warehouse. The Apps run on it. Required |
-| `explorer_catalog` | Optional. The catalog of the Specification Explorer's `explorer` schema, which holds the run log (`APP-RUN-LOG`). Defaults to `uc_catalog` |
+| `explorer_catalog` | Optional. The catalog of the Explorer's `explorer` schema, which holds the run log (`APP-RUN-LOG`). Defaults to `uc_catalog` |
 | `default_base_environment` | Optional, `false` by default. `true` makes the "CQL on Databricks" base environment the workspace default for new serverless notebooks, for every user in the workspace (`DEPLOY-BASE-ENVIRONMENT`). `false` leaves the default as it is, and users pick the base environment in a notebook's Environment pane |
-| `genie_panel` | Optional, `false` by default. `true` sets up the Specification Explorer's Genie panel, which shows Genie One's own view as the signed-in user (`APP-GENIE-PANEL`). The deploy first checks that you can open an MCP Apps session with Genie One, and stops if you can't. With `false`, the panel is off, and the Specification Explorer shows a notice in its place (`DEPLOY-WITHOUT-ADMIN`) |
+| `genie_panel` | Optional, `false` by default. `true` sets up the Explorer's Genie panel, which shows Genie One's own view as the signed-in user (`APP-GENIE-PANEL`). The deploy first checks that you can open an MCP Apps session with Genie One, and stops if you can't. With `false`, the panel is off, and the Explorer shows a notice in its place (`DEPLOY-WITHOUT-ADMIN`) |
 | `enable_databricks_apps`, `enable_apps_user_authorization`, `enable_unity_gateway`, `enable_genie_uc_skills` | Optional, each `false` by default, which leaves the workspace setting as it is. `true` turns that workspace setting on, which only a workspace admin can do (`DEPLOY-WORKSPACE-SETTINGS`) |
 
 ### Settings for a Sandbox
@@ -81,7 +81,7 @@ A shared deploy leaves `sandbox_name` and `schema_prefix` empty and stops if eit
 |---|---|
 | `app_users_group` | The account group allowed to use the Apps. It gets read access to the default environment and `CREATE TABLE` on its draft schema, `draft_results`. Unity Catalog grants take account groups only, so a workspace-local group such as `users` fails the deploy. Required |
 | `workspace_users_group` | The workspace group that may read the workspace skills folder Genie Code loads, such as the workspace's `users`. A workspace folder takes workspace groups, whereas Unity Catalog takes account groups only, so one group can't serve both. Required |
-| `run_log_readers_group` | The account group allowed to read the Specification Explorer run log. Required |
+| `run_log_readers_group` | The account group allowed to read the Explorer run log. Required |
 | `agent_skills_schema` | The `catalog.schema` for the agent's Unity Catalog skills and its MCP Service. Created if missing. Required |
 | `agent_users_group` | The account group that may use the agent from Genie One. Unity Catalog grants take account groups only, so `app_users_group` may not do. Required |
 | `agent_account_profile` | Optional. An account admin's account-level CLI profile, which the deploy uses to create the agent's OAuth client ([below](#the-agent-in-genie-one)). It's needed only to create or repoint the agent's Genie One connection |
@@ -113,11 +113,11 @@ Before anything is built, the preflight checks, reading only, that the deploy ca
 
 A sandbox skips the project-admin step, the maintenance principal, the run log grants, the Unity Catalog skills and agent registration, the tag policies, and the two grants at the end of the default environment's step (`DEPLOY-SANDBOX`).
 
-After the Apps start, the deploy checks that each App acts as the signed-in user (`DEPLOY-APP-USER-AUTHORIZATION`). It ends by running the example measure `HypertensionBPControl` as you, and prints its counts, the time it took and the link to the welcome tour in the UI App (`DEPLOY-FIRST-RUN`, `APP-WELCOME`).
+After the Apps start, the deploy checks that each App acts as the signed-in user (`DEPLOY-APP-USER-AUTHORIZATION`). It ends by running the example measure `HypertensionBPControl` as you, and prints its counts, the time it took and the link to the welcome tour in the Explorer App (`DEPLOY-FIRST-RUN`, `APP-WELCOME`).
 
 The script can run again. If a step fails, fix the cause and run the script again.
 
-The bundle's `Job` for the Specification Explorer, `cql-databricks-explorer-maintenance`, runs as the maintenance principal. Its daily schedule deploys paused. Unpause it after one run has been checked on the workspace.
+The bundle's `Job` for the Explorer, `cql-databricks-explorer-maintenance`, runs as the maintenance principal. Its daily schedule deploys paused. Unpause it after one run has been checked on the workspace.
 
 ## Redeploy
 
@@ -131,7 +131,7 @@ The bundle's grants on an environment schema are that schema's whole grant list,
 databricks bundle deployment bind environment_<schema> <uc_catalog>.<schema>
 ```
 
-Also redeploy after loading a new schema into a catalog that holds Specification Explorer results too. In that case the Apps are granted schema by schema, so they don't see a new schema until `scripts/deploy/grant-app-access.sh` runs again.
+Also redeploy after loading a new schema into a catalog that holds Explorer results too. In that case the Apps are granted schema by schema, so they don't see a new schema until `scripts/deploy/grant-app-access.sh` runs again.
 
 ## Uninstall
 
@@ -152,7 +152,7 @@ Set these on the machine you deploy from. None of them goes in `databricks.local
 | The Compiler App's three large jars | `CQL_DATABRICKS_MAVEN_URL`, else the workspace's default Maven repository, else Maven Central | Set `CQL_DATABRICKS_MAVEN_URL`, or have a workspace admin set a default Maven repository (Settings, Compute, Default package repositories). Each jar must match the sha256 the release pins |
 | The Compiler App's Java runtime | pip, in the App | The `jdk4py` package. The App installs it through the workspace's default Python package repository when an admin configured one (`SVC-PACKAGING`) |
 | Building a release from source: JVM dependencies | Maven Central | Set `mavenRepoUrl=<url>` in `~/.gradle/gradle.properties`, or pass `-PmavenRepoUrl=<url>`. A mirror that needs auth reads `MAVEN_REPO_USER` and `MAVEN_REPO_TOKEN`. A proxy goes in the same file: `systemProp.https.proxyHost` and `systemProp.https.proxyPort` |
-| Building a release from source: the UI App's packages | npm | npm's own `registry` and `https-proxy` settings |
+| Building a release from source: the Explorer's web packages | npm | npm's own `registry` and `https-proxy` settings |
 | Python packages | PyPI | Set `HTTPS_PROXY`. For a PyPI mirror, set pip's `PIP_INDEX_URL` before `scripts/setup.sh` |
 
 If an artifact can't be fetched or uploaded, the deploy stops.
@@ -211,13 +211,13 @@ Unity Gateway can't register a Databricks App as your own MCP server, so the dep
 | Resource | Name |
 |---|---|
 | Compiler App | `cql-databricks-compiler` |
-| UI App, which serves the Specification Explorer and the welcome tour | `cql-databricks-ui` |
+| Explorer App, which serves the Explorer: the Specification and the welcome tour | `cql-databricks-ui` |
 | MCP App | `mcp-cql-databricks` |
 | Skills and MCP Service | 7 UC skills and `cql_databricks` in `<agent_skills_schema>`, and the same 7 skills in `/Workspace/.assistant/skills` |
 | Agent connection | `mcp_cql_databricks_<workspace id>` |
 | Runtime schema and Volume | `<uc_catalog>.runtime`, Volume `artifacts` |
 | Base environment | "CQL on Databricks" (`workspace-base-environments/cql-on-databricks`), over `cql-databricks-env.yaml` in the Volume |
-| Specification Explorer shared schema | `<explorer_catalog>.explorer` |
+| Explorer shared schema | `<explorer_catalog>.explorer` |
 | Example notebooks | `/Shared/cql_databricks/examples` |
 
 No App uses a database. Data sources, content, and results are Unity Catalog tables found by tag.
@@ -238,7 +238,7 @@ The Apps act as the signed-in user, so users need their own grants. The deploy g
 
 ### App Service Principals
 
-Each App has its own service principal. Everything the Apps read, data, knowledge, and results, they read as the signed-in user (`SEC-OBO`, `KNOWLEDGE-LAKE-DIRECT`). No App's principal is granted on an environment. The deploy grants the UI App's and the agent's principals `USE CATALOG` on `uc_catalog`, because the Apps platform installs the client wheel from the Volume as them. The bundle grants the UI App's `USE SCHEMA` and `MODIFY` on the `explorer` schema, where it writes the run log in a shared deploy (`DEPLOY-APP-GRANTS`, `APP-RUN-LOG`). The bundle creates the UI App and the agent App one after the other, since created together, their two writes to the compiler App's permissions conflict and leave one App unrecoverable. The deploy never grants a catalog-wide `SELECT`, which the draft schema would inherit, and it revokes one an earlier deploy granted. It doesn't grant the Apps' principals `CAN_USE` on the SQL warehouse. Grant it yourself, unless the warehouse already allows `users`.
+Each App has its own service principal. Everything the Apps read, data, knowledge, and results, they read as the signed-in user (`SEC-OBO`, `KNOWLEDGE-LAKE-DIRECT`). No App's principal is granted on an environment. The deploy grants the Explorer App's and the agent's principals `USE CATALOG` on `uc_catalog`, because the Apps platform installs the client wheel from the Volume as them. The bundle grants the Explorer App's `USE SCHEMA` and `MODIFY` on the `explorer` schema, where it writes the run log in a shared deploy (`DEPLOY-APP-GRANTS`, `APP-RUN-LOG`). The bundle creates the Explorer App and the agent App one after the other, since created together, their two writes to the compiler App's permissions conflict and leave one App unrecoverable. The deploy never grants a catalog-wide `SELECT`, which the draft schema would inherit, and it revokes one an earlier deploy granted. It doesn't grant the Apps' principals `CAN_USE` on the SQL warehouse. Grant it yourself, unless the warehouse already allows `users`.
 
 `databricks apps get <app> -o json` shows an App's `service_principal_client_id`.
 
@@ -261,7 +261,7 @@ What you write must meet the contract that runs read it by:
 
 The deploy makes the role and default tags governed where the account allows it (`DEPLOY-ENVIRONMENT-TAG-POLICIES`), so only the principals it allows can make an object part of an environment. The name tag is a plain tag.
 
-Each user consents once to an App's user API scopes. Adding a scope later doesn't prompt again. Until the user consents again, calls that need the new scope fail. Restarting the App doesn't help. The UI App asks for `ai-gateway` for the Specification Explorer's Genie panel, so a user who consented before it was added consents again before the panel works. The agent App asks for `workspace.workspace` so `save_library` can write a draft into the user's folder. A user who reached the agent App directly before it was added consents again before saving works.
+Each user consents once to an App's user API scopes. Adding a scope later doesn't prompt again. Until the user consents again, calls that need the new scope fail. Restarting the App doesn't help. The Explorer App asks for `ai-gateway` for the Explorer's Genie panel, so a user who consented before it was added consents again before the panel works. The agent App asks for `workspace.workspace` so `save_library` can write a draft into the user's folder. A user who reached the agent App directly before it was added consents again before saving works.
 
 ## Tests Against a Workspace
 

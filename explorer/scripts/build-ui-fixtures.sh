@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regenerate the UI test fixtures derived from synthetic CQL (APP-SPEC-MODEL).
 #
-# `web/src/measures/__fixtures__/spec-patterns/ExampleReadingControl.cql` is the source: a Specification Explorer test fixture, not a
+# `web/src/specification/measures/__fixtures__/spec-patterns/ExampleReadingControl.cql` is the source: an Explorer test fixture, not a
 # example measure. This translates it with the compiler's own
 # CqlToElmCli (the translator the conformance corpus uses), then writes, keyed `root`:
 #   spec-patterns-elm.json     {elm, source}: the ELM and the CQL it came from, as spec-model-elm.json does
@@ -9,7 +9,7 @@
 # Both are committed. Edit the CQL, then run this; never edit the JSON by hand.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/../.." && pwd)"
-fixtures="$here/explorer/web/src/measures/__fixtures__"
+fixtures="$here/explorer/web/src/specification/measures/__fixtures__"
 cql="$fixtures/spec-patterns/ExampleReadingControl.cql"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -22,7 +22,7 @@ echo "==> translating $(basename "$cql")"
 echo "==> deriving the reference set"
 "$here/.venv/bin/python" - "$cql" "$tmp/ExampleReadingControl.json" "$fixtures" <<'PY'
 import json, sys
-from cql_databricks_explorer.explain.reference_set import build_reference_set
+from cql_databricks_explorer.specification.explain.reference_set import build_reference_set
 cql_path, elm_path, out = sys.argv[1:]
 elm = json.load(open(elm_path, encoding="utf-8"))
 source = open(cql_path, encoding="utf-8").read()

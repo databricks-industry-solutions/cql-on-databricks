@@ -4,7 +4,7 @@ This page describes the architecture: its features, their components, and the de
 
 ## Overview
 
-A feature is a part of the product that people use directly, such as the compiler or the Specification Explorer, and it has its own scope, interface, `README.md`, and requirement family (`BUILD-TAXONOMY`). A feature with more than one build unit is split into components, and each component is made of modules.
+A feature is a part of the product that people use directly, such as the compiler or the Explorer, and it has its own scope, interface, `README.md`, and requirement family (`BUILD-TAXONOMY`). A feature with more than one build unit is split into components, and each component is made of files and packages.
 
 The table below lists the product's features, what each one does, and its components. The features run from the lowest (the compiler) upward, and each one depends only on the features before it, whether it imports them or calls them over HTTP. The build enforces what a component may import. For example, `./gradlew checkNeutrality` keeps Databricks out of `compiler/core`.
 
@@ -12,40 +12,36 @@ The table below lists the product's features, what each one does, and its compon
 |---|---|---|
 | [Compiler](../compiler/README.md) | Turns CQL into Spark SQL, and its client runs that SQL as the caller and writes the results | `core`, `service`, `server`, `client`, `conformance`, `cqf` |
 | [Agent](../agent/README.md) | Serves the client's results and data bindings over MCP, with the skills that use them | `service`, `server`, `skills` |
-| [UI](../ui/README.md) | The one Databricks App that every UI runs in, and the kit the UIs share | `server`, `web`, `kit` |
-| [Explorer](../explorer/README.md) | Shows a library as a Specification document and runs it, without editing it | `web`, `server`, `packages/cql-grammar` |
-| [Welcome](../ui/README.md#welcome-tour) | The welcome tour, the UI App's intro | none |
+| [Explorer](../explorer/README.md) | Everything people open in a browser, served by one App, with one module per visualization: the Specification, which shows a library as a document and runs it without editing it, and the welcome tour | `server`, `web`, `packages/cql-grammar` |
 | [Installer](../installer/README.md) | Installs a sandbox from a Databricks notebook, as the notebook's user | none |
 
 The Apps reach the compiler only through its public interface: the client and the HTTP API. Customers' notebooks and Jobs use the same interface, and a customer's pinned client can meet a newer compiler App, so the HTTP API only grows (`SVC-PROTOCOL`). [compiler-service.md](../compiler/docs/compiler-service.md#endpoints) lists its endpoints.
 
 ```mermaid
 flowchart TD
-  subgraph UIS["UIs"]
-    EXPLORER["Specification Explorer"]
-    WELCOME["Welcome tour"]
+  subgraph EXPLORERFEATURE["Explorer"]
+    HOST["Explorer App: server, shell and kit"]
+    SPECIFICATION["Specification module"]
+    WELCOME["Welcome module"]
   end
-  subgraph APPS["Apps"]
-    UIAPP["UI App"]
-    AGENT["Agent"]
-  end
+  AGENT["Agent"]
   subgraph COMPILERFEATURE["Compiler"]
     CLIENT["Client: compiler, data_bindings, result"]
     COMPILER["Compiler service"]
   end
   LAKE[("Unity Catalog and Delta")]
 
-  EXPLORER --> UIAPP
-  WELCOME --> UIAPP
-  EXPLORER --> AGENT
-  EXPLORER --> CLIENT
-  UIAPP --> CLIENT
+  HOST --> SPECIFICATION
+  HOST --> WELCOME
+  SPECIFICATION --> AGENT
+  SPECIFICATION --> CLIENT
+  HOST --> CLIENT
   AGENT --> CLIENT
   CLIENT --> COMPILER
   CLIENT --> LAKE
 ```
 
-An arrow means "depends on." The UI App serves the UIs without importing them, because it reads them from [the UI list](../ui/README.md#the-ui-list) in `uis.json` (`APP-UI-HOST`).
+An arrow means "depends on." The Explorer App lists its modules in code, once in its server and once in its web shell (`APP-UI-HOST`). A module depends on the kit and the contract, never on another module (`APP-UI-LINKS`).
 
 ### Dependency Rules
 
@@ -56,7 +52,7 @@ An arrow means "depends on." The UI App serves the UIs without importing them, b
 5. Two contracts that customers implement are versioned on purpose: the [data contract](../compiler/docs/data-contract.md#the-contract) (the per-type views that return a `resource` struct) and the [change log](../compiler/docs/data-contract.md#environments-and-change-logs) (`DATA-CONTRACT`).
 6. Packages stay shallow, with no circular imports.
 
-Two crossings are known. The agent reads result tables through the client's reader (`agent/server/src/cql_databricks/agent/server/wiring.py`), and the UI App, Specification Explorer, and agent servers import [`cql_databricks_common`](../common/README.md).
+Two crossings are known. The agent reads result tables through the client's reader (`agent/server/src/cql_databricks/agent/server/wiring.py`), and the Explorer's and the agent's servers import [`cql_databricks_common`](../common/README.md).
 
 ## How a Calculation Flows
 
@@ -74,7 +70,7 @@ results = materialize(measure, "Numerator", spark=spark, results=environments.dr
 5. **Run What's Missing:** Each define that neither layer holds runs on the caller's session, as the caller, as soon as the defines it reads are done, up to 4 at once by default (`RUN-CLIENT-PARALLEL-DEFINES`).
 6. **Keep the Results:** Each define is written to a [Delta table](../compiler/client/docs/calculation-architecture.md#tables-and-tags) in the draft schema, named for its library, define, fingerprint, and writer (`RUN-CLIENT-TABLE-NAMES`). The table is tagged pending before the write and complete after it succeeds (`RUN-CLIENT-CATALOG-CHECKPOINTS`).
 
-A later run by the same user, from the notebook or from the Specification Explorer, finds those tables by fingerprint and computes only what changed. On Spark, `exec()` reads kept results the same way when the CQL declares a library and its data resolver is reusable, but it writes none (`CLIENT-QUERY-REUSE`). [calculation-architecture.md](../compiler/client/docs/calculation-architecture.md) covers each step in full.
+A later run by the same user, from the notebook or from the Explorer, finds those tables by fingerprint and computes only what changed. On Spark, `exec()` reads kept results the same way when the CQL declares a library and its data resolver is reusable, but it writes none (`CLIENT-QUERY-REUSE`). [calculation-architecture.md](../compiler/client/docs/calculation-architecture.md) covers each step in full.
 
 ## Features
 
@@ -109,19 +105,19 @@ Each of the client's three verbs puts the work in a different place, and that de
 
 The client's mode is fixed when it's constructed and never switches per call (`BUILD-CLIENT-SCOPES`). [The Explicit Client](../compiler/client/README.md#the-explicit-client) describes the two layers it picks between.
 
-Several neighboring jobs belong elsewhere. FHIR data, content, and value sets come from the deploy's shipped sources, and value-set expansion happens upstream. Rendering belongs to the Specification Explorer, the Jobs and principals belong to the deploy (`DEPLOY-OWNS-PRINCIPALS`), and publishing shared results is the implementer's work (`RUN-CLIENT-PUBLISHED`). The client keeps no Lakebase state.
+Several neighboring jobs belong elsewhere. FHIR data, content, and value sets come from the deploy's shipped sources, and value-set expansion happens upstream. Rendering belongs to the Explorer, the Jobs and principals belong to the deploy (`DEPLOY-OWNS-PRINCIPALS`), and publishing shared results is the implementer's work (`RUN-CLIENT-PUBLISHED`). The client keeps no Lakebase state.
 
 Callers use the four packages above. A result's UC tags are part of the interface too, because another client finds and reuses a result by its tags.
 
 ### Agent
 
-The agent ([`agent/`](../agent/README.md)) serves the client's results and data bindings over MCP. Its `service` component holds the tools as plain functions and imports nothing that hosts them, which a test enforces. The `server` component adds the MCP surface, a tool registry, and the MCP App. The `skills` component holds the skills that the server serves and the deploy publishes, one folder per skill, each a `SKILL.md`. The Specification tools aren't the agent's, because the Specification Explorer registers those.
+The agent ([`agent/`](../agent/README.md)) serves the client's results and data bindings over MCP. Its `service` component holds the tools as plain functions and imports nothing that hosts them, which a test enforces. The `server` component adds the MCP surface, a tool registry, and the MCP App. The `skills` component holds the skills that the server serves and the deploy publishes, one folder per skill, each a `SKILL.md`. The Specification tools aren't the agent's, because the Explorer registers those.
 
 #### MCP Tools
 
 Every tool runs as the signed-in user (`SEC-OBO`) in the default environment (`AGENT-DEFAULT-ENVIRONMENT`), and `save_library` is the only tool that saves anything. The tools fall into three groups: the result tools, the research tools, and the skill pair (`SVC-MCP-TOOLS`). The agent's [Tools](../agent/README.md#tools) section adds the `location` argument that some tools take.
 
-The result tools read a saved calculation, and all but `query_data` take a result-set locator from the Specification Explorer or a publishing Job:
+The result tools read a saved calculation, and all but `query_data` take a result-set locator from the Explorer or a publishing Job:
 
 | Tool | What It Answers |
 |---|---|
@@ -143,7 +139,7 @@ The research tools find a definition, check and run CQL, and save a draft. `run_
 | `check_cql` | A library's translation diagnostics, with a diff against a baseline |
 | `run_cql` | A library's counts and score from an inline run, with the CQL that ran |
 | `compare_cql` | What changed between a baseline and an edit, and who moved |
-| `save_library` | Saves a draft measure in the user's workspace and returns a Specification Explorer link to it |
+| `save_library` | Saves a draft measure in the user's workspace and returns an Explorer link to it |
 
 The skill pair, `list_skills` and `get_skill`, lists the skills below and serves one on demand.
 
@@ -163,21 +159,21 @@ A skill is a `SKILL.md` that an agent loads before a task, so every client follo
 
 The write rules for drafts and experiments are in the agent's [Write Rules](../agent/README.md#write-rules).
 
-### UI App
+### Explorer
 
-The UI App ([`ui/`](../ui/README.md)) is the one Databricks App that every UI runs in (`APP-UI-HOST`). A UI is a feature people open in a browser, such as the Specification Explorer, the welcome tour, or a review UI added later.
+The Explorer ([`explorer/`](../explorer/README.md)) is everything people open in a browser, served by one Databricks App, the Explorer App (`APP-UI-HOST`). Each visualization is a module of it: the Specification, the welcome tour, and any visualization added later.
 
-The UI App owns what the UIs share: the list of UIs, the UI contract (`APP-UI-CONTRACT`), the URL layout (`APP-UI-URLS`), the App's user API scopes (`APP-UI-SCOPES`), the routes every UI uses (health, the workspace host, the environments, and the cache revision), and the shell and its intro. It also owns the kit (the top bar, the theme, the icons, the [design tokens](../explorer/docs/design-system.md), and the data cache). It owns no UI and imports none of them. Each UI is an entry in `uis.json`, so [adding a UI](../ui/README.md#add-a-ui) changes no UI App code. A UI, in turn, reaches the UI App only through the contract and the kit.
+Around the modules, the Explorer owns what they share: the module contract (`APP-UI-CONTRACT`), the URL layout (`APP-UI-URLS`), the App's user API scopes (`APP-UI-SCOPES`), the routes every module uses (health, the workspace host, the environments, and the cache revision), and the web shell and its intro. It also owns the kit (the top bar, the theme, the icons, the [design tokens](../explorer/docs/design-system.md), and the data cache). The App lists its modules in code, once in its server and once in its web shell, so [adding a module](../explorer/README.md#add-a-module) touches only those lists. A module imports only its own files and the kit.
 
-A UI's paths and routes include its id (`/explorer/...`, `/api/explorer/...`), and one UI reaches another only by a URL (`APP-UI-LINKS`).
+A module's paths and routes include its id (`/explorer/...`, `/api/explorer/...`), and one module reaches another only by a URL (`APP-UI-LINKS`).
 
-#### Specification Explorer
+#### Specification
 
-The Specification Explorer ([`explorer/`](../explorer/README.md)) is a UI of the UI App, served at `/explorer`. It owns the [Specification document](../explorer/docs/specification.md) (narrative, provenance, lenses, and outline), the [Analytics tab](../explorer/docs/analytics.md), the [run log](../explorer/docs/run-log.md), and the [Genie panel](../explorer/docs/screens.md#genie-panel), and it opens and runs a library [without editing it](decisions/knowledge-layer.md#why-the-explorer-is-read-only) (`APP-READ-ONLY`). It doesn't run measures or derive results itself. It calls the client as the signed-in user, like any other caller (`SEC-OBO`).
+The Specification module is served at `/explorer`. It owns the [Specification document](../explorer/docs/specification.md) (narrative, provenance, lenses, and outline), the [Analytics tab](../explorer/docs/analytics.md), the [run log](../explorer/docs/run-log.md), and the [Genie panel](../explorer/docs/screens.md#genie-panel), and it opens and runs a library [without editing it](decisions/knowledge-layer.md#why-the-explorer-is-read-only) (`APP-READ-ONLY`). It doesn't run measures or derive results itself. It calls the client as the signed-in user, like any other caller (`SEC-OBO`).
 
 #### Welcome Tour
 
-The welcome tour (`welcome/`, documented in the [UI App's README](../ui/README.md#welcome-tour)) is a quick tour of the product and the UI App's intro (`APP-WELCOME`). It's served at `/welcome`, and the deploy prints its link when it finishes (`DEPLOY-FIRST-RUN`). The tour walks a new user through the product one short step at a time (what CQL is, quality management, open medical models, agents, and how it works), and each step ends at a real place to try next: the example measure in the Specification Explorer or a published [example notebook](../examples/README.md). It owns no routes and reaches the Specification Explorer only by URL (`APP-UI-LINKS`).
+The welcome tour ([welcome.md](../explorer/docs/welcome.md)) is a quick tour of the product and the Explorer's intro (`APP-WELCOME`). It's served at `/welcome`, and the deploy prints its link when it finishes (`DEPLOY-FIRST-RUN`). The tour walks a new user through the product one short step at a time (what CQL is, quality management, open medical models, agents, and how it works), and each step ends at a real place to try next: the example measure in the Specification or a published [example notebook](../examples/README.md). It owns no routes and reaches the Specification only by URL (`APP-UI-LINKS`).
 
 ### Installer
 
@@ -231,13 +227,13 @@ Each App hosts one feature (`SVC-APP-TOPOLOGY`):
 | App | Hosts |
 |---|---|
 | `cql-databricks-compiler` | The compiler service, which turns CQL into SQL and stores nothing |
-| `cql-databricks-ui` | The UI App, which serves the Specification Explorer and the welcome tour |
+| `cql-databricks-ui` | The Explorer App, which serves every module of the Explorer: the Specification and the welcome tour |
 | `mcp-cql-databricks` | The agent's MCP server |
 
 The rest of the deploy connects these Apps to the workspace:
 
-- **Apps by Name:** The UI App and the agent App find the compiler App by name, and the agent finds the UI App the same way to build its Specification Explorer links. No App uses Lakebase, and every App call that reads data runs on the SQL warehouse as the signed-in user (`SEC-OBO`).
-- **Runtime Schema:** `<uc_catalog>.runtime` holds the [`cql_*` Unity Catalog functions](../compiler/runtime/uc/README.md) that the emitted SQL calls (`SVC-RUNTIME-UDF-UC`) and the `artifacts` Volume, which holds the client wheel and the runtime jars. Every environment's runs use this one schema (`SVC-CATALOG-LAYOUT`).
+- **Apps by Name:** The Explorer App and the agent App find the compiler App by name, and the agent finds the Explorer App the same way to build its Explorer links. No App uses Lakebase, and every App call that reads data runs on the SQL warehouse as the signed-in user (`SEC-OBO`).
+- **Runtime Schema:** `<uc_catalog>.runtime` holds the `artifacts` Volume, which holds the client wheel (`SVC-CATALOG-LAYOUT`).
 - **Base Environment:** The "CQL on Databricks" base environment installs the client from the Volume, so a serverless notebook that selects it needs no install cell (`DEPLOY-BASE-ENVIRONMENT`).
 - **Genie One:** Genie One reaches the agent App only through an MCP Service with a per-user Unity Gateway connection, so each tool call runs as the signed-in user (`DEPLOY-AGENT-REGISTRATION`). [The Agent in Genie One](deploy.md#the-agent-in-genie-one) lists what the deploy creates for it.
 - **Skills:** The deploy publishes each skill from its one `SKILL.md` twice: as a Unity Catalog skill for Genie One and to the workspace skills folder for Genie Code (`DEPLOY-AGENT-SKILLS`).
@@ -259,7 +255,7 @@ The compiler service stores nothing, and the Apps keep only in-memory caches, of
 | Session results | Temporary tables, listed in the session's `__cqldatabricks_results` record | The session, and they go when it ends (`CLIENT-SESSION-RESULTS`) |
 | Environment membership | Unity Catalog tags on catalogs, schemas, and tables | The implementer, and only the project's admins in a shared deploy |
 | Result status | Four Unity Catalog tags on each result table | The client |
-| [Run log](../explorer/docs/run-log.md) | `explorer.runs` and `explorer.run_steps` in `<explorer_catalog>`, in a shared deploy only (`APP-RUN-LOG`) | The Specification Explorer |
+| [Run log](../explorer/docs/run-log.md) | `explorer.runs` and `explorer.run_steps` in `<explorer_catalog>`, in a shared deploy only (`APP-RUN-LOG`) | The Explorer |
 | A user's draft libraries | A `/Workspace` folder of the user's own ([Experiments in Folders](decisions/knowledge-layer.md#experiments-in-folders)) | The user, through Genie Code or the agent's `save_library` (`AGENT-SAVE-DRAFT-LIBRARY`) |
 
 ### Environments
@@ -272,7 +268,7 @@ A run binds each role to its relations by name. When an environment's data is on
 
 ### Library Addresses
 
-A library's address is its location, name, and version (`RUN-ADDRESS-LOCATION`). A link identifies a library by its CQL identifier, as a name or a name and version (`KNOWLEDGE-LINK-IDENTIFIER`). A name and version reads exactly that version. A name alone reads the newest version at the link's location, or in the environment's knowledge when the link gives no location, the same way an unpinned include resolves. The identifier picks the library and the environment supplies its location, so a link includes an environment only when it means one. Every answer includes the version it read. [Identifiers and Links](decisions/knowledge-layer.md#identifiers-and-links) gives the reasons, and the Specification Explorer's [URL grammar](../explorer/README.md#url-grammar) shows a link's parameters.
+A library's address is its location, name, and version (`RUN-ADDRESS-LOCATION`). A link identifies a library by its CQL identifier, as a name or a name and version (`KNOWLEDGE-LINK-IDENTIFIER`). A name and version reads exactly that version. A name alone reads the newest version at the link's location, or in the environment's knowledge when the link gives no location, the same way an unpinned include resolves. The identifier picks the library and the environment supplies its location, so a link includes an environment only when it means one. Every answer includes the version it read. [Identifiers and Links](decisions/knowledge-layer.md#identifiers-and-links) gives the reasons, and the Explorer's [URL grammar](../explorer/README.md#url-grammar) shows a link's parameters.
 
 ## Identity and Trust
 
@@ -280,7 +276,7 @@ A library's address is its location, name, and version (`RUN-ADDRESS-LOCATION`).
 
 Every tool runs CQL on-behalf of the person using it. The client in a notebook or a Job runs as the caller. The Apps act as the signed-in user through OAuth on-behalf-of: each request builds a user client from the forwarded token, and a request with no token fails instead of falling back to the App's identity (`SEC-OBO`, see [Why Apps Read as the Signed-In User](decisions/environments.md#why-apps-read-as-the-signed-in-user)). So in every tool, a user sees exactly the data, knowledge, and results that their own Unity Catalog grants allow.
 
-Each App also has its own service principal, which handles App plumbing and startup and is granted nothing on any environment (`DEPLOY-APP-GRANTS`). [App Service Principals](deploy.md#app-service-principals) covers what each principal is granted. The UI App's and the agent's principals get `USE CATALOG` on `uc_catalog`, because the Apps platform installs the client wheel from a volume as them, and no App principal holds a catalog-wide data privilege. The UI App's backend reaches the compiler App with its own identity (`SEC-APP-TO-APP`), and the compiler needs no user identity, since it reads no catalog (`BIND-CALL-SITE`). One gap is accepted: Jobs and pipelines scopes can't be declared as user API scopes, so an interactive run that orchestrates a Job or a pipeline goes through the service principal (`SEC-OBO-SCOPE-GAP`).
+Each App also has its own service principal, which handles App plumbing and startup and is granted nothing on any environment (`DEPLOY-APP-GRANTS`). [App Service Principals](deploy.md#app-service-principals) covers what each principal is granted. The Explorer App's and the agent's principals get `USE CATALOG` on `uc_catalog`, because the Apps platform installs the client wheel from a volume as them, and no App principal holds a catalog-wide data privilege. The Explorer App's backend reaches the compiler App with its own identity (`SEC-APP-TO-APP`), and the compiler needs no user identity, since it reads no catalog (`BIND-CALL-SITE`). One gap is accepted: Jobs and pipelines scopes can't be declared as user API scopes, so an interactive run that orchestrates a Job or a pipeline goes through the service principal (`SEC-OBO-SCOPE-GAP`).
 
 ### Result Trust
 
@@ -305,7 +301,7 @@ Customers build notebooks, Jobs, resolvers, and data views on a few of these bou
 - **Tables:** Result tables change only by a format bump. Knowledge, terminology, and run log tables take new columns only.
 - **Names:** MCP tool names, skill names, App names, the Job name, and the maintenance principal's name never change.
 
-The emitted SQL text, the Specification Explorer's `/api/*` routes, and the imports between this repository's features aren't contracts, because only this repository depends on them.
+The emitted SQL text, the Explorer's `/api/*` routes, and the imports between this repository's features aren't contracts, because only this repository depends on them.
 
 ## Code Layout and Naming
 
@@ -315,9 +311,11 @@ Each level of the code has its own place in the directory tree:
 |---|---|---|
 | Feature | A unit with its own scope, interface, docs, and requirements | top level |
 | Component | A build unit inside a feature, named by its role | one level down, only when a feature has more than one |
-| Module | A file, as in Python and TypeScript | as the language dictates |
+| File | A file or package | as the language dictates |
 
-Each component plays a role under its feature. Roles such as `service` and `server` live inside a feature, never at the top level, because nobody uses a server apart from the feature it hosts. A feature ships as whatever fits it (an App, a UI of the UI App, a Job, or a library). A component gets its own directory only when its feature has more than one, and it's named by its role after its feature: `compiler/service`, never `service/compiler`.
+In the Explorer, a module is one visualization: a folder in its `web` component and, when it has routes, a subpackage of its `server` component, under one name (`APP-UI-CONTRACT`).
+
+Each component plays a role under its feature. Roles such as `service` and `server` live inside a feature, never at the top level, because nobody uses a server apart from the feature it hosts. A feature ships as whatever fits it (an App, a Job, or a library). A component gets its own directory only when its feature has more than one, and it's named by its role after its feature: `compiler/service`, never `service/compiler`.
 
 A role means the same thing in every feature, so a reader who knows the role knows what a component holds and what it may depend on before opening it. `compiler/service` and `agent/service`, for example, are both host-agnostic logic. The shared roles are these:
 
@@ -325,9 +323,9 @@ A role means the same thing in every feature, so a reader who knows the role kno
 |---|---|
 | `core` | A logic library with no Databricks dependency |
 | `service` | Logic that's host-agnostic |
-| `server` | The code that hosts the feature: a Databricks App, or a UI's routes inside the UI App |
+| `server` | The code that hosts the feature: a Databricks App |
 | `client` | The Python package callers import |
-| `web` | The browser code a UI or App serves |
+| `web` | The browser code an App serves |
 
 Published names are just as predictable:
 
@@ -348,8 +346,8 @@ Each feature has its own top-level directory. The rest of the repository support
 | `docs/` | The docs that cover the whole repository |
 | `databricks.yml` | The bundle that declares every App and its permissions (`SVC-DEPLOY-BUNDLE`, see [What It Creates](deploy.md#what-it-creates)) |
 | `build.gradle`, `settings.gradle`, `gradle/` | The single Gradle build for the JVM code (`BUILD-MODULES`) |
-| `package.json` | The npm workspaces: the shell, the kit, each UI's web package, and the Specification Explorer's CQL grammar package |
+| `package.json` | The npm workspaces: the Explorer's web package and its CQL grammar package |
 
 `common/` isn't a feature, and the client doesn't depend on it. A module that only one feature uses lives in that feature instead. Scripts follow the same rule: `scripts/` keeps the dev tooling, the deploy, and the Job entry points, and any other script lives with the feature it serves (`SCRIPTS-BY-OWNER`).
 
-Docs follow the code. Each feature's `README.md` covers what the feature does, its components, and how to build and test it, and it links to longer docs in `<feature>/docs/`. The welcome tour is the one exception, and the [UI App's README](../ui/README.md#welcome-tour) documents it. `docs/` holds only what covers the whole repository (the [getting-started guide](getting-started.md), the [deploy guide](deploy.md), this page, the [cross-cutting requirements](requirements.md), and the [decision records](decisions/README.md)), and the rules and coding standards are in [CONTRIBUTING.md](../CONTRIBUTING.md). A feature's requirements are in `<feature>/docs/requirements.md`. A requirement that two or more features implement, or that no feature owns, is in [docs/requirements.md](requirements.md).
+Docs follow the code. Each feature's `README.md` covers what the feature does, its components, and how to build and test it, and it links to longer docs in `<feature>/docs/`. `docs/` holds only what covers the whole repository (the [getting-started guide](getting-started.md), the [deploy guide](deploy.md), this page, the [cross-cutting requirements](requirements.md), and the [decision records](decisions/README.md)), and the rules and coding standards are in [CONTRIBUTING.md](../CONTRIBUTING.md). A feature's requirements are in `<feature>/docs/requirements.md`. A requirement that two or more features implement, or that no feature owns, is in [docs/requirements.md](requirements.md).

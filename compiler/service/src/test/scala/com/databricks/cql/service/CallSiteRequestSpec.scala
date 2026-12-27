@@ -132,14 +132,13 @@ final class CallSiteRequestSpec extends AnyFunSuite {
       "data" -> ujson.Obj("rule" -> ujson.Obj("schema" -> "acme.data", "identity" -> "acme.data"),
         "sites" -> ujson.Obj(site -> ujson.Obj("table" -> "hist.data.obs", "identity" -> "hist.data"))),
       "terminology" -> ujson.Obj("rule" -> ujson.Arr(ujson.Obj("table" -> "acme.terminology.valueset"))),
-      "knowledge" -> ujson.Arr(),
-      "runtime" -> ujson.Obj("schema" -> "acme.runtime")))
+      "knowledge" -> ujson.Arr()))
     val req = CompileRequest.fromJson(json)
     assert(req.data.get.rule.contains(DataBinding.Rule("acme.data", Some("acme.data"))))
     assert(req.data.get.sites(site) == RetrieveRelation("hist.data.obs", Some("hist.data")))
     assert(req.terminology.get.rule.contains(Seq(RetrieveRelation("acme.terminology.valueset"))))
-    assert(req.udfSchema.contains("acme.runtime"))
-    Seq("sources" -> ujson.Obj(), "dataSource" -> ujson.Obj(), "deps" -> ujson.Arr(), "libraries" -> ujson.Arr())
+    Seq("sources" -> ujson.Obj(), "dataSource" -> ujson.Obj(), "deps" -> ujson.Arr(), "libraries" -> ujson.Arr(),
+        "runtime" -> ujson.Obj("schema" -> "acme.runtime"))
       .foreach { case (key, value) =>
         val mixed = ujson.read(json); mixed(key) = value
         val err = intercept[IllegalArgumentException](CompileRequest.fromJson(ujson.write(mixed)))

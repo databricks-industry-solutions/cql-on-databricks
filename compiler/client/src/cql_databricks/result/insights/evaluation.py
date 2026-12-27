@@ -7,7 +7,7 @@ through :func:`locate`, so no two derivations can resolve one define to two diff
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Protocol
 
 from ..results import PinnedRelation
@@ -37,7 +37,6 @@ class ClosureLibrary:
 
     scope: SelectedLibrary
     relations: dict[str, PinnedRelation]
-    defines: list = field(default_factory=list)
 
     def relation(self, name: str) -> PinnedRelation:
         return self.relations[name]

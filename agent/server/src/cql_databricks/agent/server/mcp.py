@@ -2,7 +2,7 @@
 
 **The tools live in the service (``cql_databricks.agent.service``: ``data.py``, ``definitions.py``,
 ``saved.py`` and ``experiments.py``); this file only publishes them.** That split is the requirement, not
-tidiness: the Specification Explorer and an external Genie Agent are two CLIENTS of one surface, so the
+tidiness: the Explorer and an external Genie Agent are two CLIENTS of one surface, so the
 tools cannot acquire a shape that depends on either. Everything here is registration and argument
 plumbing — if logic starts appearing in this module, the surface has begun to be shaped by its
 transport.
@@ -58,7 +58,7 @@ class Research:
     #: AGENT-SAVE-DRAFT-LIBRARY — the caller's writer for /Workspace folders, and their home folder.
     writer: Callable[[], Any] = lambda: None
     home: Callable[[], str] = lambda: ""
-    #: AGENT-EXPLORER-LINK — the UI App's base URL.
+    #: AGENT-EXPLORER-LINK — the Explorer App's base URL.
     explorer: Callable[[], str] = lambda: ""
 
 
@@ -85,7 +85,7 @@ def create_mcp(*, warehouse: data.Warehouse,
     @mcp.tool
     def list_tables(result_set: dict) -> list[str]:
         """Compiler-issued output names in one complete result selection. Pass a resultSet locator
-        returned by Specification Explorer or a publishing Job: destination, session_id and selection_id.
+        returned by the Explorer or a publishing Job: destination, session_id and selection_id.
         Names are exact and library-qualified. This performs no computation or latest-result discovery."""
         return data.list_tables(computed_for, result_set)
 
@@ -185,7 +185,7 @@ def create_mcp(*, warehouse: data.Warehouse,
 
     @mcp.tool
     def get_population_summary(result_set: dict, scoring: str | None = None) -> dict[str, Any]:
-        """A saved calculation's populations and score, the figures the Specification Explorer shows. Pass the
+        """A saved calculation's populations and score, the figures the Explorer shows. Pass the
         resultSet from find_results.
 
         Each population is counted as written: its own define's subjects. The score (proportion rate,
@@ -239,7 +239,7 @@ def create_mcp(*, warehouse: data.Warehouse,
     def save_library(cql: str, base: str, folder: str | None = None, define: str | None = None,
                      overwrite: bool = False, dry_run: bool = False) -> dict[str, Any]:
         """Save a draft measure the user asked to keep into a /Workspace folder of their own, as them, and return
-        a link that opens it in the Specification Explorer. The only tool that saves anything.
+        a link that opens it in the Explorer. The only tool that saves anything.
 
         cql is the whole library the user reviewed. Its library header gives the draft's name and version, and
         the name must be new: one the environment's knowledge holds is refused. base is the measure it varies,
@@ -258,7 +258,7 @@ def create_mcp(*, warehouse: data.Warehouse,
     # -- The skill pair (`SVC-MCP-SKILLS`) ---------------------------------------------------
     # NOT a sixth and seventh question shape — the thing `SVC-MCP-TOOLS` refuses. These answer
     # nothing about a measure; they publish the CONTRACTS the product writes under, so an external
-    # agent and the Specification Explorer explain a criterion in one voice. They are tools rather than MCP
+    # agent and the Explorer explain a criterion in one voice. They are tools rather than MCP
     # resources or prompts because a tool is the one primitive every client honours, and the client
     # this surface exists for is the one that has never seen our UI.
 

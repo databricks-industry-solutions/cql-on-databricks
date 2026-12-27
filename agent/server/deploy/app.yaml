@@ -26,7 +26,7 @@ env:
   - name: "CQL_COMPILER_APP"
     valueFrom: "compiler"
 
-  # AGENT-EXPLORER-LINK — the UI App, by NAME: save_library links to the Specification Explorer it serves, and config.py
+  # AGENT-EXPLORER-LINK — the Explorer App, by NAME: save_library links to the Explorer it serves, and config.py
   # reads its URL from the Apps API.
   - name: "CQL_UI_APP"
     valueFrom: "ui"
@@ -42,15 +42,6 @@ env:
   # The serverless SQL warehouse every tool reads through.
   - name: "WAREHOUSE_ID"
     value: "__WAREHOUSE_ID__"
-
-  # SVC-RUNTIME-UDF-UC, CLIENT-INLINE-WAREHOUSE — the catalog holding the cql_* runtime UDFs and the
-  # knowledge views. Inline runs (run_cql, compare_cql) and value-set lookups read it.
-  - name: "CQL_RUNTIME_CATALOG"
-    value: "__CQL_RUNTIME_CATALOG__"
-
-  # SVC-CATALOG-LAYOUT, DEPLOY-SANDBOX — the runtime functions' schema (uc_schema), prefixed in a sandbox.
-  - name: "CQL_RUNTIME_SCHEMA"
-    value: "__CQL_RUNTIME_SCHEMA__"
 
   # DEPLOY-SANDBOX — the deploy kind, sandbox or shared, which the Apps read as config.deployment().
   - name: "CQL_DATABRICKS_DEPLOYMENT"

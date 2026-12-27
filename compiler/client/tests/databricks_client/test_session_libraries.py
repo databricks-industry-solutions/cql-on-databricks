@@ -18,8 +18,6 @@ import cql_databricks.compiler.session_libraries as session_mod
 from cql_databricks.compiler import connect
 from cql_databricks.compiler.session_libraries import SessionLibraryProvider
 
-UDF_SCHEMA = "acme.runtime"
-
 COMMON = ("library DiabetesCommon version '1.0.0'\n"
           "using FHIR version '4.0.1'\n"
           "context Patient\n"
@@ -259,7 +257,7 @@ class ConnectWiringTest(unittest.TestCase):
         ws.app_oauth_client_id.return_value = "client-abc"
         ws.ambient_subject_token.return_value = "subj-token-xyz"
         with mock.patch("cql_databricks.compiler.provider._workspace", ws):
-            return connect(self.spark, udf_schema=UDF_SCHEMA, **kw)
+            return connect(self.spark, **kw)
 
     def test_a_measure_written_across_cells_ships_its_closure(self):
         session_mod.register_cell(COMMON, spark=self.spark)

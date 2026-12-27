@@ -16,8 +16,8 @@ def compiler_endpoint() -> str:
 
 
 def ui_endpoint() -> str:
-    """AGENT-EXPLORER-LINK — the UI App's base URL (`APP-UI-HOST`): see `_feature_app_endpoint`. Local dev defaults
-    to the UI App on localhost:3000 (`scripts/run-app.sh`)."""
+    """AGENT-EXPLORER-LINK — the Explorer App's base URL (`APP-UI-HOST`): see `_feature_app_endpoint`. Local dev defaults
+    to the Explorer App on localhost:3000 (`scripts/run-app.sh`)."""
     return _feature_app_endpoint("CQL_UI", "http://localhost:3000")
 
 
@@ -89,8 +89,8 @@ def databricks_serverless() -> bool:
 
 
 def spa_dist_dir() -> Path:
-    """APP-UI-HOST, DEC-SPA-OUTPUT — the one path the UI App serves the built shell SPA from: `dist/` beside its
-    packages. The build writes `ui/web/dist`. The deploy copies the release's copy of it here
+    """APP-UI-HOST, DEC-SPA-OUTPUT — the one path the Explorer App serves the built web SPA from: `dist/` beside its
+    packages. The build writes `explorer/web/dist`. The deploy copies the release's copy of it here
     (`scripts/deploy/stage-app.sh`), and `scripts/run-app.sh` copies the build here for a local run. Absent under
     `run-app.sh --dev`, where Vite serves the SPA: the App then serves the API only and logs it."""
     return Path(__file__).resolve().parent.parent / "dist"
@@ -107,10 +107,10 @@ def warehouse_id() -> str | None:
 
 
 def genie_panel() -> bool:
-    """APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — whether the deployment set up the Specification Explorer's Genie panel.
+    """APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — whether the deployment set up the Explorer's Genie panel.
 
     Set by the bundle variable `genie_panel`, which deploys and local runs both read. Unset is off: a deployment
-    without Genie One has no panel, and the Specification Explorer says so where the panel would be. Any value but `true` or
+    without Genie One has no panel, and the Explorer says so where the panel would be. Any value but `true` or
     `false` fails here rather than guessing.
     """
     value = os.environ.get("CQL_GENIE_PANEL", "").strip().lower()
@@ -143,7 +143,7 @@ def deployment() -> str:
 
 
 def run_log_on() -> bool:
-    """APP-RUN-LOG, DEPLOY-SANDBOX — whether this deploy keeps the Specification Explorer run log: a shared one does, a sandbox
+    """APP-RUN-LOG, DEPLOY-SANDBOX — whether this deploy keeps the Explorer run log: a shared one does, a sandbox
     does not (its ``explorer`` schema stays empty)."""
     return deployment() == "shared"
 
@@ -165,23 +165,5 @@ def app_version() -> str | None:
     """APP-RUN-LOG — the deployed build (the source revision ``stage-app.sh`` bakes in), so a run log row
     can be tied to the code that ran it. None locally."""
     return os.environ.get("CQL_APP_VERSION") or None
-
-
-def runtime_catalog() -> str | None:
-    """SVC-RUNTIME-UDF-UC — the UC catalog holding the `cql_*` runtime UDFs the emitted SQL calls (BARE:
-    `cql_age_at(...)`, `cql_to_interval(...)`, …). The engine emits these unqualified and there is no
-    per-request UDF-catalog override (the four `CompileRequest.overrides` keys don't include one), so on a
-    Databricks (serverless/cluster) run the session must resolve them by search path.
-    None locally (the OSS session registers the UDFs itself)."""
-    return os.environ.get("CQL_RUNTIME_CATALOG") or None
-
-
-def runtime_schema() -> str:
-    """The schema (under `runtime_catalog()`) holding the `cql_*` UDFs; default 'runtime' (SVC-RUNTIME-UDF-UC)."""
-    return os.environ.get("CQL_RUNTIME_SCHEMA") or "runtime"
-
-
-#: The `materialize.retrieves` values the engine accepts (`compiler/docs/compiler-service.md`).
-MATERIALIZE_RETRIEVES = ("none", "costly", "all")
 
 

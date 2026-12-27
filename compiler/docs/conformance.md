@@ -52,7 +52,7 @@ The reference evaluates every subject that a run gives it. A subject that it can
 
 ## The Relational Ratchet
 
-The differential, operator, measure-score, included-reuse, and pipeline gates read `relational-ratchet.txt`. That file lists the gate cases expected to fail, one key per line. A listed case that passes fails the run. An unlisted case that fails also fails the run, and a construct the lowering refuses is a failure, not a skip. Each run writes the cases that failed to `build/relational-ratchet-observed.txt` (`CONF-RELATIONAL-RATCHET`).
+In the differential, operator, measure-score, included-reuse, and pipeline gates, a case that fails fails the run, and a construct the lowering refuses is a failure, not a skip.
 
 ## Measure Discovery
 

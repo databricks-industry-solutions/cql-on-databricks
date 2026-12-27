@@ -6,7 +6,6 @@ from datetime import date
 
 from collections.abc import Mapping
 
-from cql_databricks.compiler import config
 from cql_databricks.compiler.libraries import LibrarySource
 from cql_databricks.compiler.location import Location
 from cql_databricks.compiler.providers import CompileRequest, PipelinePlan
@@ -70,11 +69,10 @@ def _root_local(targets, library: str) -> tuple[str, ...] | None:
 
 
 def prepare_calculation(*, content, run, compiler, resolvers: Resolvers,
-                        runtime_catalog: str, runtime_schema: str = "runtime",
                         library: str | None = None, version: str | None = None,
                         cql: str | None = None, period: tuple[str | None, str | None] = (None, None),
                         targets: tuple[str, ...] | None = None, location: str | None = None,
-                        files=None, lowering: str | None = None) -> PreparedCalculation:
+                        files=None) -> PreparedCalculation:
     """RUN-CLIENT-DURABLE — resolve bindings as the caller and compile unchanged durable recipes.
 
     Both Job and interactive callers use this preparation. It creates no result objects, reads no
@@ -85,23 +83,16 @@ def prepare_calculation(*, content, run, compiler, resolvers: Resolvers,
 
     ``location`` (RUN-ADDRESS-LOCATION) is where the library and its includes are read first, and it is recorded in
     the request so a reopen resolves from the same place. ``files`` reads a folder location; it is not recorded.
-    ``lowering`` is the SQL lowering (EMIT-SQL-LOWERING-KEY): explicit, else ``CQL_DATABRICKS_LOWERING``, else the
-    compiler's ``relational``.
     """
-    if not runtime_catalog.strip() or not runtime_schema.strip():
-        raise ValueError("runtime catalog and schema must be configured")
     resolution = resolve(content, library=library, version=version, cql=cql, location=location,
                          files=files).require_complete()
     if not resolution.name or not resolution.version:
         raise ResolutionError("a calculation needs a library name and version")
     # SVC-COMPILE-BATCH: the compiler translates/types the whole closure; the caller only discovers it.
     year = date.today().year
-    chosen = config.lowering_setting(lowering)
     request = CompileRequest(
         cql=resolution.source, durable=True,
         measurement_period=(period[0] or f"{year}-01-01", period[1] or f"{year}-12-31"),
-        udf_schema=f"{runtime_catalog}.{runtime_schema}",
-        overrides={config.OVERRIDE_LOWERING: chosen} if chosen else {},
         deps=tuple(LibrarySource(name=inc.id.name, version=inc.id.version, cql=inc.source)
                    for inc in resolution.includes))
     # RUN-CLIENT-TARGET-CLOSURE: targets of the root library compile only the defines they read, so a define no target
@@ -112,8 +103,7 @@ def prepare_calculation(*, content, run, compiler, resolvers: Resolvers,
     request, bound = bind_resolvers(request, compiler=compiler, resolvers=resolvers, run=run, durable=True)
     plan = complete_fingerprints(compiler.compile_pipeline(request), bound.terminology_tables, run)
     PreparedPlan(plan)  # Validate the compiler contract before any caller provisions storage.
-    available = {f"{recipe.library}.{recipe.define}": recipe for recipe in plan.datasets
-                 if recipe.define and recipe.retrieve_read is None}
+    available = {f"{recipe.library}.{recipe.define}": recipe for recipe in plan.datasets if recipe.define}
     selected = tuple(available) if targets is None else targets
     if not selected or len(set(selected)) != len(selected):
         raise ValueError("calculation requires distinct materialized definition targets")
@@ -126,7 +116,7 @@ def prepare_calculation(*, content, run, compiler, resolvers: Resolvers,
         qualified.append(matches[0])
     if len(set(qualified)) != len(qualified):
         raise ValueError("duplicate materialization targets")
-    request = dict(environment=resolvers.environment, runtime_catalog=runtime_catalog, runtime_schema=runtime_schema,
+    request = dict(environment=resolvers.environment,
                    period=[period[0] or f"{year}-01-01", period[1] or f"{year}-12-31"],
                    targets=list(qualified))
     request.update({"cql": cql} if cql is not None else {"library": resolution.name, "version": resolution.version})

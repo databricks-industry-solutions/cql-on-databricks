@@ -78,8 +78,8 @@ jobs:
       # is not a task input. A `:compiler:conformance:test` task whose outputs are up-to-date — from an
       # earlier run where the specs SKIPPED for want of a server — is NOT re-executed, and the step
       # reports BUILD SUCCESSFUL having run nothing. This flag forces re-execution and prevents that no-op.
-      # EMIT-SQL-LOWERING-KEY: the default lowering is relational, so the conformance gate runs under it, with the
-      # structure and growth gates on (CONF-GATE-STRUCTURE, CONF-GATE-GROWTH).
+      # The conformance gate runs with the structure and growth gates on
+      # (CONF-GATE-STRUCTURE, CONF-GATE-GROWTH).
       - name: Tests (conformance gate)
         run: >-
           ./gradlew :compiler:conformance:test --rerun -Dcqldatabricks.requireConnect=true
@@ -111,15 +111,15 @@ jobs:
           # Install each component with its TEST EXTRAS, not a hand-listed set of packages. Those extras
           # are where a component declares what its suite needs, and a missing one does not fail here —
           # it makes tests SKIP. The Specification-schema gate (25 tests) was skipping in CI for exactly
-          # that reason: `xmlschema` lives in the Specification Explorer server's `dev` extra and CI installed the bare package.
-          .venv/bin/pip install -q -e ./compiler/client -e './common[test]' -e './ui/server[dev]' -e './explorer/server[dev]' \
+          # that reason: `xmlschema` lives in the Explorer server's `dev` extra and CI installed the bare package.
+          .venv/bin/pip install -q -e ./compiler/client -e './common[test]' -e './explorer/server[dev]' \
             -e './agent/service[test]' -e ./agent/skills -e './agent/server[test]' \
             -e './scripts/deploy/shipped_sources[dev,spark]' pytest
           # testpaths in the root pytest.ini names every directory holding Python tests, so this covers
           # the whole Python surface and a new component's tests are picked up by adding it there.
           .venv/bin/python -m pytest -q
 
-      # Every npm workspace from the root (APP-UI-HOST): the shell, the kit and each UI's web package.
+      # Every npm workspace from the root (APP-UI-HOST): the Explorer's web package and its CQL grammar.
       - name: Frontend tests
         run: |
           npm ci
@@ -149,63 +149,6 @@ jobs:
         with:
           name: test-reports
           path: '*/build/reports/tests/test'
-          retention-days: 7
-          if-no-files-found: ignore
-
-  # EMIT-SQL-LOWERING-KEY: the differential, operator, measure-score, included-reuse and pipeline gates under the
-  # array lowering, until it is removed. Hermetic like `build`: a local OSS Spark Connect server and no secrets.
-  arrays:
-    name: Conformance under the array lowering
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-
-      - name: Set up JDK 17 (TECH-TOOLCHAIN)
-        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@42ebad84b0585498c0413b0967cf4e80ec0e1d19 # v4.4.1
-
-      - name: Start local OSS Spark Connect server
-        run: |
-          nohup ./gradlew :compiler:conformance:connectServer --no-daemon > /tmp/connect-server.log 2>&1 &
-          for i in $(seq 1 60); do
-            if (echo > /dev/tcp/127.0.0.1/15002) >/dev/null 2>&1; then
-              echo "Connect server listening on :15002 after ${i}s"; exit 0
-            fi
-            sleep 2
-          done
-          echo "::error::OSS Spark Connect server failed to bind :15002 within 120s"
-          tail -50 /tmp/connect-server.log
-          exit 1
-
-      # `--rerun` for the reason given in the `build` job.
-      - name: Gates under the array lowering
-        run: >-
-          ./gradlew :compiler:conformance:test --rerun
-          --tests com.databricks.cql.it.SqlDifferentialSpec
-          --tests com.databricks.cql.it.OperatorConformanceSpec
-          --tests com.databricks.cql.it.MeasureScoreSpec
-          --tests com.databricks.cql.it.IncludedReuseSpec
-          --tests com.databricks.cql.it.SqlDagReuseSpec
-          --tests com.databricks.cql.it.StructureCensusSpec
-          -Dcqldatabricks.lowering=arrays
-          -Dcqldatabricks.requireConnect=true --no-daemon
-
-      - name: Connect server log
-        if: failure()
-        run: tail -200 /tmp/connect-server.log || true
-
-      - name: Upload the test reports
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: arrays-reports
-          path: compiler/conformance/build/reports/tests/test
           retention-days: 7
           if-no-files-found: ignore
 
@@ -251,13 +194,11 @@ jobs:
         if: failure()
         run: tail -200 /tmp/connect-server.log || true
 
-      - name: Upload the observed ratchet list and test reports
+      - name: Upload the test reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: no-optimizations-reports
-          path: |
-            compiler/conformance/build/relational-ratchet-observed.txt
-            compiler/conformance/build/reports/tests/test
+          path: compiler/conformance/build/reports/tests/test
           retention-days: 7
           if-no-files-found: ignore

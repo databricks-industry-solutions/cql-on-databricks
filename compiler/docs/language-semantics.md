@@ -12,7 +12,7 @@ CQL booleans are `true`, `false`, or `null` (`LANG-3VL`). CQL's three-valued log
 
 ### Equivalence
 
-Equivalence (`~`) is total, so it never returns null (`LANG-EQUIV`). The per-type rules live in `SqlColumnLowering.equivAt`:
+Equivalence (`~`) is total, so it never returns null (`LANG-EQUIV`). The per-type rules live in `SqlScalarForms.equivAt`:
 
 - **String:** Lower-cased, with each `[ \t\r\n]` treated as a space. `'a\tb' ~ 'a b'` is true. `'a b' ~ 'a  b'` is false, because runs aren't collapsed and ends aren't trimmed.
 - **Decimal:** Rounded to 2 places.
@@ -177,7 +177,7 @@ A query has a primary source, optional relationship clauses, a filter, a shaping
 - **Where (`LANG-QUERY-WHERE`):** A filter through 3VL, so null excludes the row.
 - **Define references (`LANG-QUERY-DEFREF`):** A clause can read another define. A per-subject scalar define joins onto the query's frame by `__subject_id`.
 - **With and without (`LANG-QUERY-WITH`):** These are semi-joins and anti-joins with a 3VL `such that`. A related source that is no relation, such as a define that holds one value or a list held in a row, is tested in the `where` as `exists (R where such that)`, or as `(R where such that) is not null` for one value. A related source that reads the enclosing alias in the `where` of its union arms is each arm's source, and that `where` joins to the `such that`. A define that holds one resource or one tuple, named as a related source, is the list of that one value (Type Operators, ToList). A null is an empty list.
-- **Reference follow (`LANG-REFERENCE-FOLLOW`, `LANG-REFERENCE-FOLLOW-VALUE`):** Resources with no subject, such as `Medication`, join on reference equality in `such that`, not on `__subject_id`. `singleton from ([Encounter] E where E.id = <ref>)` lowers to a left outer join.
+- **Reference follow (`LANG-REFERENCE-FOLLOW`):** Resources with no subject, such as `Medication`, join on reference equality in `such that`, not on `__subject_id`. `singleton from ([Encounter] E where E.id = <ref>)` lowers to a left outer join.
 - **Profiles (`LANG-RETRIEVE-PROFILE`):** A retrieve can name a profile. The constraint is tested at the scan against `meta.profile`, and resources that claim no profile are kept.
 - **Return (`LANG-QUERY-RETURN`):** Projection. `return distinct` deduplicates by equality.
 - **Sort (`LANG-QUERY-SORT`):** Reorders the list and rewrites `__ordinal`, with CQL ordering. ELM writes the direction as the CQL spells it: `asc` or `ascending`, and `desc` or `descending`. Each pair is one direction. An ascending sort puts nulls first, and a descending sort puts them last (CQL Author's Guide, Queries, Sorting).
@@ -226,4 +226,4 @@ These results are each pinned by a fixture.
 - **Null low and high:** An interval whose low and high are both null is null, as in CQF (section 3).
 - **Offset cells:** The offset cells of `DateTimeOffsetPrecision` and `FhirDateTimeOffsetData` follow the evaluation offset (`LANG-EVALUATION-OFFSET`).
 - **Seconds and milliseconds:** Seconds and milliseconds compare as one precision, as a decimal (Comparison Operators, Equal). A value to the second equals a value to the millisecond with the same seconds. CQF gives null there, so `FhirDateTimeOffsetData` declares it as a deviation.
-- **Retrieve barriers:** A `materialize.retrieves` setting other than `none` fails the compile, so no retrieve is stored (`DATA-RETRIEVE-BARRIER-OPT`).
+- **Retrieve barriers:** No retrieve is stored. A request that sends `materialize.retrieves` is refused, because the setting is retired (`SVC-PROTOCOL`).

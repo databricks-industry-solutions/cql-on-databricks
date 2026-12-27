@@ -6,7 +6,6 @@ from dataclasses import replace
 
 import pytest
 
-from cql_databricks.compiler import config
 from cql_databricks.resolvers.environment import EnvironmentResolver
 
 from cql_databricks.resolvers.environment_rows import standard_environment
@@ -76,7 +75,7 @@ def prepare(compiler, **changes):
     runner = changes.get("run", run)
     resolvers = EnvironmentResolver(runner).resolvers(ENVIRONMENT)
     return prepare_calculation(**(dict(content=Content(), run=run, compiler=compiler, cql=ROOT, resolvers=resolvers,
-        runtime_catalog="synthetic_runtime", period=("2026-01-01", "2026-12-31")) | changes))
+        period=("2026-01-01", "2026-12-31")) | changes))
 
 
 def test_preparation_compiles_only_what_root_targets_read():
@@ -103,7 +102,6 @@ def test_preparation_binds_actual_addresses_typed_period_and_include_closure_onc
                             "shapes": {"patient": "struct<`id`:string>"}}
     assert request.terminology == {"rule": [{"table": "synthetic.knowledge.valueset",
                                               "identity": "synthetic.knowledge"}]}
-    assert request.udf_schema == "synthetic_runtime.runtime"
     assert len(request.deps) == 1 and request.deps[0].name == "Helper"
     assert request.deps[0].cql == INCLUDE and not request.deps[0].elm
     assert compiler.translations == []
@@ -115,22 +113,6 @@ def test_preparation_binds_actual_addresses_typed_period_and_include_closure_onc
     assert prepared.identities == {"data": "synthetic.data", "terminology": "synthetic.knowledge",
                                    "knowledge": "cql"}
     assert prepared.request["environment"] == "synthetic-population" and "data_source" not in prepared.request
-
-
-def test_a_calculation_carries_the_lowering_from_its_argument_or_the_environment(monkeypatch):
-    """RUN-CLIENT-DURABLE, EMIT-SQL-LOWERING-KEY: the durable compile request carries the lowering. The argument beats
-    the environment, and no lowering is sent when neither sets one."""
-    monkeypatch.delenv(config.ENV_LOWERING, raising=False)
-    compiler = Compiler()
-    prepare(compiler, lowering="relational")
-    assert compiler.requests[0].to_json()["overrides"] == {"lowering": "relational"}
-    prepare(compiler)
-    assert "lowering" not in compiler.requests[-1].to_json()["overrides"]
-    monkeypatch.setenv(config.ENV_LOWERING, "relational")
-    prepare(compiler)
-    assert compiler.requests[-1].overrides == {"lowering": "relational"}
-    prepare(compiler, lowering="arrays")
-    assert compiler.requests[-1].overrides == {"lowering": "arrays"}
 
 
 def test_explicit_targets_are_qualified_by_compiler_origin():
@@ -192,7 +174,7 @@ def test_a_library_by_name_records_the_knowledge_it_came_from():
     by_name = prepare(Compiler(), cql=None, library="Synthetic", version="1")
     assert by_name.identities["knowledge"] == "synthetic.knowledge"
     official.admit(by_name)
-    # CQL text read with a folder's includes, as the Specification Explorer runs a folder library.
+    # CQL text read with a folder's includes, as the Explorer runs a folder library.
     folder = prepare(Compiler(), location="folder:/Workspace/m", files=_FolderFiles())
     assert folder.identities["knowledge"] == "cql"
     with pytest.raises(PermissionError, match="knowledge is cql"):

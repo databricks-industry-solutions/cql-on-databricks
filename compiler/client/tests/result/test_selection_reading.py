@@ -1,21 +1,18 @@
 """RUN-CLIENT-RESULT-SETS, PIPE-RESULT-DERIVATIONS — synthetic pinned counts and shared insights."""
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
-from cql_databricks.compiler.providers import ReadCoordinates
 from cql_databricks.result import durable
 from cql_databricks.result._durable import ResultsUnavailable
 from cql_databricks.result.insights.evaluation import locate
 from cql_databricks.result.insights.flow import GateRequest, cohort_flow
 from cql_databricks.result.insights.metrics import Cohort, measure_metrics
 from cql_databricks.result.insights.profile import define_profile
-from cql_databricks.result.insights.reads import read_metrics
 from cql_databricks.result.results import PinnedRelation, count_relations, relation_columns, result_relation
 from cql_databricks.result.selection_reading import (SelectedOutput, SelectionClosure, open_selection,
                                                         selection_address, selection_counts)
@@ -161,20 +158,6 @@ def test_metrics_profile_and_flow_share_the_pinned_relation_path(selected):
     assert all("VERSION AS OF" not in statement for statement in result_queries)
 
 
-def test_retrieve_descriptors_survive_selection_metadata_for_read_metrics(selected):
-    """RUN-READ-BARRIER, RUN-CLIENT-RESULT-SETS — use compiler descriptors, not inferred scan names."""
-    selected.compiled.datasets[0] = replace(selected.compiled.datasets[0],
-                                            retrieve_read=ReadCoordinates(resource_type="Patient", profile="synthetic"))
-    results = durable.materialize(selected.query, "Output", **selected.settings)
-    reader = Reader(results)
-    payload = read_metrics(**(options(selected) | {
-        "eval_id": results.selection.selection_id, "closure": SelectionClosure(results, root="Synthetic")}),
-        reads=[{"key": "read", "type": "Patient", "profiles": ["synthetic"]}], execute=reader)
-    assert payload["reads"] == [{"key": "read", "subjects": 2}]
-    origin = json.loads(results.selection.definitions[0].origin_json)
-    assert origin["retrieve_read"]["resource_type"] == "Patient"
-
-
 def test_pins_reject_mixed_selections_and_missing_counts(selected):
     """RUN-CLIENT-RESULT-SETS — a caller cannot silently mix selections or turn absent counts into zero."""
     artifact = selected.results.outcomes[0].result.artifact
@@ -203,6 +186,26 @@ def test_portable_locator_opens_only_its_complete_selection_as_the_reader(select
     assert output.origin["define"] == "Output"
     assert all(not sql.startswith(("CREATE", "MERGE", "INSERT", "UPDATE"))
                and "cql_completed_results" not in sql for sql, _ in selected.runner.calls)
+
+
+def test_reopen_accepts_and_ignores_runtime_keys_in_older_addresses(selected, monkeypatch):
+    """RUN-CLIENT-REQUEST-REOPEN — an address written before the runtime functions were removed still reopens; its
+    runtime catalog and schema are dropped, because the SQL needs neither."""
+    from cql_databricks.result import selection_reading
+    prepared = []
+
+    def prepare(**kwargs):
+        prepared.append(kwargs)
+        return selected.query
+    monkeypatch.setattr(selection_reading, "prepare_calculation", prepare)
+    address = selection_address(selected.results)
+    address["calculation"] = {"environment": "synthetic", "library": "Synthetic", "version": "1", "cql": "synthetic",
+                              "period": None, "runtime_catalog": "older_catalog", "runtime_schema": "older_schema"}
+    reopened = open_selection(address, content=object(), compiler=object(), run=selected.runner,
+                              resolvers=readers(selected))
+    assert reopened.selection.selection_id == selected.results.selection.selection_id
+    assert prepared and "runtime_catalog" not in prepared[0] and "runtime_schema" not in prepared[0]
+    assert prepared[0]["library"] == "Synthetic"
 
 
 def test_locator_refuses_replaced_selection_and_corrupt_artifact(selected):

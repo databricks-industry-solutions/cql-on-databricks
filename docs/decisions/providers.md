@@ -14,7 +14,7 @@ One interface per role gives one lookup path, one request field per role, and on
 
 | Compute | Who runs it | Why |
 |---|---|---|
-| SQL warehouse | The Specification Explorer, the agent and Genie's tools, as the user | The Apps' forwarded user token reaches only the `sql` compute scope, so no Databricks Connect, cluster, or Jobs compute is open to them |
+| SQL warehouse | The Explorer, the agent and Genie's tools, as the user | The Apps' forwarded user token reaches only the `sql` compute scope, so no Databricks Connect, cluster, or Jobs compute is open to them |
 | Spark session | Notebooks, Jobs, and SDP pipelines | Customer code runs there |
 
 Both run the same compiled SQL. The warehouse is the fast path, so published data must be readable by SQL alone.

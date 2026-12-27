@@ -38,4 +38,5 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before you change anything. Its rules, c
 | A feature's requirements | `<feature>/docs/requirements.md` |
 | Decision records | `docs/decisions/` |
 | Deploying | `docs/deploy.md` |
+| Anything people open in a browser: the Explorer's modules, its App, and adding a visualization as a new module | `explorer/README.md` (Add a Module) |
 | Writing a measure's narrative tags | `agent/skills/clinical-explain/SKILL.md` |

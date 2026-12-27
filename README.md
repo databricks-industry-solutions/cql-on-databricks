@@ -10,7 +10,7 @@ This project aims to make CQL the common language of clinical agents and analyti
 
 **Translation Drift:** The published CQL runs as written. Nobody hand-translates it to another language, so there is no copy that drifts from the specification, and the clinician who wrote it can still understand the intent.
 
-**Clinical Semantic Layer:** A specification written in natural language is interpreted a little differently by everyone who reads it. CQL addresses that issue using a formal and unambiguous language that compiles and runs the same way every time. Agents and models are probabilistic, but the clinical definitions they act on should not be.
+**Clinical Semantic Layer:** A specification written in natural language is interpreted a little differently by everyone who reads it. CQL addresses that issue using a formal and unambiguous language that compiles and runs the same way every time. Agents and models are probabilistic, but the clinical definitions they act on can't be.
 
 **Unified Stack:** Your analytics stack becomes your measurement stack. Results are Delta tables, so dashboards, alerts, pipelines, and Genie work on them directly. Everything becomes simpler, and you iterate faster and more efficiently.
 
@@ -36,7 +36,7 @@ flowchart LR
 | Population Measures | Calculate measure populations over everyone, and keep the results as tables. |
 | Dashboards and Alerts | Build dashboards, alerts, and pipelines on the results as ordinary tables in Unity. |
 | Questions About Results | Ask questions about results from Genie or any MCP client, through read-only MCP tools ([agent](agent/README.md)). |
-| Measure Review | Read a measure as a document, run it, and trace a count down to one patient in the [Specification Explorer](explorer/README.md). |
+| Measure Review | Read a measure as a document, run it, and trace a count down to one patient in the [Explorer](explorer/README.md). |
 | Care Gaps | Find each patient's open care gap, with the evidence, from the measure's own definitions.  |
 | Cohorts, Features, and Rules | Build care-management cohorts, model features, and payment-integrity rules on the result tables. |
 | Data Mapping and Quality | Map only what the measures read, check each mapping against its source in plain SQL, and run data-quality rules as ordinary CQL defines ([notebook 06](examples/06_mapping_your_data.ipynb)). |
@@ -70,15 +70,14 @@ All ten run over the 10,000 synthetic patients in `examples/data`, 1,000 synthes
 
 ## Features and Components
 
-The repository is split into features, and a feature with more than one build unit is split into components. Each feature has a `README.md` in its folder (the welcome tour's docs are in the UI App's), and [docs/architecture.md](docs/architecture.md) maps the whole repository. The client and the conformance suite are components of the compiler, listed here on their own because people use them directly.
+The repository is split into features, and a feature with more than one build unit is split into components. Each feature has a `README.md` in its folder, and [docs/architecture.md](docs/architecture.md) maps the whole repository. The client and the conformance suite are components of the compiler, listed here on their own because people use them directly.
 
 | Part | Code | What it does |
 |---|---|---|
 | [Python client](compiler/client/README.md) (`cql-databricks`), a component of the compiler | `compiler/client` | Runs CQL from a notebook or Job and returns a DataFrame. Includes Data Bindings and [durable calculations](compiler/client/docs/calculation-architecture.md), which compute the requested defines and their dependencies into Delta tables you own, and reuse results already computed |
-| [Compiler](compiler/README.md) | `compiler/{core,service,server,runtime}` | Compiles CQL to run on Spark. Includes the compile service and its App, which are stateless and store nothing |
+| [Compiler](compiler/README.md) | `compiler/{core,service,server}` | Compiles CQL to run on Spark, plus the compile service and its App, which are stateless and store nothing |
 | Conformance, components of the compiler | `compiler/conformance`, `compiler/cqf` | Measure corpus, test patients, expected results, and the CQF reference engine |
-| [UI App](ui/README.md) | `ui/` | The one Databricks App that serves every UI, including the Specification Explorer and the welcome tour |
-| [Specification Explorer](explorer/README.md) | `explorer/` | A UI of the UI App for reading and running a measure |
+| [Explorer](explorer/README.md) | `explorer/` | The one Databricks App that serves everything people open in a browser: the Specification module, to read, run, and review measures, and the welcome tour |
 | [Agent](agent/README.md) | `agent/` | MCP tools and skills over the results |
 | [Installer](installer/README.md) | `installer/` | Installs a sandbox from a Databricks notebook |
 | [Common](common/README.md) | `common/` | The shared server library (not a feature) |
@@ -173,7 +172,7 @@ To learn more, start with [environments](docs/getting-started.md#environments), 
 - **Data Mapping:** [data-contract.md](compiler/docs/data-contract.md) shows how to map your own tables to FHIR with a view per type, and defines the contract those views meet.
 - **Client:** [compiler/client/README.md](compiler/client/README.md) covers `cql-databricks`, the Python package that helps run and manage the CQL execution and results.
 - **Compiler:** [compiler/README.md](compiler/README.md) describes the compiler and its compile service. [From CQL to SQL](compiler/docs/cql-to-sql-guide.md) follows one worked example through each step that turns CQL into Spark SQL, and [compiler-internals.md](compiler/docs/compiler-internals.md) lists every rule by stage.
-- **Specification Explorer:** [explorer/README.md](explorer/README.md) covers the App that visualizes a measure for clinical review, allows you to run it against your SQL warehouse, and analyze the results.
+- **Explorer:** [explorer/README.md](explorer/README.md) covers the App that visualizes a measure for clinical review, allows you to run it against your SQL warehouse, and analyze the results.
 - **Genie Integration:** [agent/README.md](agent/README.md) describes the MCP tools and skills that let Genie One answer questions from the results and run CQL. [The Agent in Genie One](docs/deploy.md#the-agent-in-genie-one) shows how the deploy connects it for each user.
 
 ## Support and Contributing

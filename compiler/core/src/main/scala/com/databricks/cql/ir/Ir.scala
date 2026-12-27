@@ -202,7 +202,7 @@ final case class ToConcept(operand: Expr) extends UnaryExpr {
 /** A compile-time-resolved CQL Code/Concept value: the `(codeSystemUrl, code)` pairs a `CodeRef`/
   * `ConceptRef`/`ToConcept` resolves to at Normalize ([[com.databricks.cql.passes.ConceptResolver]],
   * LANG-TERMINOLOGY). Lowered only as an operand of `~` (Equivalent) against a FHIR CodeableConcept —
-  * a coding-membership test over its `.coding` array (`ColumnLowering`). A bare `Code` and a one-code
+  * a coding-membership test over its `.coding` array. A bare `Code` and a one-code
   * `Concept` behave identically under `~`, so both collapse to this single node. */
 final case class ConceptValue(codes: Seq[(String, String)]) extends LeafExpr {
   val elmType = "ConceptValue"
@@ -365,17 +365,11 @@ final case class IntervalExpr(low: Option[Expr], high: Option[Expr],
   * (`lowClosedExpression: X.lowClosed`, `highClosedExpression: X.highClosed`). The translator writes this form to
   * promote `X` to another point type (`Interval[ToDateTime(X.low), ToDateTime(X.high)]` with `X`'s closedness), or
   * to convert an interval of a choice to an interval of one member type. It is `interval`'s bounds with `source`'s
-  * closedness. The array lowering reads it as `interval` (closed), as it did before the form had a node
-  * ([[IntervalPromotion.closed]]). */
+  * closedness. */
 final case class IntervalPromotion(source: Expr, interval: Expr) extends Expr {
   val elmType = "Interval"
   def children: Seq[IrNode] = Seq(source, interval)
   protected def rebuildChildren(n: Seq[IrNode]): IrNode = IntervalPromotion(Expr.coerce(n(0)), Expr.coerce(n(1)))
-}
-
-object IntervalPromotion {
-  /** `node` with each promotion read as its interval, closed. */
-  def closed[T <: IrNode](node: T): T = node.transformUp { case IntervalPromotion(_, iv) => iv }.asInstanceOf[T]
 }
 
 // Interval accessors (LANG-INTERVAL). ELM carries the interval in `operand` (unary shape).
@@ -907,9 +901,9 @@ final case class Retrieve(dataType: String,
     * constraint would drop every row. Conformance to the base definition is implied by `resourceType`.
     * A QI-Core / US-Core profile (`…/qicore-observationcancelled`, `…/us-core-bmi`) IS a constraint.
     *
-    * Single source of truth for the rule: `RetrieveDemand` uses it to keep `meta` in the projection and
-    * `SqlQueryLowering.filteredRetrieve` uses it to emit the predicate — they cannot disagree about
-    * whether a given retrieve is profile-constrained. */
+    * Single source of truth for the rule: `RetrieveDemand` uses it to keep `meta` in the projection and the scan
+    * filter (`SqlSites.profileScanFilter`) uses it to emit the predicate — they cannot disagree about whether a given
+    * retrieve is profile-constrained. */
   def profileConstraint: Option[String] = {
     val local = dataType.split('}').last
     templateId.filterNot(_ == s"http://hl7.org/fhir/StructureDefinition/$local")

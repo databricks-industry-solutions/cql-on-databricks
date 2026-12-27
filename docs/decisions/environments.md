@@ -4,7 +4,7 @@ A run needs data, terminology, knowledge, and somewhere to keep its results. [Th
 
 ## Why a Run Names an Environment, Not a Data Source
 
-When a workspace holds several data sources, every notebook and tool has to name one. Business users in Genie One and the Specification Explorer would then choose among sources they should never see. An environment moves that choice to the deployment. A caller who picks no environment gets the default one, so no business user is asked which one to use.
+When a workspace holds several data sources, every notebook and tool has to name one. Business users in Genie One and the Explorer would then choose among sources they should never see. An environment moves that choice to the deployment. A caller who picks no environment gets the default one, so no business user is asked which one to use.
 
 ## Why Tags Mark an Environment
 
@@ -28,7 +28,7 @@ The compiler never calls a resolver or reads the catalog. It reports each call s
 
 ## Why Apps Read as the Signed-In User
 
-The Specification Explorer and the agent read knowledge, data, and results as the signed-in user. Each user's own Unity Catalog grants then decide what that user sees. An App's principal holds only `USE CATALOG`, which the Apps platform needs to install the client wheel. A principal that could read an environment would show every user the same rows, whatever their grants.
+The Explorer and the agent read knowledge, data, and results as the signed-in user. Each user's own Unity Catalog grants then decide what that user sees. An App's principal holds only `USE CATALOG`, which the Apps platform needs to install the client wheel. A principal that could read an environment would show every user the same rows, whatever their grants.
 
 ## Why Draft Results Share One Schema
 

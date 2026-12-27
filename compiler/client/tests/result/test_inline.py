@@ -13,7 +13,6 @@ import pytest
 from dataclasses import replace
 from datetime import datetime, timezone
 
-from cql_databricks.compiler import config
 from cql_databricks.resolvers.environment import EnvironmentResolver
 
 from cql_databricks.resolvers.environment_rows import standard_environment
@@ -112,23 +111,7 @@ def inline(compiler=None, warehouse=None, results=None, **options):
     warehouse = warehouse or Warehouse()
     resolvers = EnvironmentResolver(warehouse).resolvers(ENVIRONMENT, results)
     return run_inline(content=Content(), run=warehouse, compiler=compiler or Compiler(), resolvers=resolvers,
-                      cql=CQL, runtime_catalog="synthetic_runtime", period=("2026-01-01", "2026-12-31"), **options)
-
-
-def test_an_inline_run_carries_the_lowering_from_its_argument_or_the_environment(monkeypatch):
-    """CLIENT-INLINE-WAREHOUSE, EMIT-SQL-LOWERING-KEY: the lowering reaches the compile request. The argument beats the
-    environment, and no lowering is sent when neither sets one."""
-    monkeypatch.delenv(config.ENV_LOWERING, raising=False)
-    compiler = Compiler()
-    inline(compiler, lowering="relational")
-    assert compiler.requests[-1].to_json()["overrides"] == {"lowering": "relational"}
-    inline(compiler)
-    assert "lowering" not in compiler.requests[-1].to_json()["overrides"]
-    monkeypatch.setenv(config.ENV_LOWERING, "relational")
-    inline(compiler)
-    assert compiler.requests[-1].overrides == {"lowering": "relational"}
-    inline(compiler, lowering="arrays")
-    assert compiler.requests[-1].overrides == {"lowering": "arrays"}
+                      cql=CQL, period=("2026-01-01", "2026-12-31"), **options)
 
 
 def test_an_inline_run_binds_the_environment_and_period_under_its_own_prefix():
@@ -142,7 +125,7 @@ def test_an_inline_run_binds_the_environment_and_period_under_its_own_prefix():
     assert first.terminology == {"rule": [{"table": "synthetic.knowledge.valueset",
                                             "identity": "synthetic.knowledge"}]}
     assert first.measurement_period == ("2026-01-01", "2026-12-31")
-    assert first.udf_schema == "synthetic_runtime.runtime" and not first.durable
+    assert not first.durable
     assert first.object_prefix != second.object_prefix
 
 

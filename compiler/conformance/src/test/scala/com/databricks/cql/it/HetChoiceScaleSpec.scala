@@ -5,7 +5,8 @@ import com.databricks.cql.passes.{Optimize, Pipeline}
 import com.databricks.cql.sema.FhirModel
 import com.databricks.cql.translate.CqlToElmCli
 import com.databricks.cql.transpiler.emit.{SqlExpr, SqlRel, SqlRender, SqlStmt}
-import com.databricks.cql.transpiler.lower.{SqlEvalEnv, SqlFrameLowering}
+import com.databricks.cql.plan.RelationalLowering
+import com.databricks.cql.transpiler.lower.{SqlEvalEnv}
 import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatestplus.junit.JUnitRunner
@@ -116,7 +117,7 @@ final class HetChoiceScaleSpec extends AnyFunSuite {
     val lib = Pipeline().normalize(translated.elmJson.getOrElse(
       throw new IllegalArgumentException(s"CQL translation produced errors: ${translated.errors.mkString("; ")}")))
     val optimized = Optimize.run(lib, config)
-    SqlFrameLowering.lower(optimized, SqlEvalEnv(Context.Patient, config).describing).script.statements
+    RelationalLowering.lower(optimized, SqlEvalEnv(Context.Patient, config).describing).script.statements
   }
 
   if (enabled) test("het-Choice analysis-driver curve: distinct nested extractions vs N navs") {

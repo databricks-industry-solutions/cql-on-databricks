@@ -1,6 +1,6 @@
 # The Specification
 
-The Specification is the measure document the Specification Explorer derives from the measure's ELM, with its prose from the measure's narrative tags (`SPEC-DOCUMENT`). The tags are in [narrative-tags.md](narrative-tags.md), and the screens around it are in [screens.md](screens.md). The Specification shows only what the author published, and it has no Explain toggle (`DOC-EXPLAIN-REMOVE`).
+The Specification is the measure document the Explorer derives from the measure's ELM, with its prose from the measure's narrative tags (`SPEC-DOCUMENT`). The tags are in [narrative-tags.md](narrative-tags.md), and the screens around it are in [screens.md](screens.md). The Specification shows only what the author published, and it has no Explain toggle (`DOC-EXPLAIN-REMOVE`).
 
 ## Sections
 
@@ -56,7 +56,7 @@ Every reference (a define, a retrieve or prose) opens a panel by press, not by h
 
 The Specification shows prose from exactly two origins: the measure's CQL tags, or a specification instance. Prose written into a component is forbidden (`SPEC-NO-UI-PROSE`). Each define's heading is its name, with a one-line gloss that says what the name leaves out. A self-describing name may have no gloss (`SPEC-ELEMENT-GLOSS`). The Define lens shows the CQL behind every element, highlighted with the same Monarch grammar as Monaco (`SPEC-LOGIC-PANES`, `APP-GRAMMAR`). A complex `Query` with `without … such that` is hard to read unhighlighted, so highlighting is what makes it readable.
 
-The copyright notice and disclaimer of any steward's content a user loads are shown verbatim, never summarised. They state reproduction terms, and dropping them makes the document non-redistributable (`SPEC-LICENSE`). A Specification is an overlay on CQL. Its shape is derived, faithful to the ELM by construction, and its prose is narrated and reviewable. The two never share a provenance attribute (`SPEC-PROVENANCE`). The element model is defined by the XSD in `explorer/server/src/cql_databricks_explorer/schema/specification.xsd`, which is the normative contract and is checked in CI (`SPEC-XSD`).
+The copyright notice and disclaimer of any steward's content a user loads are shown verbatim, never summarised. They state reproduction terms, and dropping them makes the document non-redistributable (`SPEC-LICENSE`). A Specification is an overlay on CQL. Its shape is derived, faithful to the ELM by construction, and its prose is narrated and reviewable. The two never share a provenance attribute (`SPEC-PROVENANCE`). The element model is defined by the XSD in `explorer/server/src/cql_databricks_explorer/specification/schema/specification.xsd`, which is the normative contract and is checked in CI (`SPEC-XSD`).
 
 Every narrative element has a provenance mark, and the page shows only `authored` prose from CQL tags (`APP-NARRATIVE-PROVENANCE`). The Overview quotes the measure's published `Measure` resource where the CQL has no root tag for the field (`SPEC-MEASURE-METADATA`).
 

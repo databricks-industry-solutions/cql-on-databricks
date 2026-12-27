@@ -1,6 +1,6 @@
 # Screens
 
-How the Specification Explorer's screen is laid out, and how a reader moves around it. The measure's figures are in [specification.md](specification.md) and [analytics.md](analytics.md). Visual tokens are in [design-system.md](design-system.md).
+How the Explorer's screen is laid out, and how a reader moves around it. The measure's figures are in [specification.md](specification.md) and [analytics.md](analytics.md). Visual tokens are in [design-system.md](design-system.md).
 
 ## Top Bar
 
@@ -62,13 +62,13 @@ Each criterion section behaves like a notebook cell, with a hover hairline margi
 
 The Genie panel hosts Genie One's View in a full-height panel at the right edge of the workspace (`APP-GENIE-PANEL`). It is opened from the bar, or with Control and the backtick key, and it sits over the inspector.
 
-Each question is one `view_ask` call to the Genie One MCP server. The Specification Explorer's backend makes the call as the signed-in user (`SEC-OBO`), in an MCP Apps session it holds for that user. A follow-up continues the same Genie conversation, and each turn links into Genie One. The View runs in a sandboxed frame on the UI App's own origin, through the MCP Apps host SDK. The frame allows `allow-same-origin`, `'unsafe-eval'` and the domains its resource declares. The backend forwards only the View's own tools and resource.
+Each question is one `view_ask` call to the Genie One MCP server. The Explorer's backend makes the call as the signed-in user (`SEC-OBO`), in an MCP Apps session it holds for that user. A follow-up continues the same Genie conversation, and each turn links into Genie One. The View runs in a sandboxed frame on the Explorer App's own origin, through the MCP Apps host SDK. The frame allows `allow-same-origin`, `'unsafe-eval'` and the domains its resource declares. The backend forwards only the View's own tools and resource.
 
 What is open goes at the top of the question as text, behind a removable chip, because `view_ask` takes only the question. That is the environment, the library and version, the location, the define, the period and the page's link (`APP-EXPLORER-URL`). Genie One reaches the agent's tools when the agent is connected (`DEPLOY-AGENT-REGISTRATION`). A deployment that did not set the panel up says so in the panel (`DEPLOY-WITHOUT-ADMIN`).
 
 ## Links
 
-The address bar always links to what is on screen. The view is the path, `define`, `cql` or `analytics`. Its query parameters are `section` (the Analytics section), `env` (an environment by name, else the default), `at` (a location, `RUN-ADDRESS-LOCATION`), `open` (a library as `Name@version`, or `Name` for its newest version, `KNOWLEDGE-LINK-IDENTIFIER`), `crit` (a define) and `mode` (the execution mode, `static` or `deck`). The Specification Explorer reads `mode` once, when it opens, and then drops it from the address. Picking an environment writes `env`, and removes it for the default. The environment is kept nowhere else.
+The address bar always links to what is on screen. The view is the path, `define`, `cql` or `analytics`. Its query parameters are `section` (the Analytics section), `env` (an environment by name, else the default), `at` (a location, `RUN-ADDRESS-LOCATION`), `open` (a library as `Name@version`, or `Name` for its newest version, `KNOWLEDGE-LINK-IDENTIFIER`), `crit` (a define) and `mode` (the execution mode, `static` or `deck`). The Explorer reads `mode` once, when it opens, and then drops it from the address. Picking an environment writes `env`, and removes it for the default. The environment is kept nowhere else.
 
 A link to an environment the reader cannot see, or to a library the location does not hold, fails in the page. The page says what the link named. For an environment, it names the ones the reader can see. Whoever opens a link runs it as themselves, on the data they can read, and Refresh says so (`APP-EXPLORER-URL`). Every path under a UI is that UI's, so a reload or a shared link opens the same screen (`APP-UI-URLS`).
 

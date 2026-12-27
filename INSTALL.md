@@ -97,7 +97,7 @@ Tell the user what you ran and what it created: three Apps, schemas named after 
 
 ## After You Install
 
-- **Specification Explorer:** the welcome link above. Open a measure, run it, and trace a count to one patient.
+- **Explorer:** the welcome link above. Open a measure, run it, and trace a count to one patient.
 - **Notebooks:** `/Shared/cql_databricks/examples/00_start_here`. Pick the **CQL on Databricks** base environment in the notebook's Environment pane.
 - **Genie Code:** in a notebook, ask it to explain a measure's define. The installer published its skills.
 

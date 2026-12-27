@@ -26,7 +26,7 @@ A library with no tags and no `Measure` resource shows no prose. The page shows 
 
 ## References
 
-A tag value is markdown in the dialect of `explorer/web/src/markdown.tsx`, plus `#` references to CQL's own identifiers. Names with spaces go in backticks (`SPEC-NARRATIVE-NOTATION`). The parser turns each reference into an element that the Specification XSD defines (`SPEC-XSD`).
+A tag value is markdown in the dialect of `explorer/web/src/specification/markdown.tsx`, plus `#` references to CQL's own identifiers. Names with spaces go in backticks (`SPEC-NARRATIVE-NOTATION`). The parser turns each reference into an element that the Specification XSD defines (`SPEC-XSD`).
 
 | Reference | Notation | Renders |
 |---|---|---|

@@ -1,6 +1,6 @@
 # Design System
 
-The UI's tokens, type scale and component rules (`APP-DESIGN-SYSTEM`, `APP-STYLE-GUIDE`). Token values live in `ui/kit/src/theme.css`, which holds the Databricks palette and the semantic set. The `--t*` aliases, the resets and the top bar that every UI shares live in `ui/kit/src/chrome.css`. The Specification Explorer's components live in `explorer/web/src/measures/measures.css`. This page names tokens rather than values, so it does not drift from the CSS.
+The UI's tokens, type scale and component rules (`APP-DESIGN-SYSTEM`, `APP-STYLE-GUIDE`). Token values live in `explorer/web/src/kit/theme.css`, which holds the Databricks palette and the semantic set. The `--t*` aliases, the resets and the top bar that every UI shares live in `explorer/web/src/kit/chrome.css`. The Explorer's components live in `explorer/web/src/specification/measures/measures.css`. This page names tokens rather than values, so it does not drift from the CSS.
 
 ## Type
 
@@ -87,7 +87,7 @@ Both ship. Dark applies to the workspace (`.mw`) only. The OS preference is the 
 
 ## Icons
 
-Icons come from `lucide-react`, re-exported under semantic names in `ui/kit/src/icons.tsx`. Don't use Unicode glyphs or ad-hoc SVG. Add a new icon there. The one exception is a product's own mark that lucide does not have, such as `Genie`. That mark is copied from the Databricks design system into `icons.tsx`, with its source.
+Icons come from `lucide-react`, re-exported under semantic names in `explorer/web/src/kit/icons.tsx`. Don't use Unicode glyphs or ad-hoc SVG. Add a new icon there. The one exception is a product's own mark that lucide does not have, such as `Genie`. That mark is copied from the Databricks design system into `icons.tsx`, with its source.
 
 - Sizes: 14px inline with text, 15 to 16px standalone, 18 to 22px feature glyph.
 - Dismiss: `X`. Disclosure: `ChevronDown`, rotated when open. Confirmation: `Check`.

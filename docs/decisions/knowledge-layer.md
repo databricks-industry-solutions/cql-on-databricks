@@ -1,6 +1,6 @@
-# Knowledge Layer and the Specification Explorer
+# Knowledge Layer and the Explorer
 
-The Specification Explorer opens and runs the clinical knowledge that an environment or a workspace folder holds. It does not edit that knowledge. This record says why knowledge stays in tables, why the Explorer is read-only, and how Genie uses the same knowledge. The rules are in the [requirements registries](../../docs/requirements.md).
+The Explorer opens and runs the clinical knowledge that an environment or a workspace folder holds. It does not edit that knowledge. This record says why knowledge stays in tables, why the Explorer is read-only, and how Genie uses the same knowledge. The rules are in the [requirements registries](../../docs/requirements.md).
 
 ## Why Knowledge Stays in Tables
 

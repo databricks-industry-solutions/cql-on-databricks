@@ -36,7 +36,7 @@ pytestmark = pytest.mark.skipif(
 def spark():
     # SVC-RUN-DBCONNECT: when a Databricks cluster/serverless is configured, run on that compute via
     # databricks-connect (the cluster auto-starts) instead of a local SparkSession — mirroring how the
-    # Specification Explorer BFF runs (cql_databricks_explorer/run.py). Auth resolves from the ambient Databricks config
+    # Explorer App runs (cql_databricks_explorer/run.py). Auth resolves from the ambient Databricks config
     # (DATABRICKS_CONFIG_PROFILE). Otherwise fall back to local Spark so the smoke still runs offline.
     cluster = os.environ.get("DATABRICKS_CLUSTER_ID")
     serverless = os.environ.get("DATABRICKS_SERVERLESS", "").strip().lower() in {"1", "true", "yes", "on"}

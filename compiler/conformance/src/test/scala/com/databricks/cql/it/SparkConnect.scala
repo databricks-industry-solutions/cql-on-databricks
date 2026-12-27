@@ -1,6 +1,5 @@
 package com.databricks.cql.it
 
-import com.databricks.cql.runtime.udf.CqlRuntimeUdfs
 import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.internal.ConnectStacktrace
 import org.scalatest.exceptions.TestCanceledException
@@ -73,7 +72,6 @@ object SparkConnect {
         // reference evaluates at `+00:00` and so does the compiler by default, so the answers must not change.
         sessionTimeZone.foreach(z => spark.conf.set("spark.sql.session.timeZone", z))
         spark.range(0, 1).count() // force a round-trip so a half-open endpoint fails here
-        installUdfCatalog(spark)
         spark.sql(s"CREATE SCHEMA IF NOT EXISTS `$barrierSchema`")
         // CONF-RUN-CLEANUP: drop this JVM's barrier schema and release the session on the server when this JVM exits,
         // so its tables, temp views and mounts do not stay on the server. Best-effort: the JVM is exiting anyway.
@@ -87,17 +85,6 @@ object SparkConnect {
           Left(s"Spark Connect endpoint '$remote' not reachable (${e.getClass.getSimpleName}: ${e.getMessage}). $hint")
       }
   }
-
-  /** EXEC-UDF-LIBRARY (compiler/docs/compiler-internals.md): ship the opaque-UDF catalog JAR to the
-    * Connect server (`addArtifact`) and register the catalog by name — ONCE per session, wired into this
-    * seam (not per query), exactly where the recipe (UdfFeasibilitySpec) proved it. The JAR path comes
-    * from the build (`cqldatabricks.udfJar`); absent (or a Spark that can't accept it) it is a best-effort
-    * no-op so the emitted SQL simply must not reference a `cql_*` UDF yet — which is true until Phase 2
-    * turns the emit on. Failures are surfaced (not swallowed) once emit depends on it. */
-  private def installUdfCatalog(spark: SparkSession): Unit =
-    sys.props.get("cqldatabricks.udfJar").filter(_.nonEmpty).foreach { jar =>
-      CqlRuntimeUdfs.install(spark, jar)
-    }
 
   /** Fast TCP liveness probe of an `sc://host:port` endpoint (2s). Non-sc remotes (none today)
     * assume reachable and let `getOrCreate()` decide. */

@@ -3,7 +3,7 @@ library FhirNestedChoiceValue version '1.0.0'
 // ISOLATES the NESTED value[x] shape (LANG-CHOICE-MODEL): a `value[x]`
 // choice reached through a `let`/navigation CHAIN, not an alias-rooted `ToValue(alias.value)`. Here
 // `comp` is a `let` bound to `singleton from R.component`, so `comp.value as Quantity` has no alias root
-// the by-name value[x] rewrites key on — `SqlQueryLowering.rewriteNestedChoiceValueX` resolves the base
+// the by-name value[x] rewrites key on — the by-name value[x] rewrite resolves the base
 // type (`Observation.Component`) via the query-scope resolver and dispatches `value as Quantity` to the
 // `valueQuantity` slot. (A medication period's `timing.repeat.bounds as Interval<DateTime>` is the same rewrite.)
 //

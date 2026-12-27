@@ -45,7 +45,7 @@ Statements are cut where the plan changes grain, or where a node has readers in 
 
 ## Current State
 
-- The relational lowering is the compiler's only lowering, and no key selects another.
-- `Lowering.lower` is the one entry every caller uses.
+- `RelationalLowering.lower` is the one SQL lowering every caller uses. The array lowering, its carriers, the SQL sharing pass, the retrieve barriers, and the UDF catalog are removed.
+- A request that sends the `lowering` setting, or another setting only the array lowering read, is refused, naming the setting (`SVC-PROTOCOL`).
 - The lowering fails the compile on a construct it does not plan yet, with `UnsupportedNode`.
-- The relational ratchet (`CONF-RELATIONAL-RATCHET`) lists the gate cases expected to fail, and no case is listed.
+- A retrieve's folded date range stays on its scan, so the request carries the window and the relation is coarse-filtered by its `min_date` and `max_date` (`BIND-PREFILTER`). The plan applies the exact date test above the scan.

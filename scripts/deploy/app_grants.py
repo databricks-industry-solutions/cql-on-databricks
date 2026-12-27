@@ -1,8 +1,8 @@
 """DEPLOY-APP-GRANTS — give each App's service principal `USE CATALOG` on the deploy's catalog, and nothing that reaches
 data: every read is the signed-in user's (`SEC-OBO`), so a principal's `USE SCHEMA` or `SELECT` there is removed.
 
-In a shared deploy the UI App's principal also gets `USE CATALOG` on the Specification Explorer catalog, when it differs, for
-the Specification Explorer's run log (`APP-RUN-LOG`). The laptop deploy (``grant-app-access.sh``) and the workspace installer
+In a shared deploy the Explorer App's principal also gets `USE CATALOG` on the Explorer catalog, when it differs, for
+the Explorer's run log (`APP-RUN-LOG`). The laptop deploy (``grant-app-access.sh``) and the workspace installer
 (`DEPLOY-WORKSPACE-INSTALLER`) run this one step. Granting needs the catalog's owner or `MANAGE`.
 
     DATABRICKS_CONFIG_PROFILE=<profile> python scripts/deploy/app_grants.py --catalog <c> --explorer-catalog <v> \\

@@ -1,6 +1,6 @@
 # Configuration
 
-The compiler reads its settings from one immutable `Config` (`core/src/main/scala/com/databricks/cql/env/Config.scala`). A request supplies the keys as `overrides`, a map of dotted names to strings. `Config.resolve` applies each override over the default, and the result is frozen into the compile's `Env`. Keys not listed here are ignored. A key that is retired (`lower.project_fuse` and `lower.retrieve_views`) is refused with a 400 response, and a known key whose value does not parse fails the compile, naming the key and the value (`SVC-PROTOCOL`, `CORE-NO-SILENT-MISLOWER`).
+The compiler reads its settings from one immutable `Config` (`core/src/main/scala/com/databricks/cql/env/Config.scala`). A request supplies the keys as `overrides`, a map of dotted names to strings. `Config.resolve` applies each override over the default, and the result is frozen into the compile's `Env`. Keys not listed here are ignored. A key that is retired (`lower.project_fuse`, `lower.retrieve_views`, `lowering`, `materialize.retrieves`, `materialize.retrieve_min_reuse`, `optimize.conditional_union`, and `optimize.conditional_union_max_depth`) is refused with a 400 response, and a known key whose value does not parse fails the compile, naming the key and the value (`SVC-PROTOCOL`, `CORE-NO-SILENT-MISLOWER`).
 
 The client sets some of these keys from its builder methods, as described in [the compiler service guide](compiler-service.md).
 
@@ -17,7 +17,6 @@ The client sets some of these keys from its builder methods, as described in [th
 | `materialize.mode` | `costly` | `costly` stores measure populations and defines that prune rows. `all` stores every define. `none` stores none. The reasons are in [barrier reasons](#barrier-reasons) (`DATA-MATERIALIZE-POLICY`). |
 | `materialize.cost_threshold` | `8192` | Parsed and recorded. The compiler does not read it, because the barrier decision is the semantic classification in [barrier reasons](#barrier-reasons). |
 | `materialize.skip_unfiltered_retrieves` | `true` | Under `costly`, a bare unfiltered retrieve stays a view (`DATA-SKIP-UNFILTERED`). Under `all`, the mode stores it anyway. |
-| `materialize.retrieves` | `none` | Must be `none`, so no retrieve is stored. Any other value fails the compile, naming the setting (`DATA-RETRIEVE-BARRIER-OPT`). |
 | `materialize.as` | `temp_table` | Where a barrier is stored. `temp_table` is a session temporary table, which only Databricks has. `table` is a table in `materialize.schema`, which any Spark runs (`DATA-MATERIALIZE-STORAGE`). |
 | `materialize.schema` | empty | The `schema` or `catalog.schema` that `table` barriers are created in. Required with `table`, and limited to plain identifiers. |
 | `materialize.boundaries` | `<cost>` when unset | Not a request key. Runtime mode sets an explicit set of barrier keys in code. When the set is unset, the classifier chooses the barriers (`BUILD-COMPILE-SERVICE`). |

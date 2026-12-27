@@ -17,25 +17,6 @@ object CompileWire {
     ujson.Obj("define" -> s.define, "object" -> s.obj, "kind" -> s.kind, "valueColumn" -> s.valueColumn,
               "valueRead" -> s.valueRead)
 
-  /** DATA-RETRIEVE-BARRIER-OPT: a materialized read's coordinates on the wire — the provenance vehicle for
-    * a dataset with no define to name it. Optionals render as `null` rather than being omitted, so the key
-    * set is stable across recipes and a consumer can read a field without a presence test. */
-  def readJson(s: ReadCoordinates): ujson.Obj = ujson.Obj(
-    "resourceType"        -> s.resourceType,
-    "profile"             -> s.profile.map(ujson.Str(_)).getOrElse(ujson.Null),
-    "codeProperty"        -> s.codeProperty.map(ujson.Str(_)).getOrElse(ujson.Null),
-    "codeFilterKind"      -> s.codeFilterKind,
-    "valueSetId"          -> s.valueSetId.map(ujson.Str(_)).getOrElse(ujson.Null),
-    "codes"               -> ujson.Arr.from(s.codes.map { case (sys, c) =>
-                               ujson.Obj("system" -> sys, "code" -> c) }),
-    "dateProperty"        -> s.dateProperty.map(ujson.Str(_)).getOrElse(ujson.Null),
-    "dateFiltered"        -> s.dateFiltered,
-    "periodProperty"      -> s.periodProperty.map(ujson.Str(_)).getOrElse(ujson.Null),
-    "periodLowInclusive"  -> s.periodLowInclusive.map(ujson.Str(_)).getOrElse(ujson.Null),
-    "periodHighExclusive" -> s.periodHighExclusive.map(ujson.Str(_)).getOrElse(ujson.Null),
-    "consumedBy"          -> ujson.Arr.from(s.consumedBy),
-    "callSites"           -> s.callSites)
-
   /** One dataset recipe of the compile-once pipeline plan (`PIPE-SQL-DAG-REUSE`). `durable` is present only on an
     * opt-in durable compile (`RUN-CLIENT-RESULT-IDENTITY`). */
   def recipeJson(d: DatasetRecipe): ujson.Obj = {
@@ -50,9 +31,6 @@ object CompileWire {
       "sqlFile"        -> d.sqlFile,
       "kind"           -> d.kind,
       "valueColumn"    -> d.valueColumn,
-      // DATA-RETRIEVE-BARRIER-OPT: present only on a materialized READ recipe (absent → `null`), so
-      // an existing consumer that ignores the key is unaffected.
-      "retrieveRead"   -> d.retrieveRead.map(readJson).getOrElse(ujson.Null),
       "statements"     -> ujson.Arr.from(d.statements.map(statementJson)))
     d.durable.foreach(identity => recipe("durable") = identity.toJson)
     recipe

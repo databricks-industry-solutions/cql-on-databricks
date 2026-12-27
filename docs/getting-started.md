@@ -16,14 +16,14 @@ Genie Code asks for a catalog, a name for the sandbox, and a serverless SQL ware
 
 To install by hand, follow [INSTALL.md](../INSTALL.md), either in a notebook or from a terminal. In a notebook, the `cql-databricks-installer` package makes the same sandbox as you, with no CLI or token: `install()` takes the catalog, the sandbox's name, and the warehouse, `plan=True` prints what it would do and changes nothing, and `uninstall()` removes what it made. From a terminal, `scripts/install.sh` does the same, and its `--plan` option changes nothing.
 
-Every Unity Catalog grant a sandbox makes goes to you, so nobody else gains access. It creates no service principal, so its maintenance Job runs as you. It has no tag policy, no Genie One connection, and no Specification Explorer run log. Every schema it makes is named after it, such as `<sandbox_name>_data`, and so is its environment, `<sandbox_name>-synthetic-population-small`, so sandboxes from different workspaces can share one catalog. To share a sandbox later, set `audience: shared` and the group settings, and deploy again as a workspace admin ([deploy.md](deploy.md)).
+Every Unity Catalog grant a sandbox makes goes to you, so nobody else gains access. It creates no service principal, so its maintenance Job runs as you. It has no tag policy, no Genie One connection, and no Explorer run log. Every schema it makes is named after it, such as `<sandbox_name>_data`, and so is its environment, `<sandbox_name>-synthetic-population-small`, so sandboxes from different workspaces can share one catalog. To share a sandbox later, set `audience: shared` and the group settings, and deploy again as a workspace admin ([deploy.md](deploy.md)).
 
 ## What the Install Gives You
 
 | What | Where |
 |---|---|
 | The compiler App, which turns CQL into SQL and stores nothing | `cql-databricks-compiler` |
-| The UI App, which serves the Specification Explorer and the welcome tour | `cql-databricks-ui` |
+| The Explorer App, which serves the Specification and the welcome tour | `cql-databricks-ui` |
 | The MCP App, which serves the agent's tools | `mcp-cql-databricks` |
 | The default environment, with ten example measures and 10,000 synthetic patients | Four schemas in your catalog (see Environments) |
 | A base environment for serverless notebooks, with the client installed | "CQL on Databricks" in a notebook's Environment pane |
@@ -73,9 +73,9 @@ Every tool runs CQL as the signed-in user, under that user's Unity Catalog grant
 
 Genie One answers questions about measure results through the agent's MCP tools: it finds a definition, reuses a saved result, runs a what-if experiment that saves nothing, and shows the CQL it ran. It always works in the default environment (`AGENT-DEFAULT-ENVIRONMENT`). Genie One needs a shared deploy, because a sandbox doesn't connect it. Once it's connected, each user signs in once (Catalog, External data, Connections, the connection, Sign in) and adds the MCP Service as a connector in Genie One. [agent/README.md](../agent/README.md) lists every tool and what it may read or write.
 
-### The Specification Explorer, for Analysts, Measure Authors, and Clinical Reviewers
+### The Explorer, for Analysts, Measure Authors, and Clinical Reviewers
 
-The Specification Explorer shows a measure as a readable document: each define with its author's prose, its CQL, and its dependencies, so a clinician can review the logic without reading code. Open the `cql-databricks-ui` App and go to `/explorer`. A measure opens in the default environment and starts computing on open, on the warehouse you pick, and its Analytics tab shows the rate, the open gaps, and where patients stop. It edits nothing. [explorer/README.md](../explorer/README.md) covers the rest.
+The Explorer shows a measure as a readable document: each define with its author's prose, its CQL, and its dependencies, so a clinician can review the logic without reading code. Open the `cql-databricks-ui` App and go to `/explorer`. A measure opens in the default environment and starts computing on open, on the warehouse you pick, and its Analytics tab shows the rate, the open gaps, and where patients stop. It edits nothing. [explorer/README.md](../explorer/README.md) covers the rest.
 
 ### Notebooks and Jobs, for Data Scientists and Engineers
 
@@ -83,7 +83,7 @@ The `cql-databricks` Python client runs CQL from a notebook or a Job and returns
 
 ### Genie Code, for CQL Authors
 
-The install publishes the agent's skills to Genie Code, so Genie Code can write CQL, explain a measure, import measures into a folder, and write a measure's narrative tags. CQL written there runs in a notebook, and the Specification Explorer reads it from the folder.
+The install publishes the agent's skills to Genie Code, so Genie Code can write CQL, explain a measure, import measures into a folder, and write a measure's narrative tags. CQL written there runs in a notebook, and the Explorer reads it from the folder.
 
 ## Environments
 
@@ -100,7 +100,7 @@ Every evaluation of CQL reads four inputs: data, terminology (value sets), knowl
 | `data` | One table or view per FHIR type, named for the type in lower case (`patient`, `condition`) | The implementer |
 | `knowledge` | `library`, `measure`, and `valueset` | The deploy for the default environment. Otherwise whoever the implementer grants |
 | `official` | Official results, reused by everyone. One schema | Whoever the implementer grants, usually a scheduled Job |
-| `draft` | Each user's own results. One schema | Each user, through the Specification Explorer and the agent's tools. Users can't read each other's tables |
+| `draft` | Each user's own results. One schema | Each user, through the Explorer and the agent's tools. Users can't read each other's tables |
 
 The install builds the default environment as 4 schemas, `data`, `knowledge`, `results` (official), and `draft_results` (draft), with the example measures and synthetic patients (`DEPLOY-DEFAULT-ENVIRONMENT`). A sandbox prefixes them with its name and uses plain tags (`DEPLOY-SANDBOX`). In a shared deploy the role and default tags are governed tags, so only the project's admins can make an object part of an environment, give it a role, or make an environment the default. The name tag is a plain tag, since each organization names its own environments (`DEPLOY-ENVIRONMENT-TAG-POLICIES`).
 
@@ -110,7 +110,7 @@ The install builds the default environment as 4 schemas, `data`, `knowledge`, `r
 |---|---|---|
 | Business users, quality leads, data scientists | Genie One and the agent's tools | The default, always (`AGENT-DEFAULT-ENVIRONMENT`) |
 | The same people | A notebook with `cql()` | The default, unless they name one |
-| Analysts and measure authors | The Specification Explorer | The default is preselected. They can pick any environment they can see (`DOC-ENVIRONMENT-PICKER`) |
+| Analysts and measure authors | The Explorer | The default is preselected. They can pick any environment they can see (`DOC-ENVIRONMENT-PICKER`) |
 | Engineers and data scientists | Notebooks and Jobs | Any environment by name, or their own resolvers |
 
 Environments are found as the caller, through Unity Catalog (`CLIENT-ENVIRONMENT-RESOLVER`). A user sees only the members they hold a privilege on. If a user can see two default environments, or none, their evaluations fail with an error that lists the environments found. Some organizations have one environment. Others have formal ones, such as `prod`, `uat`, and `demo`, each a catalog tagged with its name or schemas in shared catalogs, and an admin tags the one most people should use as the default. A notebook picks another environment with `connect(spark, environment="uat")` or `CQL_DATABRICKS_ENVIRONMENT`.
@@ -142,14 +142,14 @@ A resolver answers one of an evaluation's four inputs (`CLIENT-RESOLVERS`). The 
 
 | Compute | Who uses it | Notes |
 |---|---|---|
-| SQL warehouse | The Specification Explorer, the agent's tools, notebooks that choose it | The fast path. Reads tables, views, and volumes |
+| SQL warehouse | The Explorer, the agent's tools, notebooks that choose it | The fast path. Reads tables, views, and volumes |
 | Spark (serverless or a cluster) | Notebooks, Jobs, and pipelines | Also reads DataFrames |
 
 Both run the same compiled SQL.
 
 ### Share Your Data With Others
 
-Custom resolvers work from notebooks and Jobs only. The Specification Explorer, Genie One, and the agent's tools see environments, not schemas. To give people who don't write code data you prepared, make it an environment: tag its schemas with a name and a role, and grant the team `SELECT` on them. The team then uses it from the Specification Explorer and from notebooks, like any other environment. [deploy.md](deploy.md#content) covers the content an environment needs.
+Custom resolvers work from notebooks and Jobs only. The Explorer, Genie One, and the agent's tools see environments, not schemas. To give people who don't write code data you prepared, make it an environment: tag its schemas with a name and a role, and grant the team `SELECT` on them. The team then uses it from the Explorer and from notebooks, like any other environment. [deploy.md](deploy.md#content) covers the content an environment needs.
 
 ## Next Steps
 

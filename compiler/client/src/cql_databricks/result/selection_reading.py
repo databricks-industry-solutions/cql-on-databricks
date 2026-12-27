@@ -57,11 +57,13 @@ def open_selection(address: dict, *, run, resolvers: Resolvers, query=None, cont
     if query is None:
         if not isinstance(request, dict) or content is None or compiler is None:
             raise ValueError("reopening requires the calculation request and compiler/content transports")
-        allowed = {"environment", "runtime_catalog", "runtime_schema", "library", "version", "cql", "period",
-                   "targets", "location"}
+        allowed = {"environment", "library", "version", "cql", "period", "targets", "location",
+                   "runtime_catalog", "runtime_schema"}
         if request.keys() - allowed:
             raise ValueError("unsupported calculation request fields")
-        fields = {k: v for k, v in request.items() if k != "environment"}
+        # Addresses written before the runtime functions were removed carry the runtime catalog and schema. The
+        # SQL needs neither, so they are accepted and ignored rather than refused.
+        fields = {k: v for k, v in request.items() if k not in {"environment", "runtime_catalog", "runtime_schema"}}
         query = prepare_calculation(content=content, compiler=compiler, run=run, files=files, resolvers=resolvers,
                                     **fields)
     results = open_result_set(query, *address["targets"], results=resolvers.results, run=run,
@@ -71,13 +73,6 @@ def open_selection(address: dict, *, run, resolvers: Resolvers, query=None, cont
     if results.selection.selection_id != address["selection_id"]:
         raise ResultsUnavailable("the complete selection was replaced; select its new address explicitly")
     return results
-
-
-@dataclass(frozen=True)
-class TableDefine:
-    """One define a selected library has a table for. ``read`` is a materialized retrieve's descriptor."""
-    mv_name: str
-    read: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -123,19 +118,14 @@ class SelectionClosure:
         for definition in results.selection.definitions:
             origin = json.loads(definition.origin_json)
             library, version, name = origin["library"], origin["version"], origin["define"]
-            descriptor = origin.get("retrieve_read")
-            if not library or (not name and descriptor is None):
+            if not library or not name:
                 raise ValueError("selected compiler metadata has no library/define identity")
-            if descriptor is not None:
-                name = definition.key
             entry = self.libraries.setdefault(library, ClosureLibrary(
                 SelectedLibrary(library, version, draft=draft if library == root else ""), relations={}))
             if entry.scope.version != version or name in entry.relations:
                 raise ValueError("ambiguous library/define in complete selection")
             entry.relations[name] = PinnedRelation(outcomes[definition.key].result.artifact,
                                                    results.selection.selection_id, results._backend.usable)
-            entry.defines.append(TableDefine(name, {"resourceType": descriptor["resource_type"],
-                                                    "profile": descriptor["profile"]} if descriptor else None))
         if root not in self.libraries:
             raise ValueError("root library is not in the complete selection")
 

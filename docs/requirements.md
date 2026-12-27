@@ -5,8 +5,7 @@ Requirements that span features. Each feature's own requirements are in its regi
 | Feature | Registry |
 |---|---|
 | compiler, including the client | [`compiler/docs/requirements.md`](../compiler/docs/requirements.md) |
-| ui (the UI App) | [`ui/docs/requirements.md`](../ui/docs/requirements.md) |
-| explorer | [`explorer/docs/requirements.md`](../explorer/docs/requirements.md) |
+| explorer, including its App and every module | [`explorer/docs/requirements.md`](../explorer/docs/requirements.md) |
 | agent | [`agent/docs/requirements.md`](../agent/docs/requirements.md) |
 
 A requirement lives in the registry of the one feature that implements it. One that two or more features implement, or that no feature owns (the product, process, hosting, and deploy, identity), lives here. An ID is defined in exactly one registry. Each ID is stable and cited from code (`PROC-CITE-REQ`). A requirement that stops being true is deleted, with every citation of it (`PROC-CURRENT-DEFINITION`).
@@ -35,7 +34,7 @@ How work in this repository is done and how it is laid out. Sources are relative
 | `PROC-CITE-REQ` | Every change cites the requirement IDs it realizes in code, commits, pull requests and tests. | ../CONTRIBUTING.md |
 | `PROC-CURRENT-DEFINITION` | A requirement's text is its whole current definition, rewritten in place when it changes. A requirement that stops being true is deleted, with every citation of it, in the same change. | ../CONTRIBUTING.md |
 | `PROC-DESCRIPTIVE-ID` | Every referenceable label is a descriptive mnemonic, never a bare sequence number. Sequence goes in an explicit `after` column. | ../CONTRIBUTING.md |
-| `PROC-NO-ID-IN-UI` | No text a user reads in the product shows a requirement ID, including rendered text, labels, tooltips, and messages. A test scans the Specification Explorer's source, comments removed, for any registered ID. | ../CONTRIBUTING.md |
+| `PROC-NO-ID-IN-UI` | No text a user reads in the product shows a requirement ID, including rendered text, labels, tooltips, and messages. A test scans the Explorer's web source, comments removed, for any registered ID. | ../CONTRIBUTING.md |
 | `PROC-DRY` | Every piece of knowledge has one authoritative representation, and callers reference it rather than restate it. | ../CONTRIBUTING.md |
 | `PROC-SOLID` | Each module has a single responsibility, extension goes through seams rather than edits, providers are substitutable, and interfaces stay minimal. | ../CONTRIBUTING.md |
 | `PROC-TDD` | Each new kernel primitive ships with operator-level tests and desugaring or lowering tests before it is done. | ../CONTRIBUTING.md |
@@ -46,20 +45,20 @@ The Apps, the bundle, packaging, and local runs.
 
 | ID | Requirement |
 |---|---|
-| `APP-LOCAL-FIRST` | The Specification Explorer builds and validates locally first. The compiler and notebook track deploy through Databricks, since measuring against Unity Catalog data requires the platform. |
-| `APP-PER-FEATURE` | The compiler, the agent and the UI App each have their own App, which serves requests as the signed-in user with its own identity and persisted state, so they scale independently. The UI App serves every UI that people open in a browser (`APP-UI-HOST`). |
+| `APP-LOCAL-FIRST` | The Explorer builds and validates locally first. The compiler and notebook track deploy through Databricks, since measuring against Unity Catalog data requires the platform. |
+| `APP-PER-FEATURE` | The compiler, the agent and the Explorer each have their own App, which serves requests as the signed-in user with its own identity and persisted state, so they scale independently. The Explorer App serves every module of the Explorer, which is everything people open in a browser (`APP-UI-HOST`). |
 | `APP-PLANES` | Three separated planes: Presentation (a React and TypeScript SPA with a Python and FastAPI backend-for-frontend), and the Compiler Service (JVM), which hosts the CQL engine in `compiler/core`. |
 | `CONTENT-ENV-CONSOLIDATE` | Workspace settings go only in `databricks.local.yml`. Local-run settings and secrets go only in `.env`. Each is documented by a tracked `*.example` template. |
 | `DEPLOY-AGENT-REGISTRATION` | Genie One calls only MCP servers connected through Unity Gateway, so the deploy connects the agent App per user, and each tool call runs as the signed-in user (`SEC-OBO`). A redeploy keeps the connection the MCP Service is bound to, and only an account admin can create or repoint it. A sandbox registers nothing. |
 | `DEPLOY-SCRIPTS-PARSE` | Every shell script in `scripts/deploy/` parses with `bash -n`, checked by the offline deploy tests, so a quoting mistake fails before a deploy runs. |
 | `DEPLOY-WORKSPACE-SETTINGS` | As a workspace admin and before the Apps are built, the deploy turns on each workspace setting whose bundle variable is true: Databricks Apps (`enable_databricks_apps`), user authorization for Apps (`enable_apps_user_authorization`, `SEC-OBO`), Unity Gateway (`enable_unity_gateway`) and Unity Gateway skills in Genie (`enable_genie_uc_skills`). A false variable leaves its setting as it is, and the deploy fails on any error. |
 | `DEPLOY-AGENT-SKILLS` | The deploy publishes each skill in `agent/skills/` from its `SKILL.md`, as a Unity Catalog skill for Genie One and to `/Workspace/.assistant/skills/` for Genie Code. That folder is readable by `workspace_users_group`, and a deployer who is not a workspace admin gets `/Shared/cql_databricks/skills` with a warning. Idempotent, and fails the deploy on any error. |
-| `DEPLOY-APP-GRANTS` | Each App has its own service principal, and no App principal is granted on an environment, because the Apps read data, knowledge, and results as the signed-in user (`SEC-OBO`, `KNOWLEDGE-LAKE-DIRECT`). The deploy grants `USE CATALOG` on `uc_catalog` to the UI App's and the agent's principals, and no App principal holds a catalog-wide data privilege. The bundle creates the UI App and the agent App one after the other, never at once. |
+| `DEPLOY-APP-GRANTS` | Each App has its own service principal, and no App principal is granted on an environment, because the Apps read data, knowledge, and results as the signed-in user (`SEC-OBO`, `KNOWLEDGE-LAKE-DIRECT`). The deploy grants `USE CATALOG` on `uc_catalog` to the Explorer App's and the agent's principals, and no App principal holds a catalog-wide data privilege. The bundle creates the Explorer App and the agent App one after the other, never at once. |
 | `DEPLOY-DEFAULT-ENVIRONMENT` | The deploy builds the default environment in `uc_catalog` as four schemas, `data`, `knowledge`, `results`, and `draft_results`, each named with the deploy's schema prefix (`DEPLOY-SANDBOX`). It fills them, tags each schema with the environment's name and role, and makes the environment the default only if no other visible environment is. Then it grants `USE CATALOG` on `uc_catalog` to `environment_readers`, and `USE SCHEMA` and `MANAGE` on `draft_results` to the maintenance principal. |
 | `DEPLOY-ENVIRONMENT-TAG-POLICIES` | In a shared deploy, the role and default tags are governed, so owning an object does not make it part of an environment, change its role or make an environment the default. The deploy sets the policy values before it tags a schema: `cql_databricks_role` allows `data`, `knowledge`, `draft`, and `official`, and `cql_databricks_environment_default` allows only `true`. The name tag is a plain tag. |
 | `DEPLOY-BASE-ENVIRONMENT` | The deploy publishes the workspace base environment "CQL on Databricks", so a serverless notebook that selects it has the client and no install cell. Each deploy rewrites its YAML, refreshes the environment and waits for the build, and fails if a wheel is missing or the build fails. With `default_base_environment` true, the deploy also makes it the workspace default, as a workspace admin. |
 | `DEPLOY-PROJECT-ADMINS` | The `admins` bundle variable lists the project's admins besides the deployer, as users by email, service principals by application ID, or groups. Each deploy adds them to the workspace and its `admins` group, and never removes anyone. A deploy that names a group the workspace lacks fails, and a sandbox refuses `admins`. |
-| `DEPLOY-WITHOUT-ADMIN` | A feature that needs more than deploy rights is chosen by a bundle variable, so a developer without those rights can still deploy and run the product. A sandbox needs no admin at all. With `genie_panel` false, the Specification Explorer says "Genie is not set up on this deployment." where the panel would be. |
+| `DEPLOY-WITHOUT-ADMIN` | A feature that needs more than deploy rights is chosen by a bundle variable, so a developer without those rights can still deploy and run the product. A sandbox needs no admin at all. With `genie_panel` false, the Explorer says "Genie is not set up on this deployment." where the panel would be. |
 | `DEPLOY-SANDBOX` | A sandbox is the deploy kind that `audience: sandbox` sets, for the deployer alone to try the product, and nothing in it is official. It grants nobody else access, adds no project admins, creates no service principal, and makes no tag policy or Genie One connection. Its catalog must be one the deployer owns or holds `MANAGE` on, and its schema names start with `<sandbox_name>_`. |
 | `DEPLOY-INSTALLER` | `scripts/install.sh` installs a sandbox in one command, for a person or a coding agent. It checks the tools the deploy needs, runs the preflight, and writes a sandbox `databricks.local.yml` only when none exists. It asks for a missing answer only at a terminal, never chooses a profile itself, and stops when an answer differs from the existing file's. |
 | `DEPLOY-WORKSPACE-INSTALLER` | The `cql-databricks-installer` package installs a sandbox from a Databricks notebook on serverless compute, as the notebook's user, with no CLI, profile, or token. Its `install()` takes each answer as an argument, runs the preflight, and makes the same resources as the laptop deploy. Running it again with the same answers updates the install in place. |
@@ -72,8 +71,8 @@ The Apps, the bundle, packaging, and local runs.
 | `PIPE-DEPLOY-NO-PLACEHOLDER-ENV` | Deployment never ships unsubstituted `__PLACEHOLDER__` env variables. All substitutions happen at bundle time, before any service starts. |
 | `RUN-CLIENT-MAINTENANCE` | One daily `cql-databricks-explorer-maintenance` Job expires completed draft results across users, after a configurable retention set by Unity Catalog tags, in the default environment's draft schema. The deploy owns the Job and the principal it runs as, and the schedule deploys paused until a run is checked on the workspace. |
 | `SVC-ANSWER-PROVENANCE` | Distinguish engine-computed answers from agent-derived answers via provenance metadata on each result. |
-| `SVC-APP-TOPOLOGY` | Three independent Apps: the compiler (JVM), the UI App (Python and React, serving every UI) and the agent (Python, MCP). |
-| `SVC-CATALOG-LAYOUT` | The catalog set by the `uc_catalog` bundle variable holds the runtime schema, with the `cql_*` functions and the `artifacts` volume, and the default environment's schemas. Every environment's runs use that one runtime schema, which the Apps read as `CQL_RUNTIME_SCHEMA`. No catalog name appears in source. |
+| `SVC-APP-TOPOLOGY` | Three independent Apps: the compiler (JVM), the Explorer App (Python and React, serving every module of the Explorer) and the agent (Python, MCP). |
+| `SVC-CATALOG-LAYOUT` | The catalog set by the `uc_catalog` bundle variable holds the runtime schema, with the `artifacts` volume, and the default environment's schemas. No catalog name appears in source. |
 | `SVC-DEPLOY-BUNDLE` | One Asset Bundle declares every App and its permissions, and deploys them together. The workspace installer makes the same resources from the same `databricks.yml` through the SDK, and stops on any resource kind, key, or reference it does not make. |
 | `SVC-DEPLOY-ENV-LOCAL` | Workspace hosts, profiles, cluster IDs and warehouse IDs are never committed. They live in gitignored local files. |
 | `SVC-DEPLOY-TARGETS` | One codebase runs unchanged on Local and Databricks targets through a platform-provider abstraction. |
@@ -87,7 +86,7 @@ The Apps, the bundle, packaging, and local runs.
 | `SVC-PROTOCOL` | Browser to BFF and BFF to compiler use REST and JSON over HTTPS, with bearer tokens and OAuth. The compiler ignores an unknown request key and refuses a retired one with a 400 that names it. |
 | `SVC-PY311-SYNTAX` | Deployed backend code parses under Python 3.11, the Apps' runtime, including each App's source and the client wheel it installs. The release build checks this with `python3.11 -m compileall` and fails before a release exists. |
 | `SVC-RUN-DBCONNECT` | In-process execution via Spark Connect to serverless or all-purpose clusters. |
-| `SVC-STATE-BOUNDARY` | Knowledge sources are UC-based, and per-instance state, terminology, and UDFs are stored separately. |
+| `SVC-STATE-BOUNDARY` | Knowledge sources are UC-based, and per-instance state and terminology are stored separately. |
 | `SVC-WHEEL-VERSION` | Wheel filenames encode their version. Staging writes the client wheel's version into each App's `requirements.txt` and guards against drift. The version is the release's, or `<pyproject version>+src<content hash>` for a build of any other checkout, so a changed client always installs over an App's kept venv. |
 
 ## Identity and Governance
@@ -101,7 +100,7 @@ Who a request runs as, and how Unity Catalog governs it.
 | `SEC-GOVERNANCE` | Bindings, value-set tables, the registry and shared objects are ordinary Unity Catalog objects, so access control, lineage, and audit are Unity Catalog's. |
 | `SEC-LOCAL-AUTH-PREFLIGHT` | Local runs settle Databricks auth before the stack starts, through `databricks auth token` with the OS keyring cache. Interactive login runs only on failure. |
 | `SEC-LOCAL-IDENTITY` | The local target uses one dev identity and a local catalog, with no OAuth on-behalf-of. It is a development convenience, not a production posture. |
-| `SEC-OBO` | The Specification Explorer's environment lookups, runs, and saves run as the signed-in user, through OAuth on-behalf-of. The BFF builds a per-request user client from the forwarded token, and the service-principal client handles App plumbing and startup. A missing token raises an error, and nothing falls back. |
+| `SEC-OBO` | The Explorer's environment lookups, runs, and saves run as the signed-in user, through OAuth on-behalf-of. The BFF builds a per-request user client from the forwarded token, and the service-principal client handles App plumbing and startup. A missing token raises an error, and nothing falls back. |
 | `SEC-OBO-SCOPE-GAP` | Jobs and pipelines scopes cannot be declared in `user_api_scopes`, so interactive runs orchestrate through the service-principal client. This is an accepted cost, and it is not mitigated. |
 | `SEC-WS-CLIENT-SHARED` | The process has one Databricks SDK WorkspaceClient, built lazily behind a lock and reached only through the service-principal client. It is never cached per call, and its refresh is single and serialized. |
 
@@ -120,13 +119,13 @@ The data-source contract several features share, and data-source features no one
 
 ## Results
 
-Results that the client, the Specification Explorer and the agent all read.
+Results that the client, the Explorer and the agent all read.
 
 | ID | Requirement |
 |---|---|
 | `RUN-CLIENT-MIGRATION` | A path is retired only after its callers move to the client, and released contracts are preserved until then. |
-| `RUN-CLIENT-RESULT-SETS` | The Specification Explorer writes its results to the environment's draft schema, with session-scoped completions. Readers match results by identity (`RUN-CLIENT-RESULT-IDENTITY`), not by exact upstream artifact versions, and every derivation reads only the pinned tables of one complete selection. |
-| `RUN-CLIENT-DRAFT-RESULTS` | Each environment has one draft schema, its schema with role `draft`, shared by every user and holding the Specification Explorer's results, written as the user through `EnvironmentResolver.draft_store` (`CLIENT-ENVIRONMENT-RESOLVER`). Users get `USE SCHEMA` and `CREATE TABLE` on it, and no `SELECT` or `MODIFY`, so each reads only the tables they own. The official schema holds only official results, and the agent's tools read the draft schema and write nothing. |
+| `RUN-CLIENT-RESULT-SETS` | The Explorer writes its results to the environment's draft schema, with session-scoped completions. Readers match results by identity (`RUN-CLIENT-RESULT-IDENTITY`), not by exact upstream artifact versions, and every derivation reads only the pinned tables of one complete selection. |
+| `RUN-CLIENT-DRAFT-RESULTS` | Each environment has one draft schema, its schema with role `draft`, shared by every user and holding the Explorer's results, written as the user through `EnvironmentResolver.draft_store` (`CLIENT-ENVIRONMENT-RESOLVER`). Users get `USE SCHEMA` and `CREATE TABLE` on it, and no `SELECT` or `MODIFY`, so each reads only the tables they own. The official schema holds only official results, and the agent's tools read the draft schema and write nothing. |
 | `RUN-CLIENT-RESULT-OWNERSHIP` | A run looks up a result in two layers, one statement each: first the caller's own results, then the environment's official results, and it computes only what neither holds. A writer's table name includes its digest (`RUN-CLIENT-TABLE-NAMES`), and another identity's table is never reused, whatever the caller can read. A failed write sends the writer back to the lookup, so a collision costs duplicate work, never a wrong result. |
 | `RUN-LINEAGE` | Unity Catalog captures lineage per query for SQL interfaces and `CREATE TABLE AS SELECT`. |
 
@@ -171,7 +170,7 @@ How the rest of the system uses the compiler.
 
 | ID | Requirement |
 |---|---|
-| `ACC-BRAND-NAMING` | The product and repository are `cql-databricks`, and the Specification Explorer is its name in visible labels, code, headers, paths, docs, and requirement IDs. |
+| `ACC-BRAND-NAMING` | The product and repository are `cql-databricks`, and the Explorer is its name in visible labels, code, headers, paths, docs, and requirement IDs. |
 | `ACC-ENGINE-CLIENT` | The accelerator is a client of the compiler. It never re-implements CQL semantics or edits emitted SQL by hand. |
 | `ACC-ENGINE-DEP` | The compiler is an ordinary dependency of the accelerator, within one Gradle build with its `compiler:*` projects. `./gradlew checkNeutrality` enforces neutrality mechanically. |
 | `ACC-KA-LAYERS` | Adopt the HL7 CPG separation of concerns: Pathway (PlanDefinition), Care Plan (CarePlan), Case and Features (FHIR events, CQL `define`), Measurement and Prediction, and Workflow (delivery, out of scope). Each capability declares its layers. |

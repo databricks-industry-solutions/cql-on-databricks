@@ -71,7 +71,7 @@ Each recipe (`DatasetRecipe`, and its Python twin in `providers.py`) has these f
 | `query` | The same logic as one `WITH … SELECT * FROM <target>`, with no DDL, for a declarative orchestrator |
 | `library`, `libraryVersion`, `define` | The ELM coordinates, with the define's raw name |
 | `sqlFile` | A deploy-ready `CREATE OR REFRESH MATERIALIZED VIEW` (or `VIEW`) statement (`PIPE-EMIT-SQL`) |
-| `kind`, `valueColumn` | The row shape (`scalar`, `relation`, or `resource`) and its payload column |
+| `kind`, `valueColumn` | The row shape (`scalar` or `relation`) and its payload column |
 | `durable` | The durable identity, when the request asks for it (see [durable identity](#durable-identity)) |
 
 The row shape travels with the recipe, so a reader never probes the schema (`ARCH-NO-RUNTIME-SCHEMA`). A scalar publishes `(__subject_id, __val)`, and a relation publishes `(__subject_id, __ordinal, __val)` (`EMIT-SQL-VALUE-COLUMN`).
@@ -83,10 +83,6 @@ Each cut on the pipeline is a recipe of its own, of kind `cut`, so it is stored 
 `SqlNames.datasetName` builds the published name as `{library}_{version}[_{paramHash}]__{define}`, all lowercase and sanitized. `paramHash` is the first 8 hex digits of a SHA-256 over the parameters, so the same measure with different parameters publishes different datasets.
 
 The define's emitted SQL, its recipe name, and whether it is materialized are the same whichever library is the root. So a library that includes another reuses the included library's stored results (`EMIT-ROOT-INDEPENDENT`). No root library name appears in the SQL, because measure selection is the data-source binding, and no retrieve request field names a library. The pipeline compile names the root's own defines by their owning library, as `LibraryLinker.ownerQualified` does. So every object and alias is `<library>_<define>`, and each recipe is named `<owner>_<owner version>__<define>`, with that owner as its origin. Parameter claims use each define's own library's parameter names (`ParameterScope`). An included library's parameter takes the root's value when the root declares the same name, and its own default otherwise (HL7 CQL Library, Parameters). `IncludedReuseSpec` checks this rule.
-
-### Shared Reads as Datasets
-
-Filtered retrieves can publish as their own recipes, which the `materialize.retrieves` setting controls (`PIPE-READ-DATASET`, [configuration.md](configuration.md)). A read recipe has `kind = "resource"` and payload `__resource`, it has no `reads`, and it has a content-addressed name, `read_<type>[_<filter>]_<hash8>` (`passes/RetrieveReads.scala`). The planner orders it before the define recipes. Bare retrieves are never published.
 
 ### String Literals
 

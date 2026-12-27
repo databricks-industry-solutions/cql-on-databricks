@@ -35,8 +35,7 @@ bootstrap = _load("bootstrap", "compiler/server/deploy/bootstrap.py")
 
 def _layout(root: Path, maven_dir: Path) -> None:
     """A release folder with one file per part, and the Maven jars bootstrap.py names in ``maven_dir``."""
-    for rel in ("compiler-app/lib/compiler.jar", "runtime/cql-databricks-runtime-udf-1.jar",
-                "wheels/cql_databricks-1.0-py3-none-any.whl", "ui-dist/index.html"):
+    for rel in ("compiler-app/lib/compiler.jar", "wheels/cql_databricks-1.0-py3-none-any.whl", "ui-dist/index.html"):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_bytes(rel.encode())
     maven_dir.mkdir(parents=True, exist_ok=True)
@@ -58,7 +57,7 @@ def release(tmp_path):
 def test_a_written_release_verifies_and_pins_each_maven_jar(release):
     root, maven_dir = release
     body = manifest.verify(root, version="1.0")
-    assert set(body["files"]) == {"compiler-app/lib/compiler.jar", "runtime/cql-databricks-runtime-udf-1.jar",
+    assert set(body["files"]) == {"compiler-app/lib/compiler.jar",
                                   "wheels/cql_databricks-1.0-py3-none-any.whl", "ui-dist/index.html"}
     assert [m["artifact"] for m in body["maven"]] == [a for _, a, _ in manifest.maven_jars()]
     jar = body["maven"][0]
@@ -66,7 +65,7 @@ def test_a_written_release_verifies_and_pins_each_maven_jar(release):
 
 
 @pytest.mark.parametrize("damage, message", [
-    (lambda r: (r / "runtime/cql-databricks-runtime-udf-1.jar").write_bytes(b"other"), "changed runtime/"),
+    (lambda r: (r / "compiler-app/lib/compiler.jar").write_bytes(b"other"), "changed compiler-app/"),
     (lambda r: (r / "ui-dist/index.html").unlink(), "missing ui-dist/index.html"),
     (lambda r: (r / "wheels/extra.whl").write_bytes(b"x"), "not in the manifest: wheels/extra.whl"),
 ])
@@ -89,7 +88,7 @@ def test_no_manifest_says_how_to_make_one(tmp_path):
 
 
 def test_a_build_that_did_not_finish_writes_no_manifest(tmp_path):
-    (tmp_path / "release" / "runtime").mkdir(parents=True)
+    (tmp_path / "release" / "compiler-app").mkdir(parents=True)
     with pytest.raises(manifest.ReleaseError, match="did not finish"):
         manifest.write(tmp_path / "release", version="1", source="s", compiler_version="1", maven_dir=tmp_path)
 
@@ -324,15 +323,6 @@ def test_the_staging_scripts_read_the_release_and_build_nothing(script):
     assert 'release="$here/build/release"' in body and "manifest.py\" verify" in body
     for tool in ("gradlew", "npm ", "python3.11", "pip wheel", "curl "):
         assert tool not in body, f"{script} runs {tool}"
-
-
-def test_the_function_ddl_comes_from_the_release_and_no_deploy_runs_gradle():
-    """SVC-RUNTIME-UDF-UC, DEPLOY-RELEASE-ARTIFACTS — the release build writes the DDL template the deploy fills in."""
-    build = (_ROOT / "scripts/release/build.sh").read_text()
-    script = "\n".join(l for l in (_ROOT / "scripts/deploy/register-uc-udfs.sh").read_text().splitlines()
-                       if not l.lstrip().startswith("#"))
-    assert 'printUcDdl' in build and '"$out/runtime/uc-ddl.json"' in build
-    assert "gradlew" not in script and '--release "$here/build/release"' in script
 
 
 def test_the_deploy_prepares_the_release_before_it_stages():

@@ -1,7 +1,6 @@
-"""SVC-PACKAGING, SVC-RUNTIME-UDF, DEPLOY-RELEASE-ARTIFACTS — fill the runtime Volume from the release: the compiler
-App's three oversized public jars in ``maven/``, the runtime function jars in ``udf/``, and the release's wheels in
-``wheels/``, with every wheel no longer in the release removed (the notebooks install by glob, so one build per
-package).
+"""SVC-PACKAGING, DEPLOY-RELEASE-ARTIFACTS — fill the runtime Volume from the release: the compiler App's three
+oversized public jars in ``maven/``, and the release's wheels in ``wheels/``, with every wheel no longer in the release
+removed (the notebooks install by glob, so one build per package).
 
 Everything comes from the checked release; the three Maven jars are fetched and pinned by ``maven_jars.py``. Nothing is
 built. The laptop deploy (``deploy-runtime-artifacts.sh``) and the workspace installer (`DEPLOY-WORKSPACE-INSTALLER`)
@@ -29,13 +28,6 @@ def _upload(workspace, local: Path, remote: str, log) -> None:
     log(f"    uploaded {remote.split('/', 5)[-1]}")
 
 
-def _jar(release: Path, kind: str) -> Path:
-    found = sorted((release / "runtime").glob(f"cql-databricks-runtime-{kind}-*.jar"))
-    if len(found) != 1:
-        raise ReleaseError(f"the release must hold one runtime {kind} jar, not {[p.name for p in found]}")
-    return found[0]
-
-
 def populate(workspace, *, release: Path, volume: str, cache: Path, version: str, log=print) -> None:
     """Every upload, in order. A failure stops it: an App started without its jars fails at boot."""
     import maven_jars
@@ -49,12 +41,7 @@ def populate(workspace, *, release: Path, volume: str, cache: Path, version: str
     workspace.files.create_directory(f"{volume}/maven")
     for jar in jars:
         _upload(workspace, jar, f"{volume}/maven/{jar.name}", log)
-    log("==> [b] the runtime jars -> volume udf/ (the java_dependencies of the cql_* UC functions, SVC-RUNTIME-UDF)")
-    workspace.files.create_directory(f"{volume}/udf")
-    for kind in ("udf", "uc"):
-        jar = _jar(release, kind)
-        _upload(workspace, jar, f"{volume}/udf/{jar.name}", log)
-    log("==> [c] the release's wheels -> volume wheels/ (SVC-PACKAGING, SVC-EXAMPLE-NOTEBOOKS)")
+    log("==> [b] the release's wheels -> volume wheels/ (SVC-PACKAGING, SVC-EXAMPLE-NOTEBOOKS)")
     workspace.files.create_directory(f"{volume}/wheels")
     wheels = sorted((release / "wheels").glob("*.whl"))
     names = {w.name for w in wheels}

@@ -1,5 +1,6 @@
-# The Specification Explorer's server (APP-UI-CONTRACT): its routes, under /api/explorer/, which the UI App mounts
-# (cql-databricks-ui). It is a library, not an App: the UI App serves it.
+# The Explorer's server (APP-UI-HOST): the one Databricks App, cql-databricks-ui, that serves every module of the
+# Explorer. It serves the built web SPA (dist/), the routes every module shares, and each module's routes under
+# /api/<id>/ (APP-UI-URLS).
 #
 # Shared server infrastructure (config, the workspace client, the compiler's HTTP client) comes from
 # `cql-databricks-common` (COMMON-LIBRARY, `DEC-COMMON-HOME`).
@@ -10,7 +11,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "cql-databricks-explorer"
 version = "0.1.0"
-description = "CQL on Databricks Specification Explorer: the Specification UI's routes, mounted by the UI App (FastAPI)."
+description = "CQL on Databricks Explorer: the App that serves every Explorer module (FastAPI)."
 requires-python = ">=3.10"
 license = { text = "Databricks License" }
 authors = [{ name = "Databricks, Inc." }]
@@ -27,8 +28,6 @@ dependencies = [
     "cql-databricks",
     # COMMON-LIBRARY — config, the workspace client (SEC-OBO), the compiler's HTTP client.
     "cql-databricks-common",
-    # APP-UI-CONTRACT — the contract the Specification Explorer implements, and the App that mounts it.
-    "cql-databricks-ui",
     # SEC-OBO — the workspace client, as the signed-in user.
     "databricks-sdk>=0.122",
 ]
@@ -50,5 +49,4 @@ include = ["cql_databricks_explorer*"]
 exclude = ["*.tests", "*.tests.*"]
 
 [tool.pytest.ini_options]
-testpaths = ["src/cql_databricks_explorer/tests"]
-
+testpaths = ["src/cql_databricks_explorer/tests", "src/cql_databricks_explorer/specification/tests"]
