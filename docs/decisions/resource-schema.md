@@ -1,10 +1,10 @@
 # The Resource Schema
 
-This record says why `__resource` is a typed struct. The requirements are `DATA-MODEL-STATIC-STRUCT`, `DATA-MODEL-SCHEMA`, and `DATA-MODEL-CUTS` in the [compiler registry](../../compiler/docs/requirements.md). How the schema is built is in [data-contract.md](../../compiler/docs/data-contract.md). The stock shape is the one the reshape and the store write. The compiler no longer bounds CQL by it. A view may return any subset of FHIR R4, and the compile checks paths against the shape the view returns (`DATA-MODEL-SUBSET`, see [implementer-owned data shapes](data-shapes.md)).
+This record says why the `resource` struct is typed. The requirements are `DATA-MODEL-STATIC-STRUCT`, `DATA-MODEL-SCHEMA`, and `DATA-MODEL-CUTS` in the [compiler registry](../../compiler/docs/requirements.md). How the schema is built is in [data-contract.md](../../compiler/docs/data-contract.md). The stock shape is the one the reshape and the store write. The compiler doesn't bound CQL by it. A view may return any subset of FHIR R4, and the compile checks paths against the shape the view returns (`DATA-MODEL-SUBSET`, see [implementer-owned data shapes](data-shapes.md)).
 
 ## Problem
 
-A retrieve reads `__resource`, a typed struct generated from FHIR R4. A depth cap of five levels dropped every complex element below it, and measures read paths below the cap, such as a discharge disposition's coding or a dose's bounds period. Raising the cap only moved the limit. The cap also gave one datatype a different shape at different depths, so a CodeableConcept had its `coding` in one place and not in another. Reading past the cap failed when the SQL ran, not when it compiled. The cap was a request setting, while a published view has one fixed shape, so the two could disagree.
+A retrieve reads `resource`, a typed struct generated from FHIR R4. A depth cap of five levels dropped every complex element below it, and measures read paths below the cap, such as a discharge disposition's coding or a dose's bounds period. Raising the cap only moved the limit. The cap also gave one datatype a different shape at different depths, so a CodeableConcept had its `coding` in one place and not in another. Reading past the cap failed when the SQL ran, not when it compiled. The cap was a request setting, while a published view has one fixed shape, so the two could disagree.
 
 ## Options
 
@@ -19,7 +19,7 @@ A local comparison on one million synthetic Observations, reading status, code, 
 
 ## Decision
 
-`__resource` stays a typed struct. The schema is FHIR R4 JSON with some fields left out, never moved or renamed, so any FHIR JSON reads into it. Every element is present at any depth, except:
+`resource` stays a typed struct. The schema is FHIR R4 JSON with some fields left out, never moved or renamed, so any FHIR JSON reads into it. Every element is present at any depth, except:
 
 - **Loop Cuts:** With extensions and `contained` set aside, the types these resources reach have one loop, `Reference → Identifier → Reference`. It is cut at `Identifier.assigner`, where a Reference has no `identifier`. A nested extension has no `extension`. The cuts are a committed list, and a loop not in it fails the schema build, so adding a resource that brings one (`Questionnaire.item.item`) forces a choice.
 - **Extensions:** Extensions appear on resources only, with one nested level and one slot per open value type. All 50 value types would make one extension wider than a resource.

@@ -33,7 +33,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before you change anything. Its rules, c
 | Getting started: installing, the tools, environments, and resolvers | `docs/getting-started.md` |
 | A feature: what it does, its components, and how to build and test it | `<feature>/README.md`, then `<feature>/docs/` |
 | The architecture: what each feature owns, how a calculation flows, where state lives, identity and trust, dependency rules, and customer contracts | `docs/architecture.md` |
-| Building and testing the compiler, its conformance gates, and its design principles | `compiler/docs/contributing.md` |
+| The compiler's conformance gates, and how to run them | `compiler/docs/conformance.md` |
 | Requirements that span features, and where each registry is | `docs/requirements.md` |
 | A feature's requirements | `<feature>/docs/requirements.md` |
 | Decision records | `docs/decisions/` |

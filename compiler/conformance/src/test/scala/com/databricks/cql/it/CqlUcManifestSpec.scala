@@ -5,7 +5,7 @@ import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatestplus.junit.JUnitRunner
 
-/** EXEC-UC-MANIFEST / EXEC-UC-STRUCT-ARG (compiler/docs/architecture.md) — the Spark-free consistency gate on
+/** EXEC-UC-MANIFEST / EXEC-UC-STRUCT-ARG (compiler/docs/compiler-internals.md) — the Spark-free consistency gate on
   * the UC-deployment function manifest. It proves the manifest is internally coherent and matches the
   * catalog, so a downstream host can generate `CREATE FUNCTION … HANDLER …` DDL from it without guessing:
   *  - every `sqlName` is a real emitted `cql_*` name (present in [[CqlRuntimeUdfs.catalog]]);

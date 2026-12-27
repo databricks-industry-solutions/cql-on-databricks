@@ -66,7 +66,7 @@ The repository ships ten example measures written for it, with synthetic patient
 | Emergency return within 72 hours | `EmergencyReturnWithin72Hours` | Ratio, encounter | Unplanned returns within 72 hours, per emergency visit that ended at home (lower is better) |
 | Emergency time to glucose | `EmergencyTimeToGlucose` | Continuous variable, encounter | Minutes from arrival to the first blood glucose for adults with altered mental status, as a median (lower is better) |
 
-All ten run over the 10,000 synthetic patients in `examples/data`, 1,000 synthesized for each measure (`DATA-SYNTH-SMALL`). The first four share `MeasureCommon`. The other six share five larger libraries: status helpers, common exclusions, medication coverage, emergency episodes, and payer category. The compiler compiles all ten, and their results match the CQF reference engine apart from the deviations each declares. The conformance tests keep their own hand-written patients per measure, whose answer keys are checked against the CQF reference engine and the compiler ([contributing.md](compiler/docs/contributing.md)).
+All ten run over the 10,000 synthetic patients in `examples/data`, 1,000 synthesized for each measure (`DATA-SYNTH-SMALL`). The first four share `MeasureCommon`. The other six share five larger libraries: status helpers, common exclusions, medication coverage, emergency episodes, and payer category. The compiler compiles all ten, and their results match the CQF reference engine apart from the deviations each declares. The conformance tests keep their own hand-written patients per measure, whose answer keys are checked against the CQF reference engine and the compiler ([conformance.md](compiler/docs/conformance.md)).
 
 ## Features and Components
 
@@ -172,7 +172,7 @@ To learn more, start with [environments](docs/getting-started.md#environments), 
 
 - **Data Mapping:** [data-contract.md](compiler/docs/data-contract.md) shows how to map your own tables to FHIR with a view per type, and defines the contract those views meet.
 - **Client:** [compiler/client/README.md](compiler/client/README.md) covers `cql-databricks`, the Python package that helps run and manage the CQL execution and results.
-- **Compiler:** [compiler/README.md](compiler/README.md) describes the compiler and its compile service. [From CQL to SQL](compiler/docs/cql-to-sql-guide.md) follows one worked example through each step that turns CQL into Spark SQL, and [architecture.md](compiler/docs/architecture.md) lists every rule by stage.
+- **Compiler:** [compiler/README.md](compiler/README.md) describes the compiler and its compile service. [From CQL to SQL](compiler/docs/cql-to-sql-guide.md) follows one worked example through each step that turns CQL into Spark SQL, and [compiler-internals.md](compiler/docs/compiler-internals.md) lists every rule by stage.
 - **Specification Explorer:** [explorer/README.md](explorer/README.md) covers the App that visualizes a measure for clinical review, allows you to run it against your SQL warehouse, and analyze the results.
 - **Genie Integration:** [agent/README.md](agent/README.md) describes the MCP tools and skills that let Genie One answer questions from the results and run CQL. [The Agent in Genie One](docs/deploy.md#the-agent-in-genie-one) shows how the deploy connects it for each user.
 

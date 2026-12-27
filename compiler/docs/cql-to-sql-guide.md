@@ -1,6 +1,6 @@
 # From CQL to SQL: A Worked Example
 
-This guide follows one CQL library through the relational lowering and shows the Spark SQL it produces. The example is the conformance fixture `GuideWalkthrough`, and the differential checks each define against the HL7 reference engine on the shared synthetic FHIR deck (`data/fhir/`). [The architecture page](architecture.md) describes the passes, and [language-semantics.md](language-semantics.md) describes what each construct means.
+This guide follows one CQL library through the relational lowering and shows the Spark SQL it produces. The example is the conformance fixture `GuideWalkthrough`, and the differential checks each define against the HL7 reference engine on the shared synthetic FHIR deck (`data/fhir/`). [compiler-internals.md](compiler-internals.md) describes the passes, and [language-semantics.md](language-semantics.md) describes what each construct means.
 
 ## The Example
 
@@ -31,7 +31,7 @@ The fixture has more defines. The SQL below is the script for these five, as the
 
 ## Subjects and the Base View
 
-Every script starts with the base view, one row per subject. Here the subject is a patient, and the context resource rides along as `__resource`, so a define can read `Patient.birthDate` as a column.
+Every script starts with the base view, one row per subject. Here the subject is a patient. The inner select reads the bound relation's `resource` as `__resource`, and the base view exposes it as the column `Patient`, so a define can read `Patient.birthDate`.
 
 ```sql
 CREATE OR REPLACE TEMP VIEW __frame_base AS
@@ -40,7 +40,7 @@ FROM (SELECT CAST(resource.id AS STRING) AS __subject_id, resource AS __resource
       FROM global_temp.patient)
 ```
 
-`__subject_id` is the subject key, and every relation the script makes has it as a column. The harness binds the patients to `global_temp.patient`. In the product, the caller binds them (`BIND-CALL-SITE`).
+`__subject_id` is the subject key, and every relation the script makes has it as a column. The bound relation returns only `resource` and the optional root columns, never a `__*` column (`DATA-SYSTEM-COLUMNS`), so the script computes `__subject_id` itself, here from `resource.id`. The harness binds the patients to `global_temp.patient`. In the product, the caller binds them (`BIND-CALL-SITE`).
 
 A define that gives one value per subject starts from this view and left-joins what it reads. A subject with no data still has a row, and it gets the define's empty answer.
 
@@ -133,7 +133,7 @@ Each define becomes a temporary view or a stored relation, and the materialize p
 
 `Visit Count` reads the visits and counts them per subject. The planner keeps the list of visits as rows and does not box it into an array. A list define of resources is published as its rows, and a Date or DateTime is published as CQL text, which a reader types again.
 
-A statement sometimes becomes several statements. A cut stores part of a define so that the rest of it reads the stored rows. The cut kinds, and the reasons the planner makes them, are in [the architecture page](architecture.md#cuts).
+A statement sometimes becomes several statements. A cut stores part of a define so that the rest of it reads the stored rows. The cut kinds, and the reasons the planner makes them, are in [Cuts](compiler-internals.md#cuts).
 
 ## Types
 
@@ -180,6 +180,7 @@ The verifiers (`CONF-VERIFIER`) turn each stage into a checked invariant, so a p
 | `__subject_id` | The subject key |
 | `__ordinal` | A row's position in its subject's list |
 | `__val` | A define's value, or the value of a relation row |
+| `__resource` | A row's resource struct, the bound relation's `resource` renamed |
 | `__site_retrieve_<hash>` | A retrieve's call site, as the harness binds it |
 | `__c<n>` | A computed column |
 | `__l<k>` | Level `k` of a statement's computed columns |

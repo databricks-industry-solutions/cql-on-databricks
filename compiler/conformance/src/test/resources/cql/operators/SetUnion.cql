@@ -1,6 +1,6 @@
 library SetUnion version '1.0.0'
 
-// compiler/docs/architecture.md (LANG-LIST): CQL list `union` has SET semantics (no
+// compiler/docs/compiler-internals.md (LANG-LIST): CQL list `union` has SET semantics (no
 // duplicates), unlike SQL `UNION ALL` (bag). The sources are unioned, then deduplicated by element
 // identity — so the shared element 3 appears once.
 

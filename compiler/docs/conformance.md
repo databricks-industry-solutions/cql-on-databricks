@@ -1,39 +1,6 @@
-# Contributing to the Compiler
+# Conformance Tests
 
-This page covers how to build the compiler, run its tests, and pass each gate. Run the commands from the repository root. The coding rules and the commit rules are in [CONTRIBUTING.md](../../CONTRIBUTING.md).
-
-## Toolchain
-
-The versions are pinned in `gradle.properties`, and the build uses the Gradle wrapper, `./gradlew`, which runs Gradle 9.7.0.
-
-- **JDK 17:** Set `JAVA_HOME` to a JDK 17. The build targets Java 17 bytecode.
-- **Scala 2.13.16:** Spark 4.1 has no Scala 2.12 build.
-- **Apache Spark 4.1.2:** A `compileOnly` dependency. It matches Databricks Runtime 18.
-- **cqframework 4.8.0:** The CQL-to-ELM translator and the Java CQL engine, which is the test-only reference. The `cql-bom` manages both.
-- **ScalaTest 3.2.19:** The test framework.
-- **Python client:** The `clientTest` task runs the Python client's unit tests from `.venv`. `scripts/setup.sh` creates that virtual environment (`BUILD-CLIENT`).
-
-## Build and Test
-
-Run these commands for the most common tasks:
-
-```bash
-./gradlew :compiler:core:test           # compiler unit tests, no Spark server
-./gradlew :compiler:conformance:test    # conformance suite, after translating the CQL corpus to ELM
-./gradlew checkNeutrality               # the platform-neutral wall (ARCH-PURITY)
-./gradlew checkAll                      # everything: neutrality, every project's tests, client tests, and shipped schemas
-```
-
-`:compiler:conformance:test` runs `translateCorpus` first, so the ELM is always current.
-
-Gradle's continuous mode re-runs tests as you edit, and `--tests` narrows a run to one spec:
-
-```bash
-./gradlew -t :compiler:core:test
-./gradlew -t :compiler:core:test --tests "*Bool3Spec*"
-```
-
-Test reports are at `<project>/build/reports/tests/test/index.html`. API docs come from `./gradlew aggregateScaladoc` for every Scala project, or from `./gradlew :compiler:core:scaladoc` for one project. The output is at `<project>/build/docs/scaladoc/index.html`.
+The conformance suite (`compiler/conformance`) checks the compiler against the Java CQF engine. This page covers the Spark Connect server the tests run on, each gate, and the rules the gates follow. Run the commands from the repository root. The toolchain and the build commands are in the [compiler README](../README.md#build-and-test), and the coding and commit rules are in [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
 ## Spark Connect Server
 
@@ -60,7 +27,7 @@ Behind a Maven mirror, pass `-PmavenRepoUrl=<mirror-url>` to every Gradle comman
 
 The compiler is checked against ground truth. The reference is the Java CQF engine, which `compiler/cqf` wires in and `compiler/conformance` runs in process (`CONF-GROUND-TRUTH`). The four result gates (`CONF-GATES`) run in CI with `-Dcqldatabricks.requireConnect=true`.
 
-| Gate | Test | What it checks |
+| Gate | Test | What It Checks |
 |---|---|---|
 | Per-operator (`CONF-GATE-OPERATOR`) | `OperatorTranslationSpec`, `OperatorConformanceSpec` | The vendored cqframework operator tests and the hand cases, run as compiled SQL and compared with the reference |
 | Property-based (`CONF-GATE-PROPERTY`) | `PropertyDifferentialSpec` | Generated expressions over nullable, interval, and quantity values, with a fixed seed, compared with the reference |
@@ -117,18 +84,3 @@ Each differential run removes the tables and views it creates once it has collec
 ## Golden Snapshots
 
 `CONF-GOLDEN-PLAN` checks the structure of a plan, and the emitted SQL is not snapshot-tested. The golden files are in `src/test/resources/golden/<fixture>/`, and they hold IR trees. `-Dcqldatabricks.blessPlans=true` writes a new artifact to the dump directory, never to `src/`. Review the artifact and move it into the golden directory by hand.
-
-## Design Principles
-
-The compiler's code-quality rules are `PROC-DRY`, `PROC-SOLID`, and `PROC-TDD`. They constrain how the compiler is built, not what CQL means. The cheapest way to get a wrong answer is to write the same rule twice and let the copies drift.
-
-`PROC-DRY` asks for one representation of each fact. A semantic rule, a physical convention, a value normalization, or an evaluation path is written once, and callers reference it. Two lines that only look alike but encode separate decisions stay separate.
-
-- **One Lowering Path:** An Unfiltered library and a Patient measure both go through [`SqlFrameLowering`](../core/src/main/scala/com/databricks/cql/transpiler/lower/SqlFrameLowering.scala). Only the [`SqlEvalEnv`](../core/src/main/scala/com/databricks/cql/transpiler/lower/SqlEvalEnv.scala) differs. An Unfiltered library is the one-subject case, keyed by `SystemColumns.UnfilteredSubject` (`ARCH-SET-EVAL`).
-- **One Differential Driver:** [`Differential`](../conformance/src/test/scala/com/databricks/cql/it/Differential.scala) runs every case. Scalar, measure, and FHIR fixtures are rows of data (`Differential.Case`).
-- **One Value Normalization:** The compiler's results and the reference's results both pass through [`JsonNormalize`](../conformance/src/main/scala/com/databricks/cql/harness/JsonNormalize.scala).
-- **One Home for Semantics:** Three-valued logic lives in [`Bool3`](../core/src/main/scala/com/databricks/cql/sema/Bool3.scala) (`LANG-3VL`, `TECH-SEMANTIC-LIB`), and lowering follows it.
-
-`PROC-SOLID` applies with plain Scala: sealed ADTs, immutable case classes, and small traits and functions. The compile-time [`Env`](../core/src/main/scala/com/databricks/cql/env/Env.scala) holds pure inherited attributes (scope, parameters, terminology handles) and no session (`ARCH-ENV`, `ARCH-PURITY`). A new data model or terminology source is a new binding behind a seam, not an edit to the passes (`ARCH-SEAMS`). The seam traits are small (`DataProvider` has one method, `retrieve`, and `TerminologyProvider` has one, `expand`), and the core depends on them, never on a storage layout or a terminology service. Dependencies are passed in explicitly, so a test can wire in-memory adapters (`CONF-GROUND-TRUTH`).
-
-`PROC-TDD`: Each new kernel primitive ships with operator-level tests and desugaring or lowering tests before it is done. A new operator is a new IR case and its lowering, behind a conformance test.

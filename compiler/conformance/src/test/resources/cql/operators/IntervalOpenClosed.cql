@@ -1,6 +1,6 @@
 library IntervalOpenClosed version '1.0.0'
 
-// compiler/docs/architecture.md (LANG-INTERVAL): open boundaries normalize to closed via
+// compiler/docs/compiler-internals.md (LANG-INTERVAL): open boundaries normalize to closed via
 // discrete successor/predecessor (open low -> low+1, open high -> high-1) before the Allen relations
 // run, so every relation works on closed bounds.
 

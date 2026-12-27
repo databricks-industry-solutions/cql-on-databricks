@@ -13,7 +13,7 @@ package com.databricks.cql.platform
   * and the `catalog`.`schema` the functions live in. It re-implements no CQL semantics (`ACC-ENGINE-CLIENT`)
   * — the handlers are the engine's `CqlOps` methods named by the manifest.
   *
-  * The generated shape (per compiler/docs/architecture.md, spike-validated on Environment Version 4 =
+  * The generated shape (per compiler/docs/compiler-internals.md, spike-validated on Environment Version 4 =
   * Scala 2.13.16 / JDK 17):
   *
   * {{{

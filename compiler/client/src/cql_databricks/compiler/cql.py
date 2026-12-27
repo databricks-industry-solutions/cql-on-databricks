@@ -420,7 +420,7 @@ _SHIPPED_UDF_JARS = set()
 
 
 def _ship_udf_catalog(spark, lib) -> None:
-    """EXEC-UDF-LIBRARY (compiler/docs/architecture.md): ship the opaque-UDF catalog JAR to the
+    """EXEC-UDF-LIBRARY (compiler/docs/compiler-internals.md): ship the opaque-UDF catalog JAR to the
     Connect server (``spark.addArtifact``) so emitted SQL that references ``cql_*`` UDFs (EXEC-OPAQUE-UDF)
     resolves. This is the OSS/local half — the client's genuine responsibility is UPLOADING the artifact.
 

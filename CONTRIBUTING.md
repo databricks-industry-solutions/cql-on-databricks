@@ -42,7 +42,7 @@ Run `scripts/setup.sh` once in each checkout. It builds the Python venv and inst
 | Run the app locally | `scripts/run-app.sh --dev` |
 | Make a release (tag `v<version>` on `main` and push it, then check it out) | `scripts/release/publish.sh v<version>` (see "Make a Release" in `docs/deploy.md`) |
 
-The compiler's own build, test, and conformance gates are in [compiler/docs/contributing.md](compiler/docs/contributing.md).
+The compiler's toolchain and build commands are in [compiler/README.md](compiler/README.md#build-and-test), and its conformance gates are in [compiler/docs/conformance.md](compiler/docs/conformance.md).
 
 ## Tests
 
@@ -87,7 +87,9 @@ The compiler's own build, test, and conformance gates are in [compiler/docs/cont
 ### Scala
 
 - **Warnings:** The build runs with `-Xfatal-warnings`, and matches over the IR are exhaustive.
-- **Design Principles:** The compiler's own design rules (one representation of each fact, seams, and tests with each primitive) are in [compiler/docs/contributing.md](compiler/docs/contributing.md#design-principles).
+- **One Representation of Each Fact:** A semantic rule, a physical convention, a value normalization, or an evaluation path is written once, and callers reference it (`PROC-DRY`). The compiler has one lowering path (`SqlFrameLowering`, where an Unfiltered library is the one-subject case and only the `SqlEvalEnv` differs), one differential driver (`Differential`), one value normalization (`JsonNormalize`), and one home for three-valued logic (`Bool3`, `LANG-3VL`). Two lines that only look alike but encode separate decisions stay separate.
+- **Seams:** Write plain Scala, with sealed ADTs, immutable case classes, and small traits and functions (`PROC-SOLID`). The compile-time `Env` holds pure inherited attributes and no session (`ARCH-ENV`, `ARCH-PURITY`). A new data model or terminology source is a new binding behind a seam, not an edit to the passes (`ARCH-SEAMS`). The seam traits stay small (`DataProvider` has one method, `retrieve`, and `TerminologyProvider` has one, `expand`), and dependencies are passed in, so a test can wire in-memory adapters.
+- **Tests with Each Primitive:** Each new kernel primitive ships with operator-level tests and desugaring or lowering tests before it is done (`PROC-TDD`). A new operator is a new IR case and its lowering, behind a conformance test.
 
 ## Deploy
 

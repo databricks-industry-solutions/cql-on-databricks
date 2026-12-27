@@ -10,7 +10,7 @@ import org.scalatestplus.junit.JUnitRunner
   * `CONF-GROUND-TRUTH`).
   *
   * The SQL emitter is the SOLE execution substrate (two-layer eval,
-  * `compiler/docs/architecture.md`), so this suite runs by default (no flag). A fixture
+  * `compiler/docs/compiler-internals.md`), so this suite runs by default (no flag). A fixture
   * whose SQL lowering is not yet ported is CANCELLED (skipped).  Skips the whole suite when no Spark
   * Connect server is reachable. */
 @RunWith(classOf[JUnitRunner])

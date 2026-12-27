@@ -1,6 +1,6 @@
 # Authored CQL Corpus (the Source of Truth)
 
-These `.cql` files are the **authored source of truth** (`TECH-ELM-INPUT`, described in the [compiler README](../../../../../README.md)). They are committed. Their translated **ELM is a generated artifact and is never committed**. It is produced into `compiler/conformance/build/elm/` by the translation tool (`:compiler:conformance:translateCorpus`) at build and test time. The *same* authored CQL drives both the engine's `Load` (via that ELM) and the Java ground-truth reference (via the same translator), so neither side of the differential can diverge. The commands for running the gates are in [contributing.md](../../../../../docs/contributing.md).
+These `.cql` files are the **authored source of truth** (`TECH-ELM-INPUT`, described in the [compiler README](../../../../../README.md)). They are committed. Their translated **ELM is a generated artifact and is never committed**. It is produced into `compiler/conformance/build/elm/` by the translation tool (`:compiler:conformance:translateCorpus`) at build and test time. The *same* authored CQL drives both the engine's `Load` (via that ELM) and the Java ground-truth reference (via the same translator), so neither side of the differential can diverge. The commands for running the gates are in [conformance.md](../../../../../docs/conformance.md).
 
 ## Layout
 

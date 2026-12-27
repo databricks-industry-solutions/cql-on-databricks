@@ -44,7 +44,7 @@ CONF_OBJECT_PREFIX = "spark.cqldatabricks.objectPrefix"
 CONF_ENGINE = "spark.cqldatabricks.engine"                      # local (default) | evaluator
 CONF_MEASUREMENT_PERIOD = "spark.cqldatabricks.measurementPeriod"  # "<start>/<end>", ISO 8601 interval form
 CONF_RECOMPUTE = "spark.cqldatabricks.recompute"                # true: run what the evaluator would skip
-# EXEC-UDF-LIBRARY (compiler/docs/architecture.md): the opaque-UDF catalog JAR to ship to the
+# EXEC-UDF-LIBRARY (compiler/docs/compiler-internals.md): the opaque-UDF catalog JAR to ship to the
 # Connect server (`spark.addArtifact`) on the OSS/local path, so emitted SQL referencing `cql_*` UDFs
 # resolves. On Databricks the catalog is instead a UC-governed `CREATE FUNCTION … USING JAR` deployed
 # once, so this is unset there (registration is a deploy step, not a per-session client action).

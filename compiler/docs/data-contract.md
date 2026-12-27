@@ -4,7 +4,7 @@ This page answers one question: what must a user's tables look like, and how doe
 
 ## Two Seams
 
-Clinical data and terminology enter the compiler through two seams. Each retrieve reads a relation shaped `(__subject_id, __resource)`: the context key and the resource struct. In emitted SQL, this is a read of the relation that the request binds to the retrieve's call site (`DATA-RETRIEVER`). The binding absorbs the differences between sources, and the resource stays a struct. CQL collapses cardinality only where the CQL says to, with `where` or `singleton from`.
+Clinical data and terminology enter the compiler through two seams. Each retrieve reads the relation that the request binds to the retrieve's call site (`DATA-RETRIEVER`). The relation returns a `resource` struct, as [The Contract](#the-contract) describes, and the engine reads each of its rows as `(__subject_id, __resource)`: the context key and the resource struct. The binding absorbs the differences between sources, and the resource stays a struct. CQL collapses cardinality only where the CQL says to, with `where` or `singleton from`.
 
 Expanded value sets are a table of `(valueset_id, system, code)` rows (`DATA-TERMINOLOGY-ADAPTER`). Expansion happens outside the compiler, which reads the expansions and never expands a value set. In the JVM test harness, these seams are the `DataProvider` and `TerminologyProvider` traits (`retrieve/`).
 
@@ -218,14 +218,16 @@ The compiler never collapses cardinality early. CQL collapses cardinality where 
 | Tuple | A struct column | |
 | Choice | Typed slots per type | Mirrors FHIR `value[x]`. See [language-semantics.md](language-semantics.md#6-choice-types) |
 
-A relation-encoded list is rows keyed by `__subject_id` and `__ordinal`. An array-encoded list is one array in one row. `explode` converts an array to a relation, and `collect_list` converts it back. Filters, projections, set operations, and aggregates are native on a relation, so it is the type encoding's default (`DATA-LIST-ENCODING`). A list is array-encoded when it is a struct field, when lists nest, or when an operator takes the whole list as one argument, such as a positional `Indexer`. `__ordinal` is required, because CQL lists are ordered and Spark has no row order across a shuffle.
+A relation-encoded list is rows keyed by `__subject_id` and `__ordinal`. An array-encoded list is one array in one row. `explode` converts an array to a relation, and `collect_list` converts it back. Filters, projections, set operations, and aggregates are native on a relation, so it is the type encoding's default (`DATA-LIST-ENCODING`). A list is array-encoded when it is a struct field, when lists nest, when an operator takes the whole list as one argument (a positional `Indexer`, for example), or when it is a list literal such as `{ 1, 2, 3 }`. `__ordinal` is required, because CQL lists are ordered and Spark has no row order across a shuffle.
 
-Every define's output column is `__val` (`EMIT-SQL-VALUE-COLUMN`, `DATA-VALUE-CARRIER`). It is a scalar for a primitive, a struct for a tuple or resource, and an array for a list value. The define's name names the object, not a column. A consumer reads `SELECT __val FROM <object>` for any define. The row shape travels as metadata (`ARCH-NO-RUNTIME-SCHEMA`):
+Every define's output column is `__val` (`EMIT-SQL-VALUE-COLUMN`, `DATA-VALUE-CARRIER`). It is a scalar for a primitive, a struct for a tuple or resource, and an array for an array-encoded list. The define's name names the object, not a column. A consumer reads `SELECT __val FROM <object>` for any define. The row shape travels as metadata (`ARCH-NO-RUNTIME-SCHEMA`):
 
 | Row shape | Schema | Rows |
 |---|---|---|
 | `scalar` | `(__subject_id, __val)` | One per subject |
 | `relation` | `(__subject_id, __ordinal, __val)` | One per element, in `__ordinal` order |
+
+A list define whose rows come from a retrieve, such as `[Encounter]` or a query over it, has the `relation` shape. A list literal has the `scalar` shape, with the whole list as an array in `__val`.
 
 A reader of a result selects the shape's `valueRead` as `__val`. The read projection appends the run's evaluation offset to each millisecond-precision date-time in the value, so the reader gets an offset-bearing value (`LANG-DATETIME-OFFSET`, `LANG-EVALUATION-OFFSET`). A value with no date-time is read as `__val` itself.
 
@@ -239,6 +241,7 @@ The double-underscore namespace `__*` is reserved (`spark/SystemColumns.scala`).
 | `__resource` | The resource struct a retrieve returns, the view's `resource` passed through |
 | `__resource_id`, `__resource_type` | A resource's identity in the engine's handle for an element of a mixed list. A resource itself has neither |
 | `__choice` | The choice discriminator |
+| `__is_null` | Whether a list define is null for a subject, in a companion relation `(__subject_id, __is_null)` that only a consumer testing for null reads (`ARCH-LIST-NULL-SIDECAR`) |
 
 Every `ExpressionDef` lowers to a SQL relation, such as a view, a temporary table, or a table, that holds its result (`DATA-DEFINE-DF`). A barrier stores a define's rows and cuts the Catalyst plan on deep graphs. Which defines become barriers, and how they are stored, is configured as [configuration.md](configuration.md) describes.
 

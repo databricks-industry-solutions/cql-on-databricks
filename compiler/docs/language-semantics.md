@@ -168,7 +168,7 @@ Defines evaluate in a context, and each context maps to a grouping key (`LANG-CO
 
 ## 8. Runtime Conditions
 
-CQL defines runtime results for conditions such as a `singleton from` over many elements, an invalid unit conversion, or a division by zero (`LANG-RUNTIME-COND`). These depend on the row, and the result is the one the spec defines, often null. They become per-row results and never a job failure, so one patient's data can't fail a population run. Compile-time failures are different. They fail the whole measure ([architecture.md](architecture.md)).
+CQL defines runtime results for conditions such as a `singleton from` over many elements, an invalid unit conversion, or a division by zero (`LANG-RUNTIME-COND`). These depend on the row, and the result is the one the spec defines, often null. They become per-row results and never a job failure, so one patient's data can't fail a population run. Compile-time failures are different. They fail the whole measure ([compiler-internals.md](compiler-internals.md)).
 
 ## 9. Queries
 

@@ -62,104 +62,104 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 
 | id | statement | source |
 |----|-----------|--------|
-| `ARCH-COMPILER` | Multi-pass compiler over a typed IR, not an interpreter. | `architecture.md` |
-| `ARCH-EXECUTE-NOT-TRANSPILE` | Engine compiles CQL to IR and emits Spark SQL as execution transport over opaque UDFs (not multi-dialect transpiler). | `architecture.md` |
-| `ARCH-SET-EVAL` | Each `ExpressionDef` is evaluated once across the whole subject set, keyed by `__subject_id`. | `architecture.md` |
-| `ARCH-GRAIN` | Every define has a grain: `Scalar` (one row/subject) or `Relation` (natural resource grain). | `architecture.md` |
+| `ARCH-COMPILER` | Multi-pass compiler over a typed IR, not an interpreter. | `compiler-internals.md` |
+| `ARCH-EXECUTE-NOT-TRANSPILE` | Engine compiles CQL to IR and emits Spark SQL as execution transport over opaque UDFs (not multi-dialect transpiler). | `compiler-internals.md` |
+| `ARCH-SET-EVAL` | Each `ExpressionDef` is evaluated once across the whole subject set, keyed by `__subject_id`. | `compiler-internals.md` |
+| `ARCH-GRAIN` | Every define has a grain: `Scalar` (one row/subject) or `Relation` (natural resource grain). | `compiler-internals.md` |
 | `ARCH-LIST-NULL-SIDECAR` | A list define's nullity is a narrow per-subject companion `(__subject_id, __is_null)`, read lazily only by observing consumers. | `language-semantics.md` |
 | `ARCH-RELATION-REDUCE` | Whole-list reductions realized at relation/subject grain, not by forcing an `Array` box. | `language-semantics.md` |
-| `ARCH-SCAN-SHARE` | The array lowering builds each source retrieve and the per-subject context frame once and references them. The relational lowering builds the context frame once and writes a retrieve's scan in each statement that reads it. Sharing its scans is an optimization, built only with a measured need (`ARCH-OPTIMIZATION-OPTIONAL`). | `architecture.md` |
-| `ARCH-HOIST` | Logical CSE: a sub-expression reused across the plan is materialized once as a named column and referenced. | `architecture.md` |
-| `ARCH-SQL-CSE` | A define statement over 256 KB computes each repeated value once, bound in a one-element carrier inside the expression that reads it (a row value at the expression, a lambda's value at that lambda), until the statement is 256 KB or less. Never as a projected column. A value that can raise an error is bound only where one of its uses is evaluated whenever the expression is. | `architecture.md` |
-| `ARCH-TEMPORAL-CSE` | Precision-normalized temporal towers built off a date operand are projected once and referenced. | `architecture.md` |
-| `ARCH-CTE-DEF` | Define-once/reference-many at relation grain: every define lowers as a named CTE-def/temp view. | `architecture.md` |
-| `DATA-RETRIEVE-NO-BARRIER` | A retrieve mount is by DEFAULT a logical non-barrier shared view (independent of `materialize.mode`). | `architecture.md` |
-| `DATA-RETRIEVE-BARRIER-OPT` | OPTIONAL retrieve barriers via `materialize.retrieves = none|costly|all` (default `none`). A bare retrieve never materialized. Only the array lowering stores them. The relational lowering refuses any value but `none`, naming the setting. | `architecture.md` |
-| `DATA-RETRIEVE-SHARE-BARRIER` | A heavily-reused retrieve (consumer count ≥ 4) is promoted to `localCheckpoint` barrier. | `architecture.md` |
-| `ARCH-PROJECT-FUSE` | Fuse a `WithColumns` key into the consuming `Project` (single-use keys only). | `architecture.md` |
-| `ARCH-NO-RUNTIME-SCHEMA` | Lowering derives schemas analytically from the static model. Never blocks on a Spark `.schema` round-trip mid plan-build. | `architecture.md` |
+| `ARCH-SCAN-SHARE` | The array lowering builds each source retrieve and the per-subject context frame once and references them. The relational lowering builds the context frame once and writes a retrieve's scan in each statement that reads it. Sharing its scans is an optimization, built only with a measured need (`ARCH-OPTIMIZATION-OPTIONAL`). | `compiler-internals.md` |
+| `ARCH-HOIST` | Logical CSE: a sub-expression reused across the plan is materialized once as a named column and referenced. | `compiler-internals.md` |
+| `ARCH-SQL-CSE` | A define statement over 256 KB computes each repeated value once, bound in a one-element carrier inside the expression that reads it (a row value at the expression, a lambda's value at that lambda), until the statement is 256 KB or less. Never as a projected column. A value that can raise an error is bound only where one of its uses is evaluated whenever the expression is. | `compiler-internals.md` |
+| `ARCH-TEMPORAL-CSE` | Precision-normalized temporal towers built off a date operand are projected once and referenced. | `compiler-internals.md` |
+| `ARCH-CTE-DEF` | Define-once/reference-many at relation grain: every define lowers as a named CTE-def/temp view. | `compiler-internals.md` |
+| `DATA-RETRIEVE-NO-BARRIER` | A retrieve mount is by DEFAULT a logical non-barrier shared view (independent of `materialize.mode`). | `compiler-internals.md` |
+| `DATA-RETRIEVE-BARRIER-OPT` | OPTIONAL retrieve barriers via `materialize.retrieves = none|costly|all` (default `none`). A bare retrieve never materialized. Only the array lowering stores them. The relational lowering refuses any value but `none`, naming the setting. | `compiler-internals.md` |
+| `DATA-RETRIEVE-SHARE-BARRIER` | A heavily-reused retrieve (consumer count ≥ 4) is promoted to `localCheckpoint` barrier. | `compiler-internals.md` |
+| `ARCH-PROJECT-FUSE` | Fuse a `WithColumns` key into the consuming `Project` (single-use keys only). | `compiler-internals.md` |
+| `ARCH-NO-RUNTIME-SCHEMA` | Lowering derives schemas analytically from the static model. Never blocks on a Spark `.schema` round-trip mid plan-build. | `compiler-internals.md` |
 | `ARCH-RESOURCE-HANDLE` | A resource in list/union/Choice position is a demand-set handle (identity + referenced fields). Body rehydrated by late per-type join. | `data-contract.md` |
 | `ARCH-RETRIEVE-PROJECT` | `passes.RetrieveDemand` finds, per resource type, the top-level fields the library navigates, or marks a whole resource as demanded when it escapes the analysis. A bound relation's `resource` is read as it is, so Catalyst prunes each scan to the paths the plan reads. | `data-contract.md` |
-| `ARCH-PIPELINE` | Pass pipeline: Load → Resolve → Type/Encoding → Normalize → Optimize → Lower → Schedule. | `architecture.md` |
-| `ARCH-PLAN-DAG` | The relational lowering builds a logical plan of the normalized library, then writes SQL from the finished plan. Planning is a pure function of the library: it emits nothing, plans each IR node once, so a node read twice is one plan node, and plans no define it does not lower. Plan nodes are immutable values, so two equal nodes are one node. A define that names another define of rows has that define's rows, so its readers read them. | `architecture.md` |
-| `ARCH-STMT-CUT` | The relational lowering cuts a statement where the plan changes key a second time, and never by size or node count. Each cut is a stored statement named by its define, its kind, and the hash of its SQL, so equal cuts have equal SQL. | `architecture.md` |
-| `ARCH-FEASIBILITY-REPRO` | A rule enters the base lowering for feasibility only with a reproduction, a fixture or a growth family, that fails a hard limit without it. It is the simplest general rule that clears the limit with margin. The hard limits are the run and plan time limit (`CONF-RUN-TIME-LIMIT`), Spark's analyzer bound, the statement text a warehouse accepts and a warehouse planning time that grows with depth (`CONF-GATE-WAREHOUSE-PLAN`). | `architecture.md` |
-| `ARCH-OPTIMIZATION-OPTIONAL` | A relational lowering rule that only makes a plan smaller or faster is an optimization: an optional rewrite in the optimization list (`Config.optimizations`), with an ID, its measured need, its trigger, its gain and the condition under which it is dropped. The plan is correct without it. A run applies every one, and no configuration key turns one off. The base lowering writes each construct one plain way. | `architecture.md` |
-| `ARCH-OPT-ARRAY-REDUCTION` | Optimization: an `exists`, `Count` or `First` over an array a row holds is an array function of it, with no rows to unnest, group and join back. Without it the reduction reads the array's rows. | `architecture.md` |
-| `ARCH-OPT-LIFT-READ-BINDERS` | Optimization: a nested reduction's lift keeps only the enclosing binders it reads or that decide its input's ordinals, and keeps each row once. Without it the lift keeps every enclosing binder. | `architecture.md` |
-| `ARCH-OPT-EQUAL-CUTS` | Optimization: equal cuts in one library are one statement, read by every define that needs it. A cut's binder columns are named by their content in every run, so equal relations under other binder names are equal. Without it each cut is its own statement, named by its define, kind, hash and number. | `architecture.md` |
-| `ARCH-OPT-EQUAL-DEFINES` | Optimization: a define whose SQL equals an earlier define's reads that define, a cut whose SQL equals a stored define's reads that define, and a stored define whose SQL equals a cut's reads the cut. Without it each computes its own rows. | `architecture.md` |
-| `ARCH-OPT-SHARED-FIELD` | Optimization: a field of a computed value two readers share is one column, so the computation is written once. Without it each reader writes the field. | `architecture.md` |
-| `ARCH-RESOLVED-NAMES` | After Normalize, every query binder has a name unique within its define, so a name identifies its binder, and equal queries take equal names. | `architecture.md` |
-| `ARCH-SCHEDULE-ACYCLIC` | The Schedule pass follows only intra-library reference edges, the exact set `DefineGraph.assertAcyclic` checks. | `architecture.md` |
-| `ARCH-TYPE-ATTR` | Resolved types are a recomputable synthesized attribute over the `CqlType` lattice. A later stage adds typing rules for names only it knows (a query alias, a `let`, a boxed list) that apply at every node of the typed expression, and a query inside that expression that binds a name shadows them. | `architecture.md` |
-| `ARCH-TYPE-DIRECTED-LOWER` | Load keeps each expression's translator result type beside its fields, and `TypeAgreementSpec` fails when the IR's typer disagrees with that type at any node of the corpus. | `architecture.md` |
-| `ARCH-IR` | ADT + transform combinators + fixpoint rule batches. Reject GoF Visitor and Rete engines. | `architecture.md` |
-| `ARCH-ENV` | Immutable Environment threads inherited attributes down. | `architecture.md` |
-| `ARCH-PURITY` | Node lowering is pure `(node, Env) => lowered result`. No Spark actions mid-build. | `architecture.md` |
-| `ARCH-LOWERING-NAMING` | Realizers named by target (`ColumnLowering`/`FrameLowering`). Operator spanning both named by IR construct (`QueryLowering`). | `architecture.md` |
-| `ARCH-CONDITIONAL` | `if`/`case` lower to UNION ALL of filtered branches. CASE is an optimizer specialization. | `architecture.md` |
-| `ARCH-COND-UNION` | Relation-valued realization of conditional: push condition into each branch's `where` and UNION. | `architecture.md` |
-| `ARCH-PUSHDOWN` | Domain-specific retrieve-pushdown optimizer at the kernel level. | `architecture.md` |
-| `ARCH-ROBUSTNESS` | Robustness pillars: total coverage, small kernel, versioned semantics, verifiers, error model, determinism. | `architecture.md` |
-| `ARCH-HAZARDS` | Design against rule non-termination, Catalyst plan blowup, and pervasive 3VL threading. | `architecture.md` |
-| `ARCH-SEAMS` | Extensibility seams: data model, terminology source, optimization rule, operator, backend (Spark only). | `architecture.md` |
+| `ARCH-PIPELINE` | Pass pipeline: Load → Resolve → Type/Encoding → Normalize → Optimize → Lower → Schedule. | `compiler-internals.md` |
+| `ARCH-PLAN-DAG` | The relational lowering builds a logical plan of the normalized library, then writes SQL from the finished plan. Planning is a pure function of the library: it emits nothing, plans each IR node once, so a node read twice is one plan node, and plans no define it does not lower. Plan nodes are immutable values, so two equal nodes are one node. A define that names another define of rows has that define's rows, so its readers read them. | `compiler-internals.md` |
+| `ARCH-STMT-CUT` | The relational lowering cuts a statement where the plan changes key a second time, and never by size or node count. Each cut is a stored statement named by its define, its kind, and the hash of its SQL, so equal cuts have equal SQL. | `compiler-internals.md` |
+| `ARCH-FEASIBILITY-REPRO` | A rule enters the base lowering for feasibility only with a reproduction, a fixture or a growth family, that fails a hard limit without it. It is the simplest general rule that clears the limit with margin. The hard limits are the run and plan time limit (`CONF-RUN-TIME-LIMIT`), Spark's analyzer bound, the statement text a warehouse accepts and a warehouse planning time that grows with depth (`CONF-GATE-WAREHOUSE-PLAN`). | `compiler-internals.md` |
+| `ARCH-OPTIMIZATION-OPTIONAL` | A relational lowering rule that only makes a plan smaller or faster is an optimization: an optional rewrite in the optimization list (`Config.optimizations`), with an ID, its measured need, its trigger, its gain and the condition under which it is dropped. The plan is correct without it. A run applies every one, and no configuration key turns one off. The base lowering writes each construct one plain way. | `compiler-internals.md` |
+| `ARCH-OPT-ARRAY-REDUCTION` | Optimization: an `exists`, `Count` or `First` over an array a row holds is an array function of it, with no rows to unnest, group and join back. Without it the reduction reads the array's rows. | `compiler-internals.md` |
+| `ARCH-OPT-LIFT-READ-BINDERS` | Optimization: a nested reduction's lift keeps only the enclosing binders it reads or that decide its input's ordinals, and keeps each row once. Without it the lift keeps every enclosing binder. | `compiler-internals.md` |
+| `ARCH-OPT-EQUAL-CUTS` | Optimization: equal cuts in one library are one statement, read by every define that needs it. A cut's binder columns are named by their content in every run, so equal relations under other binder names are equal. Without it each cut is its own statement, named by its define, kind, hash and number. | `compiler-internals.md` |
+| `ARCH-OPT-EQUAL-DEFINES` | Optimization: a define whose SQL equals an earlier define's reads that define, a cut whose SQL equals a stored define's reads that define, and a stored define whose SQL equals a cut's reads the cut. Without it each computes its own rows. | `compiler-internals.md` |
+| `ARCH-OPT-SHARED-FIELD` | Optimization: a field of a computed value two readers share is one column, so the computation is written once. Without it each reader writes the field. | `compiler-internals.md` |
+| `ARCH-RESOLVED-NAMES` | After Normalize, every query binder has a name unique within its define, so a name identifies its binder, and equal queries take equal names. | `compiler-internals.md` |
+| `ARCH-SCHEDULE-ACYCLIC` | The Schedule pass follows only intra-library reference edges, the exact set `DefineGraph.assertAcyclic` checks. | `compiler-internals.md` |
+| `ARCH-TYPE-ATTR` | Resolved types are a recomputable synthesized attribute over the `CqlType` lattice. A later stage adds typing rules for names only it knows (a query alias, a `let`, a boxed list) that apply at every node of the typed expression, and a query inside that expression that binds a name shadows them. | `compiler-internals.md` |
+| `ARCH-TYPE-DIRECTED-LOWER` | Load keeps each expression's translator result type beside its fields, and `TypeAgreementSpec` fails when the IR's typer disagrees with that type at any node of the corpus. | `compiler-internals.md` |
+| `ARCH-IR` | ADT + transform combinators + fixpoint rule batches. Reject GoF Visitor and Rete engines. | `compiler-internals.md` |
+| `ARCH-ENV` | Immutable Environment threads inherited attributes down. | `compiler-internals.md` |
+| `ARCH-PURITY` | Node lowering is pure `(node, Env) => lowered result`. No Spark actions mid-build. | `compiler-internals.md` |
+| `ARCH-LOWERING-NAMING` | Realizers named by target (`ColumnLowering`/`FrameLowering`). Operator spanning both named by IR construct (`QueryLowering`). | `compiler-internals.md` |
+| `ARCH-CONDITIONAL` | `if`/`case` lower to UNION ALL of filtered branches. CASE is an optimizer specialization. | `compiler-internals.md` |
+| `ARCH-COND-UNION` | Relation-valued realization of conditional: push condition into each branch's `where` and UNION. | `compiler-internals.md` |
+| `ARCH-PUSHDOWN` | Domain-specific retrieve-pushdown optimizer at the kernel level. | `compiler-internals.md` |
+| `ARCH-ROBUSTNESS` | Robustness pillars: total coverage, small kernel, versioned semantics, verifiers, error model, determinism. | `compiler-internals.md` |
+| `ARCH-HAZARDS` | Design against rule non-termination, Catalyst plan blowup, and pervasive 3VL threading. | `compiler-internals.md` |
+| `ARCH-SEAMS` | Extensibility seams: data model, terminology source, optimization rule, operator, backend (Spark only). | `compiler-internals.md` |
 | `ARCH-DATAMODEL-TRAIT` | Lift FHIR-specific singletons onto a `DataModel` trait. FHIR as implementation #1, serving binding layer and native using statements. | `data-contract.md` |
 
 ## EXEC: Execution Substrate, Spark SQL over Opaque UDFs
 
 | id | statement | source |
 |----|-----------|--------|
-| `EXEC-SQL-BACKEND` | Execution substrate is engine-emitted Spark SQL script (one statement per define) referencing named opaque Scala UDFs. | `architecture.md` |
-| `EXEC-OPAQUE-UDF` | Emit opaque JVM UDF calls at lowering cut-points where relational expansion explodes or semantics are intractable. | `architecture.md` |
-| `EXEC-NATIVE-FIRST` | Lower to native Spark SQL wherever compact and relational. Emit UDF only where expansion explodes or semantics intractable. | `architecture.md` |
-| `EXEC-UDF-FIRST` | Under the array lowering, a repeated, pure-scalar CQL operator lowers to an opaque catalog UDF by default (one variant per return type). The relational lowering calls none (`EMIT-SQL-RELATIONAL`). | `architecture.md` |
-| `EXEC-UDF-COARSE` | A higher-order block combining primitives is admissible only when each primitive is independently offered, it materially beats composites, and is named/detected by pattern. | `architecture.md` |
+| `EXEC-SQL-BACKEND` | Execution substrate is engine-emitted Spark SQL script (one statement per define) referencing named opaque Scala UDFs. | `compiler-internals.md` |
+| `EXEC-OPAQUE-UDF` | Emit opaque JVM UDF calls at lowering cut-points where relational expansion explodes or semantics are intractable. | `compiler-internals.md` |
+| `EXEC-NATIVE-FIRST` | Lower to native Spark SQL wherever compact and relational. Emit UDF only where expansion explodes or semantics intractable. | `compiler-internals.md` |
+| `EXEC-UDF-FIRST` | Under the array lowering, a repeated, pure-scalar CQL operator lowers to an opaque catalog UDF by default (one variant per return type). The relational lowering calls none (`EMIT-SQL-RELATIONAL`). | `compiler-internals.md` |
+| `EXEC-UDF-COARSE` | A higher-order block combining primitives is admissible only when each primitive is independently offered, it materially beats composites, and is named/detected by pattern. | `compiler-internals.md` |
 | `EXEC-MATERIALIZE-FILTER` | A define materializes iff it is a measure population or its body prunes rows anywhere (retrieve with scan filter or query with where/with/without). | `configuration.md` |
 | `EMIT-SQL-LOWERING-KEY` | The `lowering` key picks the SQL lowering: `relational` (the default) or `arrays`. `Lowering.lower` is the one entry every caller uses. `relational` fails the compile on a construct it does not lower, naming it, and neither lowering falls back to the other. | `configuration.md` |
-| `EMIT-SQL-CUT-RECIPE` | On the pipeline cut (`compilePipeline`, durable or not), each statement the relational lowering cuts (`ARCH-STMT-CUT`) is its own recipe of kind `cut`, named by its define's dataset name, its kind and its hash, and listed before the first define recipe that may read it. A reader's recipe reads it as a declared read and never folds it into its own query. A cut of a volatile define is not reusable. | `architecture.md` |
-| `EMIT-SQL-LAMBDA-CSE` | Under the array lowering, inside an array query's lambda, a duplication-prone operand that reads the lambda's variable is built once at that lambda, as a field of a one-element carrier array, and each use reads the field. One that reads only an enclosing lambda's variable is built at that lambda. | `architecture.md` |
-| `EMIT-SQL-ANALYZER-PASSES` | Columns computed over a filter's result are computed in one projection with the filter's predicate, and the filter reads the predicate's column, so Spark's analyzer resolves them together. Columns that can raise an error stay above the filter. | `architecture.md` |
-| `EMIT-SQL-LET-CARRIER` | Thread query `let`s through a chain of `transform`s over a one-element carrier array. Where/return/sort read a struct field instead of re-inlined subtree. | `architecture.md` |
-| `EMIT-SQL-CORRELATED-ARRAY` | A relation define or retrieve that a clause of a relation query reads in a value position (a query used as one value, correlated with the outer alias or not) becomes one array per subject, in its relation's order and empty when the subject has none, LEFT-joined onto the query's rows. The query over it lowers to higher-order functions whose lambdas read the outer alias as a column. A single-source `exists` in a `where` keeps its semi-join. | `architecture.md` |
-| `EMIT-SQL-CORRELATED-JOIN` | Under the relational lowering, a query or reduction that reads a row of an enclosing query is a relation keyed by the enclosing rows it depends on, each by its ordinal. It is joined to those rows on the subject, filtered, and grouped back to one value per enclosing row, which joins to the enclosing query on the subject and that row's ordinal. It is never a correlated subquery or a lambda. | `architecture.md` |
-| `EMIT-SQL-RELATIONAL` | The relational lowering calls no `cql_` user-defined function and writes no lambda or higher-order function, except the fold that takes the minimum or maximum of Dates or DateTimes over the values in order. | `architecture.md` |
-| `EMIT-SQL-NO-REGEX` | Under either lowering, the SQL that the compiler and the client write over data rows calls no regular expression function, except Spark's `split` for a CQL `Split` read as a list. The structure census checks this on every corpus entry (`CONF-GATE-STRUCTURE`). | `architecture.md` |
-| `EXEC-NATIVE-DISCRIMINATOR` | Choice/handle value exposes discriminator `__choice` and pushdown-relevant scalar fields as native columns. | `architecture.md` |
-| `EXEC-UDF-LIBRARY` | A versioned `runtime` JAR provides opaque UDFs as a fixed, pre-built catalog. Registered by name via UC or `spark.addArtifact`. | `architecture.md` |
-| `EXEC-UDF-CATALOG` | Closed catalog of typed UDFs, one variant per return type. Compile-time polymorphism, never runtime-dynamic. | `architecture.md` |
-| `EXEC-UDF-REGISTRY-CACHE` | Expensive per-UDF registries (UCUM, timezone data) built once per executor JVM as lazy singletons. | `architecture.md` |
-| `EXEC-CANON-TYPE` | Temporals/quantities/intervals normalized just above retrieve as structs of primitives (not a Spark UDT). A FHIR date or dateTime is typed from its text where it is read, and so is each element of a list of them (`Timing.event`). | `architecture.md` |
-| `EXEC-DEMAND-TYPING` | Above-retrieve normalization is demand-typed to only fields a measure computes on. | `architecture.md` |
-| `EXEC-PLAN-VISIBILITY` | SQL script is text: reviewable, auditable, no opaque proto and no depth cap. | `architecture.md` |
-| `EXEC-CQF-LEVERAGE` | CQF leveraged three ways: ELM front end, ground-truth oracle, evaluation lessons (parse-once types, per-JVM caches). | `architecture.md` |
-| `EXEC-SELFDIFF` | Opaque-UDF vs native lowering and normalized-type vs ISO-string lowering must produce identical results. Divergence is a bug. | `architecture.md` |
-| `EXEC-UC-UDF-BACKEND` | UC-governed `CREATE FUNCTION` over the same `runtime` catalog is a deployment backend alongside OSS `spark.udf.register`. | `architecture.md` |
-| `EXEC-UC-STRUCT-ARG` | The Unity Catalog handler binds a SQL `STRUCT` through a Scala case class whose schema matches it exactly, not through `Row`. | `architecture.md` |
-| `EXEC-UC-MANIFEST` | Engine publishes platform-neutral function manifest. Downstream host generates UC DDL and uploads fat jar. | `architecture.md` |
-| `EXEC-UC-NAME-RESOLVE` | Emitted SQL keeps bare `cql_*` names. Host places functions on SQL search path. Emit stays host-neutral. | `architecture.md` |
-| `EXEC-SQL-DECIMAL-STEP` | `Predecessor`, `Successor` and `HighBoundary` over `Decimal` apply CQL's 10^-8 step, and the boundary padding, in the 8th decimal place. Both operands are narrowed to `DECIMAL(28,8)` before the addition, so the sum keeps that digit. | `architecture.md` |
+| `EMIT-SQL-CUT-RECIPE` | On the pipeline cut (`compilePipeline`, durable or not), each statement the relational lowering cuts (`ARCH-STMT-CUT`) is its own recipe of kind `cut`, named by its define's dataset name, its kind and its hash, and listed before the first define recipe that may read it. A reader's recipe reads it as a declared read and never folds it into its own query. A cut of a volatile define is not reusable. | `compiler-internals.md` |
+| `EMIT-SQL-LAMBDA-CSE` | Under the array lowering, inside an array query's lambda, a duplication-prone operand that reads the lambda's variable is built once at that lambda, as a field of a one-element carrier array, and each use reads the field. One that reads only an enclosing lambda's variable is built at that lambda. | `compiler-internals.md` |
+| `EMIT-SQL-ANALYZER-PASSES` | Columns computed over a filter's result are computed in one projection with the filter's predicate, and the filter reads the predicate's column, so Spark's analyzer resolves them together. Columns that can raise an error stay above the filter. | `compiler-internals.md` |
+| `EMIT-SQL-LET-CARRIER` | Thread query `let`s through a chain of `transform`s over a one-element carrier array. Where/return/sort read a struct field instead of re-inlined subtree. | `compiler-internals.md` |
+| `EMIT-SQL-CORRELATED-ARRAY` | A relation define or retrieve that a clause of a relation query reads in a value position (a query used as one value, correlated with the outer alias or not) becomes one array per subject, in its relation's order and empty when the subject has none, LEFT-joined onto the query's rows. The query over it lowers to higher-order functions whose lambdas read the outer alias as a column. A single-source `exists` in a `where` keeps its semi-join. | `compiler-internals.md` |
+| `EMIT-SQL-CORRELATED-JOIN` | Under the relational lowering, a query or reduction that reads a row of an enclosing query is a relation keyed by the enclosing rows it depends on, each by its ordinal. It is joined to those rows on the subject, filtered, and grouped back to one value per enclosing row, which joins to the enclosing query on the subject and that row's ordinal. It is never a correlated subquery or a lambda. | `compiler-internals.md` |
+| `EMIT-SQL-RELATIONAL` | The relational lowering calls no `cql_` user-defined function and writes no lambda or higher-order function, except the fold that takes the minimum or maximum of Dates or DateTimes over the values in order. | `compiler-internals.md` |
+| `EMIT-SQL-NO-REGEX` | Under either lowering, the SQL that the compiler and the client write over data rows calls no regular expression function, except Spark's `split` for a CQL `Split` read as a list. The structure census checks this on every corpus entry (`CONF-GATE-STRUCTURE`). | `compiler-internals.md` |
+| `EXEC-NATIVE-DISCRIMINATOR` | Choice/handle value exposes discriminator `__choice` and pushdown-relevant scalar fields as native columns. | `compiler-internals.md` |
+| `EXEC-UDF-LIBRARY` | A versioned `runtime` JAR provides opaque UDFs as a fixed, pre-built catalog. Registered by name via UC or `spark.addArtifact`. | `compiler-internals.md` |
+| `EXEC-UDF-CATALOG` | Closed catalog of typed UDFs, one variant per return type. Compile-time polymorphism, never runtime-dynamic. | `compiler-internals.md` |
+| `EXEC-UDF-REGISTRY-CACHE` | Expensive per-UDF registries (UCUM, timezone data) built once per executor JVM as lazy singletons. | `compiler-internals.md` |
+| `EXEC-CANON-TYPE` | Temporals/quantities/intervals normalized just above retrieve as structs of primitives (not a Spark UDT). A FHIR date or dateTime is typed from its text where it is read, and so is each element of a list of them (`Timing.event`). | `compiler-internals.md` |
+| `EXEC-DEMAND-TYPING` | Above-retrieve normalization is demand-typed to only fields a measure computes on. | `compiler-internals.md` |
+| `EXEC-PLAN-VISIBILITY` | SQL script is text: reviewable, auditable, no opaque proto and no depth cap. | `compiler-internals.md` |
+| `EXEC-CQF-LEVERAGE` | CQF leveraged three ways: ELM front end, ground-truth oracle, evaluation lessons (parse-once types, per-JVM caches). | `compiler-internals.md` |
+| `EXEC-SELFDIFF` | Opaque-UDF vs native lowering and normalized-type vs ISO-string lowering must produce identical results. Divergence is a bug. | `compiler-internals.md` |
+| `EXEC-UC-UDF-BACKEND` | UC-governed `CREATE FUNCTION` over the same `runtime` catalog is a deployment backend alongside OSS `spark.udf.register`. | `compiler-internals.md` |
+| `EXEC-UC-STRUCT-ARG` | The Unity Catalog handler binds a SQL `STRUCT` through a Scala case class whose schema matches it exactly, not through `Row`. | `compiler-internals.md` |
+| `EXEC-UC-MANIFEST` | Engine publishes platform-neutral function manifest. Downstream host generates UC DDL and uploads fat jar. | `compiler-internals.md` |
+| `EXEC-UC-NAME-RESOLVE` | Emitted SQL keeps bare `cql_*` names. Host places functions on SQL search path. Emit stays host-neutral. | `compiler-internals.md` |
+| `EXEC-SQL-DECIMAL-STEP` | `Predecessor`, `Successor` and `HighBoundary` over `Decimal` apply CQL's 10^-8 step, and the boundary padding, in the 8th decimal place. Both operands are narrowed to `DECIMAL(28,8)` before the addition, so the sum keeps that digit. | `compiler-internals.md` |
 
 ## EVAL: SQL over Opaque UDF Execution Layers
 
 | id | statement | source |
 |----|-----------|--------|
-| `EVAL-TWO-LAYER` | Every measure lowers into a data-access layer and a calc layer (scalar CQL semantics via catalog operators), woven into one plan. | `architecture.md` |
-| `EVAL-OP-GRANULARITY` | Calc layer is a fixed, versioned catalog of ELM-mirroring operators. Fine-grained composition is the proven default. | `architecture.md` |
-| `EVAL-NATIVE-MARSHAL` | Operators take/return native Spark types. Box only the genuinely-dynamic live arm of a sum type. | `architecture.md` |
-| `EVAL-3VL-VIA-SQL` | Logical, nullological, and primitive equality/comparison lower to native Spark expressions. | `architecture.md` |
-| `EVAL-OP-CATALOG` | Calc set is ~25 to 30 fixed-output operators, version-pinned to compiler and shipped via `addArtifact`. | `architecture.md` |
-| `EVAL-COMPOSITE-IN-PLAN` | Product/list composites assembled by native Spark constructors. Catalog UDF never returns bespoke composite. | `architecture.md` |
-| `EVAL-OPAQUE-VALUE-OPS` | Catalog UDF may accept bespoke composite as opaque `Row` for whole-value ops. Bespoke field access always plan op or inlined. | `architecture.md` |
-| `EVAL-UNION-DEFER` | Heterogeneous `union` pushes post-union operation into each arm and unions the homogeneous result. | `architecture.md` |
-| `EVAL-HOF-CONTROL` | Calc-forcing control flow lowers to Spark control-flow/HOF expressions whose leaves are native/catalog UDFs. | `architecture.md` |
-| `EVAL-RETRIEVE-RELATIONAL` | A `Retrieve` lowers to compiler-emitted relational subplan, never a runtime UDTF. | `architecture.md` |
-| `EVAL-VS-PUSHDOWN` | Value-set membership is retrieve-level broadcast semi-join by default. | `architecture.md` |
-| `EVAL-JOIN-PUSHDOWN` | `with`/`without` lower to SEMI/ANTI joins with 3VL `such that` on the `ON` clause. | `architecture.md` |
-| `EVAL-COLLAPSE-ISLANDS` | Under the relational lowering, `collapse` is gaps and islands over a window ordered by start. An interval starts an island when it starts after the successor of the latest end before it, or with `per 1 <unit>` after that end plus one unit, both points cut to the unit. An interval with an unknown (open null) bound stays as it is. Null intervals are dropped, and a null list gives null. | `architecture.md` |
-| `EVAL-STATUS-RELATIONAL` | QICore status/profile helpers inline to relational `status`-set predicates and profile filters. | `architecture.md` |
-| `EVAL-GLOBAL-PRELOAD` | Global state (value-sets, code systems, parameters) loaded once per executor JVM, version-pinned. | `architecture.md` |
-| `EVAL-OPS-CORE` | CQL semantics live once in `…runtime.eval.CqlOps` (~25 to 30 operator fns). | `architecture.md` |
+| `EVAL-TWO-LAYER` | Every measure lowers into a data-access layer and a calc layer (scalar CQL semantics via catalog operators), woven into one plan. | `compiler-internals.md` |
+| `EVAL-OP-GRANULARITY` | Calc layer is a fixed, versioned catalog of ELM-mirroring operators. Fine-grained composition is the proven default. | `compiler-internals.md` |
+| `EVAL-NATIVE-MARSHAL` | Operators take/return native Spark types. Box only the genuinely-dynamic live arm of a sum type. | `compiler-internals.md` |
+| `EVAL-3VL-VIA-SQL` | Logical, nullological, and primitive equality/comparison lower to native Spark expressions. | `compiler-internals.md` |
+| `EVAL-OP-CATALOG` | Calc set is ~25 to 30 fixed-output operators, version-pinned to compiler and shipped via `addArtifact`. | `compiler-internals.md` |
+| `EVAL-COMPOSITE-IN-PLAN` | Product/list composites assembled by native Spark constructors. Catalog UDF never returns bespoke composite. | `compiler-internals.md` |
+| `EVAL-OPAQUE-VALUE-OPS` | Catalog UDF may accept bespoke composite as opaque `Row` for whole-value ops. Bespoke field access always plan op or inlined. | `compiler-internals.md` |
+| `EVAL-UNION-DEFER` | Heterogeneous `union` pushes post-union operation into each arm and unions the homogeneous result. | `compiler-internals.md` |
+| `EVAL-HOF-CONTROL` | Calc-forcing control flow lowers to Spark control-flow/HOF expressions whose leaves are native/catalog UDFs. | `compiler-internals.md` |
+| `EVAL-RETRIEVE-RELATIONAL` | A `Retrieve` lowers to compiler-emitted relational subplan, never a runtime UDTF. | `compiler-internals.md` |
+| `EVAL-VS-PUSHDOWN` | Value-set membership is retrieve-level broadcast semi-join by default. | `compiler-internals.md` |
+| `EVAL-JOIN-PUSHDOWN` | `with`/`without` lower to SEMI/ANTI joins with 3VL `such that` on the `ON` clause. | `compiler-internals.md` |
+| `EVAL-COLLAPSE-ISLANDS` | Under the relational lowering, `collapse` is gaps and islands over a window ordered by start. An interval starts an island when it starts after the successor of the latest end before it, or with `per 1 <unit>` after that end plus one unit, both points cut to the unit. An interval with an unknown (open null) bound stays as it is. Null intervals are dropped, and a null list gives null. | `compiler-internals.md` |
+| `EVAL-STATUS-RELATIONAL` | QICore status/profile helpers inline to relational `status`-set predicates and profile filters. | `compiler-internals.md` |
+| `EVAL-GLOBAL-PRELOAD` | Global state (value-sets, code systems, parameters) loaded once per executor JVM, version-pinned. | `compiler-internals.md` |
+| `EVAL-OPS-CORE` | CQL semantics live once in `…runtime.eval.CqlOps` (~25 to 30 operator fns). | `compiler-internals.md` |
 
 ## DATA: Physical Data Model, Encoding, and I/O
 
@@ -171,7 +171,7 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 | `DATA-VALUE-TAXONOMY` | Every lowered value lives in one physical representation. Planner inserts conversions at boundaries. | `data-contract.md` |
 | `DATA-LIST-ENCODING` | Default `Relation` encoding. `Array` forced at specific boundaries. `__ordinal` mandatory end to end. | `data-contract.md` |
 | `DATA-SUBJECT-KEY` | The engine reads each row's subject key as `__subject_id`, from the root `patient_id` when the relation returns one, and otherwise from FHIR's own fields on a patient-context type. A type with no patient context has a null subject key, and any `patient_id` its relation returns is not read. | `data-contract.md` |
-| `DATA-VALUE-CARRIER` | Define's output column is `__val` (scalar for primitive, struct for tuple/resource, array only when boxed). | `data-contract.md` |
+| `DATA-VALUE-CARRIER` | A define's output column is `__val`: a scalar for a primitive, a struct for a tuple or resource, and an array for an array-encoded list. | `data-contract.md` |
 | `EMIT-SQL-VALUE-COLUMN` | Every define result holds its payload in `__val`. Scalar is `(__subject_id, __val)`, relation is `(__subject_id, __ordinal, __val)`. | `data-contract.md` |
 | `EMIT-SQL-OBJECT-PREFIX` | Emitted session object names may be namespaced by caller-supplied `objectPrefix` (prefixes materialized reads that are content-addressed). The client's `exec` on Spark sends a prefix of each run's own when the caller binds none, so a later run in the session never replaces the views or temporary tables an earlier frame reads. | `data-contract.md` |
 | `EMIT-SQL-DROP-REL-PREFIX` | CQL define names are unique within a library so scalar and relation defines never collide when sanitized to the same object name. | `data-contract.md` |
@@ -211,55 +211,55 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 
 | id | statement | source |
 |----|-----------|--------|
-| `TECH-SCALA` | Scala for engine core (Java fallback. Python only as user API). | `architecture.md` |
-| `TECH-TOOLCHAIN` | Toolchain pinned to DBR 18 floor: Spark 4.1.2, Scala 2.13.16, JDK 17, Gradle. | `contributing.md` |
-| `TECH-ELM-INPUT` | CQL is public API. Translates CQL→ELM in-process. ELM is internal seam, not contract. | `architecture.md` |
-| `TECH-REUSE` | Reuse CQL→ELM front end + tests. Reimplement runtime/operators. Integrate (don't build) expansion. | `architecture.md` |
-| `TECH-SEMANTIC-LIB` | Standalone, versioned semantic library from native Spark expressions. UDFs a costed escape hatch. | `architecture.md` |
-| `TECH-LOWERING-TARGET` | Lower to Spark SQL script (text) emitted by engine, run via `spark.sql`. | `architecture.md` |
-| `TECH-SPARK-MAP` | Defined mapping of engine needs to Spark mechanisms. | `architecture.md` |
-| `TECH-DETERMINISM` | No reliance on hashmap order, wall clock, or unstable shuffles. Record engine/version/config with output. | `architecture.md` |
+| `TECH-SCALA` | Scala for engine core (Java fallback. Python only as user API). | `compiler-internals.md` |
+| `TECH-TOOLCHAIN` | Toolchain pinned to DBR 18 floor: Spark 4.1.2, Scala 2.13.16, JDK 17, Gradle. | `../README.md` |
+| `TECH-ELM-INPUT` | CQL is public API. Translates CQL→ELM in-process. ELM is internal seam, not contract. | `compiler-internals.md` |
+| `TECH-REUSE` | Reuse CQL→ELM front end + tests. Reimplement runtime/operators. Integrate (don't build) expansion. | `compiler-internals.md` |
+| `TECH-SEMANTIC-LIB` | Standalone, versioned semantic library from native Spark expressions. UDFs a costed escape hatch. | `compiler-internals.md` |
+| `TECH-LOWERING-TARGET` | Lower to Spark SQL script (text) emitted by engine, run via `spark.sql`. | `compiler-internals.md` |
+| `TECH-SPARK-MAP` | Defined mapping of engine needs to Spark mechanisms. | `compiler-internals.md` |
+| `TECH-DETERMINISM` | No reliance on hashmap order, wall clock, or unstable shuffles. Record engine/version/config with output. | `compiler-internals.md` |
 | `TECH-CONFIG` | Configuration is an immutable object supplied at environment level, frozen into `Env`. | `configuration.md` |
 | `DEBUG-PLAN-DUMP` | Debug-only switch (`-Dcqldatabricks.dumpDir`) dumps lowered library's optimized artifacts per fixture. | `configuration.md` |
-| `DEBUG-SQL-BARRIER` | Dump makes materialization barriers visible in assembled SQL and appends each barrier's defining subplan. | `architecture.md` |
+| `DEBUG-SQL-BARRIER` | Dump makes materialization barriers visible in assembled SQL and appends each barrier's defining subplan. | `compiler-internals.md` |
 
 ## CONF: Conformance and Testing
 
 | id | statement | source |
 |----|-----------|--------|
-| `CONF-GATES` | Four required CI gates, all green to ship. | `contributing.md` |
-| `CONF-GATE-OPERATOR` | Gate 1: per-operator conformance against `cqframework` suite + hand cases. | `contributing.md` |
-| `CONF-GATE-PROPERTY` | Gate 2: property-based differential over nullable/interval/quantity/choice vs Java CQF engine. | `contributing.md` |
-| `CONF-GATE-MEASURE` | Gate 3: whole-measure differential against Java CQF engine, patient-by-patient. The corpus measures are written for this repository, and the measurement period is passed to both engines as a run-time parameter, never patched into the CQL. | `contributing.md` |
-| `CONF-MEASURE-LINK` | Multi-library eCQM flattened into one self-contained library before lowering. | `contributing.md` |
-| `CONF-GATE-SCOREKEY` | Gate 4: whole-measure scorekey diff: engine per-patient population membership reduced to MeasureReport count must equal answer key. The answer key is hand-written per patient for the repository's own measures, not a published MeasureReport. | `contributing.md` |
-| `CONF-GOLDEN-PLAN` | Golden snapshots surface optimizer/normalization changes as code-review diffs. | `contributing.md` |
-| `CONF-REF-DEVIATION` | A divergence from Java CQF reference admissible only as DECLARED, JUSTIFIED deviation on the fixture, or for a measure in its `answer-key.json`. | `contributing.md` |
-| `CONF-REF-EVERY-SUBJECT` | The reference evaluates every subject a run gives it. A subject it cannot evaluate fails the run, naming the subject and the error. Every caller of the reference applies this rule, the scale harnesses included. | `contributing.md` |
-| `CONF-GATE-EMIT-INVARIANT` | Server-free, data-free type invariants on emitted SQL of every measure. | `contributing.md` |
-| `CONF-PERF-TIME` | Perf gate on CPU-vs-wait timing model. | `contributing.md` |
-| `CONF-PERF-BARRIER-DETAIL` | Extends perf-time to barrier granularity. | `contributing.md` |
-| `CONF-GROUND-TRUTH` | Reference in-memory providers live in `:compiler:cqf`, the conformance oracle. | `contributing.md` |
-| `CONF-TESTDATA` | Test data: synthetic FHIR + measure decks + targeted edge fixtures. Measure decks are written for this repository. | `contributing.md` |
-| `CONF-REF-ANSWER-KEY` | Spark-free gate scoring Java CQF reference against each measure's hand-written `answer-key.json` (per patient, per population), the same key `CONF-GATE-SCOREKEY` reads. A mismatch fails rather than cancels. | `contributing.md` |
-| `CONF-MEASURE-DISCOVERY` | The measure gates discover the corpus measures. None is listed in code. A measure is a directory `data/measures/<library>/` holding one `<Type>.ndjson` per resource type and an `answer-key.json` that names the library, its version, its measurement period and its populations (population define to population code), and may list the measure's declared deviations (`CONF-REF-DEVIATION`). The include closure comes from the translated ELM. Adding or removing a measure changes no spec. | `contributing.md` |
-| `CONF-REF-PROFILE` | Reference retrieve provider honors a retrieve's PROFILE against `meta.profile`. | `contributing.md` |
-| `CONF-RELATIONAL-RATCHET` | Under `lowering = relational`, the differential, operator, measure-score, included-reuse, and pipeline gates read `relational-ratchet.txt`, which lists the cases expected to fail. A listed case that passes fails the run, an unlisted case that fails fails the run, and a refused construct is a failure, not a skip. CI runs these gates under the default lowering and again under `arrays` until the arrays lowering is removed. | `contributing.md` |
-| `CONF-VERIFIER` | Verifier passes assert post-conditions between compiler stages in test/debug builds. The check that no unmodeled ELM reaches Normalize runs after Load in every build. | `contributing.md` |
-| `CONF-TEST-CONVENTIONS` | Conventions for writing tests. | `contributing.md` |
-| `CONF-TEST-LAYERS` | Tests tiered by Spark dependency: L1 semantic / L2 plan-shape / L3 result-equivalence / L4 scale. | `contributing.md` |
-| `CONF-CONNECT-PORT` | One build property sets the local Spark Connect server's port and the tests' default endpoint, so two checkouts or sessions on one machine run separate servers that never stop each other. | `contributing.md` |
-| `CONF-PERF-STATEMENT-LIMIT` | A differential run fails, naming the statement, when one statement or one define read takes longer than a set limit at corpus size (default 10,000 ms): it is planning or running far more than its rows need. | `contributing.md` |
-| `CONF-RUN-TIME-LIMIT` | No statement and no run of the conformance harness takes longer than five minutes. A limit hit fails the run with what ran and for how long, and it is never retried. The limit is never raised. | `contributing.md` |
-| `CONF-GATE-STRUCTURE` | The structure census lowers every corpus fixture and measure without running it, and reports the size and shape of each entry. With `-Dcqldatabricks.structureGate=true`, an entry with a UDF call, or with a lambda or higher-order call that is not a fold, fails. | `contributing.md` |
-| `CONF-GATE-GROWTH` | Generated CQL families of size N are lowered and run for N = 1, 2, 4, 8, 16, and 32. A family stops at the first N that reaches a limit, and with `-Dcqldatabricks.growthGate=true`, a family that stops fails. | `contributing.md` |
-| `CONF-GATE-NO-OPTIMIZATIONS` | The relational differential runs a second time with the optimization list empty (`ARCH-OPTIMIZATION-OPTIONAL`), in `NoOptimizationsDifferentialSpec`. Every fixture gives the reference's answers and stays within every hard limit. | `contributing.md` |
-| `CONF-GATE-WAREHOUSE-PLAN` | On a Databricks SQL warehouse, each statement the relational lowering emits for the let-chain fixture plans within one minute, and no statement runs past the five-minute limit (`CONF-RUN-TIME-LIMIT`). | `contributing.md` |
-| `CONF-REFERENCE-SQL` | Hand-written reference SQL for chosen defines of the stress measure (`StressPatterns`), written from this repository's own CQL and the CQL, FHIR and QI-Core specifications only, matches the CQF reference for each subject and is the yardstick for the compiler's statements and bytes for each such define. Twice the reference's is the budget, reported and not asserted. `ReferenceSqlSpec` checks the answers and records each file's statements and bytes. | `contributing.md` |
-| `CONF-RUN-CLEANUP` | A differential run removes every view and cached table it creates, whether it passes or fails, and the test JVM releases its Connect session when it exits. | `contributing.md` |
-| `CONF-SPARK-CONNECT` | Tests and production drive Spark through Spark Connect client. | `contributing.md` |
-| `CONF-SCALE-REMOTE` | Same Connect client targets always-on/serverless Databricks endpoint for warm loop and L4 scale. | `contributing.md` |
-| `CONF-SCALE-FIXTURE-DATA` | The fixture scale harness runs each fixture over its own data, replicated with new ids. It keeps everything else the corpus gives the fixture: its terminology, its data views' shapes and root columns, and its declared deviations (`CONF-REF-DEVIATION`), each given to every replica of its subject. A fixture at scale differs from its differential run only in the number of patients. | `contributing.md` |
+| `CONF-GATES` | Four required CI gates, all green to ship. | `conformance.md` |
+| `CONF-GATE-OPERATOR` | Gate 1: per-operator conformance against `cqframework` suite + hand cases. | `conformance.md` |
+| `CONF-GATE-PROPERTY` | Gate 2: property-based differential over nullable/interval/quantity/choice vs Java CQF engine. | `conformance.md` |
+| `CONF-GATE-MEASURE` | Gate 3: whole-measure differential against Java CQF engine, patient-by-patient. The corpus measures are written for this repository, and the measurement period is passed to both engines as a run-time parameter, never patched into the CQL. | `conformance.md` |
+| `CONF-MEASURE-LINK` | Multi-library eCQM flattened into one self-contained library before lowering. | `conformance.md` |
+| `CONF-GATE-SCOREKEY` | Gate 4: whole-measure scorekey diff: engine per-patient population membership reduced to MeasureReport count must equal answer key. The answer key is hand-written per patient for the repository's own measures, not a published MeasureReport. | `conformance.md` |
+| `CONF-GOLDEN-PLAN` | Golden snapshots surface optimizer/normalization changes as code-review diffs. | `conformance.md` |
+| `CONF-REF-DEVIATION` | A divergence from Java CQF reference admissible only as DECLARED, JUSTIFIED deviation on the fixture, or for a measure in its `answer-key.json`. | `conformance.md` |
+| `CONF-REF-EVERY-SUBJECT` | The reference evaluates every subject a run gives it. A subject it cannot evaluate fails the run, naming the subject and the error. Every caller of the reference applies this rule, the scale harnesses included. | `conformance.md` |
+| `CONF-GATE-EMIT-INVARIANT` | Server-free, data-free type invariants on emitted SQL of every measure. | `conformance.md` |
+| `CONF-PERF-TIME` | Perf gate on CPU-vs-wait timing model. | `conformance.md` |
+| `CONF-PERF-BARRIER-DETAIL` | Extends perf-time to barrier granularity. | `conformance.md` |
+| `CONF-GROUND-TRUTH` | Reference in-memory providers live in `:compiler:cqf`, the conformance oracle. | `conformance.md` |
+| `CONF-TESTDATA` | Test data: synthetic FHIR + measure decks + targeted edge fixtures. Measure decks are written for this repository. | `conformance.md` |
+| `CONF-REF-ANSWER-KEY` | Spark-free gate scoring Java CQF reference against each measure's hand-written `answer-key.json` (per patient, per population), the same key `CONF-GATE-SCOREKEY` reads. A mismatch fails rather than cancels. | `conformance.md` |
+| `CONF-MEASURE-DISCOVERY` | The measure gates discover the corpus measures. None is listed in code. A measure is a directory `data/measures/<library>/` holding one `<Type>.ndjson` per resource type and an `answer-key.json` that names the library, its version, its measurement period and its populations (population define to population code), and may list the measure's declared deviations (`CONF-REF-DEVIATION`). The include closure comes from the translated ELM. Adding or removing a measure changes no spec. | `conformance.md` |
+| `CONF-REF-PROFILE` | Reference retrieve provider honors a retrieve's PROFILE against `meta.profile`. | `conformance.md` |
+| `CONF-RELATIONAL-RATCHET` | Under `lowering = relational`, the differential, operator, measure-score, included-reuse, and pipeline gates read `relational-ratchet.txt`, which lists the cases expected to fail. A listed case that passes fails the run, an unlisted case that fails fails the run, and a refused construct is a failure, not a skip. CI runs these gates under the default lowering and again under `arrays` until the arrays lowering is removed. | `conformance.md` |
+| `CONF-VERIFIER` | Verifier passes assert post-conditions between compiler stages in test/debug builds. The check that no unmodeled ELM reaches Normalize runs after Load in every build. | `conformance.md` |
+| `CONF-TEST-CONVENTIONS` | Conventions for writing tests. | `conformance.md` |
+| `CONF-TEST-LAYERS` | Tests tiered by Spark dependency: L1 semantic / L2 plan-shape / L3 result-equivalence / L4 scale. | `conformance.md` |
+| `CONF-CONNECT-PORT` | One build property sets the local Spark Connect server's port and the tests' default endpoint, so two checkouts or sessions on one machine run separate servers that never stop each other. | `conformance.md` |
+| `CONF-PERF-STATEMENT-LIMIT` | A differential run fails, naming the statement, when one statement or one define read takes longer than a set limit at corpus size (default 10,000 ms): it is planning or running far more than its rows need. | `conformance.md` |
+| `CONF-RUN-TIME-LIMIT` | No statement and no run of the conformance harness takes longer than five minutes. A limit hit fails the run with what ran and for how long, and it is never retried. The limit is never raised. | `conformance.md` |
+| `CONF-GATE-STRUCTURE` | The structure census lowers every corpus fixture and measure without running it, and reports the size and shape of each entry. With `-Dcqldatabricks.structureGate=true`, an entry with a UDF call, or with a lambda or higher-order call that is not a fold, fails. | `conformance.md` |
+| `CONF-GATE-GROWTH` | Generated CQL families of size N are lowered and run for N = 1, 2, 4, 8, 16, and 32. A family stops at the first N that reaches a limit, and with `-Dcqldatabricks.growthGate=true`, a family that stops fails. | `conformance.md` |
+| `CONF-GATE-NO-OPTIMIZATIONS` | The relational differential runs a second time with the optimization list empty (`ARCH-OPTIMIZATION-OPTIONAL`), in `NoOptimizationsDifferentialSpec`. Every fixture gives the reference's answers and stays within every hard limit. | `conformance.md` |
+| `CONF-GATE-WAREHOUSE-PLAN` | On a Databricks SQL warehouse, each statement the relational lowering emits for the let-chain fixture plans within one minute, and no statement runs past the five-minute limit (`CONF-RUN-TIME-LIMIT`). | `conformance.md` |
+| `CONF-REFERENCE-SQL` | Hand-written reference SQL for chosen defines of the stress measure (`StressPatterns`), written from this repository's own CQL and the CQL, FHIR and QI-Core specifications only, matches the CQF reference for each subject and is the yardstick for the compiler's statements and bytes for each such define. Twice the reference's is the budget, reported and not asserted. `ReferenceSqlSpec` checks the answers and records each file's statements and bytes. | `conformance.md` |
+| `CONF-RUN-CLEANUP` | A differential run removes every view and cached table it creates, whether it passes or fails, and the test JVM releases its Connect session when it exits. | `conformance.md` |
+| `CONF-SPARK-CONNECT` | Tests and production drive Spark through Spark Connect client. | `conformance.md` |
+| `CONF-SCALE-REMOTE` | Same Connect client targets always-on/serverless Databricks endpoint for warm loop and L4 scale. | `conformance.md` |
+| `CONF-SCALE-FIXTURE-DATA` | The fixture scale harness runs each fixture over its own data, replicated with new ids. It keeps everything else the corpus gives the fixture: its terminology, its data views' shapes and root columns, and its declared deviations (`CONF-REF-DEVIATION`), each given to every replica of its subject. A fixture at scale differs from its differential run only in the number of patients. | `conformance.md` |
 
 ## BIND: Data Binding and the Adapter Layer
 
@@ -307,15 +307,15 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 | `EMIT-INTERCHANGE` | What crosses a boundary is CQL+ELM package, never compiled artifact (bound to sender's catalog). | `compiler-service.md` |
 | `EMIT-INSPECT` | A caller inspects a compile through `CqlQuery.elm()` and `CqlQuery.describe()`, and through the SQL that a compile returns, without a Spark session. | `compiler-service.md` |
 | `EMIT-DATA-CONTRACT` | Emit target binds to FHIR-in-Delta layout + valueset-as-table convention. | `compiler-service.md` |
-| `EMIT-SQL-TEMPORAL-UDF-OPAQUE` | Each repeated CQL temporal operator lowers to one opaque JVM catalog-UDF call. | `architecture.md` |
-| `EMIT-SQL-FLAT-CHOICE` | Heterogeneous-union alias's discriminated struct flattened to top-level demand-pruned slots. | `architecture.md` |
-| `EMIT-SQL-QUANTITY-UDF` | ELM `ConvertQuantity` with runtime source unit lowers to `cql_convert_quantity` UDF. | `architecture.md` |
+| `EMIT-SQL-TEMPORAL-UDF-OPAQUE` | Each repeated CQL temporal operator lowers to one opaque JVM catalog-UDF call. | `compiler-internals.md` |
+| `EMIT-SQL-FLAT-CHOICE` | Heterogeneous-union alias's discriminated struct flattened to top-level demand-pruned slots. | `compiler-internals.md` |
+| `EMIT-SQL-QUANTITY-UDF` | ELM `ConvertQuantity` with runtime source unit lowers to `cql_convert_quantity` UDF. | `compiler-internals.md` |
 | `EMIT-SQL-MEMBERSHIP-EQUIJOIN` | Value-set membership on retrieve-scan path lowered as EQUI-join. | `data-contract.md` |
 | `EMIT-UDF-QUALIFY` | Qualify every emitted `cql_*` UDF call as `<schema>.cql_fn(…)` when needed (not done by default. Opt-in per client). | `data-contract.md` |
-| `EMIT-DESCRIBE-ENCODING` | `describe` publishes het-Choice carrier ENCODING and per-resource DEMAND. | `architecture.md` |
+| `EMIT-DESCRIBE-ENCODING` | `describe` publishes het-Choice carrier ENCODING and per-resource DEMAND. | `compiler-internals.md` |
 | `EMIT-DESCRIBE-RETRIEVE-TYPES` | `describe` lists every resource type the library retrieves, sorted, including a retrieve that navigates no field and the context's own retrieve. Empty for data-free CQL. A caller binds exactly the data a run needs (`CLIENT-DATA-RESOLVER`). `describe` also lists every call site with its id and context (`BIND-CALL-SITE`). | `compiler-service.md` |
 | `EMIT-ROOT-INDEPENDENT` | A define's emitted SQL, recipe name, and materialization are the same whichever library is the root, so a library that includes another reuses the included library's stored results. The pipeline compile names each define by its owning library and version. | `compiler-service.md` |
-| `EMIT-SQL-RETRIEVE-DEMAND-BOUND` | Retrieve's scanned resource bounded by DEMAND, not resource width. | `architecture.md` |
+| `EMIT-SQL-RETRIEVE-DEMAND-BOUND` | Retrieve's scanned resource bounded by DEMAND, not resource width. | `compiler-internals.md` |
 
 ## BUILD: CQL Builder, Modules, Client, and Compile Service
 
@@ -388,7 +388,7 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 | `CLIENT-KNOWLEDGE-INCLUDES` | `cql()` resolves a library's includes from the session's knowledge resolvers in the order of `SVC-NOTEBOOK-LIBRARY-FOLDER`: `%%cql` cells, then the mounted folders, then the environment's knowledge (`CLIENT-KNOWLEDGE-RESOLVER`). A library from the environment's knowledge resolves its includes there only. An include none of them holds fails, naming the library and version (`LANG-FHIRHELPERS-FROM-CONTENT`). |
 | `CLIENT-INLINE-WAREHOUSE` | `run_inline` runs a CQL library on a SQL warehouse session and keeps nothing. It reads each define's kept result where one exists, creates a temporary view for each define not found, and drops every view and temporary table it created, including after a failed statement, but never a kept result. |
 | `CLIENT-QUERY-REUSE` | `exec()` on Spark reads kept results in place of computing them when the client has a result resolver, the CQL declares a library, the data resolver is reusable, and the query is not a recompute. Nothing is written by a reuse. |
-| `CLIENT-RESOURCE-SCHEMA` | The client exposes the compiler's FHIR model: `CqlClient.resource_schema(fhir_type=None)` returns each modeled type's `__resource` struct as a PySpark `StructType` and DDL, and whether it is in the Patient compartment. It reads them from `/resource-schema` (`SVC-RESOURCE-SCHEMA`) once per client and never derives a schema itself. An unmodeled type raises, naming it. |
+| `CLIENT-RESOURCE-SCHEMA` | The client exposes the compiler's FHIR model: `CqlClient.resource_schema(fhir_type=None)` returns each modeled type's `resource` struct as a PySpark `StructType` and DDL, and whether it is in the Patient compartment. It reads them from `/resource-schema` (`SVC-RESOURCE-SCHEMA`) once per client and never derives a schema itself. An unmodeled type raises, naming it. |
 | `CLIENT-SESSION-RESET` | `reset(spark)` drops the temporary views the client registered for relations (`BIND-RELATION`) and the libraries `%%cql` cells declared, then the session record, and returns the session's resolvers to the environment's (`CLIENT-SESSION-RESOLVERS`). Safe to call twice. Define result views are left alone. |
 | `CLIENT-SESSION-RESOLVERS` | `use_resolvers(data=, terminology=, knowledge=, results=)` sets the resolvers that a notebook's `cql()` calls and `%%cql` cells run through. Each role given replaces the environment's resolver for that role, and each role not given keeps the environment's. |
 | `CLIENT-SESSION-STATE` | The `%%cql` cells are rows of one temp view, `__cqldatabricks_session`, in the Spark session, so they end with it. Reading with no Spark session finds nothing. Declaring a cell with none raises. The client writes no session conf. |

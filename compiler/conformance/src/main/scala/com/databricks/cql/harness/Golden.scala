@@ -4,7 +4,7 @@ import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 
-/** The single golden checker (CONF-GOLDEN-PLAN, `compiler/docs/contributing.md`). Folds in
+/** The single golden checker (CONF-GOLDEN-PLAN, `compiler/docs/conformance.md`). Folds in
   * the two former mechanisms (the IR snapshot and the lowered plan-shape gate) into ONE comparison
   * over ONE golden folder.
   *

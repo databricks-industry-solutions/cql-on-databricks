@@ -24,7 +24,7 @@ Out of scope:
 
 ## Trust Model
 
-Trust comes from matching results on conformance tests. The differential reference is the Java CQF engine (`org.cqframework:engine-jvm`), which the tests run in process. The compiler does not depend on a reference interpreter at run time. See [contributing.md](docs/contributing.md) for the gates.
+Trust comes from matching results on conformance tests. The differential reference is the Java CQF engine (`org.cqframework:engine-jvm`), which the tests run in process. The compiler does not depend on a reference interpreter at run time. [conformance.md](docs/conformance.md) describes the gates.
 
 ## Rules
 
@@ -54,15 +54,34 @@ The compiler ships no pipeline runtime. A caller runs the plan that `/compile-pi
 
 ## Build and Test
 
+Run the commands from the repository root. The build uses the Gradle wrapper, `./gradlew`, which runs Gradle 9.7.0, and `gradle.properties` pins the other versions (`TECH-TOOLCHAIN`).
+
+- **JDK 17:** Set `JAVA_HOME` to a JDK 17. The build targets Java 17 bytecode.
+- **Scala 2.13.16:** Spark 4.1 has no Scala 2.12 build.
+- **Apache Spark 4.1.2:** A `compileOnly` dependency. It matches Databricks Runtime 18.
+- **cqframework 4.8.0:** The CQL-to-ELM translator and the Java CQL engine, which is the test-only reference. The `cql-bom` manages both.
+- **ScalaTest 3.2.19:** The test framework.
+- **Python Client:** The `clientTest` task runs the Python client's unit tests from `.venv`. `scripts/setup.sh` creates that virtual environment (`BUILD-CLIENT`).
+
 ```bash
-./gradlew checkAll                           # neutrality check, every JVM test, and the client tests
-./gradlew checkNeutrality                    # the no-Databricks-dependency rule only
-./gradlew :compiler:conformance:test         # the conformance suite
+./gradlew checkAll                           # neutrality, every project's tests, the client tests, and the shipped schemas
+./gradlew checkNeutrality                    # the no-Databricks-dependency rule only (ARCH-PURITY)
+./gradlew :compiler:core:test                # the compiler unit tests, with no Spark server
+./gradlew :compiler:conformance:test         # the conformance suite, after translating the CQL corpus to ELM
 ./gradlew :compiler:service:runCompileHost   # the local compile host
 ./gradlew clientTest                         # the Python client tests (needs scripts/setup.sh)
 ```
 
-The conformance suite runs the compiled SQL on a local Spark Connect server that the build starts.
+`:compiler:conformance:test` runs `translateCorpus` first, so the ELM is always current. Tests that run SQL need a local Spark Connect server, which the build doesn't start. Start one with the command in [Spark Connect Server](docs/conformance.md#spark-connect-server).
+
+Gradle's continuous mode re-runs tests as the source changes, and `--tests` narrows a run to one spec:
+
+```bash
+./gradlew -t :compiler:core:test
+./gradlew -t :compiler:core:test --tests "*Bool3Spec*"
+```
+
+Test reports are at `<project>/build/reports/tests/test/index.html`. API docs come from `./gradlew aggregateScaladoc` for every Scala project, or from `./gradlew :compiler:core:scaladoc` for one project. The output is at `<project>/build/docs/scaladoc/index.html`.
 
 ## Docs
 
@@ -70,13 +89,14 @@ Read these in the order that suits the question.
 
 | File | Read It For |
 |---|---|
-| [architecture.md](docs/architecture.md) | How one define becomes SQL, pass by pass |
+| [compiler-internals.md](docs/compiler-internals.md) | How one define becomes SQL, pass by pass |
 | [cql-to-sql-guide.md](docs/cql-to-sql-guide.md) | One CQL library, traced to the SQL it produces |
+| [relational-algebra.md](docs/relational-algebra.md) | The algebra the plan uses, where plain relational algebra falls short, and the Spark SQL features it can't describe |
 | [language-semantics.md](docs/language-semantics.md) | What each CQL construct means in this engine |
 | [data-contract.md](docs/data-contract.md) | What the bound tables must look like, and how the compiler binds them |
 | [configuration.md](docs/configuration.md) | Every configuration key, its default, and its effect |
 | [compiler-service.md](docs/compiler-service.md) | The HTTP endpoints, the hosts, and pipeline plans |
-| [contributing.md](docs/contributing.md) | Building, testing, and passing each gate |
+| [conformance.md](docs/conformance.md) | The test gates, what each checks, and how to run them |
 | [glossary.md](docs/glossary.md) | The terms the compiler docs use |
 | [requirements.md](docs/requirements.md) | The compiler's requirement IDs |
 | [client/docs/calculation-architecture.md](client/docs/calculation-architecture.md) | How a run decides what to reuse and keep |

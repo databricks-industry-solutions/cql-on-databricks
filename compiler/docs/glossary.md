@@ -12,7 +12,7 @@ Terms the compiler docs use. Not normative.
 
 ## CQL
 
-- **Context:** The grouping scope of a library, such as `Patient`, `Practitioner`, or `Population`. The compiler treats it as a grouping key, not as a per-patient loop.
+- **Context:** The grouping scope of a library, such as `Patient` or `Population`. The compiler treats it as a grouping key, not as a per-patient loop.
 - **Define (`ExpressionDef`):** A named CQL expression and a node in the define graph. Each define lowers to one SQL statement, plus any cuts.
 - **Retrieve:** A data access, such as `[Encounter]` or `[Condition: "Diabetes"]`. It reads the relation that the request binds to the retrieve's call site.
 - **Three-valued logic (3VL):** A Boolean is `true`, `false`, or `null`.
@@ -33,7 +33,7 @@ Terms the compiler docs use. Not normative.
 - **Lowering:** Generating Spark SQL from the IR.
 - **Relational lowering:** The compiler's lowering. It plans each define as a relational plan and writes that plan as SQL, with no UDF.
 - **Emitted SQL:** The output script, with a temporary view, a temporary table, or a table for each stored define.
-- **Grain:** The natural shape of a result. A scalar is one row per subject. A list of resources is one row per element, keyed by `__ordinal`.
+- **Grain:** The natural shape of a result. A scalar is one row per subject. A list of resources is one row per element, keyed by `__subject_id` and `__ordinal`.
 - **Subject:** The entity being measured, keyed by `__subject_id`.
 - **Base view:** The per-subject relation that every define starts from. It is named `__frame_base`.
 - **Define graph:** The dependency graph of defines. The compiler sorts it to order the statements.

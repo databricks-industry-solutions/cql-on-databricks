@@ -45,7 +45,7 @@ A compile response does not depend on data, so a client can reuse it across runs
 
 ## Retrieves
 
-Each retrieve reads `(__subject_id, __resource)` from the relation that the request binds to its call site. The request includes the call's `value_set`, `codes`, `date_property`, `date_low`, `date_high`, and `parameters`, so a binding can narrow what it returns. The plan reapplies every filter. The compiler does not know where data lives, so the same compiled plan runs against the conformance corpus and against tables a caller binds. See [data-contract.md](data-contract.md).
+Each retrieve reads the relation that the request binds to its call site, and the engine reads each of its rows as `(__subject_id, __resource)`. The request includes the call's `value_set`, `codes`, `date_property`, `date_low`, `date_high`, and `parameters`, so a binding can narrow what it returns. The plan reapplies every filter. The compiler does not know where data lives, so the same compiled plan runs against the conformance corpus and against tables a caller binds. See [data-contract.md](data-contract.md).
 
 ## Pipeline Plans
 

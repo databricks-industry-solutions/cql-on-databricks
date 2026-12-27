@@ -26,7 +26,7 @@ final class MeasureScoreSpec extends AnyFunSuite {
 
     /** Run the measure ONCE on the shared session and return the engine's per-(subject, define) values,
       * executing on the SQL back end — the PRIMARY execution substrate as of two-layer eval S1
-      * (`compiler/docs/architecture.md` backend decision; EXEC-SQL-BACKEND). This gate scores on the
+      * (`compiler/docs/compiler-internals.md` backend decision; EXEC-SQL-BACKEND). This gate scores on the
       * same path the differential gate ([[SqlDifferentialSpec]]) verifies: [[SqlDifferential.engineResults]]
       * lowers under the shared [[Differential.evalConfig]] (grain-first + materialization cut-point),
       * mounts the measure's data, executes the SQL script, and collects per (subject, define). */

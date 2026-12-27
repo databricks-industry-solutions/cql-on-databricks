@@ -16,7 +16,7 @@ final case class CqlInterval(low: String, high: String)
   * the tight step precision). */
 final case class CqlQuantity(value: java.math.BigDecimal, unit: String)
 
-/** EVAL-OPS-CORE (compiler/docs/architecture.md) — the SEMANTIC CORE. CQL operator semantics live HERE,
+/** EVAL-OPS-CORE (compiler/docs/compiler-internals.md) — the SEMANTIC CORE. CQL operator semantics live HERE,
   * once, over host-neutral representations (canonical-ISO temporal strings, the `CqlQuantity` case class for
   * a Quantity struct, boxed scalars for three-valued nullability). The granular catalog UDFs
   * ([[com.databricks.cql.runtime.udf.CqlRuntimeUdfs]]) wrap these functions (`cql_temporal_cmp =

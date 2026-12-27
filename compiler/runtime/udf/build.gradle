@@ -1,4 +1,4 @@
-// EXEC-UDF-LIBRARY (compiler/docs/architecture.md): the deployed opaque-UDF catalog JAR.
+// EXEC-UDF-LIBRARY (compiler/docs/compiler-internals.md): the deployed opaque-UDF catalog JAR.
 //
 // MINIMAL DEPENDENCIES BY DESIGN. This module's compiled classes are SHIPPED to the Spark Connect
 // server at session init (`spark.addArtifact(jar)`, the OSS/local path proven in UdfFeasibilitySpec;

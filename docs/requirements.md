@@ -36,9 +36,9 @@ How work in this repository is done and how it is laid out. Sources are relative
 | `PROC-CURRENT-DEFINITION` | A requirement's text is its whole current definition, rewritten in place when it changes. A requirement that stops being true is deleted, with every citation of it, in the same change. | ../CONTRIBUTING.md |
 | `PROC-DESCRIPTIVE-ID` | Every referenceable label is a descriptive mnemonic, never a bare sequence number. Sequence goes in an explicit `after` column. | ../CONTRIBUTING.md |
 | `PROC-NO-ID-IN-UI` | No text a user reads in the product shows a requirement ID, including rendered text, labels, tooltips, and messages. A test scans the Specification Explorer's source, comments removed, for any registered ID. | ../CONTRIBUTING.md |
-| `PROC-DRY` | Every piece of knowledge has one authoritative representation, and callers reference it rather than restate it. | ../compiler/docs/contributing.md |
-| `PROC-SOLID` | Each module has a single responsibility, extension goes through seams rather than edits, providers are substitutable, and interfaces stay minimal. | ../compiler/docs/contributing.md |
-| `PROC-TDD` | Each new kernel primitive ships with operator-level tests and desugaring or lowering tests before it is done. | ../compiler/docs/contributing.md |
+| `PROC-DRY` | Every piece of knowledge has one authoritative representation, and callers reference it rather than restate it. | ../CONTRIBUTING.md |
+| `PROC-SOLID` | Each module has a single responsibility, extension goes through seams rather than edits, providers are substitutable, and interfaces stay minimal. | ../CONTRIBUTING.md |
+| `PROC-TDD` | Each new kernel primitive ships with operator-level tests and desugaring or lowering tests before it is done. | ../CONTRIBUTING.md |
 
 ## Services, Hosting, and Deploy
 

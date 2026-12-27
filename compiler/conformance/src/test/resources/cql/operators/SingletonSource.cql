@@ -1,6 +1,6 @@
 library SingletonSource version '1.0.0'
 
-// compiler/docs/architecture.md (LANG-QUERY): a query whose SOURCE is a single value (not a
+// compiler/docs/compiler-internals.md (LANG-QUERY): a query whose SOURCE is a single value (not a
 // list) evaluates to that one value — NOT a one-element array. The alias binds the scalar and the
 // `return` shape projects directly; a `where` that fails yields null (not an empty list). The lowering
 // is the scalar dual of the Relation list path — no `posexplode`/`collect_list` enters the plan.

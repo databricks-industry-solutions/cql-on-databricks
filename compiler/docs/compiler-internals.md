@@ -1,4 +1,4 @@
-# Architecture
+# Compiler Internals
 
 The compiler takes one CQL library and writes one Spark SQL script. The script has one statement per define, plus a statement for each cut the planner makes inside a define. This page follows a define through the passes that produce its statement. [The CQL to SQL guide](cql-to-sql-guide.md) shows the SQL for one library, and [language-semantics.md](language-semantics.md) says what each CQL construct means.
 
@@ -6,9 +6,9 @@ The compiler reuses the cqframework translator and the ELM model, so CQL is the 
 
 ## One Define at a Time
 
-Each define is evaluated across every subject at once (`ARCH-SET-EVAL`). A subject is a row of the context resource, keyed by `__subject_id`. `Patient` and `Practitioner` group subjects by resource id. `Population` and `Unfiltered` have no per-subject grouping, so the whole population becomes one synthetic subject. The engine walks the define graph once and lowers each define over all subjects. It never walks the ELM tree once per patient.
+Each define is evaluated across every subject at once (`ARCH-SET-EVAL`). A subject is a row of the context resource, keyed by `__subject_id`. `Patient` groups subjects by resource id. A `Practitioner` context isn't supported, because the data contract gives a Practitioner row no subject key. `Population` and `Unfiltered` have no per-subject grouping, so the whole population becomes one synthetic subject. The engine walks the define graph once and lowers each define over all subjects. It never walks the ELM tree once per patient.
 
-Each define keeps its natural grain (`ARCH-GRAIN`). A scalar is one value per subject. A list is one row per element, keyed by `__subject_id` and `__ordinal`, instead of one array per subject. A consumer at the same grain then filters and projects the rows rather than joining and exploding them.
+Each define keeps its natural grain (`ARCH-GRAIN`). A scalar is one value per subject. A list of resources is one row per element, keyed by `__subject_id` and `__ordinal`, instead of one array per subject. A consumer at the same grain then filters and projects the rows rather than joining and exploding them.
 
 ## The Passes
 
@@ -62,7 +62,7 @@ Normalize gives every query binder a name unique within its define. A binder is 
 
 ## The Relational Lowering
 
-The compiler has one lowering, the relational lowering. It lowers each define through a logical plan (`ARCH-PLAN-DAG`).
+The compiler has one lowering, the relational lowering. It lowers each define through a logical plan (`ARCH-PLAN-DAG`). [relational-algebra.md](relational-algebra.md) explains which algebra that plan uses and why relational algebra alone can't express CQL.
 
 The relational structure of a define, such as `FROM`, `JOIN`, `WHERE`, `GROUP BY`, and `EXISTS`, does the data access, and the CQL scalar semantics do the calculations: three-valued logic, precision-aware temporals, intervals, and quantities. Calculation results flow back into the relational operators, so pushdown still works over them.
 
