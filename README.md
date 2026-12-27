@@ -1,6 +1,6 @@
 # Overview
 
-Clinical Quality Language (CQL) is a domain-specific language that healthcare uses to express clinical logic so clinicians can read it and machines can compute it. CMS publishes its quality measures in CQL, but the language can do much more: care gap closure, care management, risk adjustment, research, interoperable analytics, and clinically aware agents. Most CQL today runs on a specialized engine, or someone hand-translates it into another language that can quickly drift from the original specification.
+Clinical Quality Language (CQL) is a domain-specific language that healthcare uses to express clinical logic that clinicians can read and machines can compute. CMS publishes its quality measures in CQL, but the language can do much more: care gap closure, care management, risk adjustment, research, interoperable analytics, and clinically aware agents. Most CQL today runs on a specialized engine, or someone hand-translates it into another language that can quickly drift from the original specification.
 
 CQL on Databricks runs that clinical logic where your data already lives. It compiles CQL to run on Spark, over your whole population, in your own workspace, and under your Unity Catalog governance. One Spark job evaluates every patient at once, inside your existing data pipelines. Mapping your data to FHIR, computing measures, and checking the results all happen in the same pipeline.
 
@@ -8,13 +8,13 @@ This project aims to make CQL the common language of clinical agents and analyti
 
 ## Benefits
 
-**Translation Drift:** The published CQL runs as written. Nobody hand-translates it to another language, so there is no copy that drifts from the specification, and the clinician who wrote it can still understand the intent.
+**Avoids Translation Drift:** Executing the published CQL eliminates the need to hand-translate it to another language and the drift that goes along with it.
 
-**Clinical Semantic Layer:** A specification written in natural language is interpreted a little differently by everyone who reads it. CQL addresses that issue using a formal and unambiguous language that compiles and runs the same way every time. Agents and models are probabilistic, but the clinical definitions they act on can't be.
+**Provides a Clinical Semantic Layer:** A specification written in natural language is interpreted a little differently by every person, and every agent, that reads it. CQL addresses that issue using a formal and unambiguous language that compiles and runs the same way every time.
 
-**Unified Stack:** Your analytics stack becomes your measurement stack. Results are Delta tables, so dashboards, alerts, pipelines, and Genie work on them directly. Everything becomes simpler, and you iterate faster and more efficiently.
+**Unifies the Stack:** Your analytics stack becomes your measurement stack. Define results are plain tables, so dashboards, alerts, pipelines, and Genie work on them directly. Everything becomes simpler, and you iterate faster and more efficiently.
 
-**Governance:** The compute runs in your workspace as the current user. There's no extract to another system and no external engine to configure or manage. Measures and results are Unity Catalog assets, so they get its full range of capabilities: a semantic layer (search, tags, lineage, pages), access controls (row filters, column masks), and much more.
+**Keeps Your Governance:** The compute runs in your workspace as the current user. There's no extract to another system and no external engine to configure or manage. Measures and results are Unity Catalog assets, so they get its full range of capabilities: a semantic layer (search, tags, lineage, pages), access controls (row filters, column masks), and much more.
 
 ## Uses
 
@@ -23,7 +23,7 @@ HL7 describes clinical knowledge in three layers: the narrative guideline, the s
 ```mermaid
 flowchart LR
   CQL["CQL<br/>your own libraries and measures"] --> S["Compiled for Spark"]
-  S --> T[("Governed Delta tables")]
+  S --> T[("Governed tables")]
   T --> Q["Quality reporting"]
   T --> G["Care gaps"]
   T --> C["Care-management cohorts"]
@@ -74,7 +74,7 @@ The repository is split into features, and a feature with more than one build un
 
 | Part | Code | What it does |
 |---|---|---|
-| [Python client](compiler/client/README.md) (`cql-databricks`), a component of the compiler | `compiler/client` | Runs CQL from a notebook or Job and returns a DataFrame. Includes Data Bindings and [durable calculations](compiler/client/docs/calculation-architecture.md), which compute the requested defines and their dependencies into Delta tables you own, and reuse results already computed |
+| [Python client](compiler/client/README.md) (`cql-databricks`), a component of the compiler | `compiler/client` | Runs CQL from a notebook or Job and returns a DataFrame. Includes Data Bindings and [durable calculations](compiler/client/docs/calculation-architecture.md), which compute the requested defines and their dependencies into tables you own, and reuse results already computed |
 | [Compiler](compiler/README.md) | `compiler/{core,service,server}` | Compiles CQL to run on Spark, plus the compile service and its App, which are stateless and store nothing |
 | Conformance, components of the compiler | `compiler/conformance`, `compiler/cqf` | Measure corpus, test patients, expected results, and the CQF reference engine |
 | [Explorer](explorer/README.md) | `explorer/` | The one Databricks App that serves everything people open in a browser: the Specification module, to read, run, and review measures, and the welcome tour |
