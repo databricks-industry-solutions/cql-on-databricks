@@ -1,0 +1,56 @@
+{
+  "resourceType": "ViewDefinition",
+  "name": "coding_task_code",
+  "resource": "Task",
+  "status": "active",
+  "description": "Every coding of Task.code, one row each.",
+  "select": [
+    {
+      "column": [
+        {
+          "name": "resource_type",
+          "path": "'Task'"
+        },
+        {
+          "name": "resource_id",
+          "path": "getResourceKey()"
+        },
+        {
+          "name": "patient_id",
+          "path": "for.getReferenceKey(Patient)"
+        },
+        {
+          "name": "element",
+          "path": "'code'"
+        }
+      ]
+    },
+    {
+      "forEach": "code.coding",
+      "column": [
+        {
+          "name": "position",
+          "path": "%rowIndex",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "INT"
+            }
+          ]
+        },
+        {
+          "name": "system",
+          "path": "system"
+        },
+        {
+          "name": "code",
+          "path": "code"
+        },
+        {
+          "name": "display",
+          "path": "display"
+        }
+      ]
+    }
+  ]
+}

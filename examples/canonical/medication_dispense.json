@@ -1,0 +1,113 @@
+{
+  "resourceType": "ViewDefinition",
+  "name": "medication_dispense",
+  "resource": "MedicationDispense",
+  "status": "active",
+  "description": "One row per MedicationDispense, with the columns analysts ask about. The model keeps the MedicationDispense itself beside them.",
+  "select": [
+    {
+      "column": [
+        {
+          "name": "id",
+          "path": "getResourceKey()"
+        },
+        {
+          "name": "patient_id",
+          "path": "subject.getReferenceKey(Patient)"
+        },
+        {
+          "name": "profile",
+          "path": "meta.profile.first()"
+        },
+        {
+          "name": "encounter_id",
+          "path": "context.getReferenceKey(Encounter)"
+        },
+        {
+          "name": "status",
+          "path": "status"
+        },
+        {
+          "name": "category",
+          "path": "category.coding.first().code"
+        },
+        {
+          "name": "code_system",
+          "path": "medication.ofType(CodeableConcept).coding.first().system"
+        },
+        {
+          "name": "code",
+          "path": "medication.ofType(CodeableConcept).coding.first().code"
+        },
+        {
+          "name": "medication_codeableconcept_display",
+          "path": "medication.ofType(CodeableConcept).coding.first().display",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "medication_codeableconcept_text",
+          "path": "medication.ofType(CodeableConcept).text",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "medication_id",
+          "path": "medication.ofType(Reference).getReferenceKey(Medication)"
+        },
+        {
+          "name": "start",
+          "path": "whenHandedOver",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "recorded",
+          "path": "whenPrepared",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "days_supply",
+          "path": "daysSupply.value",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "DOUBLE"
+            }
+          ]
+        },
+        {
+          "name": "quantity",
+          "path": "quantity.value",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "DOUBLE"
+            }
+          ]
+        },
+        {
+          "name": "status_reason",
+          "path": "statusReason.ofType(CodeableConcept).coding.first().code"
+        }
+      ]
+    }
+  ]
+}

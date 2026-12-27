@@ -1,0 +1,89 @@
+{
+  "resourceType": "ViewDefinition",
+  "name": "communication",
+  "resource": "Communication",
+  "status": "active",
+  "description": "One row per Communication, with the columns analysts ask about. The model keeps the Communication itself beside them.",
+  "select": [
+    {
+      "column": [
+        {
+          "name": "id",
+          "path": "getResourceKey()"
+        },
+        {
+          "name": "patient_id",
+          "path": "subject.getReferenceKey(Patient)"
+        },
+        {
+          "name": "profile",
+          "path": "meta.profile.first()"
+        },
+        {
+          "name": "encounter_id",
+          "path": "encounter.getReferenceKey(Encounter)"
+        },
+        {
+          "name": "status",
+          "path": "status"
+        },
+        {
+          "name": "category",
+          "path": "category.coding.first().code"
+        },
+        {
+          "name": "code_system",
+          "path": "topic.coding.first().system"
+        },
+        {
+          "name": "code",
+          "path": "topic.coding.first().code"
+        },
+        {
+          "name": "topic_display",
+          "path": "topic.coding.first().display",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "topic_text",
+          "path": "topic.text",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "start",
+          "path": "sent",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "end",
+          "path": "received",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "status_reason",
+          "path": "statusReason.coding.first().code"
+        }
+      ]
+    }
+  ]
+}

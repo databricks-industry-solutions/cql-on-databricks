@@ -1,0 +1,53 @@
+{
+  "resourceType": "ViewDefinition",
+  "name": "practitioner",
+  "resource": "Practitioner",
+  "status": "active",
+  "description": "One row per Practitioner, with the columns analysts ask about. A Practitioner belongs to no patient, so it has no patient_id and no codings in the coding table. The model keeps the Practitioner itself beside them.",
+  "select": [
+    {
+      "column": [
+        {
+          "name": "id",
+          "path": "getResourceKey()"
+        },
+        {
+          "name": "profile",
+          "path": "meta.profile.first()"
+        },
+        {
+          "name": "active",
+          "path": "active",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "BOOLEAN"
+            }
+          ]
+        },
+        {
+          "name": "family",
+          "path": "name.family.first()"
+        },
+        {
+          "name": "given",
+          "path": "name.given.first()"
+        },
+        {
+          "name": "gender",
+          "path": "gender"
+        },
+        {
+          "name": "birth_date",
+          "path": "birthDate",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "DATE"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

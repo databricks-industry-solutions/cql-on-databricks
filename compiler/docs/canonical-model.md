@@ -62,6 +62,20 @@ and the original stays beside them.
 | `service_request` | order | `encounter_id`, `status`, `intent`, `do_not_perform`, `code*`, `start`, `recorded` |
 | `device_request` | order | `encounter_id`, `status`, `intent`, `code*`, `start`, `recorded` |
 | `coverage` | coverage | `status`, `code*`, `start`, `end` |
+| `adverse_event` | adverse event | `encounter_id`, `actuality`, `category`, `code*`, `start`, `recorded`, `seriousness` |
+| `allergy_intolerance` | allergy or intolerance | `encounter_id`, `status`, `verification`, `type`, `category`, `criticality`, `code*`, `start`, `recorded` |
+| `claim` | claim | `status`, `use`, `code*`, `start`, `end`, `recorded` |
+| `communication` | communication | `encounter_id`, `status`, `category`, `code*`, `start`, `end`, `status_reason` |
+| `device` | device | `status`, `code*` |
+| `diagnostic_report` | report | `encounter_id`, `status`, `category`, `code*`, `start`, `end`, `recorded` |
+| `location` | place | `status`, `name`, `mode`, `code*`, `managing_organization_id`, `part_of_id`, `address_line`, `city`, `state`, `postal_code`. It has no `patient_id`, since a Location belongs to no patient |
+| `medication_administration` | administration | `encounter_id`, `status`, `category`, `code*`, `medication_id`, `start`, `end`, `request_id`, `status_reason` |
+| `medication_dispense` | dispense | `encounter_id`, `status`, `category`, `code*`, `medication_id`, `start`, `recorded`, `days_supply`, `quantity`, `status_reason` |
+| `medication_statement` | statement | `encounter_id`, `status`, `category`, `code*`, `medication_id`, `start`, `end`, `recorded`, `status_reason` |
+| `organization` | organization | `active`, `name`, `code*`, `part_of_id`. It has no `patient_id`, since an Organization belongs to no patient |
+| `practitioner` | practitioner | `active`, `family`, `given`, `gender`, `birth_date`. It has no `patient_id`, since a Practitioner belongs to no patient |
+| `specimen` | specimen | `status`, `code*`, `start`, `recorded` |
+| `task` | task | `encounter_id`, `status`, `intent`, `code*`, `start`, `end`, `recorded`, `business_status`, `status_reason` |
 | `coding` | coding | `resource_type`, `resource_id`, `patient_id`, `element`, `position`, `system`, `code`, `display` |
 | `observation_component` | component | `observation_id`, `patient_id`, `position`, `code_system`, `code`, `value_number`, `value_unit` |
 
@@ -117,7 +131,9 @@ Each projection is a SQL file that names the model's schema `{canonical}`. `publ
 
 - **`event`:** every record of every type, on the columns all types share, as a plain union.
 - **OMOP CDM 5.4:** `person`, `observation_period`, `visit_occurrence`, `condition_occurrence`, `measurement`,
-  `procedure_occurrence`, `drug_exposure`, `payer_plan_period` and `concept`. The views leave out what didn't
+  `procedure_occurrence`, `drug_exposure`, `payer_plan_period`, `observation` (allergies), `specimen`, `location`,
+  `provider`, `care_site` and `concept`. `drug_exposure` holds vaccines given, orders, administrations, dispenses and
+  statements, and a drug named by reference takes its code from `medication`. The views leave out what didn't
   happen. Keys are hashes of FHIR ids, which stay in the `*_source_value` columns. Concept ids are local, in the
   range OMOP leaves for local concepts; a real deployment joins the licensed standard vocabulary in the same view.
 
@@ -132,6 +148,9 @@ ViewDefinition must itself be reversible.
 
 - The example model is a proof point, not a standard.
 - Concepts in the OMOP views are local.
+- A Device has no date, and OMOP's `device_exposure` requires a start date, so no OMOP view holds devices.
+- Codings of the types that belong to no patient (Medication, Location, Organization, Practitioner) are not
+  in `coding`, whose rows each name a patient; the first coding is on the type's own table.
 - The FHIR views return no `min_date` or `max_date` (`BIND-PREFILTER`): those must cover every date in a record, and
   `start` and `end` don't.
 - Sources other than FHIR aren't in the example. Such a source would keep its own record beside the columns, build

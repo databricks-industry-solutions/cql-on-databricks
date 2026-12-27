@@ -13,6 +13,9 @@ from cql_databricks.data_bindings.view_definitions import (CanonicalModelError, 
                                                            read_canonical_model, read_view_definition, table_sql)
 
 EXAMPLE = Path(__file__).resolve().parents[4] / "examples" / "canonical"
+#: The compiler's FHIR model, as the deploy ships it: every type it models.
+MODELS = json.loads((Path(__file__).resolve().parents[4] / "scripts" / "deploy" / "shipped_sources" / "src" /
+                     "shipped_sources" / "resource-schemas.json").read_text())
 
 
 def s(**fields):
@@ -156,14 +159,20 @@ def test_the_example_model():
     m = read_canonical_model(EXAMPLE)
     assert [t.name for t in m.resource_tables()] == [
         "patient", "encounter", "condition", "observation", "procedure", "immunization", "medication_request",
-        "medication", "service_request", "device_request", "coverage"]
+        "medication", "service_request", "device_request", "coverage", "adverse_event", "allergy_intolerance",
+        "claim", "communication", "device", "diagnostic_report", "location", "medication_administration",
+        "medication_dispense", "medication_statement", "organization", "practitioner", "specimen", "task"]
     assert [t.name for t in m.tables if not t.keeps_resource] == ["coding", "observation_component"]
+    # Every concrete type the compiler models has a table.
+    assert {v.resource for t in m.resource_tables() for v in t.views} == {
+        t for t, s in MODELS.items() if s.get("modeled") and t not in ("Resource", "DomainResource")}
+    patientless = {"medication", "location", "organization", "practitioner"}
     for t in m.resource_tables():
         names = {c.name for c in t.columns}
-        # A Medication belongs to no patient; every other table is a patient's record.
-        assert {"id", "profile"} | ({"patient_id"} if t.name != "medication" else set()) <= names, t.name
-        assert t.name != "medication" or "patient_id" not in names
+        # These four belong to no patient; every other table is a patient's record.
+        assert {"id", "profile"} | ({"patient_id"} if t.name not in patientless else set()) <= names, t.name
+        assert t.name not in patientless or "patient_id" not in names
         assert all(c.type == "TIMESTAMP" for c in t.columns if c.name in ("start", "end", "recorded")), t.name
     projections = sorted((EXAMPLE / "projections").rglob("*.sql"))
-    assert len(projections) == 10
+    assert len(projections) == 15
     assert all("{canonical}" in p.read_text() for p in projections)

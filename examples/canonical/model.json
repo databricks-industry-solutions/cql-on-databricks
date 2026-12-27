@@ -80,6 +80,104 @@
       ]
     },
     {
+      "name": "adverse_event",
+      "resource": "AdverseEvent",
+      "viewDefinitions": [
+        "adverse_event.json"
+      ]
+    },
+    {
+      "name": "allergy_intolerance",
+      "resource": "AllergyIntolerance",
+      "viewDefinitions": [
+        "allergy_intolerance.json"
+      ]
+    },
+    {
+      "name": "claim",
+      "resource": "Claim",
+      "viewDefinitions": [
+        "claim.json"
+      ]
+    },
+    {
+      "name": "communication",
+      "resource": "Communication",
+      "viewDefinitions": [
+        "communication.json"
+      ]
+    },
+    {
+      "name": "device",
+      "resource": "Device",
+      "viewDefinitions": [
+        "device.json"
+      ]
+    },
+    {
+      "name": "diagnostic_report",
+      "resource": "DiagnosticReport",
+      "viewDefinitions": [
+        "diagnostic_report.json"
+      ]
+    },
+    {
+      "name": "location",
+      "resource": "Location",
+      "viewDefinitions": [
+        "location.json"
+      ]
+    },
+    {
+      "name": "medication_administration",
+      "resource": "MedicationAdministration",
+      "viewDefinitions": [
+        "medication_administration.json"
+      ]
+    },
+    {
+      "name": "medication_dispense",
+      "resource": "MedicationDispense",
+      "viewDefinitions": [
+        "medication_dispense.json"
+      ]
+    },
+    {
+      "name": "medication_statement",
+      "resource": "MedicationStatement",
+      "viewDefinitions": [
+        "medication_statement.json"
+      ]
+    },
+    {
+      "name": "organization",
+      "resource": "Organization",
+      "viewDefinitions": [
+        "organization.json"
+      ]
+    },
+    {
+      "name": "practitioner",
+      "resource": "Practitioner",
+      "viewDefinitions": [
+        "practitioner.json"
+      ]
+    },
+    {
+      "name": "specimen",
+      "resource": "Specimen",
+      "viewDefinitions": [
+        "specimen.json"
+      ]
+    },
+    {
+      "name": "task",
+      "resource": "Task",
+      "viewDefinitions": [
+        "task.json"
+      ]
+    },
+    {
       "name": "coding",
       "viewDefinitions": [
         "coding-encounter-class.json",
@@ -101,7 +199,23 @@
         "coding-service-request-code.json",
         "coding-service-request-category.json",
         "coding-device-request-code.json",
-        "coding-coverage-type.json"
+        "coding-coverage-type.json",
+        "coding-adverse-event-code.json",
+        "coding-allergy-intolerance-code.json",
+        "coding-claim-code.json",
+        "coding-claim-item.json",
+        "coding-communication-code.json",
+        "coding-communication-category.json",
+        "coding-communication-reason.json",
+        "coding-device-code.json",
+        "coding-diagnostic-report-code.json",
+        "coding-diagnostic-report-category.json",
+        "coding-medication-administration-code.json",
+        "coding-medication-dispense-code.json",
+        "coding-medication-statement-code.json",
+        "coding-specimen-code.json",
+        "coding-task-code.json",
+        "coding-task-reason.json"
       ]
     },
     {

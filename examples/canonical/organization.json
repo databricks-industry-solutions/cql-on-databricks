@@ -1,0 +1,67 @@
+{
+  "resourceType": "ViewDefinition",
+  "name": "organization",
+  "resource": "Organization",
+  "status": "active",
+  "description": "One row per Organization, with the columns analysts ask about. A Organization belongs to no patient, so it has no patient_id and no codings in the coding table. The model keeps the Organization itself beside them.",
+  "select": [
+    {
+      "column": [
+        {
+          "name": "id",
+          "path": "getResourceKey()"
+        },
+        {
+          "name": "profile",
+          "path": "meta.profile.first()"
+        },
+        {
+          "name": "active",
+          "path": "active",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "BOOLEAN"
+            }
+          ]
+        },
+        {
+          "name": "name",
+          "path": "name"
+        },
+        {
+          "name": "code_system",
+          "path": "type.coding.first().system"
+        },
+        {
+          "name": "code",
+          "path": "type.coding.first().code"
+        },
+        {
+          "name": "type_display",
+          "path": "type.coding.first().display",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "type_text",
+          "path": "type.text",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "part_of_id",
+          "path": "partOf.getReferenceKey(Organization)"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,121 @@
+{
+  "resourceType": "ViewDefinition",
+  "name": "medication_statement",
+  "resource": "MedicationStatement",
+  "status": "active",
+  "description": "One row per MedicationStatement, with the columns analysts ask about. The model keeps the MedicationStatement itself beside them.",
+  "select": [
+    {
+      "column": [
+        {
+          "name": "id",
+          "path": "getResourceKey()"
+        },
+        {
+          "name": "patient_id",
+          "path": "subject.getReferenceKey(Patient)"
+        },
+        {
+          "name": "profile",
+          "path": "meta.profile.first()"
+        },
+        {
+          "name": "encounter_id",
+          "path": "context.getReferenceKey(Encounter)"
+        },
+        {
+          "name": "status",
+          "path": "status"
+        },
+        {
+          "name": "category",
+          "path": "category.coding.first().code"
+        },
+        {
+          "name": "code_system",
+          "path": "medication.ofType(CodeableConcept).coding.first().system"
+        },
+        {
+          "name": "code",
+          "path": "medication.ofType(CodeableConcept).coding.first().code"
+        },
+        {
+          "name": "medication_codeableconcept_display",
+          "path": "medication.ofType(CodeableConcept).coding.first().display",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "medication_codeableconcept_text",
+          "path": "medication.ofType(CodeableConcept).text",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "medication_id",
+          "path": "medication.ofType(Reference).getReferenceKey(Medication)"
+        },
+        {
+          "name": "effective_datetime",
+          "path": "effective.ofType(dateTime)",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "start"
+            },
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "effective_period_start",
+          "path": "effective.ofType(Period).start",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "start"
+            },
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "end",
+          "path": "effective.ofType(Period).end",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "recorded",
+          "path": "dateAsserted",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "status_reason",
+          "path": "statusReason.coding.first().code"
+        }
+      ]
+    }
+  ]
+}

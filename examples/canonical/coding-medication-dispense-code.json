@@ -1,0 +1,56 @@
+{
+  "resourceType": "ViewDefinition",
+  "name": "coding_medication_dispense_code",
+  "resource": "MedicationDispense",
+  "status": "active",
+  "description": "Every coding of MedicationDispense.medication.ofType(CodeableConcept), one row each.",
+  "select": [
+    {
+      "column": [
+        {
+          "name": "resource_type",
+          "path": "'MedicationDispense'"
+        },
+        {
+          "name": "resource_id",
+          "path": "getResourceKey()"
+        },
+        {
+          "name": "patient_id",
+          "path": "subject.getReferenceKey(Patient)"
+        },
+        {
+          "name": "element",
+          "path": "'code'"
+        }
+      ]
+    },
+    {
+      "forEach": "medication.ofType(CodeableConcept).coding",
+      "column": [
+        {
+          "name": "position",
+          "path": "%rowIndex",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "INT"
+            }
+          ]
+        },
+        {
+          "name": "system",
+          "path": "system"
+        },
+        {
+          "name": "code",
+          "path": "code"
+        },
+        {
+          "name": "display",
+          "path": "display"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "resourceType": "ViewDefinition",
+  "name": "device",
+  "resource": "Device",
+  "status": "active",
+  "description": "One row per Device, with the columns analysts ask about. The model keeps the Device itself beside them.",
+  "select": [
+    {
+      "column": [
+        {
+          "name": "id",
+          "path": "getResourceKey()"
+        },
+        {
+          "name": "patient_id",
+          "path": "patient.getReferenceKey(Patient)"
+        },
+        {
+          "name": "profile",
+          "path": "meta.profile.first()"
+        },
+        {
+          "name": "status",
+          "path": "status"
+        },
+        {
+          "name": "code_system",
+          "path": "type.coding.first().system"
+        },
+        {
+          "name": "code",
+          "path": "type.coding.first().code"
+        },
+        {
+          "name": "type_display",
+          "path": "type.coding.first().display",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "type_text",
+          "path": "type.text",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

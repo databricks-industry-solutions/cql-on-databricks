@@ -1,0 +1,56 @@
+{
+  "resourceType": "ViewDefinition",
+  "name": "coding_specimen_code",
+  "resource": "Specimen",
+  "status": "active",
+  "description": "Every coding of Specimen.type, one row each.",
+  "select": [
+    {
+      "column": [
+        {
+          "name": "resource_type",
+          "path": "'Specimen'"
+        },
+        {
+          "name": "resource_id",
+          "path": "getResourceKey()"
+        },
+        {
+          "name": "patient_id",
+          "path": "subject.getReferenceKey(Patient)"
+        },
+        {
+          "name": "element",
+          "path": "'code'"
+        }
+      ]
+    },
+    {
+      "forEach": "type.coding",
+      "column": [
+        {
+          "name": "position",
+          "path": "%rowIndex",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "INT"
+            }
+          ]
+        },
+        {
+          "name": "system",
+          "path": "system"
+        },
+        {
+          "name": "code",
+          "path": "code"
+        },
+        {
+          "name": "display",
+          "path": "display"
+        }
+      ]
+    }
+  ]
+}

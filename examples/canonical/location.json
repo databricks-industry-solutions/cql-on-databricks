@@ -1,0 +1,85 @@
+{
+  "resourceType": "ViewDefinition",
+  "name": "location",
+  "resource": "Location",
+  "status": "active",
+  "description": "One row per Location, with the columns analysts ask about. A Location belongs to no patient, so it has no patient_id and no codings in the coding table. The model keeps the Location itself beside them.",
+  "select": [
+    {
+      "column": [
+        {
+          "name": "id",
+          "path": "getResourceKey()"
+        },
+        {
+          "name": "profile",
+          "path": "meta.profile.first()"
+        },
+        {
+          "name": "status",
+          "path": "status"
+        },
+        {
+          "name": "name",
+          "path": "name"
+        },
+        {
+          "name": "mode",
+          "path": "mode"
+        },
+        {
+          "name": "code_system",
+          "path": "type.coding.first().system"
+        },
+        {
+          "name": "code",
+          "path": "type.coding.first().code"
+        },
+        {
+          "name": "type_display",
+          "path": "type.coding.first().display",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "type_text",
+          "path": "type.text",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "managing_organization_id",
+          "path": "managingOrganization.getReferenceKey(Organization)"
+        },
+        {
+          "name": "part_of_id",
+          "path": "partOf.getReferenceKey(Location)"
+        },
+        {
+          "name": "address_line",
+          "path": "address.line.first()"
+        },
+        {
+          "name": "city",
+          "path": "address.city"
+        },
+        {
+          "name": "state",
+          "path": "address.state"
+        },
+        {
+          "name": "postal_code",
+          "path": "address.postalCode"
+        }
+      ]
+    }
+  ]
+}

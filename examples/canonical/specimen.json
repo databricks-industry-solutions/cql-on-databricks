@@ -1,0 +1,95 @@
+{
+  "resourceType": "ViewDefinition",
+  "name": "specimen",
+  "resource": "Specimen",
+  "status": "active",
+  "description": "One row per Specimen, with the columns analysts ask about. The model keeps the Specimen itself beside them.",
+  "select": [
+    {
+      "column": [
+        {
+          "name": "id",
+          "path": "getResourceKey()"
+        },
+        {
+          "name": "patient_id",
+          "path": "subject.getReferenceKey(Patient)"
+        },
+        {
+          "name": "profile",
+          "path": "meta.profile.first()"
+        },
+        {
+          "name": "status",
+          "path": "status"
+        },
+        {
+          "name": "code_system",
+          "path": "type.coding.first().system"
+        },
+        {
+          "name": "code",
+          "path": "type.coding.first().code"
+        },
+        {
+          "name": "type_display",
+          "path": "type.coding.first().display",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "type_text",
+          "path": "type.text",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "collected_datetime",
+          "path": "collection.collected.ofType(dateTime)",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "start"
+            },
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "collected_period_start",
+          "path": "collection.collected.ofType(Period).start",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "start"
+            },
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "recorded",
+          "path": "receivedTime",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

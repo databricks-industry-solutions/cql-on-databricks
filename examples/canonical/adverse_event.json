@@ -1,0 +1,89 @@
+{
+  "resourceType": "ViewDefinition",
+  "name": "adverse_event",
+  "resource": "AdverseEvent",
+  "status": "active",
+  "description": "One row per AdverseEvent, with the columns analysts ask about. The model keeps the AdverseEvent itself beside them.",
+  "select": [
+    {
+      "column": [
+        {
+          "name": "id",
+          "path": "getResourceKey()"
+        },
+        {
+          "name": "patient_id",
+          "path": "subject.getReferenceKey(Patient)"
+        },
+        {
+          "name": "profile",
+          "path": "meta.profile.first()"
+        },
+        {
+          "name": "encounter_id",
+          "path": "encounter.getReferenceKey(Encounter)"
+        },
+        {
+          "name": "actuality",
+          "path": "actuality"
+        },
+        {
+          "name": "category",
+          "path": "category.coding.first().code"
+        },
+        {
+          "name": "code_system",
+          "path": "event.coding.first().system"
+        },
+        {
+          "name": "code",
+          "path": "event.coding.first().code"
+        },
+        {
+          "name": "event_display",
+          "path": "event.coding.first().display",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "event_text",
+          "path": "event.text",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "start",
+          "path": "date",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "recorded",
+          "path": "recordedDate",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "seriousness",
+          "path": "seriousness.coding.first().code"
+        }
+      ]
+    }
+  ]
+}
