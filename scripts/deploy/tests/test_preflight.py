@@ -87,8 +87,8 @@ def _check(report, name):
     return next(c for c in report.checks if c.name == name)
 
 
-def test_only_serverless_warehouses_that_run_the_functions_are_offered():
-    assert preflight.serverless_warehouses(WAREHOUSES) == [{"id": "w-pro", "name": "Starter"}]
+def test_every_serverless_warehouse_is_offered_whatever_its_type():
+    assert preflight.serverless_warehouses(WAREHOUSES) == [{"id": "w-rt", "name": "rt"}, {"id": "w-pro", "name": "Starter"}]
 
 
 def test_a_sandbox_with_everything_in_place_passes():
@@ -122,11 +122,17 @@ def test_an_unreadable_user_authorization_setting_is_unknown_not_a_failure():
     assert report.ok
 
 
-def test_a_realtime_warehouse_is_refused_and_the_usable_ones_named():
+def test_a_realtime_serverless_warehouse_passes():
     report = preflight.preflight(_Workspace(catalogs=[("mine", ME)]), audience="sandbox", catalog="mine",
                                  warehouse="w-rt")
+    assert _check(report, "warehouse").ok is True
+
+
+def test_a_classic_warehouse_is_refused_and_the_usable_ones_named():
+    report = preflight.preflight(_Workspace(catalogs=[("mine", ME)]), audience="sandbox", catalog="mine",
+                                 warehouse="w-classic")
     check = _check(report, "warehouse")
-    assert check.ok is False and "Starter (w-pro)" in check.detail
+    assert check.ok is False and "Starter (w-pro)" in check.detail and "rt (w-rt)" in check.detail
 
 
 def test_no_answer_yet_lists_the_choices_without_failing():
@@ -177,7 +183,7 @@ def test_the_json_report_carries_the_choices_for_an_agent():
     report = preflight.preflight(_Workspace(catalogs=[("mine", ME)]), audience="sandbox")
     body = json.loads(json.dumps(report.to_dict()))
     assert body["ok"] is True and body["catalogs"] == ["mine"]
-    assert body["warehouses"] == [{"id": "w-pro", "name": "Starter"}]
+    assert body["warehouses"] == [{"id": "w-rt", "name": "rt"}, {"id": "w-pro", "name": "Starter"}]
     assert all("admin_note" not in c for c in body["checks"] if c["ok"] is not False)
 
 
