@@ -58,6 +58,11 @@ StatementObserver = Callable[[ExecutedStatement], None]
 #: RUN-CLIENT-WAREHOUSE-CONNECTOR — a statement still running after this long fails (``STATEMENT_TIMEOUT``).
 STATEMENT_TIMEOUT_SECONDS = 1800
 
+#: APP-COMPUTE-TARGET, DEPLOY-PREFLIGHT — the SQL warehouse types no run can use, as the warehouses REST record names
+#: them (the SDK parses ``REALTIME`` as None). A REALTIME warehouse runs read queries only: it refuses CREATE TABLE and
+#: CREATE VIEW, and every run writes tables, an inline run's intermediate tables and a durable calculation's results.
+READ_ONLY_WAREHOUSE_TYPES = frozenset({"REALTIME"})
+
 #: RUN-CLIENT-SESSION-REUSE — a held connection idle longer than this is checked with ``SELECT 1`` before
 #: its next statement: the warehouse may have ended its session meanwhile (idle expiry, a stop).
 CHECK_AFTER_IDLE_SECONDS = 60.0

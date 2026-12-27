@@ -612,16 +612,18 @@ def test_warehouse_list_is_the_callers(setup):
     assert failed.status_code == 502 and "signed-in caller" in failed.json()["error"]
 
 
-def test_warehouses_list_every_warehouse_the_user_can_see_sorted_by_name(monkeypatch):
-    """APP-COMPUTE-TARGET — the listing is the user's warehouses as the workspace returns them, whatever their type."""
+def test_warehouses_list_the_users_warehouses_a_run_can_use_sorted_by_name(monkeypatch):
+    """APP-COMPUTE-TARGET — the listing is the user's warehouses as the workspace returns them, except the REALTIME
+    ones: they run read queries only, and every run writes tables."""
     from cql_databricks_explorer import calculation_env
     listed = [{"id": "wh-rt", "name": "rt", "state": "STOPPED", "warehouse_type": "REALTIME"},
-              {"id": "wh-pro", "name": "Default", "state": "RUNNING", "warehouse_type": "PRO"}]
+              {"id": "wh-pro", "name": "Default", "state": "RUNNING", "warehouse_type": "PRO"},
+              {"id": "wh-classic", "name": "Classic", "state": "STOPPED", "warehouse_type": "CLASSIC"}]
     client = SimpleNamespace(api_client=SimpleNamespace(do=lambda method, path: {"warehouses": listed}))
     monkeypatch.setattr(calculation_env, "user_client", lambda: client)
     monkeypatch.setattr(calculation_env.config, "warehouse_id", lambda: "wh-pro")
     assert calculation_env._warehouses() == {"default": "wh-pro", "warehouses": [
-        {"id": "wh-pro", "name": "Default", "state": "RUNNING"}, {"id": "wh-rt", "name": "rt", "state": "STOPPED"}]}
+        {"id": "wh-classic", "name": "Classic", "state": "STOPPED"}, {"id": "wh-pro", "name": "Default", "state": "RUNNING"}]}
 
 
 def test_warehouse_choice_defaults_only_when_none_is_named(monkeypatch):
