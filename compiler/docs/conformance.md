@@ -50,7 +50,7 @@ On a Databricks SQL warehouse, the warehouse-plan gate (`CONF-GATE-WAREHOUSE-PLA
 
 The reference evaluates every subject that a run gives it. A subject that it can't evaluate fails the run, and the error names the subject. So a fixture can't pass while it checks fewer patients than it claims (`CONF-REF-EVERY-SUBJECT`).
 
-## The Relational Ratchet
+## Failures and Refusals
 
 In the differential, operator, measure-score, included-reuse, and pipeline gates, a case that fails fails the run, and a construct the lowering refuses is a failure, not a skip.
 
