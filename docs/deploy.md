@@ -183,6 +183,12 @@ The script, in order:
     Then the schema tags, the name, the roles and the default, and last it removes any catalog tags an earlier
     release set. Then the two grants the bundle can't make: `USE CATALOG` on `uc_catalog` to `app_users_group`,
     and `USE SCHEMA` and `MANAGE` on `draft_results` to the maintenance principal.
+14. Builds the example canonical model from the default environment's FHIR (`scripts/deploy/provision-canonical.py`,
+    `DATA-CANONICAL-MODEL`): its tables in `canonical`, the FHIR views in `canonical_fhir`, the `event` view in
+    `canonical`, and the OMOP views in `canonical_omop` (`DATA-CANONICAL-PROJECTION`), and copies
+    `examples/canonical/` into the `files` volume of `canonical`, for notebook 10. The bundle makes the three schemas
+    and the volume, and grants `environment_readers` `USE SCHEMA` and `SELECT` on each schema, and `READ VOLUME` on
+    the volume. They carry no environment tags.
 
 After the Apps start, the deploy checks that each App acts as the signed-in user (`DEPLOY-APP-USER-AUTHORIZATION`).
 It ends by running the example measure `HypertensionBPControl` as you, and prints its counts, the time it took and

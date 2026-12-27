@@ -1,0 +1,107 @@
+{
+  "name": "example-canonical-model",
+  "description": "An example canonical model: one table per FHIR type, each keeping its resource beside the columns analysts ask about, and child tables for the lists they need. Every table is made by the ViewDefinitions beside this file.",
+  "tables": [
+    {
+      "name": "patient",
+      "resource": "Patient",
+      "viewDefinitions": [
+        "patient.json"
+      ]
+    },
+    {
+      "name": "encounter",
+      "resource": "Encounter",
+      "viewDefinitions": [
+        "encounter.json"
+      ]
+    },
+    {
+      "name": "condition",
+      "resource": "Condition",
+      "viewDefinitions": [
+        "condition.json"
+      ]
+    },
+    {
+      "name": "observation",
+      "resource": "Observation",
+      "viewDefinitions": [
+        "observation.json"
+      ]
+    },
+    {
+      "name": "procedure",
+      "resource": "Procedure",
+      "viewDefinitions": [
+        "procedure.json"
+      ]
+    },
+    {
+      "name": "immunization",
+      "resource": "Immunization",
+      "viewDefinitions": [
+        "immunization.json"
+      ]
+    },
+    {
+      "name": "medication_request",
+      "resource": "MedicationRequest",
+      "viewDefinitions": [
+        "medication_request.json"
+      ]
+    },
+    {
+      "name": "service_request",
+      "resource": "ServiceRequest",
+      "viewDefinitions": [
+        "service_request.json"
+      ]
+    },
+    {
+      "name": "device_request",
+      "resource": "DeviceRequest",
+      "viewDefinitions": [
+        "device_request.json"
+      ]
+    },
+    {
+      "name": "coverage",
+      "resource": "Coverage",
+      "viewDefinitions": [
+        "coverage.json"
+      ]
+    },
+    {
+      "name": "coding",
+      "viewDefinitions": [
+        "coding-encounter-class.json",
+        "coding-encounter-type.json",
+        "coding-encounter-discharge.json",
+        "coding-condition-code.json",
+        "coding-condition-category.json",
+        "coding-condition-status.json",
+        "coding-condition-verification.json",
+        "coding-observation-code.json",
+        "coding-observation-category.json",
+        "coding-observation-value.json",
+        "coding-procedure-code.json",
+        "coding-procedure-status-reason.json",
+        "coding-immunization-code.json",
+        "coding-immunization-status-reason.json",
+        "coding-medication-request-code.json",
+        "coding-medication-request-status-reason.json",
+        "coding-service-request-code.json",
+        "coding-service-request-category.json",
+        "coding-device-request-code.json",
+        "coding-coverage-type.json"
+      ]
+    },
+    {
+      "name": "observation_component",
+      "viewDefinitions": [
+        "observation-component.json"
+      ]
+    }
+  ]
+}

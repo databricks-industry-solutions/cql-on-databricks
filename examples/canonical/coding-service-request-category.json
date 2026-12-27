@@ -1,0 +1,56 @@
+{
+  "resourceType": "ViewDefinition",
+  "name": "coding_service_request_category",
+  "resource": "ServiceRequest",
+  "status": "active",
+  "description": "Every coding of ServiceRequest.category, one row each.",
+  "select": [
+    {
+      "column": [
+        {
+          "name": "resource_type",
+          "path": "'ServiceRequest'"
+        },
+        {
+          "name": "resource_id",
+          "path": "getResourceKey()"
+        },
+        {
+          "name": "patient_id",
+          "path": "subject.getReferenceKey(Patient)"
+        },
+        {
+          "name": "element",
+          "path": "'category'"
+        }
+      ]
+    },
+    {
+      "forEach": "category.coding",
+      "column": [
+        {
+          "name": "position",
+          "path": "%rowIndex",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "INT"
+            }
+          ]
+        },
+        {
+          "name": "system",
+          "path": "system"
+        },
+        {
+          "name": "code",
+          "path": "code"
+        },
+        {
+          "name": "display",
+          "path": "display"
+        }
+      ]
+    }
+  ]
+}

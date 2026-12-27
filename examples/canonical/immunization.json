@@ -1,0 +1,85 @@
+{
+  "resourceType": "ViewDefinition",
+  "name": "immunization",
+  "resource": "Immunization",
+  "status": "active",
+  "description": "One row per Immunization, with the columns analysts ask about. The model keeps the Immunization itself beside them.",
+  "select": [
+    {
+      "column": [
+        {
+          "name": "id",
+          "path": "getResourceKey()"
+        },
+        {
+          "name": "patient_id",
+          "path": "patient.getReferenceKey(Patient)"
+        },
+        {
+          "name": "profile",
+          "path": "meta.profile.first()"
+        },
+        {
+          "name": "encounter_id",
+          "path": "encounter.getReferenceKey(Encounter)"
+        },
+        {
+          "name": "status",
+          "path": "status"
+        },
+        {
+          "name": "code_system",
+          "path": "vaccineCode.coding.first().system"
+        },
+        {
+          "name": "code",
+          "path": "vaccineCode.coding.first().code"
+        },
+        {
+          "name": "vaccinecode_display",
+          "path": "vaccineCode.coding.first().display",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "vaccinecode_text",
+          "path": "vaccineCode.text",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "start",
+          "path": "occurrence.ofType(dateTime)",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "recorded",
+          "path": "recorded",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "status_reason",
+          "path": "statusReason.coding.first().code"
+        }
+      ]
+    }
+  ]
+}

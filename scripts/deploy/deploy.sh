@@ -359,18 +359,18 @@ echo "==> [8] fill the default environment in $_uc_catalog, as the deployer (DEP
   fi
 )
 
-echo "==> [8.5] load the example OMOP tables from the default environment's FHIR, as the deployer (BIND-VIEWDEF-OMOP)"
+echo "==> done. Apps deployed + started: $(echo $keys). Runtime volume populated at $volume."
+
+echo "==> [8.5] build the example canonical model from the default environment's FHIR, as the deployer (DATA-CANONICAL-MODEL)"
 # After [8], whose FHIR tables it reads. FATAL on failure, like [8]: notebook 10 reads what it writes.
 (
   if [ -n "$profile_name" ]; then export DATABRICKS_CONFIG_PROFILE="$profile_name"; fi
   if [ "$_audience" = "shared" ]; then
-    "$venv_py" "$here/scripts/deploy/provision-omop.py" --catalog "$_uc_catalog"
+    "$venv_py" "$here/scripts/deploy/provision-canonical.py" --catalog "$_uc_catalog"
   else
-    "$venv_py" "$here/scripts/deploy/provision-omop.py" --catalog "$_uc_catalog" --sandbox-name "$_sandbox_name"
+    "$venv_py" "$here/scripts/deploy/provision-canonical.py" --catalog "$_uc_catalog" --sandbox-name "$_sandbox_name"
   fi
 )
-
-echo "==> done. Apps deployed + started: $(echo $keys). Runtime volume populated at $volume."
 
 echo "==> [9] run one example measure, as you (DEPLOY-FIRST-RUN)"
 # Last: it reads the default environment [8] filled, through the compiler App and the runtime functions. FATAL on

@@ -1,0 +1,56 @@
+{
+  "resourceType": "ViewDefinition",
+  "name": "coding_immunization_code",
+  "resource": "Immunization",
+  "status": "active",
+  "description": "Every coding of Immunization.vaccineCode, one row each.",
+  "select": [
+    {
+      "column": [
+        {
+          "name": "resource_type",
+          "path": "'Immunization'"
+        },
+        {
+          "name": "resource_id",
+          "path": "getResourceKey()"
+        },
+        {
+          "name": "patient_id",
+          "path": "patient.getReferenceKey(Patient)"
+        },
+        {
+          "name": "element",
+          "path": "'code'"
+        }
+      ]
+    },
+    {
+      "forEach": "vaccineCode.coding",
+      "column": [
+        {
+          "name": "position",
+          "path": "%rowIndex",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "INT"
+            }
+          ]
+        },
+        {
+          "name": "system",
+          "path": "system"
+        },
+        {
+          "name": "code",
+          "path": "code"
+        },
+        {
+          "name": "display",
+          "path": "display"
+        }
+      ]
+    }
+  ]
+}

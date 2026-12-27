@@ -1,0 +1,59 @@
+{
+  "resourceType": "ViewDefinition",
+  "name": "patient",
+  "resource": "Patient",
+  "status": "active",
+  "description": "One row per Patient, with the columns analysts ask about. The model keeps the Patient itself beside them.",
+  "select": [
+    {
+      "column": [
+        {
+          "name": "id",
+          "path": "getResourceKey()"
+        },
+        {
+          "name": "patient_id",
+          "path": "getResourceKey()"
+        },
+        {
+          "name": "profile",
+          "path": "meta.profile.first()"
+        },
+        {
+          "name": "gender",
+          "path": "gender"
+        },
+        {
+          "name": "birth_date",
+          "path": "birthDate",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "DATE"
+            }
+          ]
+        },
+        {
+          "name": "deceased",
+          "path": "deceased.ofType(boolean)",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "BOOLEAN"
+            }
+          ]
+        },
+        {
+          "name": "deceased_at",
+          "path": "deceased.ofType(dateTime)",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

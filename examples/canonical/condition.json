@@ -1,0 +1,135 @@
+{
+  "resourceType": "ViewDefinition",
+  "name": "condition",
+  "resource": "Condition",
+  "status": "active",
+  "description": "One row per Condition, with the columns analysts ask about. The model keeps the Condition itself beside them.",
+  "select": [
+    {
+      "column": [
+        {
+          "name": "id",
+          "path": "getResourceKey()"
+        },
+        {
+          "name": "patient_id",
+          "path": "subject.getReferenceKey(Patient)"
+        },
+        {
+          "name": "profile",
+          "path": "meta.profile.first()"
+        },
+        {
+          "name": "encounter_id",
+          "path": "encounter.getReferenceKey(Encounter)"
+        },
+        {
+          "name": "status",
+          "path": "clinicalStatus.coding.first().code"
+        },
+        {
+          "name": "verification",
+          "path": "verificationStatus.coding.first().code"
+        },
+        {
+          "name": "category",
+          "path": "category.coding.first().code"
+        },
+        {
+          "name": "code_system",
+          "path": "code.coding.first().system"
+        },
+        {
+          "name": "code",
+          "path": "code.coding.first().code"
+        },
+        {
+          "name": "code_display",
+          "path": "code.coding.first().display",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "code_text",
+          "path": "code.text",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "onset_datetime",
+          "path": "onset.ofType(dateTime)",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "start"
+            },
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "onset_period_start",
+          "path": "onset.ofType(Period).start",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "start"
+            },
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "abatement_datetime",
+          "path": "abatement.ofType(dateTime)",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "end"
+            },
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "abatement_period_end",
+          "path": "abatement.ofType(Period).end",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "end"
+            },
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "recorded",
+          "path": "recordedDate",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

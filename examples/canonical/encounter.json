@@ -1,0 +1,85 @@
+{
+  "resourceType": "ViewDefinition",
+  "name": "encounter",
+  "resource": "Encounter",
+  "status": "active",
+  "description": "One row per Encounter, with the columns analysts ask about. The model keeps the Encounter itself beside them.",
+  "select": [
+    {
+      "column": [
+        {
+          "name": "id",
+          "path": "getResourceKey()"
+        },
+        {
+          "name": "patient_id",
+          "path": "subject.getReferenceKey(Patient)"
+        },
+        {
+          "name": "profile",
+          "path": "meta.profile.first()"
+        },
+        {
+          "name": "status",
+          "path": "status"
+        },
+        {
+          "name": "class",
+          "path": "class.code"
+        },
+        {
+          "name": "code_system",
+          "path": "type.coding.first().system"
+        },
+        {
+          "name": "code",
+          "path": "type.coding.first().code"
+        },
+        {
+          "name": "type_display",
+          "path": "type.coding.first().display",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "type_text",
+          "path": "type.text",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "start",
+          "path": "period.start",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "end",
+          "path": "period.end",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "discharge",
+          "path": "hospitalization.dischargeDisposition.coding.first().code"
+        }
+      ]
+    }
+  ]
+}

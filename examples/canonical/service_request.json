@@ -1,0 +1,95 @@
+{
+  "resourceType": "ViewDefinition",
+  "name": "service_request",
+  "resource": "ServiceRequest",
+  "status": "active",
+  "description": "One row per ServiceRequest, with the columns analysts ask about. The model keeps the ServiceRequest itself beside them.",
+  "select": [
+    {
+      "column": [
+        {
+          "name": "id",
+          "path": "getResourceKey()"
+        },
+        {
+          "name": "patient_id",
+          "path": "subject.getReferenceKey(Patient)"
+        },
+        {
+          "name": "profile",
+          "path": "meta.profile.first()"
+        },
+        {
+          "name": "encounter_id",
+          "path": "encounter.getReferenceKey(Encounter)"
+        },
+        {
+          "name": "status",
+          "path": "status"
+        },
+        {
+          "name": "intent",
+          "path": "intent"
+        },
+        {
+          "name": "do_not_perform",
+          "path": "doNotPerform",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "BOOLEAN"
+            }
+          ]
+        },
+        {
+          "name": "code_system",
+          "path": "code.coding.first().system"
+        },
+        {
+          "name": "code",
+          "path": "code.coding.first().code"
+        },
+        {
+          "name": "code_display",
+          "path": "code.coding.first().display",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "code_text",
+          "path": "code.text",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "start",
+          "path": "authoredOn",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "recorded",
+          "path": "authoredOn",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

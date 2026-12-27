@@ -48,7 +48,6 @@ order:
 | `07_quality_measurement` | An example measure run by name: per-patient results, the rate, a follow-up question |
 | `08_clinical_research` | A cohort, predictors and outcome in CQL, then a model in Python |
 | `09_sql_on_fhir_views` | A measure over tables made by SQL on FHIR ViewDefinitions, and the check before each run |
-| `10_omop_from_sql_on_fhir` | The example patients in OMOP CDM tables, read back into FHIR, and a measure proven to give the FHIR answer |
 
 **In Genie One.** Sign in once to the CQL on Databricks connection (Catalog, External data, Connections), then add
 the MCP Service as a connector in Genie One ([deploy guide](deploy.md#the-agent-in-genie-one)). Ask a population

@@ -1,0 +1,103 @@
+{
+  "resourceType": "ViewDefinition",
+  "name": "medication_request",
+  "resource": "MedicationRequest",
+  "status": "active",
+  "description": "One row per MedicationRequest, with the columns analysts ask about. The model keeps the MedicationRequest itself beside them.",
+  "select": [
+    {
+      "column": [
+        {
+          "name": "id",
+          "path": "getResourceKey()"
+        },
+        {
+          "name": "patient_id",
+          "path": "subject.getReferenceKey(Patient)"
+        },
+        {
+          "name": "profile",
+          "path": "meta.profile.first()"
+        },
+        {
+          "name": "encounter_id",
+          "path": "encounter.getReferenceKey(Encounter)"
+        },
+        {
+          "name": "status",
+          "path": "status"
+        },
+        {
+          "name": "intent",
+          "path": "intent"
+        },
+        {
+          "name": "do_not_perform",
+          "path": "doNotPerform",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "BOOLEAN"
+            }
+          ]
+        },
+        {
+          "name": "code_system",
+          "path": "medication.ofType(CodeableConcept).coding.first().system"
+        },
+        {
+          "name": "code",
+          "path": "medication.ofType(CodeableConcept).coding.first().code"
+        },
+        {
+          "name": "medication_codeableconcept_display",
+          "path": "medication.ofType(CodeableConcept).coding.first().display",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "medication_codeableconcept_text",
+          "path": "medication.ofType(CodeableConcept).text",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "medication_id",
+          "path": "medication.ofType(Reference).getReferenceKey(Medication)"
+        },
+        {
+          "name": "start",
+          "path": "authoredOn",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "recorded",
+          "path": "authoredOn",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "status_reason",
+          "path": "statusReason.coding.first().code"
+        }
+      ]
+    }
+  ]
+}

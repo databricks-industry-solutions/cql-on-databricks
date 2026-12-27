@@ -46,13 +46,19 @@ class ViewDefinitionUnsupported(ValueError):
 
 @dataclass(frozen=True, kw_only=True)
 class Column:
-    """One output column. ``expr`` is None for an opaque column, whose ``opaque`` says why."""
+    """One output column. ``expr`` is None for an opaque column, whose ``opaque`` says why. ``tags`` holds the column's
+    ``tag`` entries as ``(name, value)`` pairs, metadata the specification leaves to implementations."""
     name: str
     path: str
     expr: fp.Expr | None
     collection: bool = False
     type: str | None = None
     opaque: str | None = None
+    tags: tuple[tuple[str, str], ...] = ()
+
+    def tag(self, name: str) -> str | None:
+        """The value of the column's tag ``name``, or None."""
+        return next((v for k, v in self.tags if k == name), None)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -179,7 +185,13 @@ def _column(view: str, raw: Mapping[str, Any], constants: dict[str, fp.Literal])
     name, text = raw.get("name"), raw.get("path")
     if not isinstance(name, str) or not isinstance(text, str):
         raise ViewDefinitionUnsupported(view, f"a column without a name and a path: {dict(raw)!r}")
-    base = dict(name=name, path=text, collection=bool(raw.get("collection", False)), type=raw.get("type"))
+    tags = []
+    for t in raw.get("tag") or ():
+        if not isinstance(t, Mapping) or not isinstance(t.get("name"), str) or not isinstance(t.get("value"), str):
+            raise ViewDefinitionUnsupported(view, f"column {name!r}: a tag without a name and a value: {t!r}")
+        tags.append((t["name"], t["value"]))
+    base = dict(name=name, path=text, collection=bool(raw.get("collection", False)), type=raw.get("type"),
+                tags=tuple(tags))
     try:
         expr = fp.substitute(fp.parse(text), constants)
     except fp.FhirPathUnsupported as e:

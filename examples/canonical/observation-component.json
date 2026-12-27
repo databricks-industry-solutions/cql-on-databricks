@@ -1,0 +1,58 @@
+{
+  "resourceType": "ViewDefinition",
+  "name": "observation_component",
+  "resource": "Observation",
+  "status": "active",
+  "description": "Every component of an Observation, such as the two readings of a blood pressure, one row each.",
+  "select": [
+    {
+      "column": [
+        {
+          "name": "observation_id",
+          "path": "getResourceKey()"
+        },
+        {
+          "name": "patient_id",
+          "path": "subject.getReferenceKey(Patient)"
+        }
+      ]
+    },
+    {
+      "forEach": "component",
+      "column": [
+        {
+          "name": "position",
+          "path": "%rowIndex",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "INT"
+            }
+          ]
+        },
+        {
+          "name": "code_system",
+          "path": "code.coding.first().system"
+        },
+        {
+          "name": "code",
+          "path": "code.coding.first().code"
+        },
+        {
+          "name": "value_number",
+          "path": "value.ofType(Quantity).value",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "DOUBLE"
+            }
+          ]
+        },
+        {
+          "name": "value_unit",
+          "path": "value.ofType(Quantity).code"
+        }
+      ]
+    }
+  ]
+}

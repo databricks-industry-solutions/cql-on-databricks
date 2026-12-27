@@ -9,10 +9,15 @@ Notebook [09_sql_on_fhir_views](../../../examples/09_sql_on_fhir_views.ipynb) sh
 patients. The rebuild and the check are specified in [data-binding.md](../../docs/data-binding.md), and the reasons
 are in [view-definition-binding.md](../../../docs/decisions/view-definition-binding.md) (`DEC-VIEWDEF-BINDING`).
 
+If you keep each resource beside the columns your ViewDefinitions make, you need none of this: the table is already
+FHIR, and its FHIR view is two columns. The example canonical model does that
+([canonical-model.md](../../docs/canonical-model.md), notebook
+[10_canonical_model](../../../examples/10_canonical_model.ipynb)).
+
 ## Bind the tables
 
-Read each ViewDefinition, then bind them with their tables. Two functions bind, and they make the same rebuilds
-(`BIND-VIEWDEF-REBUILD`):
+Read each ViewDefinition, then bind them with their tables. Give one ViewDefinition per FHIR type. Two functions bind,
+and they make the same rebuilds (`BIND-VIEWDEF-REBUILD`):
 
 | | `bind_view_definitions` | `publish_view_definitions` |
 |---|---|---|
@@ -47,8 +52,6 @@ cql(library="AdultFluImmunization").with_measurement_period("2026-01-01", "2026-
   `Patient`, the key is the patient.
 - A rebuild holds only the paths a ViewDefinition keeps. CQL that reads any other path fails to compile, naming
   it. It is never read as null (`DATA-PATH-IN-SCHEMA`).
-- Several ViewDefinitions may cover one type, each with a `where` the others fail. The type is their union
-  (`BIND-VIEWDEF-UNION`). A resource two of them keep refuses the binding, naming both.
 - `run_forward(spark, view, fhir=table)` makes a ViewDefinition's table from FHIR on the data contract, as a
   DataFrame (`BIND-VIEWDEF-FORWARD`). Use it to try a ViewDefinition on FHIR you already have.
 
@@ -128,9 +131,6 @@ Declarations sit in a file beside the ViewDefinitions, one per path, each naming
 | `approximation` | The loss is accepted. Name the label it `accepts`, its kind (`truncated`) or the whole label (`truncated(date)`), and say `why` | Never. The run lists it, and says results may differ |
 | `assertion` | An opaque column, in `view`, `equals` a FHIR path | Against FHIR for the same tables, when you give it |
 
-An approximation that accepts `absent` holds its path as null, so a measure that reads a path the tables can't keep
-compiles. Say `why`.
-
 A fact names what it rules out:
 
 | Fact | Says | Covers |
@@ -139,7 +139,6 @@ A fact names what it rules out:
 | `all-match` | Every resource or element passes the ViewDefinition's filter | `subset(φ)` |
 | `only-form` | The choice holds only the form the ViewDefinition keeps | The forms of an `arm-only(T)` choice it leaves out |
 | `precision`, with a `value` such as `Day` | Every value is at least that precise, a time zone offset aside | `truncated(p)`, for a read at that precision or coarser, and never finer than `p` keeps |
-| `same-answer`, with a `value` such as `2026-01-01/2026-12-31` and no path | The measures give the same answer over the tables as over their FHIR, for that period | Every loss, for those measures. It is always checked: each measure runs both ways, and every patient's answer in every population must be equal |
 
 Read the file with `read_declarations(json.load(f))`, and pass it as `declarations=`. Pass `fhir=`, a table on the
 data contract per type, and every fact and assertion is checked against it first. A false one refuses the binding,
@@ -167,31 +166,6 @@ report.rows()          # each measure's outcome and fixes
 
 The check reads each value set's codes from `terminology` to decide a `subset(φ)`. Without it, a check that needs
 the codes refuses.
-
-## OMOP tables
-
-OMOP CDM tables are one more place the same data can live. A ViewDefinition can't look up a concept or number a key,
-so the step from its table to an OMOP table is a mapping you declare as data, `omop-mapping.json`
-(`BIND-VIEWDEF-OMOP`). `load_omop` writes the OMOP tables from the ViewDefinitions' tables, and `read_back` gives the
-ViewDefinitions' tables again from OMOP, so the rebuild runs over OMOP unchanged:
-
-```python
-from cql_databricks.data_bindings.view_definitions import (bind_view_definitions, load_omop, read_back,
-                                                           read_omop_mapping, read_view_definitions)
-
-views = read_view_definitions(["omop/view-definitions"])
-mapping = read_omop_mapping("omop/omop-mapping.json")
-load_omop(spark, "acme.omop", mapping=mapping, view_definitions=views, tables=tables)
-rebuilt = bind_view_definitions(spark, view_definitions=views,
-                                frames=read_back(spark, "acme.omop", mapping=mapping, view_definitions=views),
-                                surrogate_keys=mapping.surrogate_keys(), declarations=declarations, fhir=fhir)
-```
-
-OMOP keeps less than FHIR. It keeps no status and no record that did not happen, one start time for a condition, one
-time for a measurement, and its own number for each record in place of the FHIR id. So each ViewDefinition's `where`
-keeps the records that happened, and a `same-answer` fact, checked against the FHIR the tables came from, shows a
-measure gives the same answer over OMOP. Notebook [10_omop_from_sql_on_fhir](../../../examples/10_omop_from_sql_on_fhir.ipynb)
-shows it on the example patients.
 
 ## Limits
 

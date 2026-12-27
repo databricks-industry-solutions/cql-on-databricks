@@ -19,12 +19,10 @@ How each construct comes back:
   keeps it, since every kept element holds it: ``system = 'x'`` fills ``system``, and ``coding.exists(code = 'x')``
   fills one coding with that code (a ``subset`` of the codings). ``profile = 'x'`` on a list of values fills the list
   with ``x`` alone, since FHIRPath equality holds only for a list of one equal value. A view ``where`` fills the
-  resource the same way. So
-  running the ViewDefinition forward over the rebuild passes the same filters.
+  resource the same way, at its root too. So running the ViewDefinition forward over the rebuild passes the same
+  filters.
 - ``ofType(T)`` fills the ``<name>T`` slot (``arm-only``). ``extension('url')`` fills an extension with that ``url``.
 - ``getResourceKey()`` (or the path ``id``) fills ``id``; ``getReferenceKey(T)`` fills ``reference`` as ``T/<key>``.
-  A column a table numbers its own rows by holds a surrogate key, so the ``id`` or ``reference`` it fills is
-  ``opaque``.
 - A date or time held as SQL ``DATE`` or ``TIMESTAMP`` becomes a FHIR string at the precision of that type, never
   finer (``truncated``). A ``DATE`` is a FHIR date, ``YYYY-MM-DD``, never a dateTime.
 - An opaque column fills nothing.
@@ -297,9 +295,8 @@ class _SelectInfo:
 
 class _Builder:
     def __init__(self, view: ViewDefinition, struct, table_types: Mapping[str, str],
-                 assertions: Mapping[str, str], surrogate_keys: frozenset[str] = frozenset()) -> None:
+                 assertions: Mapping[str, str]) -> None:
         self.view = view
-        self.surrogate_keys = surrogate_keys
         self.assertions = dict(assertions)
         self.name = view.name
         self.struct = struct
@@ -467,8 +464,6 @@ class _Builder:
         if ref_branch.leaf is not None:
             raise RebuildError(self.name, f"{what} keeps {ref.path} a second time")
         ref_branch.leaf = _Leaf(col, "refkey", terminal[1])
-        if col.name in self.surrogate_keys:
-            self.loss(lb.OPAQUE, ref.path, "a surrogate key")
         self._source_type(col, "string")
         if terminal[1] == "Patient" and info.parent is None and info.select.for_each is None \
                 and node.path in SUBJECT_REFERENCES and self.patient_column is None:
@@ -481,9 +476,6 @@ class _Builder:
         node = self.child(self.root_branch, self.root, _Seg("id"), f"column {col.name!r}")
         b = self.branch(node, _Seg("id"), None, f"column {col.name!r}")
         b.leaf = _Leaf(col, "key")
-        if col.name in self.surrogate_keys:
-            # BIND-VIEWDEF-LOSS: the table numbers its own rows, so the key is not the resource's id.
-            self.loss(lb.OPAQUE, "id", "a surrogate key")
         if self.view.resource == "Patient":
             self.patient_column = col.name
 
@@ -735,14 +727,12 @@ class _Builder:
 
 
 def rebuild(view: ViewDefinition, *, table: str, table_types: Mapping[str, str], struct,
-            assertions: Mapping[str, str] | None = None, surrogate_keys: frozenset[str] = frozenset()) -> Rebuild:
+            assertions: Mapping[str, str] | None = None) -> Rebuild:
     """BIND-VIEWDEF-REBUILD: the rebuild of ``view.resource`` from ``table``, the table ``view`` made.
     ``table_types`` is each column's SQL type in the table; ``struct`` is the model's ``resource`` struct for the type
     (`CLIENT-RESOURCE-SCHEMA`), a PySpark ``StructType``. ``assertions`` maps an opaque column to the FHIR path, from
-    the resource, an assertion says it equals (`BIND-VIEWDEF-DECLARE`). ``surrogate_keys`` names the columns that hold
-    the table's own number for a row in place of a key, as in OMOP: the ``id`` or ``reference`` each fills is
-    ``opaque``."""
-    b = _Builder(view, struct, table_types, assertions or {}, frozenset(surrogate_keys))
+    the resource, an assertion says it equals (`BIND-VIEWDEF-DECLARE`)."""
+    b = _Builder(view, struct, table_types, assertions or {})
     b.build()
     return Rebuild(fhir_type=view.resource, view=view.name, table=table, sql=b.sql(table),
                    labels=lb.merge(view.resource, b.pairs), opaque=tuple(b.opaque),

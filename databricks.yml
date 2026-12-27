@@ -471,23 +471,23 @@ resources:
       grants:
         - principal: ${var.environment_readers}
           privileges: [READ_VOLUME]
-    # BIND-VIEWDEF-OMOP — the example mapping to OMOP, as files: the ViewDefinitions, the mapping and the
-    # declarations, written by scripts/deploy/provision-omop.py for notebook 10.
-    omop_files:
-      catalog_name: ${var.uc_catalog}
-      schema_name: ${resources.schemas.omop.name}
-      name: files
-      volume_type: MANAGED
-      comment: "The example OMOP mapping: view-definitions/*.json, omop-mapping.json and declarations.json"
-      grants:
-        - principal: ${var.environment_readers}
-          privileges: [READ_VOLUME]
     environment_knowledge_files:
       catalog_name: ${var.uc_catalog}
       schema_name: ${resources.schemas.environment_knowledge.name}
       name: files
       volume_type: MANAGED
       comment: "The environment's knowledge as files: valuesets/<name>.json (FHIR ValueSet) and libraries/<Library>.cql"
+      grants:
+        - principal: ${var.environment_readers}
+          privileges: [READ_VOLUME]
+    # DATA-CANONICAL-MODEL — the example canonical model as files: model.json, its ViewDefinitions and the projections'
+    # SQL, written by scripts/deploy/provision-canonical.py for notebook 10.
+    canonical_files:
+      catalog_name: ${var.uc_catalog}
+      schema_name: ${resources.schemas.canonical.name}
+      name: files
+      volume_type: MANAGED
+      comment: "The example canonical model: model.json, its ViewDefinitions and projections/**/*.sql"
       grants:
         - principal: ${var.environment_readers}
           privileges: [READ_VOLUME]
@@ -544,16 +544,6 @@ resources:
       grants:
         - principal: ${var.environment_readers}
           privileges: [USE_SCHEMA, SELECT]
-    # BIND-VIEWDEF-OMOP — OMOP CDM tables loaded from the default environment's FHIR through ViewDefinitions, by
-    # scripts/deploy/provision-omop.py. It has no environment tags, so it is not an environment: notebook 10 reads it
-    # back into FHIR. Readers read it, as they read the environment.
-    omop:
-      catalog_name: ${var.uc_catalog}
-      name: ${var.schema_prefix}omop
-      comment: "OMOP CDM tables loaded from the example FHIR through SQL on FHIR ViewDefinitions (an example)"
-      grants:
-        - principal: ${var.environment_readers}
-          privileges: [USE_SCHEMA, SELECT]
     # RUN-CLIENT-DRAFT-RESULTS — users create their own tables and read only what they own: no SELECT or MODIFY on
     # the schema. The maintenance principal's MANAGE, to expire them (RUN-CLIENT-MAINTENANCE), is not here: the
     # principal is created by deploy.sh, so every other reader of this bundle sees maintenance_principal empty, and a
@@ -565,6 +555,32 @@ resources:
       grants:
         - principal: ${var.environment_readers}
           privileges: [USE_SCHEMA, CREATE_TABLE]
+
+    # DATA-CANONICAL-MODEL, DATA-CANONICAL-PROJECTION — the example canonical model, built from the default
+    # environment's FHIR by scripts/deploy/provision-canonical.py, and its views: FHIR for the engine, and OMOP. They
+    # have no environment tags, so they are not an environment: notebook 10 binds the FHIR views by name. Readers read
+    # them, as they read the environment.
+    canonical:
+      catalog_name: ${var.uc_catalog}
+      name: ${var.schema_prefix}canonical
+      comment: "The example canonical model: one table per FHIR type keeping its resource beside flat columns, coding, observation_component and the event view"
+      grants:
+        - principal: ${var.environment_readers}
+          privileges: [USE_SCHEMA, SELECT]
+    canonical_fhir:
+      catalog_name: ${var.uc_catalog}
+      name: ${var.schema_prefix}canonical_fhir
+      comment: "The canonical model's FHIR views: patient_id and resource, the data contract (BIND-CONTRACT)"
+      grants:
+        - principal: ${var.environment_readers}
+          privileges: [USE_SCHEMA, SELECT]
+    canonical_omop:
+      catalog_name: ${var.uc_catalog}
+      name: ${var.schema_prefix}canonical_omop
+      comment: "OMOP CDM 5.4 views over the canonical model, with local concept ids"
+      grants:
+        - principal: ${var.environment_readers}
+          privileges: [USE_SCHEMA, SELECT]
 
   jobs:
 

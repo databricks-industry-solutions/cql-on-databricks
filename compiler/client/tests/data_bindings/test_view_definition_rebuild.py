@@ -137,6 +137,18 @@ class RebuildLabelTest(unittest.TestCase):
                    {"st": "string"}, where=[{"path": "status = 'final'"}])
         self.assertEqual(kinds(rb, "status"), ["subset(status = 'final')"])
 
+    def test_a_view_where_fills_a_root_value_no_column_keeps(self):
+        rb = build("Observation", OBSERVATION, [KEY], {}, where=[{"path": "status = 'final'"}])
+        self.assertIn("'status', CAST('final' AS STRING)", rb.sql)
+        self.assertTrue(rb.labels.is_kept("status"))
+
+    def test_an_equality_on_a_list_of_values_fills_the_list_with_that_value_alone(self):
+        profiled = s(resourceType=StringType(), id=StringType(), meta=s(profile=ArrayType(StringType())),
+                     subject=REFERENCE)
+        rb = build("Observation", profiled, [KEY], {}, where=[{"path": "meta.profile = 'http://example.org/p'"}])
+        self.assertIn("'meta', named_struct('profile', array(CAST('http://example.org/p' AS STRING)))", rb.sql)
+        self.assertTrue(rb.labels.is_kept("meta.profile"))
+
     def test_extension_keeps_its_url(self):
         rb = build("Condition", CONDITION, [{"column": KEY["column"] + [
             {"name": "x", "path": "extension('http://example.org/x').value.ofType(code)"}]}], {"x": "string"})

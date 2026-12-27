@@ -1,7 +1,7 @@
 # examples — notebooks and content
 
 An index page, `00_start_here`, and the example notebooks beside it, numbered in reading order: `01` to `06` for
-learning the client, then the scenarios, `07_quality_measurement`, `08_clinical_research`, `09_sql_on_fhir_views` and `10_omop_from_sql_on_fhir`. They are published to
+learning the client, then the scenarios, `07_quality_measurement`, `08_clinical_research` and `09_sql_on_fhir_views`. They are published to
 `/Shared/cql_databricks/examples` in your workspace under the same names, and the index page links to each.
 
 The content directories are **your responsibility in a real deployment** — not part of the product:
@@ -10,14 +10,11 @@ The content directories are **your responsibility in a real deployment** — not
 measures/     the CQL — example measures, the helper libraries they include, and FHIRHelpers
 valuesets/    the example value sets the measures use
 data/         a FHIR NDJSON dataset of 10,000 synthetic patients
-omop/         SQL on FHIR ViewDefinitions and a mapping from their tables to OMOP CDM tables
 ```
 
 The deploy loads all three into the default environment, as tables and as files in its `files` volumes
 (`CONTENT-EXAMPLE-PRELOAD`). Only the `.cql` libraries in `measures/` are also published beside the notebooks, which read them as a
-workspace folder of libraries (`SVC-EXAMPLE-KNOWLEDGE`). The deploy loads OMOP CDM tables from the data through
-`omop/`, into the `omop` schema, and copies `omop/` into that schema's `files` volume for notebook 10
-(`BIND-VIEWDEF-OMOP`).
+workspace folder of libraries (`SVC-EXAMPLE-KNOWLEDGE`).
 
 ## measures/
 

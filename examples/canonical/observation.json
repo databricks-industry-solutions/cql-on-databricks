@@ -1,0 +1,165 @@
+{
+  "resourceType": "ViewDefinition",
+  "name": "observation",
+  "resource": "Observation",
+  "status": "active",
+  "description": "One row per Observation, with the columns analysts ask about. The model keeps the Observation itself beside them.",
+  "select": [
+    {
+      "column": [
+        {
+          "name": "id",
+          "path": "getResourceKey()"
+        },
+        {
+          "name": "patient_id",
+          "path": "subject.getReferenceKey(Patient)"
+        },
+        {
+          "name": "profile",
+          "path": "meta.profile.first()"
+        },
+        {
+          "name": "encounter_id",
+          "path": "encounter.getReferenceKey(Encounter)"
+        },
+        {
+          "name": "status",
+          "path": "status"
+        },
+        {
+          "name": "category",
+          "path": "category.coding.first().code"
+        },
+        {
+          "name": "code_system",
+          "path": "code.coding.first().system"
+        },
+        {
+          "name": "code",
+          "path": "code.coding.first().code"
+        },
+        {
+          "name": "code_display",
+          "path": "code.coding.first().display",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "code_text",
+          "path": "code.text",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "effective_datetime",
+          "path": "effective.ofType(dateTime)",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "start"
+            },
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "effective_period_start",
+          "path": "effective.ofType(Period).start",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "start"
+            },
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "effective_instant",
+          "path": "effective.ofType(instant)",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "start"
+            },
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "end",
+          "path": "effective.ofType(Period).end",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "recorded",
+          "path": "issued",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "value_number",
+          "path": "value.ofType(Quantity).value",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "DOUBLE"
+            }
+          ]
+        },
+        {
+          "name": "value_quantity_code",
+          "path": "value.ofType(Quantity).code",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "value_unit"
+            }
+          ]
+        },
+        {
+          "name": "value_quantity_unit",
+          "path": "value.ofType(Quantity).unit",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "value_unit"
+            }
+          ]
+        },
+        {
+          "name": "value_code_system",
+          "path": "value.ofType(CodeableConcept).coding.first().system"
+        },
+        {
+          "name": "value_code",
+          "path": "value.ofType(CodeableConcept).coding.first().code"
+        }
+      ]
+    }
+  ]
+}

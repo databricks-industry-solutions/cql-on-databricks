@@ -1,0 +1,85 @@
+{
+  "resourceType": "ViewDefinition",
+  "name": "device_request",
+  "resource": "DeviceRequest",
+  "status": "active",
+  "description": "One row per DeviceRequest, with the columns analysts ask about. The model keeps the DeviceRequest itself beside them.",
+  "select": [
+    {
+      "column": [
+        {
+          "name": "id",
+          "path": "getResourceKey()"
+        },
+        {
+          "name": "patient_id",
+          "path": "subject.getReferenceKey(Patient)"
+        },
+        {
+          "name": "profile",
+          "path": "meta.profile.first()"
+        },
+        {
+          "name": "encounter_id",
+          "path": "encounter.getReferenceKey(Encounter)"
+        },
+        {
+          "name": "status",
+          "path": "status"
+        },
+        {
+          "name": "intent",
+          "path": "intent"
+        },
+        {
+          "name": "code_system",
+          "path": "code.ofType(CodeableConcept).coding.first().system"
+        },
+        {
+          "name": "code",
+          "path": "code.ofType(CodeableConcept).coding.first().code"
+        },
+        {
+          "name": "code_codeableconcept_display",
+          "path": "code.ofType(CodeableConcept).coding.first().display",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "code_codeableconcept_text",
+          "path": "code.ofType(CodeableConcept).text",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        },
+        {
+          "name": "start",
+          "path": "authoredOn",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        },
+        {
+          "name": "recorded",
+          "path": "authoredOn",
+          "tag": [
+            {
+              "name": "ansi/type",
+              "value": "TIMESTAMP"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

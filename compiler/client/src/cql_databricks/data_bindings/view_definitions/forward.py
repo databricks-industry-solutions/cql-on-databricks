@@ -252,14 +252,17 @@ def _type_name(call: fp.Call) -> str:
     return arg.steps[-1].name
 
 
-def forward_sql(view: ViewDefinition, *, relation: str, struct) -> str:
+def forward_sql(view: ViewDefinition, *, relation: str, struct, keep_resource: bool = False) -> str:
     """BIND-VIEWDEF-FORWARD: the query that makes ``view``'s table from ``relation`` (quoted SQL), a relation on the
-    data contract for ``view.resource``, whose ``resource`` struct is ``struct`` (a PySpark ``StructType``)."""
+    data contract for ``view.resource``, whose ``resource`` struct is ``struct`` (a PySpark ``StructType``). With
+    ``keep_resource``, each row also holds the resource it came from, as ``resource`` (`DATA-CANONICAL-MODEL`)."""
     c = _Compiler(view)
     root = _Val(f"`r`.{_ident(RESOURCE)}", struct, False)
     env = {ROW_INDEX: "0"}
     laterals: list[str] = []
     out: list[str] = []
+    if keep_resource:
+        out.append(f"{root.sql} AS {_ident(RESOURCE)}")
     c.select(view.select, root, env, laterals, out)
     where = [f"coalesce({c.boolean(w, root, env)}, false)" for w in view.where]
     sql = f"SELECT {', '.join(out)} FROM {relation} AS `r` {' '.join(laterals)}".rstrip()
