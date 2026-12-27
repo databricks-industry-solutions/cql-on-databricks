@@ -2,7 +2,7 @@
 
 This page states the CQL semantics that the compiler must keep. Mistakes with nulls, dates, and units give wrong rates without any error. The authority is the CQL Reference (the operator definitions), not the CQL Author's Guide.
 
-The compiler applies CQL semantics through its own lowering rules, never straight onto Spark operators, because Spark's defaults differ from CQL on nulls, dates, and units. Requirement IDs (`LANG-*`) sit beside the rules they name. The registry is [requirements.md](requirements.md).
+The compiler applies CQL semantics through its own lowering rules, never straight onto Spark operators, because Spark's defaults differ from CQL on nulls, dates, and units. [relational-algebra.md](relational-algebra.md) explains the algebra those rules are written in, and why relational algebra alone can't express CQL. Requirement IDs (`LANG-*`) sit beside the rules they name. The registry is [requirements.md](requirements.md).
 
 ## 1. Three-Valued Logic
 
