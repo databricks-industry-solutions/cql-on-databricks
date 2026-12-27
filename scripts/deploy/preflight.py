@@ -19,6 +19,7 @@ import sys
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from cql_databricks.data_bindings.runner import READ_ONLY_WAREHOUSE_TYPES
 from cql_databricks.resolvers.environment import DEFAULT_TAG, NAME_TAG, ROLE_TAG
 from shipped_sources.environment import OLD_VERSION_TAG
 
@@ -64,8 +65,10 @@ class Report:
 
 
 def serverless_warehouses(records: list[dict]) -> list[dict[str, str]]:
-    """DEPLOY-PREFLIGHT — the serverless warehouses the deployer can use, whatever their type, by name."""
-    picked = [{"id": r["id"], "name": r.get("name") or r["id"]} for r in records if r.get("enable_serverless_compute")]
+    """DEPLOY-PREFLIGHT, APP-COMPUTE-TARGET — the serverless warehouses a run can use, by name: not a REALTIME one,
+    which runs read queries only while every run writes tables."""
+    picked = [{"id": r["id"], "name": r.get("name") or r["id"]} for r in records
+              if r.get("enable_serverless_compute") and r.get("warehouse_type") not in READ_ONLY_WAREHOUSE_TYPES]
     return sorted(picked, key=lambda w: w["name"].lower())
 
 
@@ -96,20 +99,20 @@ def check_user_authorization(workspace) -> Check:
 
 
 def check_warehouse(warehouses: list[dict[str, str]], warehouse_id: str) -> Check:
-    """The named warehouse is one of the deployer's serverless warehouses."""
+    """The named warehouse is one of the deployer's serverless warehouses that a run can use."""
     if not warehouse_id:
         if warehouses:
             return Check("warehouse", None, "no warehouse chosen yet; serverless warehouses you can use: "
                          + ", ".join(f"{w['name']} ({w['id']})" for w in warehouses))
-        return Check("warehouse", False, "you can use no serverless SQL warehouse",
-                     "Give me CAN USE on a serverless SQL warehouse.")
+        return Check("warehouse", False, "you can use no serverless SQL warehouse that a run can use",
+                     "Give me CAN USE on a serverless SQL warehouse (not a REALTIME one, which runs read queries only).")
     for w in warehouses:
         if w["id"] == warehouse_id:
             return Check("warehouse", True, f"warehouse {w['name']} ({warehouse_id}) is serverless")
     return Check("warehouse", False,
-                 f"warehouse {warehouse_id} is not a serverless warehouse you can use; pick one of: "
-                 + (", ".join(f"{w['name']} ({w['id']})" for w in warehouses) or "none"),
-                 "Give me CAN USE on a serverless SQL warehouse.")
+                 f"warehouse {warehouse_id} is not a serverless warehouse a run can use (a REALTIME one runs read "
+                 "queries only); pick one of: " + (", ".join(f"{w['name']} ({w['id']})" for w in warehouses) or "none"),
+                 "Give me CAN USE on a serverless SQL warehouse (not a REALTIME one, which runs read queries only).")
 
 
 def _held(workspace, catalog: str, user: str) -> set[str]:

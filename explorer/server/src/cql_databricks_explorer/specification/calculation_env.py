@@ -13,6 +13,7 @@ session (``cql_databricks_common.warehouse``), so the runtime functions' sandbox
 """
 from __future__ import annotations
 
+from cql_databricks.data_bindings.runner import READ_ONLY_WAREHOUSE_TYPES
 from cql_databricks_common import config
 from cql_databricks_common.environments import user_environments
 from cql_databricks_common.warehouse import user_session
@@ -44,9 +45,11 @@ def _settings() -> CalculationSettings:
 
 
 def _warehouses() -> dict:
-    """APP-COMPUTE-TARGET — SQL warehouses the signed-in user can see (SEC-OBO), never the App's list."""
+    """APP-COMPUTE-TARGET — SQL warehouses the signed-in user can see (SEC-OBO), never the App's list, except the
+    REALTIME ones: they run read queries only, and every run writes tables."""
     body = user_client().api_client.do("GET", "/api/2.0/sql/warehouses")
-    listed = [{"id": w["id"], "name": w.get("name"), "state": w.get("state")} for w in body.get("warehouses") or []]
+    listed = [{"id": w["id"], "name": w.get("name"), "state": w.get("state")} for w in body.get("warehouses") or []
+              if w.get("warehouse_type") not in READ_ONLY_WAREHOUSE_TYPES]
     return {"default": _warehouse(), "warehouses": sorted(listed, key=lambda w: (w["name"] or "").lower())}
 
 
