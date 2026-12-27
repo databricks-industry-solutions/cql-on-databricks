@@ -3,15 +3,12 @@
 # install/redeploy story in one command. Steps:
 #   2. Stage each App's payload (SVC-PACKAGING) — with the deploy-resolved volume path baked in.
 #   3. `databricks bundle deploy` — CREATES the runtime schema (SVC-CATALOG-LAYOUT) + volume, the Apps, perms.
-#   4. Populate the runtime volume: the compiler App's JRE + 3 oversized jars (SVC-PACKAGING) and the
-#      opaque-UDF catalog JAR.
+#   4. Populate the runtime volume: the compiler App's JRE + 3 oversized jars (SVC-PACKAGING) and the wheels.
 #   4.5 Publish the "CQL on Databricks" base environment over the client wheel just uploaded, and make it the
 #      workspace default when default_base_environment is true (DEPLOY-BASE-ENVIRONMENT).
-#   5. Register the opaque `cql_*` catalog as UC Scala UDFs on serverless (SVC-RUNTIME-UDF-UC) in one SQL
-#      session (needs `warehouse_id`; skipped with a notice if unset).
-#   6.7 Publish the example notebooks to /Shared/cql_databricks/examples (SVC-EXAMPLE-NOTEBOOKS) — the shared,
+#   6. Publish the example notebooks to /Shared/cql_databricks/examples (SVC-EXAMPLE-NOTEBOOKS) — the shared,
 #      every-user copy.
-#   5.8 Create the Specification Explorer run log tables, as the deployer, in a shared deploy (APP-RUN-LOG).
+#   5.5 Create the Specification Explorer run log tables, as the deployer, in a shared deploy (APP-RUN-LOG).
 #   7. `databricks bundle run` EVERY App the bundle declares (an App is not started by `deploy` alone).
 #   7.5 Publish every skill, from one definition, as a Unity Catalog skill and to the workspace skills folder
 #      (DEPLOY-AGENT-SKILLS).
@@ -145,7 +142,7 @@ workspace_users_group="$(jqpy "v=d.get('variables') or {};print((v.get('workspac
   echo "!!! workspace_users_group is empty. Set it in databricks.local.yml to the workspace group that may read the"
   echo "!!! skills folder Genie Code loads (DEPLOY-AGENT-SKILLS)."; exit 1; }
 echo "==> workspace users group=$workspace_users_group"
-# APP-RUN-LOG — the run log is read by an operator group, granted SELECT at step [5.8]; without one nobody but
+# APP-RUN-LOG — the run log is read by an operator group, granted SELECT at step [5.5]; without one nobody but
 # the deployer could read it, so an empty group stops the deploy here, like app_users_group.
 readers_group="$(jqpy "v=d.get('variables') or {};print((v.get('run_log_readers_group') or {}).get('value') or '')")"
 [ -n "$readers_group" ] || {
@@ -210,7 +207,8 @@ export BUNDLE_VAR_uc_catalog="${_uc_catalog}"
 export BUNDLE_VAR_explorer_catalog="${_explorer_catalog}"
 export BUNDLE_VAR_warehouse_id="${_warehouse_id}"
 export BUNDLE_VAR_genie_panel="${_genie_panel}"
-# DEPLOY-SANDBOX — the deploy kind and the runtime schema, which stage-app.sh bakes into each Python App's app.yaml.
+# DEPLOY-SANDBOX — the deploy kind, which stage-app.sh bakes into each Python App's app.yaml, and the schema holding the
+# runtime Volume.
 export BUNDLE_VAR_audience="${_audience}"
 export BUNDLE_VAR_uc_schema="$(_var uc_schema)"
 
@@ -274,15 +272,12 @@ echo "==> [4.5] publish the base environment that carries the client wheel (DEPL
 # from before this deploy, with nothing failing to say so.
 bash "$here/scripts/deploy/base-environment.sh" -t "$target" ${profile_args[@]+"${profile_args[@]}"}
 
-echo "==> [5/7] register the cql_* catalog as UC Scala UDFs on serverless (SVC-RUNTIME-UDF-UC)"
-"$here/scripts/deploy/register-uc-udfs.sh" -t "$target" ${profile_args[@]+"${profile_args[@]}"}
-
-echo "==> [5.7/7] grant each App's service principal its access (DEPLOY-APP-GRANTS)"
+echo "==> [5/7] grant each App's service principal its access (DEPLOY-APP-GRANTS)"
 # MUST run after [3/7] (the Apps — and so their service principals — must exist). Without this every
 # deploy produced Apps that start and immediately crash: no UC USE_CATALOG.
 "$here/scripts/deploy/grant-app-access.sh" -t "$target" ${profile_args[@]+"${profile_args[@]}"}
 
-echo "==> [5.8] create the Specification Explorer run log tables, as the deployer (APP-RUN-LOG)"
+echo "==> [5.5] create the Specification Explorer run log tables, as the deployer (APP-RUN-LOG)"
 # After [3/7], which creates the `explorer` schema and its grants, and the UI App whose service principal gets
 # MODIFY. FATAL on failure: a run log the App cannot write fails every write at ERROR, run after run. A sandbox keeps
 # no run log, so its schema stays empty (DEPLOY-SANDBOX).
@@ -294,7 +289,7 @@ if [ "$_audience" = "shared" ]; then (
     --readers-group "$readers_group"
 ) else echo "--> sandbox: no run log; its explorer schema stays empty (DEPLOY-SANDBOX)"; fi
 
-echo "==> [6.7/7] publish the example notebooks to /Shared (SVC-EXAMPLE-NOTEBOOKS)"
+echo "==> [6/7] publish the example notebooks to /Shared (SVC-EXAMPLE-NOTEBOOKS)"
 # Runs after [4.5], which builds the base environment the notebooks name. Overwrites in place, so
 # each deploy restores the published copy to what the repo says it is.
 "$here/scripts/deploy/publish-examples.sh" -t "$target" ${profile_args[@]+"${profile_args[@]}"}
@@ -362,11 +357,11 @@ echo "==> [8] fill the default environment in $_uc_catalog, as the deployer (DEP
 echo "==> done. Apps deployed + started: $(echo $keys). Runtime volume populated at $volume."
 
 echo "==> [9] run one example measure, as you (DEPLOY-FIRST-RUN)"
-# Last: it reads the default environment [8] filled, through the compiler App and the runtime functions. FATAL on
+# Last: it reads the default environment [8] filled, through the compiler App. FATAL on
 # failure, because a deploy whose first run fails is not working for the deployer.
 (
   if [ -n "$profile_name" ]; then export DATABRICKS_CONFIG_PROFILE="$profile_name"; fi
-  "$venv_py" "$here/scripts/deploy/first_run.py" --catalog "$_uc_catalog" --runtime-schema "$(_var uc_schema)" \
+  "$venv_py" "$here/scripts/deploy/first_run.py" --catalog "$_uc_catalog" \
     --warehouse "$_warehouse_id" \
     --compiler-app "$(jqpy "print(d['resources']['apps']['cql_databricks_compiler']['name'])")" \
     --ui-app "$_ui_app"

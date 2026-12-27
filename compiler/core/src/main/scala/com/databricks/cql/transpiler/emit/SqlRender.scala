@@ -10,14 +10,6 @@ package com.databricks.cql.transpiler.emit
   * SQL surface. It is pure — no Spark, no proto, no execution. */
 object SqlRender {
 
-  /** EMIT-UDF-QUALIFY: the active UDF schema qualifier, scoped by [[withUdfSchema]]. When set, every
-    * `cql_*` function call is rendered as `schema.cql_fn(…)` instead of bare `cql_fn(…)`. */
-  private val _udfSchema = new scala.util.DynamicVariable[Option[String]](None)
-
-  /** Execute `body` with the given UDF schema qualifier active for all rendering within. */
-  def withUdfSchema[A](schema: Option[String])(body: => A): A =
-    if (schema.exists(_.nonEmpty)) _udfSchema.withValue(schema)(body) else body
-
   private val Indent = "  "
 
   // ---------------------------------------------------------------- script / statements
@@ -147,8 +139,7 @@ object SqlRender {
     case SqlExpr.Lit(token)        => token
     case SqlExpr.Call(fn, args)    =>
       checkPattern(fn, args)
-      val qfn = SqlNames.qualifyUdf(_udfSchema.value, fn)
-      s"$qfn(${args.map(expr).mkString(", ")})"
+      s"$fn(${args.map(expr).mkString(", ")})"
     case SqlExpr.Infix(op, l, r)   => s"(${expr(l)} $op ${expr(r)})"
     case SqlExpr.Prefix(op, x)     => s"$op ${expr(x)}"
     case SqlExpr.Postfix(x, op)    => s"${expr(x)} $op"
@@ -172,12 +163,9 @@ object SqlRender {
 
   // ---------------------------------------------------------------- size estimation (the blowup gate)
 
-  /** A CHEAP structural byte-size estimate of a statement's rendered SQL, walking the AST and summing
-    * token lengths WITHOUT materializing the (potentially huge) string — so the emit-size gate
-    * ([[SqlFrameLowering]]) can reject a define whose within-body inlining exploded (the value[x] /
-    * temporal-tower duplication the proto path also hit) BEFORE a hundreds-of-MB script is built or
-    * shipped to Spark. Approximate (ignores indentation/keywords), but monotone in the real size, which
-    * is all the gate needs. */
+  /** A CHEAP structural byte-size estimate of a statement's rendered SQL, walking the AST and summing token lengths
+    * WITHOUT materializing the string, for the size reports (ARCH-OPTIMIZATION-OPTIONAL). Approximate (ignores
+    * indentation/keywords), but monotone in the real size. */
   def sizeOf(stmt: SqlStmt): Long = new SizeOf().stmt(stmt)
   def sizeOf(rel: SqlRel): Long = new SizeOf().rel(rel)
   def sizeOf(e: SqlExpr): Long = new SizeOf().expr(e)

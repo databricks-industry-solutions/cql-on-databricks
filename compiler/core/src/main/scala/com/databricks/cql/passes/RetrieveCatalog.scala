@@ -80,9 +80,7 @@ object RetrieveCatalog {
   final case class Catalog(retrieves: Seq[RetrieveInfo], valueSets: Seq[ValueSetInfo])
 
   /** Resolve what a retrieve's bracket filters against, for `lib`'s terminology declarations — the SINGLE
-    * home for the rule, shared by [[analyze]] and by `RetrieveReads` (which needs the same coordinates to
-    * describe a materialized read, `DATA-RETRIEVE-BARRIER-OPT`). Returns a function so a caller resolving
-    * many brackets builds the declaration maps ONCE. */
+    * home for the rule. Returns a function so a caller resolving many brackets builds the declaration maps ONCE. */
   def codeFilterOf(lib: Library): Expr => CodeFilter = {
     val valueSetById   = lib.valueSets.map(v => v.name -> v).toMap
     val codeById       = lib.codes.map(c => c.name -> c).toMap

@@ -58,10 +58,6 @@ export function terminologyAnchor(library: string, name: string): string {
  *  exactly like a sentence that had no reference in it. */
 export interface ReadLens {
   resolve: (ref: SpecReadRef) => SpecRetrieve | null;
-  /** Subjects behind the read, or null when this evaluation did not materialize it (`SPEC-METRIC`:
-   *  absent, never zero). Normally null: read materialization is retired for readers
-   *  (`SPEC-READ-REF`), and `CQL_MATERIALIZE_RETRIEVES` is the authoring switch that still fills it. */
-  count: (key: string) => number | null;
   onSelect: (sel: Selection) => void;
   /** SPEC-REF-LENS — the pinned lens offers `Jump to section` on a bound phrase exactly as it does on a
    *  CQL token, so the bundle carries the navigating half too. */
@@ -115,7 +111,6 @@ export interface SpecLensInputs {
    *  terminology as it governs defines, so resolving against the unfiltered appendix would let a phrase
    *  point at a row that is not on the page. */
   namedTerminology: { valueSets: Set<string>; codes: Set<string> };
-  readCounts: Map<string, number> | null;
   parameters: Record<string, string>;
   selected: Selection | null;
   onSelect: (sel: Selection) => void;
@@ -124,7 +119,7 @@ export interface SpecLensInputs {
 
 export function useSpecLens(input: SpecLensInputs): SpecLens {
   const { definitionId, spec, doc, metrics, live, funnel, profileScope, retrieves, namedTerminology,
-    readCounts, parameters, selected, onSelect, onNavigate } = input;
+    parameters, selected, onSelect, onNavigate } = input;
 
   // SPEC-REF-LENS — every entry by name, so a reference resolves to the entry the inspector would scope
   // to. Built with the model's OWN name resolution rather than a walk of its own: the lens renders the
@@ -206,7 +201,6 @@ export function useSpecLens(input: SpecLensInputs): SpecLens {
       }
       return ref.type ? retrieveByToken.get(ref.type) ?? null : null;
     },
-    count: (key) => readCounts?.get(key) ?? null,
     onSelect,
     onNavigate,
     selectedKey: selected?.kind === "retrieve" ? selected.key : null,
@@ -219,7 +213,7 @@ export function useSpecLens(input: SpecLensInputs): SpecLens {
     // SPEC-TERMINOLOGY-REF — resolved out of the SAME appendix the Terminology section renders, so a
     // phrase in a sentence and the row stating its OID cannot disagree (`APP-SPEC-MODEL`).
     terminology: (library, name) => termsByKey.get(`${library}::${name}`) ?? null,
-  }), [retrieves, retrieveByToken, readCounts, onSelect, onNavigate, selected, defineEntry, parameters,
+  }), [retrieves, retrieveByToken, onSelect, onNavigate, selected, defineEntry, parameters,
        termsByKey, inspector]);
 
   return { byName, defineEntry, resolveRetrieve, terminology, inspector, reads };

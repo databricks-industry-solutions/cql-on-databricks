@@ -48,20 +48,17 @@ final class LibraryDescribeSpec extends AnyFunSuite {
     assert(g.defineKinds.values.forall(_ == "scalar"), s"kinds: ${g.defineKinds}")
   }
 
-  test("a list define describes by its lowering's row shape, under the SAME value column as a scalar") {
-    // The fixture uses a value set, so describe it as the runtime would — with terminology mounted. The array
-    // lowering stores every list grain-first, as rows. The relational lowering stores a list of resources as rows and a
-    // list of values, as `DiabetesInMP` is, as one array per subject.
-    val rel = describe("FhirNumerator", Context.Patient, Map("lowering" -> "arrays"), hasTerminology = true)
-    assert(rel.defineKinds("DiabetesInMP") == "relation", s"kinds: ${rel.defineKinds}")
-    val values = describe("FhirNumerator", Context.Patient, Map.empty, hasTerminology = true)
-    assert(values.defineKinds("DiabetesInMP") == "scalar", s"kinds: ${values.defineKinds}")
+  test("a list of values describes as one array per subject, under the SAME value column as a scalar") {
+    // The fixture uses a value set, so describe it as the runtime would, with terminology mounted. The
+    // lowering stores a list of values as one array per subject, so the define describes as a scalar.
+    val lst = describe("FhirNumerator", Context.Patient, Map.empty, hasTerminology = true)
+    assert(lst.defineKinds("DiabetesInMP") == "scalar", s"kinds: ${lst.defineKinds}")
 
-    // The contract that matters: a relation-shaped library and a scalar-shaped one publish their payload
-    // under the SAME column, so a reader is kind-agnostic and only the ROW shape differs.
+    // The contract that matters: a list-valued library and a scalar-valued one publish their payload
+    // under the SAME column, so a reader is kind-agnostic.
     val sca = describe("TrivialBoolean", Context.Unfiltered, Map.empty)
     assert(sca.defineKinds.values.forall(_ == "scalar"), s"kinds: ${sca.defineKinds}")
-    assert(rel.valueColumn == sca.valueColumn && rel.valueColumn == "__val")
+    assert(lst.valueColumn == sca.valueColumn && lst.valueColumn == "__val")
   }
 
   /** EMIT-DESCRIBE-RETRIEVE-TYPES: describe names every type a library retrieves, so a caller binds exactly

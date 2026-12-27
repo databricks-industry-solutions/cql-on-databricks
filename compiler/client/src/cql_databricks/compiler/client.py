@@ -287,12 +287,6 @@ class CqlClientBuilder:
         identity."""
         return self._set(config.CONF_OBJECT_PREFIX, prefix)
 
-    def udf_schema(self, schema: str) -> "CqlClientBuilder":
-        """Qualify every emitted `cql_*` UDF call as ``<schema>.cql_fn(…)`` (`EMIT-UDF-QUALIFY`) — needed
-        when the session's search path does not include the schema the opaque-UDF catalog was registered
-        in. Unset emits bare names."""
-        return self._set(config.CONF_UDF_SCHEMA, schema)
-
     def data_binder(self, binder) -> "CqlClientBuilder":
         """Bind each compile's call sites with ``binder``, a :class:`~.resolver_binder.ResolverBinder`
         (`CLIENT-RESOLVERS`, `BIND-CALL-SITE`). Unset, nothing is bound: CQL that retrieves nothing compiles, and a
@@ -343,11 +337,6 @@ class CqlClientBuilder:
         ``evaluation.offset`` override). A date-time with no offset takes it, and a result's date-times are read
         with it. Unset, the compiler uses ``+00:00``. The compiler refuses any other form."""
         return self._set(config.CONF_EVALUATION_OFFSET, offset)
-
-    def lowering(self, name: str) -> "CqlClientBuilder":
-        """EMIT-SQL-LOWERING-KEY: the SQL lowering (the ``lowering`` override), ``arrays`` or ``relational``. Unset,
-        the compiler uses ``relational``. The compiler refuses any other value, and the run fails with its message."""
-        return self._set(config.CONF_LOWERING, name)
 
     # -- determinism pins (single version — KISS) ------------------------------------------------
     def compiler_version(self, version: str) -> "CqlClientBuilder":

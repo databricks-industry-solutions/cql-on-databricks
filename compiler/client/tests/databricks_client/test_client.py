@@ -3,8 +3,6 @@
 from make_provider, and the lazy default client behind module-level cql — with no Databricks SDK or
 workspace. Needs cql-databricks on the path.
 
-`connect()` also resolves the `cql_*` UDF schema from UC (SVC-NOTEBOOK-RUNTIME-BIND), which needs a Spark
-session; these tests supply the `udf_schema` override instead, so they stay Spark-free.
 """
 import json
 import os
@@ -15,8 +13,6 @@ from unittest import mock
 
 import cql_databricks.compiler.zeroconfig as client_mod
 from cql_databricks.compiler import config, connect, cql, resolve_libraries
-
-UDF_SCHEMA = "acme.runtime"
 
 
 def _ws(**over):
@@ -39,7 +35,7 @@ class ConnectTest(unittest.TestCase):
 
     def test_connect_builds_a_discovering_client(self):
         with mock.patch("cql_databricks.compiler.provider._workspace", _ws()):
-            c = connect(udf_schema=UDF_SCHEMA)
+            c = connect()
         from cql_databricks.compiler import CqlClient, RemoteProvider
         self.assertIsInstance(c, CqlClient)
         # endpoint discovered from the App registry; OAuth token-exchange wired (no manual provider.kind)
@@ -51,35 +47,17 @@ class ConnectTest(unittest.TestCase):
         so the compiled script needs no rewrite and the provider is the plain remote one."""
         from cql_databricks.compiler.providers import RemoteProvider
         with mock.patch("cql_databricks.compiler.provider._workspace", _ws()):
-            c = connect(udf_schema=UDF_SCHEMA)
+            c = connect()
         self.assertIs(type(c._provider), RemoteProvider)
-
-    def test_udf_schema_is_carried_as_client_config_not_a_body_patch(self):
-        """EMIT-UDF-QUALIFY — the OSS client owns this knob now (`.udf_schema()`), so the qualification
-        must reach the compiler as ordinary session config rather than a post-serialization body edit."""
-        from cql_databricks.compiler import config
-        with mock.patch("cql_databricks.compiler.provider._workspace", _ws()):
-            c = connect(udf_schema=UDF_SCHEMA)
-        self.assertEqual(c._conf[config.CONF_UDF_SCHEMA], UDF_SCHEMA)
-
-    def test_connect_discovers_the_udf_schema_when_not_given(self):
-        from cql_databricks.compiler import config
-        with mock.patch("cql_databricks.compiler.provider._workspace", _ws()), \
-                mock.patch("cql_databricks.compiler.zeroconfig.discover_udf_schema",
-                           return_value="acme.rt") as disc:
-            c = connect(spark="a-session")
-        disc.assert_called_once_with("a-session")
-        self.assertEqual(c._conf[config.CONF_UDF_SCHEMA], "acme.rt")
 
     def test_app_name_override_flows_to_discovery(self):
         ws = _ws()
         with mock.patch("cql_databricks.compiler.provider._workspace", ws):
-            connect(app_name="custom-compiler", udf_schema=UDF_SCHEMA)
+            connect(app_name="custom-compiler")
         ws.app_url.assert_called_once_with("custom-compiler")
 
     def test_cql_binds_via_a_lazy_default_client(self):
-        with mock.patch("cql_databricks.compiler.provider._workspace", _ws()), \
-                mock.patch("cql_databricks.compiler.zeroconfig.discover_udf_schema", return_value=UDF_SCHEMA):
+        with mock.patch("cql_databricks.compiler.provider._workspace", _ws()):
             q = cql("library T version '1'\ndefine \"Two\": 2 + 2")
             q2 = cql("library T version '1'\ndefine \"Three\": 3")
         from cql_databricks.compiler import CqlQuery
@@ -104,7 +82,7 @@ class LibraryFolderTest(unittest.TestCase):
 
     def _connect(self, **kw):
         with mock.patch("cql_databricks.compiler.provider._workspace", _ws()):
-            return connect(udf_schema=UDF_SCHEMA, **kw)
+            return connect(**kw)
 
     def test_a_measure_in_the_folder_resolves_by_name_with_its_closure(self):
         self._write("Helpers-1.0.0.cql", "library Helpers version '1.0.0'\ndefine \"H\": 1\n")

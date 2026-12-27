@@ -53,7 +53,7 @@ Commit messages:
   (both gitignored; `SVC-LOCAL-CONFIG-BUNDLE`). Update the `*.example` templates instead.
 - Never hardcode a Databricks profile name. Read it from `databricks.local.yml`
   (`scripts/lib/databricks-profile.sh`, `cql_databricks_common/databricks_profile.py`).
-- `compiler/core` and `compiler/runtime/udf` take no Databricks dependency. `./gradlew checkNeutrality` enforces it.
+- `compiler/core` takes no Databricks dependency. `./gradlew checkNeutrality` enforces it.
 - Lakebase DDL lives only in the deploy definition (`DEPLOY-LAKEBASE-SCHEMA`). Seed scripts do DML only.
 - One implementation path per feature. No silent fallbacks. Fail loud.
 - Do not regex-patch or string-patch output from an upstream dependency. Fix it upstream.

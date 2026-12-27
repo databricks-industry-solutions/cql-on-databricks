@@ -13,8 +13,7 @@ does NOT prove the values were right. Value-level correctness is owned by the en
 and its differential against the Java reference, which is where a CQL semantics regression belongs.
 
 SERVERLESS, not a cluster (`SVC-NOTEBOOK-RUNTIME-BIND`): the examples need no cluster library and no
-`%scala` cell, because the `cql_*` catalog is registered as UC Scala functions (`SVC-RUNTIME-UDF-UC`) and
-the notebook client qualifies every emitted call against it. So the only live prerequisites are a deployed
+`%scala` cell, because the compiled SQL calls no UDF. So the only live prerequisites are a deployed
 workspace and auth — there is no cluster id to supply.
 
 SKIPS automatically unless the live prerequisites are present, so it is safe in an otherwise offline run:
@@ -22,8 +21,7 @@ SKIPS automatically unless the live prerequisites are present, so it is safe in 
   - Databricks auth resolvable by the SDK (DATABRICKS_CONFIG_PROFILE or the ambient config).
   - databricks-sdk importable.
 The workspace must be DEPLOYED (scripts/deploy/deploy.sh): the base environment the notebooks name
-(`DEPLOY-BASE-ENVIRONMENT`), the cql_* UC functions registered, and the Compiler Service App running
-(SVC-RUNTIME-UDF-UC, SVC-PACKAGING).
+(`DEPLOY-BASE-ENVIRONMENT`) and the Compiler Service App running (SVC-PACKAGING).
 Run:  CQL_DATABRICKS_LIVE=1 DATABRICKS_CONFIG_PROFILE=<profile> python -m pytest examples/tests/test_examples_run.py -v
 """
 import base64

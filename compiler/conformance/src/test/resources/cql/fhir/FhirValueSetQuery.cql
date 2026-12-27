@@ -2,7 +2,7 @@ library FhirValueSetQuery version '1.0.0'
 
 // LANG-TERMINOLOGY, LANG-QUERY: a value-set-filtered retrieve used as a general QUERY
 // SOURCE — not the bare-`exists` fast path, but a `return` query that routes through the Relation
-// realization (QueryLowering.aliasedSource). This is exactly the shape the terminology pushdown
+// realization. This is exactly the shape the terminology pushdown
 // optimizer emits (`[Resource: "VS"]` into a query source), so its row-level membership must lower:
 // keep only Conditions whose code is in the Diabetes value set (a broadcast semi-join at the row
 // level), then return each surviving Condition's id. Discriminated by the sample data: p1 has one

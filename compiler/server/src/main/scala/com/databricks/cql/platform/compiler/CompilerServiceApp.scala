@@ -51,8 +51,7 @@ object CompilerServiceApp {
     * Reported as `compilerVersion` on `/capabilities`, `/compile-pipeline` and `/describe`. CQL on Databricks stores
     * it beside each compiled library and, when it moves, full-refreshes that library's materializations
     * even where the emitted SQL is byte-identical — because an engine change can alter results WITHOUT
-    * altering the SQL: the `cql_*` runtime UDFs are the engine's, and `cql_age_at(...)` reads exactly the
-    * same before and after its semantics change. A hash of the emitted text cannot see that; this can.
+    * altering the SQL, which Spark itself evaluates. A hash of the emitted text cannot see that; this can.
     *
     * WHY NOT THE ENGINE'S OWN VERSION. `BuildInfo.version` reads the JAR manifest's
     * `Implementation-Version`, which the engine build does not stamp, so it is the constant

@@ -54,8 +54,6 @@ export interface ResultSetAddress {
   calculation?: {
     /** CLIENT-ENVIRONMENT — the environment the calculation ran in. */
     environment: string;
-    runtime_catalog: string;
-    runtime_schema: string;
     library?: string;
     version?: string;
     cql?: string;

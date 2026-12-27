@@ -3,9 +3,7 @@
 The compiler is a multi-pass optimizer over a typed intermediate representation (IR). It emits a Spark SQL
 script. [cql-to-sql-guide.md](cql-to-sql-guide.md) walks through the transform on a worked example.
 
-The compiler has two lowerings, chosen by `lowering` (`EMIT-SQL-LOWERING-KEY`). The relational lowering (section 10)
-is the default. The array lowering holds lists as arrays and computes over them with lambdas and `cql_*` functions. It
-is selectable until it is removed.
+The compiler has one SQL lowering, the relational lowering (section 10).
 
 ## 1. Set-at-a-time evaluation
 
@@ -26,8 +24,7 @@ ELM JSON
 → Normalize: inline functions, bind parameters, resolve codes and concepts, inline let-queries, fuse correlated
   filter sources
 → Optimize: retrieve pushdown (terminology, date range, Period range)
-→ Lower, relational: plan the library (`plan/Planner.scala`), then write the SQL of the plan (`plan/PlanEmit.scala`)
-→ Lower, arrays: one SQL statement per define (`transpiler/lower/`), ordered and cut by `passes/Schedule.scala`
+→ Lower: plan the library (`plan/Planner.scala`), then write the SQL of the plan (`plan/PlanEmit.scala`)
 → SQL script
 ```
 
@@ -48,7 +45,7 @@ reach a step that treats equal expressions as one value. Normalize then gives ev
 its define (`ARCH-RESOLVED-NAMES`,
 `passes/BinderNames.scala`): a later binder of a used name becomes `<name>_<k>`, and `FunctionInliner` names each
 inlined body's binders the same way. Two equal queries in one scope, and the bodies of calls with equal arguments,
-keep equal names, so a pass that shares equal expressions (`SqlCse`) still shares them. A name then identifies its
+keep equal names, so equal expressions stay equal. A name then identifies its
 binder, so no inlined body captures an argument's alias. The `ResolvedNames` verifier checks it after Normalize.
 
 ## 3. IR and rules
@@ -64,22 +61,6 @@ Each transform rewrites a node once per call and every path to it reads that rew
 a scope rewrites a node once per scope, and a check visits it once per scope. A scope is matched by a key of names,
 paths and numbers, so matching one costs the names in it, not the data shapes they hold. Typing (`ARCH-TYPE-ATTR`) and lowering do the same per node object, so the compile is linear in the graph. Describe's walks do too: the retrieve demand, the retrieve catalog and the define graph.
 
-### Common subexpressions in a statement — `ARCH-SQL-CSE`
-
-This section is the array lowering's. The relational lowering writes a value read twice as one column (section 10).
-
-The lowering inlines a function at every call and a relation query's `let` at every reference, so one SELECT can hold
-many copies of one value. The statement pass `SqlCse` binds each repeated value once, inside the expression that reads
-it, in a one-element carrier array: `element_at(transform(array(named_struct('__sh0', <value>)), v -> <expression>),
-1)`. A value of the row is bound at the expression, and a value of a lambda's variable at that lambda. The binding is
-never a projected column: Spark's optimizer substitutes a column into each filter it pushes below the projection, and
-adds a constraint per alias, so a column per value would be copied back and its constraints would explode.
-
-A binding costs Spark's analyzer passes (the bound value resolves before the expression that reads it), so a statement
-binds only what its size needs: one over 256 KB binds the values that save the most, until it is 256 KB or less. A value
-that can raise an error (`raise_error`, a division, an `element_at` out of range, a numeric cast) is bound only where one
-of its uses is evaluated whenever the expression is. Copies that differ only in lambda variable names are one value.
-
 ## 4. Environment
 
 State flows down the tree as an immutable `Env` (`env/Env.scala`, `ARCH-ENV`), never through mutable
@@ -91,9 +72,9 @@ handles and the engine configuration (`TECH-CONFIG`).
 Lowering performs no Spark action, no I/O and no shared mutation. Schema comes from types and the static
 FHIR model, never from a running Spark session (`ARCH-NO-RUNTIME-SCHEMA`).
 
-The array lowering builds each retrieve and the context frame once and references them by name. The relational lowering builds the context frame once and writes a retrieve's scan in each statement that reads it (`ARCH-SCAN-SHARE`). Each define
-is its own named statement (`CREATE OR REPLACE TEMP VIEW`, or a temporary table or table at a
-materialization barrier, `DATA-MATERIALIZE-STORAGE`), referenced by name, not inlined.
+The lowering builds the context frame once and writes a retrieve's scan in each statement that reads it
+(`ARCH-SCAN-SHARE`). Each define is its own named statement (`CREATE OR REPLACE TEMP VIEW`, or a temporary table or
+table when it is stored, `DATA-MATERIALIZE-STORAGE`), referenced by name, not inlined.
 
 ## 6. Conditionals
 
@@ -111,7 +92,10 @@ exactly one branch (`ARCH-CONDITIONAL`, `ARCH-COND-UNION`).
 The Optimize pass collects predicates from every consumer of a retrieve and pushes the non-lossy ones to
 the scan (`ARCH-PUSHDOWN`): value-set membership, literal date ranges and Period ranges
 (`rules.TerminologyPushdown`, `DateRangePushdown`, `PeriodRangePushdown`). The precise filters stay
-downstream, so the pushed filter only has to be a superset. The whole-measure differential runs the
+downstream, so the pushed filter only has to be a superset. A literal date range stays on the scan: the request
+carries it as its date window (`BIND-RETRIEVE-REQUEST`), and a relation that returns `min_date` and `max_date` is
+filtered by them, one day wider than the range on each side (`BIND-PREFILTER`), while the exact test runs above the
+scan. The whole-measure differential runs the
 optimized path against the Java reference, which catches a wrong pushdown (`CONF-GATE-MEASURE`).
 
 ## 8. Robustness
@@ -138,8 +122,8 @@ Spark SQL is the only lowering target (`ARCH-EXECUTE-NOT-TRANSPILE`).
 
 ## 10. The relational lowering — `ARCH-PLAN-DAG`
 
-`lowering = relational` (`EMIT-SQL-LOWERING-KEY`), the default, lowers through a logical plan. A construct it does not
-plan fails the compile with `UnsupportedNode`, naming the define. It never falls back to the array lowering.
+The lowering plans the library as a logical plan. A construct it does not plan fails the compile with
+`UnsupportedNode`, naming the define.
 
 - `plan/Planner.scala` builds the plan. It is a pure function of the normalized library. It plans each IR node once,
   so a node read twice is one plan node, and plans nothing it does not lower. A node's type is the translator's
@@ -148,7 +132,7 @@ plan fails the compile with `UnsupportedNode`, naming the define. It never falls
   value per subject. A list a computation iterates is a relation (`Rel`): rows of an ordinal and a value per subject.
   A reduction (`Reduce`: `exists`, `Count`, `First`, `in`, an aggregate) turns a relation into a scalar. A query
   binds its alias to the element of the relation it iterates. A retrieve is a `Scan` of its mount, filtered by its codes and profile. A list of resources is
-  stored as its rows, as the array lowering stores it, and a reader reads those rows (`Rows`).
+  stored as its rows, and a reader reads those rows (`Rows`).
 - `plan/PlanEmit.scala` writes the SQL from the finished plan: the base view of the subjects, then one view per
   define with its value as `__val`. A list define's value is its array. Each statement computes its values over one
   input, the base view or a relation's rows, joined flat on the subject to each define value and reduction they
@@ -160,8 +144,8 @@ plan fails the compile with `UnsupportedNode`, naming the define. It never falls
   for the evaluation offset. A FHIR date or dateTime is typed from its text where it is read. A named precision below
   hour compares each value's own time, and every other comparison moves a value of hour precision or finer to the
   evaluation offset first. The evaluation offset is the run's `evaluation.offset`, a literal in minutes, so no form
-  reads the session time zone (`LANG-EVALUATION-OFFSET`). A define publishes a value in the array lowering's
-  text encoding, and a reader types it again. An interval is a struct of its two closed bounds. A closed null bound is
+  reads the session time zone (`LANG-EVALUATION-OFFSET`). A define publishes a value as text in the
+  result encoding, and a reader types it again. An interval is a struct of its two closed bounds. A closed null bound is
   the point type's minimum or maximum value (HL7 CQL 1.5.3 Reference, Interval Operators, Start and End), and an open
   null bound is unknown: a null, and a comparison with it is null (`LANG-INTERVAL`). FHIRHelpers `ToInterval` makes a
   Period with no start an open null low and one with no end a closed null high. A retrieve's folded date range is the `in` it came from, over the
@@ -185,8 +169,7 @@ plan fails the compile with `UnsupportedNode`, naming the define. It never falls
   them on the subject (and the enclosing rows' keys), one tuple of the aliases per row. A plan value with several
   readers is one column below them in each statement that reads it, so its SQL is written once. A correlated
   reduction reads its frame's input through a common table expression, so that input's SQL is written once.
-- Each define is a view or a stored barrier by the materialize policy both lowerings share
-  (`SqlMaterialization.decide`: populations and defines that filter under `costly`, every define under `all`). A
+- Each define is a view or a stored table by the materialize policy (`SqlMaterialization.decide`: populations and defines that filter under `costly`, every define under `all`). A
   define stored as a `table` is `<schema>.<object>`: its readers read that name, and the result reports it in
   `storedObjects`, which consumers read through. On the pipeline cut (`compilePipeline`, durable or not) a reader
   reads a stored define by its published dataset name, so each stored define is its own recipe (`PIPE-SQL-DAG-REUSE`).
@@ -229,23 +212,19 @@ plan fails the compile with `UnsupportedNode`, naming the define. It never falls
   interval from its least start to its greatest end. An interval with an unknown bound stays as it is, since whether
   it overlaps another is unknown: it is in a window partition of its own, where each row starts an island, so the
   input is read once. A null list gives null.
-- Both lowerings share the SQL forms of scalar operators (`SqlScalarForms`) and the data and value-set sites
-  (`SqlSites`), so each operator has one form.
-- The relational lowering calls no `cql_` function and writes no lambda, but for the fold that takes the Min or Max of
-  Dates or DateTimes (`EMIT-SQL-RELATIONAL`). An aggregate clause that is no running sum is a recursive common table
+- The SQL forms of scalar operators (`SqlScalarForms`) and the data and value-set sites (`SqlSites`) are shared
+  by every construct that uses them, so each operator has one form.
+- The lowering calls no `cql_` function and writes no lambda, except the two folds that use `aggregate`: the Min or
+  Max of Dates or DateTimes, and the Product (`EMIT-SQL-RELATIONAL`, `DEC-RELATIONAL-LOWERING`). An aggregate clause that is no running sum is a recursive common table
   expression with one step per row of its input, which is stored (`LANG-QUERY-AGGREGATE`, `ARCH-STMT-CUT`). `StructureCensusSpec` checks it on every fixture when
   `-Dcqldatabricks.structureGate=true`.
-- Neither lowering writes a regular expression over data rows but Spark's `split` for a CQL Split whose parts are read
+- The lowering writes no regular expression over data rows but Spark's `split` for a CQL Split whose parts are read
   as a list (`EMIT-SQL-NO-REGEX`). Spark SQL has no other function that splits a string into an array. `Last` of a
   Split at a separator that cannot overlap itself is `substring_index`, the text after the last separator. Date and
   date-time text loses its offset through `endswith`, `right`, `left` and `translate`, in two levels: the offset and
   the local part each read the text alone. The offset is the last characters of the text. Case-insensitive
   string equivalence reads tabs and line breaks as spaces through `translate`. `StructureCensusSpec` checks it on
-  every fixture under both lowerings.
-
-The relational lowering is the default (`EMIT-SQL-LOWERING-KEY`). `relational-ratchet.txt` lists the gate cases that
-still fail under it (`CONF-RELATIONAL-RATCHET`), and the list is empty. CI runs the gates under the default, and again
-under `arrays` until the array lowering is removed.
+  every fixture.
 
 ### Correctness, feasibility and optimization — `ARCH-FEASIBILITY-REPRO`, `ARCH-OPTIMIZATION-OPTIONAL`
 

@@ -4,7 +4,8 @@ import com.databricks.cql.env.{Config, Context}
 import com.databricks.cql.ir.Retrieve
 import com.databricks.cql.passes.{Optimize, Pipeline, RetrieveDemand, TypeEncoding}
 import com.databricks.cql.transpiler.emit.SqlRender
-import com.databricks.cql.transpiler.lower.{SqlEvalEnv, SqlFrameLowering}
+import com.databricks.cql.plan.RelationalLowering
+import com.databricks.cql.transpiler.lower.{SqlEvalEnv}
 import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatestplus.junit.JUnitRunner
@@ -31,9 +32,9 @@ final class RetrieveProfileSpec extends AnyFunSuite {
 
   private def renderOffline(c: Differential.Case): String = {
     val lib    = Differential.buildLibrary(c)
-    val config = Differential.withConditionalUnion(c.library, Differential.withGrainFirst(c.library, Config.defaults))
+    val config = Differential.withGrainFirst(c.library, Config.defaults)
     val env    = SqlEvalEnv(c.context, config).describing
-    SqlFrameLowering.lower(Optimize.run(lib, config), env).script.statements.map(SqlRender.render).mkString(";\n\n")
+    RelationalLowering.lower(Optimize.run(lib, config), env).script.statements.map(SqlRender.render).mkString(";\n\n")
   }
 
   test("a SPECIALISED-profile retrieve emits a meta.profile scan filter (LANG-RETRIEVE-PROFILE)") {

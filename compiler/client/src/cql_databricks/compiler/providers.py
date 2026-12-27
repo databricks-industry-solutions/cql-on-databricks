@@ -73,8 +73,6 @@ class CompileRequest:
     deps: Sequence["LibrarySource"] = ()
     # EMIT-SQL-OBJECT-PREFIX: session-object namespace. Empty (the default) emits BARE names.
     object_prefix: Optional[str] = None
-    # EMIT-UDF-QUALIFY: the schema qualifying emitted `cql_*` UDF calls, sent as `runtime.schema`.
-    udf_schema: Optional[str] = None
     # BUILD-CLIENT-SESSION-PARAMETERS: values set for the whole session. The service applies the ones the
     # library declares, beneath ``parameters``, and leaves the rest, so one session period binds every
     # measure that declares one and no library that does not.
@@ -108,7 +106,6 @@ class CompileRequest:
             **({"terminology": _json_copy(self.terminology)} if self.terminology else {}),
             **({"knowledge": [self._dep_entry(d, root_is_cql=bool(self.cql)) for d in self.deps]}
                if self.deps else {}),
-            **({"runtime": {"schema": self.udf_schema}} if self.udf_schema else {}),
             **({"objectPrefix": self.object_prefix} if self.object_prefix else {}),
             **({"durable": True} if self.durable else {}),
             **({"measurementPeriod": list(self.measurement_period)} if self.measurement_period else {}),
@@ -145,10 +142,9 @@ VALUE_COLUMN = "__val"
 SCALAR = "scalar"
 RELATION = "relation"
 
-#: DATA-RETRIEVE-BARRIER-OPT — the row shape of a materialized READ dataset: ``(__subject_id,
-#: __resource)``, one row per matching resource, payload in :data:`RESOURCE_COLUMN`. A read is the mount's
-#: rows post-filter, BEFORE any grain-first projection, so it carries no ``__ordinal`` and its payload is
-#: the resource struct rather than ``__val``. Only ever seen on a :class:`DatasetRecipe`, never on a define.
+#: The row shape of a dataset whose rows are FHIR resources: ``(__subject_id, __resource)``, one row per matching
+#: resource, payload in :data:`RESOURCE_COLUMN`. It carries no ``__ordinal``, and its payload is the resource struct
+#: rather than ``__val``.
 RESOURCE = "resource"
 
 #: The payload column of a :data:`RESOURCE`-kind dataset (the FHIR resource struct; its identity is its type and
@@ -225,61 +221,6 @@ def _durable_identity(raw: Optional[dict]) -> Optional["DurableIdentity"]:
                                             for v in raw.get("valueSets", ())))
 
 
-def _read_coordinates(raw: Optional[dict]) -> Optional["ReadCoordinates"]:
-    """Parse a recipe's ``retrieveRead`` object (DATA-RETRIEVE-BARRIER-OPT), or ``None`` for a define
-    recipe — including when talking to an older compile service that does not emit the key at all."""
-    if not raw:
-        return None
-    return ReadCoordinates(
-        resource_type=raw["resourceType"],
-        profile=raw.get("profile"),
-        code_property=raw.get("codeProperty"),
-        code_filter_kind=raw.get("codeFilterKind", "none"),
-        value_set_id=raw.get("valueSetId"),
-        codes=[(c["system"], c["code"]) for c in raw.get("codes", [])],
-        date_property=raw.get("dateProperty"),
-        date_filtered=bool(raw.get("dateFiltered", False)),
-        period_property=raw.get("periodProperty"),
-        period_low_inclusive=raw.get("periodLowInclusive"),
-        period_high_exclusive=raw.get("periodHighExclusive"),
-        consumed_by=list(raw.get("consumedBy", [])),
-        call_sites=int(raw.get("callSites", 0)))
-
-
-@dataclass(frozen=True)
-class ReadCoordinates:
-    """DATA-RETRIEVE-BARRIER-OPT — what a materialized READ dataset holds.
-
-    This is the provenance vehicle for a dataset that has no define to name it. A read's published name is
-    deliberately OPAQUE (content-addressed over its coordinates), so everything a human or a report needs
-    to say about the dataset comes off these fields — exactly as a define recipe is correlated by
-    ``(library, library_version, define)`` rather than by parsing the object name.
-
-    ``code_filter_kind`` is ``"valueset"`` | ``"codes"`` | ``"other"`` | ``"none"``. ``"other"`` means the
-    bracket is filtered by something the compiler cannot name statically (a parameter, an inlined operand):
-    a filtered read is NEVER reported as unfiltered (``CORE-NO-SILENT-MISLOWER``).
-
-    ``date_filtered`` reports only the PRESENCE of a folded date range, not the range: after pushdown it is
-    an arbitrary expression, commonly measurement-period derived, so only its property is statically known.
-    The coarse ``period_*`` window IS literal and is published as such.
-
-    ``consumed_by`` / ``call_sites`` are the reuse figures — ``call_sites`` is what
-    ``materialize.retrieves = costly`` thresholds."""
-    resource_type: str
-    profile: Optional[str] = None
-    code_property: Optional[str] = None
-    code_filter_kind: str = "none"
-    value_set_id: Optional[str] = None
-    codes: List[Tuple[str, str]] = field(default_factory=list)
-    date_property: Optional[str] = None
-    date_filtered: bool = False
-    period_property: Optional[str] = None
-    period_low_inclusive: Optional[str] = None
-    period_high_exclusive: Optional[str] = None
-    consumed_by: List[str] = field(default_factory=list)
-    call_sites: int = 0
-
-
 @dataclass(frozen=True, kw_only=True)
 class DurableIdentity:
     """RUN-CLIENT-RESULT-IDENTITY — compiler-issued identity; absent on non-opt-in plans.
@@ -333,16 +274,7 @@ class DatasetRecipe:
     # probes its schema.
     kind: str = SCALAR
     value_column: str = VALUE_COLUMN
-    # DATA-RETRIEVE-BARRIER-OPT: set ONLY on a materialized retrieve-READ recipe (``None`` on a define
-    # recipe), so the field also tells the two kinds of recipe apart without parsing a name. Named
-    # ``retrieve_read`` rather than ``read`` so it cannot be confused with the sibling-dependency ``reads``.
-    retrieve_read: Optional[ReadCoordinates] = None
     durable: Optional[DurableIdentity] = None
-
-    @property
-    def is_retrieve_read(self) -> bool:
-        """True when this recipe publishes a materialized retrieve READ rather than a define."""
-        return self.retrieve_read is not None
 
 
 @dataclass(frozen=True)
@@ -618,7 +550,6 @@ class _JsonProvider(CompileProvider):
                 sql_file=d.get("sqlFile", ""),
                 kind=d.get("kind", SCALAR),
                 value_column=d.get("valueColumn", VALUE_COLUMN),
-                retrieve_read=_read_coordinates(d.get("retrieveRead")),
                 durable=_durable_identity(d.get("durable")))
             for d in body.get("datasets", [])],
             compiler_version=body.get("compilerVersion", ""))

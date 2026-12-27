@@ -3,7 +3,7 @@ package com.databricks.cql.plan
 import com.databricks.cql.ir.{CqlType, Retrieve}
 import com.databricks.cql.transpiler.emit.SqlExpr
 
-/** ARCH-PLAN-DAG: the relational lowering's logical plan. Each node is an immutable value whose identity is its kind,
+/** ARCH-PLAN-DAG: the lowering's logical plan. Each node is an immutable value whose identity is its kind,
   * its parameters and its children, so two equal nodes are one node. The plan holds no statement and no cut:
   * `PlanEmit` writes SQL from the finished plan and places the cuts. Two nodes hold an encoding: a [[Scalar.Const]] is
   * a literal in the value encoding, and [[ScalarOp.Stored]] is a value in the result encoding. */
@@ -343,7 +343,7 @@ sealed trait DefinePlan {
 /** A define whose value is one value per subject. A list of scalars is its array. */
 final case class ValueDefine(name: String, value: Scalar) extends DefinePlan { def tpe: CqlType = value.tpe }
 
-/** A list define stored as its rows: a list of resources, as the array lowering stores it. */
+/** A list define stored as its rows: a list of resources. */
 final case class RowsDefine(name: String, rows: Rel) extends DefinePlan {
   def tpe: CqlType = CqlType.ListType(rows.elem)
 }

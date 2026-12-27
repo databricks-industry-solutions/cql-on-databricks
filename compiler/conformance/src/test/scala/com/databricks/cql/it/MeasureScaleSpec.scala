@@ -62,7 +62,7 @@ final class MeasureScaleSpec extends AnyFunSuite {
         val total = t.lowerMs + t.runtimeMs
         val s = t.census
         // CONF-PERF-TIME: the lowering and the statement shape beside the wall time.
-        val line = f"[$name x$f ${Differential.harnessDefaults.lowering.key}] patients=${t.patients}  lower=${t.lowerMs}%.0f ms  " +
+        val line = f"[$name x$f] patients=${t.patients}  lower=${t.lowerMs}%.0f ms  " +
           f"runtime=${t.runtimeMs}%.0f ms  total=$total%.0f ms  (~${total / math.max(t.patients, 1)}%.2f ms/patient)  " +
           f"stored=${s.stored} views=${s.views} bytes=${s.bytes} max=${s.maxStatementBytes}"
         info(line)

@@ -95,7 +95,7 @@ cp databricks.local.yml.example databricks.local.yml
 | `environment_readers`, `run_log_readers` | The principals the default environment's and the run log's Unity Catalog grants name. They default to `app_users_group` and `run_log_readers_group`. A sandbox sets both to you, and the installer writes them (`DEPLOY-SANDBOX`) |
 | `workspace.host`, `workspace.profile` | Your workspace and CLI profile. Scripts read the profile from here |
 | `uc_catalog` | The catalog for the runtime schema and the Volume. The deploy builds the default environment in it: its schemas, the example measures and patients, its tags (`DEPLOY-DEFAULT-ENVIRONMENT`). Required |
-| `warehouse_id` | The serverless SQL warehouse. The deploy registers the runtime functions with it for the arrays lowering, and the Apps run on it. Required |
+| `warehouse_id` | The serverless SQL warehouse. The Apps run on it. Required |
 | `app_users_group` | The account group allowed to use the Apps. It gets read access to the default environment and `CREATE TABLE` on its draft schema, `draft_results`. Unity Catalog grants take account groups only, so a workspace-local group such as `users` fails the deploy. Required |
 | `admins` | Optional. The project's admins besides you: users by email, service principals by application ID, or groups, as a list. Every deploy adds each to the workspace and its `admins` group (`DEPLOY-PROJECT-ADMINS`), and lets each assign the environment tags (`DEPLOY-ENVIRONMENT-TAG-POLICIES`). Empty by default |
 | `default_base_environment` | Optional, `false` by default: `true` makes the "CQL on Databricks" base environment the workspace default for new serverless notebooks (`DEPLOY-BASE-ENVIRONMENT`). It is workspace-wide, for every user. `false` leaves the default as it is; users then pick the base environment in a notebook's Environment pane |
@@ -114,7 +114,7 @@ Never commit host names, profiles or tokens.
 ## Content
 
 The deploy builds the default environment in `uc_catalog` and loads the example measures and their patients from
-`examples/` into its `knowledge` and `data` tables itself (step 13 below, `DEPLOY-DEFAULT-ENVIRONMENT`, `CONTENT-EXAMPLE-PRELOAD`, with
+`examples/` into its `knowledge` and `data` tables itself (step 12 below, `DEPLOY-DEFAULT-ENVIRONMENT`, `CONTENT-EXAMPLE-PRELOAD`, with
 `scripts/deploy/shipped_sources`); there is nothing to import first. To import other measures, ask Genie Code or
 Genie One: the deploy publishes the agent's `import-quality-measures` skill (step 10 below, `CONTENT-IMPORT-SKILL`).
 
@@ -153,31 +153,30 @@ The script, in order:
    `run_log_readers` `USE SCHEMA` and `SELECT`. The Job's daily schedule deploys
    paused: unpause it after one run has
    been checked on the workspace.
-5. Uploads the compiler's JRE and jars, the runtime function jar, and the client and agent wheels to the Volume.
+5. Uploads the compiler's JRE and jars, and the client and agent wheels to the Volume.
    Then publishes the "CQL on Databricks" base environment over the client wheel and waits for Databricks to build
    it (`scripts/deploy/base-environment.sh`, `DEPLOY-BASE-ENVIRONMENT`). With `default_base_environment` true it
    becomes the workspace default for new serverless notebooks.
-6. Registers the `cql_*` runtime functions in Unity Catalog for the arrays lowering (`scripts/deploy/register-uc-udfs.sh`).
-7. Grants the UI App's and the agent's service principals `USE CATALOG` on `uc_catalog`, which the Apps
+6. Grants the UI App's and the agent's service principals `USE CATALOG` on `uc_catalog`, which the Apps
    platform needs to install the client wheel from the Volume, and the UI App's on `explorer_catalog` too in
    a shared deploy. Revokes the catalog-wide `USE SCHEMA` and `SELECT` an earlier deploy granted
    (`scripts/deploy/grant-app-access.sh`, `DEPLOY-APP-GRANTS`).
-8. Creates the Specification Explorer run log tables in the `explorer` schema, and grants `run_log_readers_group`
+7. Creates the Specification Explorer run log tables in the `explorer` schema, and grants `run_log_readers_group`
    `USE CATALOG` on `explorer_catalog` (`scripts/deploy/provision-run-log.py`, `APP-RUN-LOG`).
-9. Publishes the example notebooks to a shared workspace folder (`scripts/deploy/publish-examples.sh`).
-10. Starts every App.
-11. Publishes every skill from one definition (`scripts/deploy/publish-skills.sh`, `DEPLOY-AGENT-SKILLS`): as Unity
+8. Publishes the example notebooks to a shared workspace folder (`scripts/deploy/publish-examples.sh`).
+9. Starts every App.
+10. Publishes every skill from one definition (`scripts/deploy/publish-skills.sh`, `DEPLOY-AGENT-SKILLS`): as Unity
     Catalog skills, which Genie One loads, and to the workspace skills folder `/Workspace/.assistant/skills/`, which
     Genie Code loads. It creates that folder and lets `app_users_group` read it. Creating it needs a workspace
     admin; for any other deployer the skills go to `/Shared/cql_databricks/skills`, and the deploy says Genie Code
     won't load them from there. It then registers the agent under Unity Gateway (`scripts/deploy/register_agent_mcp.py`,
     `DEPLOY-AGENT-REGISTRATION`). See [The agent in Genie One](#the-agent-in-genie-one).
-12. Makes the role and default tags governed tags (`scripts/deploy/environment-tag-policies.sh`,
+11. Makes the role and default tags governed tags (`scripts/deploy/environment-tag-policies.sh`,
     `DEPLOY-ENVIRONMENT-TAG-POLICIES`), so only you and `admins` can make an object part of an environment, give it
     a role, or make an environment the default. The name tag stays a plain tag, so you name each environment freely.
     It deletes a policy on the name tag that an earlier release made.
     Creating a tag policy needs a workspace admin, unless an account admin changed who may.
-13. Fills the default environment's schemas (`scripts/deploy/provision-examples.py`, `DEPLOY-DEFAULT-ENVIRONMENT`):
+12. Fills the default environment's schemas (`scripts/deploy/provision-examples.py`, `DEPLOY-DEFAULT-ENVIRONMENT`):
     the same examples as files in the `files` volumes of `data` and `knowledge`; the example measures and value
     sets as tables in `knowledge`, through the import, and the synthetic small population as tables in `data`.
     Then the schema tags, the name, the roles and the default, and last it removes any catalog tags an earlier
@@ -188,8 +187,8 @@ After the Apps start, the deploy checks that each App acts as the signed-in user
 It ends by running the example measure `HypertensionBPControl` as you, and prints its counts, the time it took and
 the link to the welcome tour in the UI App (`DEPLOY-FIRST-RUN`, `APP-WELCOME`).
 
-A sandbox skips steps 1, 2, 8, 11's Unity Catalog skills and agent registration, and 12, and makes neither of
-step 13's two grants (`DEPLOY-SANDBOX`).
+A sandbox skips steps 1, 2, 7, 10's Unity Catalog skills and agent registration, and 11, and makes neither of
+step 12's two grants (`DEPLOY-SANDBOX`).
 
 Every step can be run again. If a step fails, fix the cause and run the whole script again.
 
@@ -332,14 +331,6 @@ this HTTP connection instead.
 
 No App uses a database. Data sources, content and results are Unity Catalog tables found by tag.
 
-## Runtime functions
-
-The compiled SQL under the arrays lowering calls `cql_*` runtime functions by name (`SVC-RUNTIME-UDF`). The relational lowering calls none. The deploy registers them as
-Unity Catalog Scala functions in `<uc_catalog>.runtime`, through `warehouse_id` (`SVC-RUNTIME-UDF-UC`).
-They then resolve on every compute type, including serverless. `scripts/deploy/register-uc-udfs.sh` run on its
-own skips registration when `warehouse_id` is empty; `scripts/deploy/deploy.sh` stops instead.
-[compiler/runtime/uc](../compiler/runtime/uc/README.md) covers the other ways a session gets them.
-
 ## Users
 
 The Apps act as the signed-in user, so users need their own grants. The deploy grants `app_users_group`
@@ -351,7 +342,6 @@ The Apps act as the signed-in user, so users need their own grants. The deploy g
 | On | Grant | Why |
 |---|---|---|
 | The SQL warehouse | `CAN_USE` | Every App query runs on it as the user |
-| `<uc_catalog>.runtime` | `USE SCHEMA`, `EXECUTE` | The `cql_*` functions the arrays lowering calls |
 | Volume `<uc_catalog>.runtime.artifacts` | `READ VOLUME` | Notebooks install the client wheel from it, through the base environment or a `%pip` cell |
 | Each other environment's catalog | The same grants the deploy makes in the default one | Its data, value sets, libraries and results |
 | `system.ai.genie_one_mcp` | `EXECUTE`, with `USE CATALOG` on `system` and `USE SCHEMA` on `system.ai` | The Genie panel, when `genie_panel` is `true` |

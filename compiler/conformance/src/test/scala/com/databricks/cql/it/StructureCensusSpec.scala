@@ -3,7 +3,8 @@ package com.databricks.cql.it
 import com.databricks.cql.error.UnsupportedNode
 import com.databricks.cql.passes.Optimize
 import com.databricks.cql.transpiler.emit.{SqlExpr, SqlRender, SqlStmt}
-import com.databricks.cql.transpiler.lower.{SqlEvalEnv, Lowering}
+import com.databricks.cql.plan.RelationalLowering
+import com.databricks.cql.transpiler.lower.{SqlEvalEnv}
 import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatestplus.junit.JUnitRunner
@@ -12,13 +13,11 @@ import org.scalatestplus.junit.JUnitRunner
   * statements, views, bytes, the largest statement, lambdas, higher-order function calls and `cql_` UDF calls. One line
   * per entry goes to `build/structure-census.txt`.
   *
-  * The census reports and does not assert, because the array lowering is built on lambdas and UDFs. The relational
-  * lowering's gate asserts no UDF call, and no lambda or higher-order function but the two folds it may write
-  * ([[StructureCensus.isFold]]); `-Dcqldatabricks.structureGate=true` turns that assertion on. Under either lowering, an
-  * entry whose SQL calls a regular expression function but the `split` of a CQL Split fails (EMIT-SQL-NO-REGEX). Two
-  * stored statements
-  * with the same SQL are a report, not a gate (ARCH-OPT-EQUAL-CUTS is an optimization): each entry that has them gets a
-  * line in `build/structure-duplicates.txt`. */
+  * The census reports by default. With `-Dcqldatabricks.structureGate=true` it asserts no UDF call, and no lambda or
+  * higher-order function but the two folds the lowering may write ([[StructureCensus.isFold]]). Always, an entry whose
+  * SQL calls a regular expression function but the `split` of a CQL Split fails (EMIT-SQL-NO-REGEX). Two stored
+  * statements with the same SQL are a report, not a gate (ARCH-OPT-EQUAL-CUTS is an optimization): each entry that has
+  * them gets a line in `build/structure-duplicates.txt`. */
 @RunWith(classOf[JUnitRunner])
 final class StructureCensusSpec extends AnyFunSuite {
 
@@ -84,11 +83,11 @@ final class StructureCensusSpec extends AnyFunSuite {
         val config = Differential.evalConfig(c.library)
         val optimized = Optimize.run(Differential.buildLibrary(c), config)
         val env = SqlDifferential.providerEnv(SparkConnect.session(), c, optimized, SqlEvalEnv(c.context, config))
-        val lowered = RunTimeLimit.withinJvm(s"lowering ${c.library}")(Lowering.lower(optimized, env))
+        val lowered = RunTimeLimit.withinJvm(s"lowering ${c.library}")(RelationalLowering.lower(optimized, env))
         val census = StructureCensus.of(lowered.script.statements)
         if (gate) assert(census.lambdas == census.folds && census.higherOrder == census.folds && census.udfCalls == 0,
           s"[${c.library}] emitted $census")
-        // EMIT-SQL-NO-REGEX holds under both lowerings, so it is asserted with or without the gate.
+        // EMIT-SQL-NO-REGEX is asserted with or without the gate.
         assert(census.regexCalls == 0, s"[${c.library}] calls a regular expression function: $census")
         // CONF-GATE-STRUCTURE: statements stored twice are reported (ARCH-OPT-EQUAL-CUTS).
         val dups = StructureCensus.duplicates(lowered.script.statements)

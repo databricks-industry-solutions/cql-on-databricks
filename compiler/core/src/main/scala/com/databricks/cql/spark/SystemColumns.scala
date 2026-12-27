@@ -38,14 +38,7 @@ object SystemColumns {
     * only, `SqlNames.obj`), so a generic reader never re-derives `SqlNames.sanitize` nor branches on
     * whether a define happened to lower as a scalar or a relation. The kind travels as METADATA on the
     * compile contract (`DefineShape`), never as a schema difference to be sniffed at runtime
-    * (`ARCH-NO-RUNTIME-SCHEMA`).
-    *
-    * A define's value column is UNIQUE within its own object but NOT across a join of several defines, so
-    * a frame that reads N dependency defines RENAMES each `__val` to that dependency's object name inside
-    * the join subquery (`SqlFrameLowering.scalarDepJoin`) — the same rename-at-join the `__is_null` sidecar
-    * already uses. Aliasing the joined relation instead does NOT work: a define's projection sits outside a
-    * derived-table wrap (`asFrom`), so join-level aliases are out of scope by the time the value expression is
-    * built. */
+    * (`ARCH-NO-RUNTIME-SCHEMA`). */
   val Val          = "__val"
 
   /** Marks a value's list-encoding state (Array vs Relation, DATA-LIST-ENCODING). */

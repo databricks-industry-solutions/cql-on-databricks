@@ -2,10 +2,7 @@ package com.databricks.cql.transpiler.emit
 
 /** The SCALAR expression node of the SQL AST (EMIT-SQL-EXECUTE). The transpiler lowers a CQL/IR scalar
   * expression to a `SqlExpr` tree, and [[SqlRender]] renders it to Spark SQL TEXT — never to a Spark
-  * `Column` and never to a Connect proto. It is the SQL-target analogue of the compiler's
-  * `ColumnLowering` result (`org.apache.spark.sql.Column`), with the same shape (function calls, CASE,
-  * struct/field, HOF lambdas, casts) so the semantic ALGORITHMS carry over unchanged — only the target
-  * type differs.
+  * `Column` and never to a Connect proto: function calls, CASE, struct/field, lambdas and casts.
   *
   * Kept deliberately small and total; grows as the node families are re-targeted (Phase 2). Every
   * construction goes through the smart constructors in the companion so callers do not hand-build raw

@@ -98,13 +98,6 @@ class Library:
     deps: Tuple[LibrarySource, ...] = ()
     # EMIT-SQL-OBJECT-PREFIX: the session-object namespace, or None for BARE names (the default).
     object_prefix: Optional[str] = None
-    # EMIT-UDF-QUALIFY: schema qualifying emitted `cql_*` UDF calls, sent as `runtime.schema`.
-    udf_schema: Optional[str] = None
-    # EXEC-UDF-LIBRARY: the opaque-UDF catalog JAR to ship to the session. Resolved HERE, through the one
-    # `BUILD-RESOLVE` precedence, rather than read out of `overrides` at exec time — `overrides` carries
-    # only the five compiler-override keys, so the `spark.cqldatabricks.runtime.udfJar` CONF was silently
-    # dropped and only the env var ever worked.
-    udf_jar: Optional[str] = None
     # `DEC-ENGINE-SESSION-OPTIONS`: which engine runs this library, and what the
     # evaluator engine needs, resolved by the same `BUILD-RESOLVE` precedence as every setting above.
     engine: str = config.LOCAL_ENGINE
@@ -179,7 +172,6 @@ def load_library(resource: Optional[str] = None, *, elm: Optional[str] = None,
                  endpoint: Optional[str] = None,
                  context: Optional[str] = None,
                  data_model: Optional[str] = None,
-                 udf_schema: Optional[str] = None,
                  library_source: Optional[str] = None,
                  compiler_version: Optional[str] = None,
                  terminology_version: Optional[str] = None,
@@ -292,12 +284,6 @@ def load_library(resource: Optional[str] = None, *, elm: Optional[str] = None,
 
     return Library(resource=resource or (library or "<inline>"), elm=elm_text, provider=prov, context=ctx,
                    overrides=overrides, cql=cql, deps=deps, object_prefix=prefix,
-                   udf_schema=config.resolve_setting(
-                       "UDF schema", explicit=udf_schema, conf=resolved_conf,
-                       conf_key=config.CONF_UDF_SCHEMA, env=config.ENV_UDF_SCHEMA),
-                   udf_jar=config.resolve_setting(
-                       "UDF catalog JAR", conf=resolved_conf,
-                       conf_key=config.CONF_UDF_JAR, env=config.ENV_UDF_JAR),
                    engine=engine_name,
                    measurement_period=period,
                    recompute=recompute_flag,
@@ -370,11 +356,6 @@ def _resolve_overrides(conf: Mapping[str, str], *, data_model, compiler_version,
                                     env=config.ENV_EVALUATION_OFFSET)
     if offset:
         out[config.OVERRIDE_EVALUATION_OFFSET] = offset
-
-    # EMIT-SQL-LOWERING-KEY: the SQL lowering, carried as set. Unset, the compiler uses `relational`.
-    lowering = config.lowering_setting(conf=conf)
-    if lowering:
-        out[config.OVERRIDE_LOWERING] = lowering
 
     return out
 

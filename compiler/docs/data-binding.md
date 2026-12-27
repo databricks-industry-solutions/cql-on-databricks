@@ -190,8 +190,7 @@ else the rule. A run in an environment sends only rules, and makes one compiler 
   "data": {"rule": {"schema": "acme.data", "identity": "acme.data"},
            "shapes": {"observation": "struct<patient_id:string,resource:struct<id:string,status:string,code:struct<…>,…>>"}},
   "terminology": {"rule": [{"table": "acme.knowledge.valueset", "identity": "acme.knowledge"}]},
-  "knowledge": ["<dependency ELM>", {"cql": "…", "name": "Helpers", "version": "1.0.0"}],
-  "runtime": {"schema": "acme.runtime"}
+  "knowledge": ["<dependency ELM>", {"cql": "…", "name": "Helpers", "version": "1.0.0"}]
 }
 ```
 
@@ -218,15 +217,14 @@ compile.
 
 The compiler embeds each relation in the SQL it emits, so which relation each site used is in the SQL. A site with
 no relation fails the compile, naming it. `identity` is the identity of the resolver that answered, which a kept
-result's fingerprint covers (`CLIENT-RESOLVER-IDENTITY`). `runtime.schema` qualifies the `cql_*` calls
-(`EMIT-UDF-QUALIFY`). The client never patches the SQL the compiler returns.
+result's fingerprint covers (`CLIENT-RESOLVER-IDENTITY`). The client never patches the SQL the compiler returns.
 
 ## Value sets — `BIND-CALL-SITE`
 
 A terminology rule or site entry is a list of relations of `(valueset_id, version, system, code)` rows, in
 precedence order. `version` is FHIR `ValueSet.version`. A membership test reads its set from the first relation that
 holds it, `WHERE valueset_id = '<id>'`, then the one version it needs (`LANG-VALUESET-VERSION`), and lowers to a
-semi-join against it (`SqlQueryLowering.membershipSemiJoin`). So an
+semi-join against it (`EVAL-VS-PUSHDOWN`). So an
 `Overlay` of a development terminology over a published one replaces a value set rather than merging it
 (`CLIENT-RESOLVER-OVERLAY`). A membership test with no terminology fails rather than emit a wrong plan
 (`CORE-NO-SILENT-MISLOWER`).

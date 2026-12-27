@@ -8,11 +8,9 @@ library FhirDisjunctiveTemporalExists version '1.0.0'
 // six arms (an inpatient discharge, an encounter, an assessment, an order, a procedure and a diagnosis,
 // each tested against the period its own way).
 //
-// Each `exists` lifts to a per-subject boolean flag; the DATA-MATERIALIZE rule (FrameLowering.presenceRef)
+// Each `exists` lifts to a per-subject boolean flag; the DATA-MATERIALIZE rule
 // stages each as its OWN barrier leaf, so the define barrier only ORs flag columns. Without it
-// all the temporal `Case` ladders inline into one ~1.9 MB / 1137-unresolved-function barrier. Run with
-//     -Dcqldatabricks.barrierTrace=<file>
-// to see each staged barrier's proto size (bytes + unresolved_function count).
+// all the temporal `Case` ladders inline into one ~1.9 MB / 1137-unresolved-function barrier.
 //
 // FINDING — the driver is PLAN COMPLEXITY, NOT patient count. A barrier's proto size is the UNRESOLVED
 // PLAN, independent of data volume. Here each staged `exists` is ~30–90 KB / ~40 unresolved-functions; a

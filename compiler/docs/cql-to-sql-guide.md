@@ -2,8 +2,7 @@
 
 This guide walks a new reader through how the compiler turns a CQL library into a Spark SQL script. It follows the
 compile in order, on one worked example, and names each concept where it first appears. It describes the relational
-lowering, the default (`EMIT-SQL-LOWERING-KEY`). The array lowering is still selectable with `lowering = arrays`
-until it is removed. Section 20 says where it differs.
+lowering, the compiler's one SQL lowering.
 
 The guide explains. The reference docs define:
 
@@ -52,8 +51,8 @@ define "High Result": [Observation] O where (O.value as Quantity) > 7 'mg'
 define "In Population": "Has Diabetes" and "Visit Count" > 0
 ```
 
-The SQL in this guide is the fixture's script as the conformance harness lowers it, with the schema prefix and the
-runtime catalog removed so it reads more easily. Long statements are cut down, and each cut is marked `...`. In a
+The SQL in this guide is the fixture's script as the conformance harness lowers it, with the schema prefix
+removed so it reads more easily. Long statements are cut down, and each cut is marked `...`. In a
 notebook, `cql(...).compile_pipeline()` returns any library's statements, one recipe per stored define
 (`PIPE-SQL-DAG-REUSE`).
 
@@ -325,8 +324,8 @@ stored and do not compute it again.
 
 ## 12. Defines
 
-**View or table.** Each define is a temporary view or a stored relation. The materialize policy decides, the same for
-both lowerings (`DATA-MATERIALIZE-POLICY`, `SqlMaterialization.decide`). The default, `costly`, stores the populations
+**View or table.** Each define is a temporary view or a stored relation. The materialize policy decides
+(`DATA-MATERIALIZE-POLICY`, `SqlMaterialization.decide`). The default, `costly`, stores the populations
 and the defines that filter. `all` stores every define, as the harness does here, so each statement above is a
 `CREATE TABLE`. A stored define is a session temporary table by default (`DATA-MATERIALIZE-STORAGE`). The result reports
 where each one is (`storedObjects`), and every reader reads it there.
@@ -345,7 +344,7 @@ one session do not overwrite each other.
 ## 13. Types
 
 The planner takes each node's type from the translator (`ARCH-TYPE-DIRECTED-LOWER`). Each operator takes its SQL form
-from its operands' types. Both lowerings share the forms of scalar operators (`transpiler/lower/SqlScalarForms.scala`).
+from its operands' types. The forms of scalar operators are shared (`transpiler/lower/SqlScalarForms.scala`).
 
 | CQL | SQL |
 |---|---|
@@ -490,8 +489,7 @@ A pipeline compile cuts the script into recipes, one per stored define and one p
 | Check | What it shows | Where |
 |---|---|---|
 | The differential | Every define of every fixture and example measure gives the HL7 reference engine's answer for every subject, or a declared deviation the CQL Reference supports (`CONF-REF-DEVIATION`) | `SqlDifferentialSpec`, `Corpus.scala` |
-| The ratchet | The gate cases that fail under relational. The list is empty | `relational-ratchet.txt`, `CONF-RELATIONAL-RATCHET` |
-| The structure census | Statements, bytes, the largest statement, per fixture, for both lowerings, as a report | `StructureCensusSpec`, `build/structure-census.txt` |
+| The structure census | Statements, bytes, the largest statement, per fixture, as a report | `StructureCensusSpec`, `build/structure-census.txt` |
 | Growth | Generated families of size N reach N = 32 inside the analyzer bound and the time limit | `GrowthSpec`, `CONF-GATE-GROWTH` |
 | No optimizations | The differential passes with no optimization | `NoOptimizationsDifferentialSpec` |
 | The warehouse planner | A deep let chain plans in time on a SQL warehouse | `CONF-GATE-WAREHOUSE-PLAN` |
@@ -499,15 +497,7 @@ A pipeline compile cuts the script into recipes, one per stored define and one p
 
 Every Spark call runs under a time limit (`CONF-RUN-TIME-LIMIT`). A limit hit fails the test.
 
-## 20. Where the array lowering differs
-
-The array lowering (`transpiler/lower/SqlFrameLowering.scala` and its neighbours) holds a list as an array column and
-computes over it with higher-order functions and lambdas. Some operators call `cql_*` functions, which a deploy
-registers (`SVC-RUNTIME-UDF-UC`). It shares the passes before Plan, the scalar forms and the materialize policy. It
-gives different answers in a few declared cases, each listed in `language-semantics.md` with the Reference text that
-supports the relational answer. It is selected with `lowering = arrays` until it is removed.
-
-## 21. Names in the SQL
+## 20. Names in the SQL
 
 | Name | Meaning |
 |---|---|
@@ -528,7 +518,7 @@ supports the relational answer. It is selected with `lowering = arrays` until it
 | `<define>_<kind>_<hash>` | A cut: `_red_`, `_in_`, `_let_` or `_deep_` |
 | `cql_<run>__<define>` | A run's object for a define |
 
-## 22. Where the code is
+## 21. Where the code is
 
 | Part | File |
 |---|---|
@@ -539,7 +529,7 @@ supports the relational answer. It is selected with `lowering = arrays` until it
 | Binder columns named by content | `plan/BinderColumns.scala` |
 | Date and time forms | `plan/TemporalForms.scala` |
 | Quantity forms | `plan/QuantityForms.scala` |
-| Scalar forms both lowerings share | `transpiler/lower/SqlScalarForms.scala` |
+| Scalar forms | `transpiler/lower/SqlScalarForms.scala` |
 | Data and value-set sites | `transpiler/lower/SqlSites.scala` |
 | The materialize policy | `transpiler/lower/SqlMaterialization.scala` |
 | SQL rendering | `transpiler/emit/SqlRender.scala` |

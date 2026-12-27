@@ -19,13 +19,13 @@ CQL booleans are `true`, `false` or `null`.
   `null`.
 - `=` (equality) and `~` (equivalence) are different operators, especially around nulls and precision.
 
-Every boolean-producing CQL operator lowers through the 3VL rules (`sema/Bool3.scala`, the lowering in
-`SqlColumnLowering`).
+Every boolean-producing CQL operator lowers through the 3VL rules (`sema/Bool3.scala`, the emitter in
+`plan/PlanEmit.scala`).
 
 ### 1.1 Equivalence — `LANG-EQUIV`
 
 Equivalence (`~`) is total: it never returns null. The per-type rules live in
-`SqlColumnLowering.equivAt`:
+`SqlScalarForms.equivAt`:
 
 - `String`: lower-cased, and each `[ \t\r\n]` treated as a space. `'a\tb' ~ 'a b'` is true. `'a b' ~ 'a  b'`
   is false: runs aren't collapsed and ends aren't trimmed.
@@ -82,7 +82,7 @@ list gives null, unless the whole list shares it. `Product` and `GeometricMean` 
   precision is too coarse to decide. Spark `DATE` and `TIMESTAMP` carry no precision.
 - The compiler carries precision as data and implements temporal comparison and the interval algebra
   (`during`, `overlaps`, `meets`, `before`/`after`, `same X as`, `included in` and the rest) itself, in
-  SQL and the runtime UDFs. It doesn't map them onto native Spark date operators.
+  SQL. It doesn't map them onto native Spark date operators.
 - Intervals are typed and can be open or closed at either end.
 - An interval whose low and high are both null is null, as the CQF reference reads it. The rule reads the interval's
   own bounds and never the translator type, so it holds for a selector, an interval rebuilt from a choice's bounds and
@@ -92,9 +92,8 @@ list gives null, unless the whole list shares it. `Product` and `GeometricMean` 
   the Reference and CQF agree.
 - The translator converts an interval `X` to another point type, or an interval of a choice to an interval of one
   member, as `Interval[f(X.low), f(X.high)]` with `X`'s closedness (`lowClosedExpression: X.lowClosed`). The IR holds
-  that as `IntervalPromotion(X, interval)`. The relational lowering keeps `X`'s closedness: the promoted bounds count
-  as `f` of `X`'s start and end. The array lowering reads it as the closed interval of those bounds, as before the
-  node existed; its `X.high` already reads the bound as it counts.
+  that as `IntervalPromotion(X, interval)`. The lowering keeps `X`'s closedness: the promoted bounds count
+  as `f` of `X`'s start and end.
 - `collapse` merges the intervals of a list that overlap or meet, in order of their starts. Without `per`, two
   intervals meet when the next start is on or before the successor of the last merged end, at the point's own
   unit. With `per`, the next start and the last merged end are first cut to the `per` unit's precision, and they
@@ -182,7 +181,7 @@ to the evaluation offset first when it is of hour precision or finer: `2024-07-0
 `2024-07-02T04:30:00` in UTC. So two values in different offsets compare, order and subtract by instant, as the
 reference does. A value of day precision or coarser is never moved.
 
-The relational lowering, the default, holds a Date or DateTime as `STRUCT<ts, p, off>` (`plan/TemporalForms.scala`,
+The lowering holds a Date or DateTime as `STRUCT<ts, p, off>` (`plan/TemporalForms.scala`,
 `EXEC-CANON-TYPE`). `ts` is the value's own wall-clock time and `off` its own offset, null for the evaluation
 offset. The value keeps them while its define computes it:
 
@@ -195,20 +194,10 @@ offset. The value keeps them while its define computes it:
   reads the moved value, and `date from` of it reads the date in the evaluation offset. No conformance test checks
   that case against the reference.
 
-The array lowering's native read casts the value with its offset to a timestamp and formats it in the session time
-zone. Its `cql_to_interval` function, which reads a Period's bounds, uses its JVM's default zone, since a function
-does not see the session. It also reads a `Z` literal as a value with no offset. The value keeps no record of its
-own offset after that read. So `date from`, the component extractors and a named-precision comparison below hour read
-the normalized date, while the reference reads each value's own calendar date. They differ only for a value whose
-offset moves it across midnight. The array lowering's answers hold only at the evaluation offset `+00:00` in a UTC
-session, which is the default on Databricks and on the conformance server.
-
-`DateTimeOffsetPrecision` checks these rules over literals, and `FhirDateTimeOffsetData` over data. Both run under
-each lowering. The relational lowering matches the reference on every offset cell. Its one deviation in
-`FhirDateTimeOffsetData`, `Starts At 04:30 UTC`, is about seconds and milliseconds (section 14). The array lowering declares its
-own-calendar cells as deviations: twelve in `DateTimeOffsetPrecision` and two in `FhirDateTimeOffsetData` (`Start
-Dates`, `Starts Same Day As July 1`). `DateTimeEvaluationOffset` runs at `+05:30`. The relational lowering matches
-the reference there, and the array lowering declares eight cells as deviations.
+`DateTimeOffsetPrecision` checks these rules over literals, and `FhirDateTimeOffsetData` over data. The lowering
+matches the reference on every offset cell. Its one deviation in `FhirDateTimeOffsetData`, `Starts At 04:30 UTC`, is
+about seconds and milliseconds (section 14). `DateTimeEvaluationOffset` runs at `+05:30`, and the lowering matches the
+reference there.
 
 A reader of a define's result reads its value through a read projection (`SqlValueRead`). Each define shape
 publishes it as `valueRead`: a SQL expression over `__val`. It appends the evaluation offset to each
@@ -221,8 +210,7 @@ A date-time inside a Choice value reads with no offset.
 
 ## 4. Quantities and units — `LANG-QUANTITY`
 
-A CQL quantity has a unit. Arithmetic and comparison need UCUM conversion (`sema/Ucum.scala`, the
-`cql_convert_quantity` UDF). A quantity is a struct of `value` and `unit`.
+A CQL quantity has a unit. Arithmetic and comparison need UCUM conversion (`sema/Ucum.scala`). A quantity is a struct of `value` and `unit`.
 
 A FHIR quantity becomes a System quantity as FHIRHelpers 4.0.1 `ToQuantity` makes it: its unit is its `code`, else
 its `unit`, else `'1'`, and a UCUM duration code is read as its calendar unit (`ToCalendarUnit`: `d` is `day`, `wk`
@@ -270,7 +258,7 @@ the populated one is the value.
   says (`quantity` is a choice of ServiceRequest but a plain Quantity of MedicationDispense). A choice a profile fixes
   to one primitive type, read for its `value` (`O.effective.value`), is the one of its primitive slots present.
   On a single-type element (`Encounter.status`), `as` and `is` are ordinary navigation.
-- The relational lowering reads a FHIR Quantity as the System Quantity FHIRHelpers makes of it. A value the
+- The lowering reads a FHIR Quantity as the System Quantity FHIRHelpers makes of it. A value the
   translator types as a FHIR Quantity and the plan already reads as a System Quantity keeps the System type through a
   query's `return`, a `First` and a define, and in the defines that read it. Range and Period keep the translator's
   type. So `C.value as Quantity` under the FHIR model, returned from a query over components and compared with
@@ -278,8 +266,8 @@ the populated one is the value.
 - An `as` to another member of a choice is null (Type Operators, As): `(E as AllergyIntolerance)` where `E`, a
   `Choice<AllergyIntolerance, Condition>`, holds a Condition. An element read off it is a null of the element's type,
   so `(E as AllergyIntolerance).verificationStatus ~ c` is false and `... is not null` is false.
-- In the relational lowering, the `then` of a conditional whose condition is `x is T` reads `x` as `x as T`, where the
-  translator types that `then` an interval of a choice: `Interval[C.onset.low, C.onset.high)` under
+- The `then` of a conditional whose condition is `x is T` reads `x` as `x as T`, where the translator types that `then`
+  an interval of a choice: `Interval[C.onset.low, C.onset.high)` under
   `C.onset is Interval<DateTime>` is an `Interval<DateTime>`. The conditional is of its branches' one type. Any other
   `then` is planned as written.
 - A branch is not planned when its condition is false for every value its operand can hold. A helper over
@@ -301,7 +289,7 @@ the populated one is the value.
   not the plan's reading of an element. `Patient.birthDate` is a FHIR date the plan reads as a Date, so
   `Patient.birthDate is FHIR.Timing` is still refused.
 - A profile that fixes a choice element to one type (US Core's body height `value`, a Quantity) has the translator
-  convert the element itself, `FHIRHelpers.ToQuantity(H.value)`. The relational lowering reads that as the choice's
+  convert the element itself, `FHIRHelpers.ToQuantity(H.value)`. The lowering reads that as the choice's
   member of the result type, as `as` does.
 - An `as` to the type its operand already has is the operand. A QI-Core profile reads as its FHIR resource type, so
   `(O as ObservationScreeningAssessment)` of an `ObservationScreeningAssessment` is `O`.
@@ -348,8 +336,7 @@ aggregation. Every clause lowers to set-at-a-time operations that keep `__ordina
   A define that holds one resource or one tuple, named as a related source, is the list of that one value
   (Type Operators, ToList), and a null is an empty list.
 - Reference follow (`LANG-REFERENCE-FOLLOW`): resources with no subject (`Medication`) join on reference
-  equality in `such that`, not on `__subject_id`. `LANG-REFERENCE-FOLLOW-VALUE`:
-  `singleton from ([Encounter] E where E.id = <ref>)` lowers to a left outer join.
+  equality in `such that`, not on `__subject_id`. `singleton from ([Encounter] E where E.id = <ref>)` lowers to a left outer join.
 - Profiles (`LANG-RETRIEVE-PROFILE`): a retrieve can name a profile. The constraint is tested at the scan
   against `meta.profile`. Resources that claim no profile are kept.
 - `return` (`LANG-QUERY-RETURN`): projection. `return distinct` deduplicates by equality.
@@ -368,7 +355,7 @@ aggregation. Every clause lowers to set-at-a-time operations that keep `__ordina
   sources are all single values is one value, null when any source is null (CQL Developer's Guide, Non-Retrieve
   Queries: a query is a list only when a source is, and null when all its sources are null. CQF 4.8.0 holds a null
   single source as an empty list, so one null source is enough). With no `return`, its value is the tuple of its
-  aliases. The relational lowering refuses a query that has both a list source and a single-value source.
+  aliases. The lowering refuses a query that has both a list source and a single-value source.
 - `let` (`LANG-QUERY-LET`): a value scoped to one source row, inlined at each reference.
 - A query whose one source is a single value is null when that value is null, and its `where` and `return` are not
   evaluated (CQL Developer's Guide, Non-Retrieve Queries: "If all the sources of a query evaluate to null, the result
@@ -439,21 +426,16 @@ Not built: `LastPositionOf`, `Combine`, `Matches`, `ReplaceMatches` and `SplitOn
 (`UnknownExpr`), loudly. Indexing a string (`'abc'[0]`) fails in Spark at run time (`DATATYPE_MISMATCH`). `Split`
 takes only a constant separator. `Length` of a list fails at lowering (`UnsupportedNode`).
 
-## 14. Results that change with the relational lowering — `EMIT-SQL-LOWERING-KEY`
+## 14. Results the CQL Reference gives
 
-The relational lowering is the default. Where it gives another result than the array lowering did, it gives the CQL
-Reference's or the CQF engine's. Every kept result is recomputed once when a run first uses it.
+Where the lowering follows the CQL Reference, the fixtures pin it.
 
 - A closed null interval bound is the point type's minimum or maximum (Interval Operators, Start and End). The end of
-  a FHIR Period with no end is `9999-12-31T23:59:59.999`, and a duration to it is a number, where the array lowering
-  gave null. `FhirOpenPeriodEnd` pins it.
+  a FHIR Period with no end is `9999-12-31T23:59:59.999`, and a duration to it is a number. `FhirOpenPeriodEnd` pins it.
 - An open null bound (a Period with no start) is unknown, so `collapse` keeps such an interval apart.
   `FhirUnknownStartCollapse` pins it.
-- An interval whose low and high are both null is null, as in CQF (section 3). The array lowering kept the interval.
+- An interval whose low and high are both null is null, as in CQF (section 3).
 - The offset cells of `DateTimeOffsetPrecision` and `FhirDateTimeOffsetData` follow the evaluation offset
   (`LANG-EVALUATION-OFFSET`).
 - Seconds and milliseconds compare as one precision, as a decimal (Comparison Operators, Equal). A value to the second
-  equals a value to the millisecond with the same seconds, where CQF and the array lowering give null.
-  `FhirDateTimeOffsetData` declares it for the relational lowering.
-- `materialize.retrieves` other than `none` fails the compile (`DATA-RETRIEVE-BARRIER-OPT`). The relational lowering
-  stores no retrieve barrier.
+  equals a value to the millisecond with the same seconds, where CQF gives null. `FhirDateTimeOffsetData` declares it.

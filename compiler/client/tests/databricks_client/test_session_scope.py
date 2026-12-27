@@ -16,8 +16,6 @@ from cql_databricks.compiler.session_state import reset
 from cql_databricks.compiler.providers import CompileError, LibraryGraph, MergedCql
 from cql_databricks.compiler.session_state import SessionRecord
 
-UDF_SCHEMA = "acme.runtime"
-
 COMMON = ("library DiabetesCommon version '1.0.0'\n"
           "using FHIR version '4.0.1'\n"
           "context Patient\n"
@@ -90,7 +88,7 @@ class SessionScopeTest(unittest.TestCase):
         ws.app_oauth_client_id.return_value = "client-abc"
         ws.ambient_subject_token.return_value = "subj-token-xyz"
         with mock.patch("cql_databricks.compiler.provider._workspace", ws):
-            client = connect(self.spark, udf_schema=UDF_SCHEMA)
+            client = connect(self.spark)
         client._provider = self.provider
         return client
 

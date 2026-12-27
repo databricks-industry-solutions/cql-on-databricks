@@ -124,9 +124,6 @@ s = open(p).read()
 # Catalog + warehouse — sourced from BUNDLE_VAR_* exports.
 mapping = {
     "__UC_CATALOG__": os.environ.get("BUNDLE_VAR_uc_catalog", ""),
-    "__CQL_RUNTIME_CATALOG__": os.environ.get("BUNDLE_VAR_uc_catalog", ""),
-    # SVC-CATALOG-LAYOUT, DEPLOY-SANDBOX — the schema of the runtime functions, prefixed in a sandbox.
-    "__CQL_RUNTIME_SCHEMA__": os.environ.get("BUNDLE_VAR_uc_schema", ""),
     # DEPLOY-SANDBOX — the deploy kind, sandbox or shared: the Apps of a shared deploy refuse ungoverned environment
     # tags, and the Specification Explorer of a sandbox says it has no run log.
     "__CQL_DATABRICKS_DEPLOYMENT__": os.environ.get("BUNDLE_VAR_audience", ""),
@@ -142,9 +139,9 @@ for placeholder, val in mapping.items():
         s = s.replace(placeholder, val)
 # PIPE-DEPLOY-NO-PLACEHOLDER-ENV — drop every env entry whose value is STILL a placeholder. An
 # unsubstituted placeholder means the deploy had no value for that var, and the descriptor must then
-# say nothing about it: shipping `value: "__CQL_RUNTIME_CATALOG__"` sets the var to that literal
+# say nothing about it: shipping `value: "__UC_CATALOG__"` sets the var to that literal
 # string, which is truthy, so config.py never reaches its fallback and the app queries a catalog
-# named __cql_runtime_catalog__. Absent is the only encoding of "not configured" the app can read.
+# named __uc_catalog__. Absent is the only encoding of "not configured" the app can read.
 name_re = re.compile("^  - name: \"[A-Z_0-9]+\"$")
 placeholder_re = re.compile("^    value: \"__[A-Z_0-9]+__\"$")
 lines, kept, dropped, i = s.split("\n"), [], [], 0

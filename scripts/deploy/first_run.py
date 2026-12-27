@@ -6,10 +6,10 @@ It reaches the compiler App as the deployer, by the one sign-in its caller names
 deployer's own sign-in from the CLI profile, sent as the bearer the App accepts, as ``scripts/test.sh integration``
 does: a local profile's token is not one the notebook path's token exchange accepts. From a Databricks notebook
 (``notebook``, the workspace installer, `DEPLOY-WORKSPACE-INSTALLER`) it is the notebook path's token exchange
-(`SVC-DISCOVERY-PLUGIN`). So it also proves the Apps and the runtime functions work for the deployer. Any failure exits non-zero,
+(`SVC-DISCOVERY-PLUGIN`). So it also proves the Apps work for the deployer. Any failure exits non-zero,
 which fails the deploy.
 
-    DATABRICKS_CONFIG_PROFILE=<profile> python scripts/deploy/first_run.py --catalog <uc_catalog> --runtime-schema <s> \\
+    DATABRICKS_CONFIG_PROFILE=<profile> python scripts/deploy/first_run.py --catalog <uc_catalog> \\
         --warehouse <id> --compiler-app <name> --ui-app <name>
 """
 from __future__ import annotations
@@ -80,7 +80,7 @@ def compiler_endpoint(workspace, compiler_app: str, sign_in: str):
     raise ValueError(f"sign_in must be one of {', '.join(SIGN_INS)}, not {sign_in!r}")
 
 
-def run_measure(workspace, *, catalog: str, runtime_schema: str, warehouse: str,
+def run_measure(workspace, *, catalog: str, warehouse: str,
                 compiler_app: str, sign_in: str = "profile") -> tuple[dict[str, int], float]:
     """The example measure's population counts in the default environment, and the seconds the run took."""
     url, credentials = compiler_endpoint(workspace, compiler_app, sign_in)
@@ -91,16 +91,14 @@ def run_measure(workspace, *, catalog: str, runtime_schema: str, warehouse: str,
     compiler = RemoteProvider(url, credentials, timeout=300.0)
     with run_inline(content=environments.content(env), run=session, compiler=compiler,
                     resolvers=environments.resolvers(env), cql=(EXAMPLES / f"{MEASURE}.cql").read_text(),
-                    runtime_catalog=catalog, runtime_schema=runtime_schema, period=PERIOD) as run:
+                    period=PERIOD) as run:
         counts = run.counts()
     return counts, time.monotonic() - started
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--catalog", required=True, help="uc_catalog, which holds the runtime functions")
-    parser.add_argument("--runtime-schema", required=True,
-                        help="uc_schema, the runtime functions' schema, prefixed in a sandbox (DEPLOY-SANDBOX)")
+    parser.add_argument("--catalog", required=True, help="uc_catalog, which holds the default environment")
     parser.add_argument("--warehouse", required=True)
     parser.add_argument("--compiler-app", required=True)
     parser.add_argument("--ui-app", required=True)
@@ -109,8 +107,7 @@ def main(argv: list[str] | None = None) -> int:
     from databricks.sdk import WorkspaceClient
 
     workspace = WorkspaceClient()
-    counts, seconds = run_measure(workspace, catalog=args.catalog, runtime_schema=args.runtime_schema,
-                                  warehouse=args.warehouse,
+    counts, seconds = run_measure(workspace, catalog=args.catalog, warehouse=args.warehouse,
                                   compiler_app=args.compiler_app)
     for line in summary(counts, seconds):
         print(line)

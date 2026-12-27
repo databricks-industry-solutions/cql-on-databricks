@@ -4,7 +4,7 @@ import com.databricks.cql.transpiler.emit.SqlExpr
 import com.databricks.cql.transpiler.emit.SqlExpr._
 import com.databricks.cql.transpiler.lower.SqlScalarForms._
 
-/** EXEC-CANON-TYPE: the relational lowering's SQL forms over a Date or DateTime value. A value is
+/** EXEC-CANON-TYPE: the lowering's SQL forms over a Date or DateTime value. A value is
   * `STRUCT<ts TIMESTAMP_NTZ, p INT, off INT>`:
   *
   *  - `ts` is the value's own wall-clock time, truncated to its precision. Missing components take their first value.

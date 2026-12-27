@@ -3,7 +3,7 @@ from dataclasses import replace
 
 import pytest
 
-from cql_databricks.compiler.providers import DatasetRecipe, DurableIdentity, PipelinePlan, ReadCoordinates
+from cql_databricks.compiler.providers import DatasetRecipe, DurableIdentity, PipelinePlan
 from cql_databricks.result._catalog_runtime import CurrentArtifact
 from cql_databricks.result._durable_plan import PreparedPlan
 
@@ -80,12 +80,3 @@ def test_unknown_dependencies_are_rejected():
         PreparedPlan(compiled)
 
 
-def test_retrieve_discovery_metadata_excludes_unrelated_consumer_counts():
-    """RUN-CLIENT-RESULT-IDENTITY — adding readers does not change an existing retrieve's definition."""
-    compiled = plan()
-    descriptor = ReadCoordinates(resource_type="Patient", consumed_by=["Output"], call_sites=1)
-    compiled.datasets[0] = replace(compiled.datasets[0], retrieve_read=descriptor)
-    initial = PreparedPlan(compiled).definitions[0]
-    compiled.datasets[0] = replace(compiled.datasets[0], retrieve_read=replace(
-        descriptor, consumed_by=["Output", "Unrelated"], call_sites=2))
-    assert PreparedPlan(compiled).definitions[0] == initial

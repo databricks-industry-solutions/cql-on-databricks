@@ -6,7 +6,7 @@ import com.databricks.cql.transpiler.emit.SqlExpr
 import com.databricks.cql.transpiler.emit.SqlExpr._
 import com.databricks.cql.transpiler.lower.SqlScalarForms._
 
-/** LANG-QUANTITY: the relational lowering's SQL forms over a System Quantity, `STRUCT<value DECIMAL(28,8), unit
+/** LANG-QUANTITY: the lowering's SQL forms over a System Quantity, `STRUCT<value DECIMAL(28,8), unit
   * STRING>`, the encoding results hold. Each form is native Spark SQL with no lambda. */
 object QuantityForms {
 

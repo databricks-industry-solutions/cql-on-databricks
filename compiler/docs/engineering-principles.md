@@ -12,9 +12,8 @@ Callers reference it. Two lines that only look alike but encode separate decisio
 Examples in this repository:
 
 - One lowering path for every context. An Unfiltered library and a Patient measure both go through
-  [`SqlFrameLowering`](../core/src/main/scala/com/databricks/cql/transpiler/lower/SqlFrameLowering.scala).
-  Only the [`SqlEvalEnv`](../core/src/main/scala/com/databricks/cql/transpiler/lower/SqlEvalEnv.scala)
-  differs. An Unfiltered library is the one-subject case, keyed by `SystemColumns.UnfilteredSubject`
+  [`RelationalLowering`](../core/src/main/scala/com/databricks/cql/plan/RelationalLowering.scala).
+  An Unfiltered library is the one-subject case, keyed by `SystemColumns.UnfilteredSubject`
   (`ARCH-SET-EVAL`).
 - One differential driver.
   [`Differential`](../conformance/src/test/scala/com/databricks/cql/it/Differential.scala) runs every
@@ -31,8 +30,8 @@ Applied with plain Scala: sealed ADTs, immutable case classes, small traits and 
 
 - Single responsibility. The compile-time [`Env`](../core/src/main/scala/com/databricks/cql/env/Env.scala)
   carries pure inherited attributes (scope, parameters, terminology handles) and no session (`ARCH-ENV`,
-  `ARCH-PURITY`). `SqlEvalEnv` carries what lowering binds to by name: retrieve functions, the value-set
-  table, the UDF schema.
+  `ARCH-PURITY`). `SqlEvalEnv` carries what lowering binds to by name: retrieve functions and the value-set
+  table.
 - Open/closed. A new data model or terminology source is a new binding behind a seam, not an edit to the
   passes (`ARCH-SEAMS`). A new operator is a new IR case and its lowering, behind a conformance test
   (`PROC-TDD`).

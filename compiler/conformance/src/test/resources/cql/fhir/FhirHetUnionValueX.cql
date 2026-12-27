@@ -5,10 +5,10 @@ library FhirHetUnionValueX version '1.0.0'
 //
 // Unlike FhirChoiceUnionNav (which unions in a DEFINE body and navigates a field common to both arms,
 // routing through the define-body handle path), this unions INLINE in the query source and navigates a
-// value[x] present on only one member — so it exercises the NEW code:
-//   - QueryLowering.aliasedSource → hetUnionAlias  (realize the union as ONE demand-pruned discriminated
+// value[x] present on only one member — so it exercises the het-union code:
+//   - the het-union realization  (realize the union as ONE demand-pruned discriminated
 //     Choice struct, each member slot narrowed to the navigated fields);
-//   - QueryLowering.rewriteHetUnionNav  (dispatch navigation PER MEMBER over that struct — the value[x]
+//   - the per-member navigation rewrite  (dispatch navigation PER MEMBER over that struct — the value[x]
 //     slot on the Observation arm, the plain field on the MedicationRequest arm — since the single-type
 //     value[x] rewrite keys on ONE resource type per alias and cannot).
 // This is the shape `Coalesce(I.performed.performedSpan(), I.authoredOn.authoredSpan())`, where

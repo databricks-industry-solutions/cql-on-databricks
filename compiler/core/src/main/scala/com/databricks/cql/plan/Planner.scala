@@ -12,7 +12,7 @@ import com.databricks.cql.transpiler.lower.{SqlScalarForms, SqlSites}
 
 /** ARCH-PLAN-DAG: builds a library's logical plan. It is a pure function of the library: it emits nothing, plans each
   * IR node once (a node read twice, such as an inlined argument, is one plan node) and plans no define it does not
-  * lower. A construct it does not plan yet fails the compile, naming it (EMIT-SQL-LOWERING-KEY).
+  * lower. A construct it does not plan yet fails the compile, naming it (CORE-NO-SILENT-MISLOWER).
   *
   * A list a computation iterates is a relation ([[Rel]]), and a list define's value is its array. A query binds its
   * alias to the element of the relation it iterates. A query that reads a binder of an enclosing query is planned per
@@ -122,7 +122,7 @@ object Planner {
     case _              => false
   })
 
-  /** The tag of member type `t`, as the array lowering tags it: `FHIR.<Type>` for a resource, the System type's name
+  /** The tag of member type `t`: `FHIR.<Type>` for a resource, the System type's name
     * otherwise. */
   private[plan] def tagOf(t: CqlType): String = t match {
     case NamedType(n) if isResource(t) => SqlScalarForms.resourceTag(FhirModel.localName(n))
@@ -193,7 +193,7 @@ object Planner {
     case _            => false
   }
 
-  /** An element type whose values the relational lowering tells apart (`Distinct`, `Union`, `Except`): a scalar, a
+  /** An element type whose values the lowering tells apart (`Distinct`, `Union`, `Except`): a scalar, a
     * resource, an interval of plain or temporal points, or a tuple of values none of which is a list. Two intervals are
     * equal when their starts and ends are (HL7 CQL 1.5.3 Reference, Comparison Operators, Equal, LANG-INTERVAL). */
   private[plan] def distinctable(t: CqlType): Boolean = t match {
@@ -207,7 +207,7 @@ object Planner {
   }
 
   /** A FHIR CodeableConcept, held as the struct it is. A Concept is the CodeableConcept FHIRHelpers' ToConcept keeps. Both
-    * are compared by that struct, as the array lowering's distinct does (LANG-LIST). */
+    * are compared by that struct (LANG-LIST). */
   private[plan] def isCodeable(t: CqlType): Boolean = t match {
     case NamedType(n) => FhirModel.localName(n) == "CodeableConcept"
     case _            => false
@@ -341,7 +341,7 @@ final class Planner(lib: Library) {
       case other => other
     }
     if (!isValue(t))
-      refuse(d.expression, s"define '${d.name}' has type ${t.show}, which the relational lowering does not lower yet")
+      refuse(d.expression, s"define '${d.name}' has type ${t.show}, which the compiler does not lower yet")
     t match {
       case ListType(e) if isResource(e) || isResourceChoice(e) => RowsDefine(d.name, rel(d.expression))
       // A define publishes its value in the result encoding (EXEC-CANON-TYPE): a Date or DateTime as its text.
@@ -452,7 +452,7 @@ final class Planner(lib: Library) {
     case TupleType(es)      => TupleType(es.map { case (n, et) => n -> storedOf(et) })
     case ListType(e)        => ListType(storedOf(e))
     case c: ChoiceType      =>
-      throw UnsupportedNode("List", s"a list of lists of ${c.show} values, which the relational lowering does not publish yet")
+      throw UnsupportedNode("List", s"a list of lists of ${c.show} values, which the compiler does not publish yet")
     case other              => other
   }
 
@@ -605,7 +605,7 @@ final class Planner(lib: Library) {
   }
 
   private def refuse(e: Expr, why: String): Nothing =
-    throw UnsupportedNode(e.elmType, s"the relational lowering does not lower ${e.elmType}: $why")
+    throw UnsupportedNode(e.elmType, s"the compiler does not lower ${e.elmType}: $why")
 
   /** The plan of `e`, built once per IR node. */
   def scalar(e: Expr): Scalar = once(planned, timesPlanned, e)(planOnce(e))
@@ -751,15 +751,16 @@ final class Planner(lib: Library) {
       } else Rel.Unnest(DefineValue(name, ListType(t)), t)
     // DATA-RETRIEVER: a retrieve is a scan of its type, filtered by its codes (LANG-TERMINOLOGY) and profile
     // (LANG-RETRIEVE-PROFILE). ARCH-PUSHDOWN: a date range folded into it is the `in` it came from, over the scan's
-    // rows. A Period pre-filter adds nothing to the `during` the query keeps, so the scan does not read it.
+    // rows. The scan keeps the range and its property, so the request carries the window (BIND-RETRIEVE-REQUEST) and
+    // the relation is coarse-filtered by its root dates (BIND-PREFILTER); the `in` stays the exact test. A Period
+    // pre-filter adds nothing to the `during` the query keeps, so the scan does not read it.
     case r: Retrieve =>
       r.codes.foreach {
         case ValueSetRef(_, None) | ToList(ValueSetRef(_, None)) | CodeRef(_, None) | ToList(CodeRef(_, None)) => ()
         case other => refuse(r, s"a retrieve filtered by a ${other.elmType}")
       }
       val t = elementOf(e)
-      val scan = Rel.Scan(r.copy(dateProperty = None, dateRange = None, datePointConverter = None,
-        periodScanFilter = None), t)
+      val scan = Rel.Scan(r.copy(datePointConverter = None, periodScanFilter = None), t)
       (r.dateProperty, r.dateRange) match {
         case (Some(path), Some(range)) =>
           val read = Op(ScalarOp.FromText, Seq(Op(ScalarOp.Field(path), Seq(Element("$date", t)), StringType)), DateTimeType())
@@ -828,7 +829,7 @@ final class Planner(lib: Library) {
       }
     // HL7 CQL 1.5.3 Reference, Interval Operators, Expand: the points of one interval, or the unit intervals `[p, p]`
     // of the points of a list's intervals, once each and in order, a null interval dropped. Only the cases where the
-    // CQL Reference and the CQF reference agree are planned, as under the array lowering: a Date interval with no
+    // CQL Reference and the CQF reference agree are planned: a Date interval with no
     // `per` or `per 1 day`, and an Integer interval with no `per` or `per 1`.
     case Expand(src, per, _) =>
       val (overList, point) = listTypeOf(src) match {
@@ -869,7 +870,7 @@ final class Planner(lib: Library) {
         Rel.Map(sorted, "$point", makeInterval(it, Element("$point", point), Element("$point", point), Element("$point", point), Element("$point", point)), it)
       }
     // EVAL-COLLAPSE-ISLANDS: intervals of Integer, Date or DateTime points. A `per` is one unit: a DateTime one from
-    // year to second, a Date one day. Any other `per` is refused, as under the array lowering.
+    // year to second, a Date one day. Any other `per` is refused.
     case Collapse(a, per, _) =>
       val point = elementOf(e) match {
         case IntervalType(p) => p
@@ -1948,7 +1949,7 @@ final class Planner(lib: Library) {
     case Coalesce(args) if args.forall(a => scalar(a) == Const(SqlExpr.Null, AnyType)) => Const(SqlExpr.Null, AnyType)
     case Coalesce(args) => Op(ScalarOp.Coalesce, args.map(a => branch(e, a)), conditionalType(e))
     // HL7 CQL 1.5.3 Reference, Nullological Operators, Message: the value is its source. The IR holds only the source
-    // (`Message`), as the array lowering reads it. CQF raises on a true condition with severity Error. The declared
+    // (`Message`). CQF raises on a true condition with severity Error. The declared
     // deviation (docs/decisions/relational-lowering.md) raises nothing at run time (LANG-RUNTIME-COND).
     case Message(source) => typeOf(e) match {
       case AnyType => scalar(source)
@@ -2014,7 +2015,7 @@ final class Planner(lib: Library) {
         .getOrElse(typedNull(typeOf(e), e))
     // HL7 CQL 1.5.3 Reference, Type Operators, Is and As, at a FHIR type that binds a primitive to a value set
     // (`E.status is FHIR.EncounterStatus`): data holds the base primitive (`code`), so no value is of the type, as the
-    // CQF reference and the array lowering read it.
+    // CQF reference reads it.
     case Is(a, t) if FhirModel.isBindingType(t) && !isChoice(scalar(a)) && !isTaggedChoice(scalar(a).tpe) =>
       Const(SqlExpr.bool(false), BooleanType)
     case As(a, t, _, Nil) if FhirModel.isBindingType(t) && !isChoice(scalar(a)) && !isTaggedChoice(scalar(a).tpe) =>

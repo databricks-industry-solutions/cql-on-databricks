@@ -27,20 +27,6 @@ final case class Config(
     /** Skip materializing bare unfiltered-retrieve pass-through defines
       * (DATA-SKIP-UNFILTERED) — honored in EVERY mode. */
     materializeSkipUnfilteredRetrieves: Boolean = true,
-    /** `DATA-RETRIEVE-BARRIER-OPT` — the OPTIONAL retrieve-barrier policy: whether a FILTERED retrieve
-      * read becomes its own named object instead of being inlined into every define that consumes it.
-      * `None` (the DEFAULT) is today's behaviour byte-for-byte; `Costly` materializes a filtered read
-      * reused at ≥[[materializeRetrieveMinReuse]] call sites; `All` materializes every filtered read.
-      *
-      * A BARE (unfiltered) retrieve is NEVER a barrier under ANY value — it is a flat copy of a
-      * potentially large source table and the I/O does not pay (`DATA-SKIP-UNFILTERED`'s rationale,
-      * enforced here rather than inherited: the flag of that name is a pure-IR define-level input the
-      * SQL path does not read). Orthogonal to [[materializeMode]], which governs DEFINES. */
-    materializeRetrieves: Config.RetrieveMode = Config.RetrieveMode.None,
-    /** The `N` a filtered read's CALL-SITE count must reach to be materialized under
-      * `materialize.retrieves = costly` (`DATA-RETRIEVE-BARRIER-OPT`). `2` mirrors the define-level
-      * shared-cut-point threshold. Ignored under `none`/`all`. */
-    materializeRetrieveMinReuse: Int = 2,
     /** DATA-MATERIALIZE-STORAGE: where a barrier's rows are stored. [[Config.MaterializeAs.TempTable]] (the default) is
       * a session temporary table, which only Databricks has; [[Config.MaterializeAs.Table]] is a table in
       * [[materializeSchema]], which OSS Spark runs too. Either cuts the plan: a reader scans the stored rows and never
@@ -86,21 +72,6 @@ final case class Config(
       * byte-unchanged; the grain-first fixtures turn it on and are checked against the plan-shape
       * goldens. */
     grainFirst: Boolean = false,
-    /** ARCH-COND-UNION (`transformation-catalog.md`, "Conditional as union over relations"; `engine-design.md` section 6). When
-      * `true`, a LIST-valued `if`/`case` whose branches are all relation-valued is lowered to a UNION
-      * of the branches with `cqlTrue(condition)` / its negation pushed into each branch as a
-      * per-subject gate — every branch stays `Relation`-encoded, so NO `collect_list`/`posexplode`
-      * boxing of the conditional enters the plan. DEFAULTS OFF: off = today's boxed `when/otherwise`
-      * lowering (the ground truth); on = the union rewrite, proven result-preserving by the
-      * optimized-vs-unoptimized self-diff, exactly as `optimize.retrieve_pushdown`
-      * is. Requires `grainFirst` (the union is realized as a `Relation` define). Scalar conditionals
-      * are unaffected (they stay columnar `when/otherwise`, `ColumnLowering`). */
-    optimizeConditionalUnion: Boolean = false,
-    /** ARCH-COND-UNION depth guard. A nested `if`/`case` expands to a UNION of 2ⁿ leaves (each leaf a
-      * relation under a conjunction of (possibly negated) conditions); this bounds `n` so a pathological
-      * nesting fails loudly rather than silently exploding the plan. Only consulted when
-      * `optimizeConditionalUnion` is on. */
-    conditionalUnionMaxDepth: Int = 8,
     /** ARCH-CTE-DEF (`engine-design.md`). When `true`, EVERY define is lowered as a named, referenceable
       * CTE-def relation (a Spark temp view referenced by name) rather than inlined into one threaded
       * frame — so the unresolved plan is a faithful define-once / reference-many DAG (`read named_table`
@@ -112,11 +83,9 @@ final case class Config(
       * ([[materializeMode]]) only decides which CTE-defs are additionally `localCheckpoint`-materialized
       * (kept temp/session-scoped, never persisted). Set `-Dcqldatabricks.cteDefs=false` to force inlining. */
     cteDefs: Boolean = true,
-    /** EMIT-SQL-LOWERING-KEY: which SQL lowering compiles the library, `relational` (the default) or `arrays`. */
-    lowering: Config.Lowering = Config.Lowering.Relational,
     /** LANG-EVALUATION-OFFSET: the evaluation request's offset, `+00:00` unless the run sets one. */
     evaluationOffset: Config.EvaluationOffset = Config.EvaluationOffset.Utc,
-    /** ARCH-OPTIMIZATION-OPTIONAL: the optimizations the relational lowering applies, every one unless a test passes
+    /** ARCH-OPTIMIZATION-OPTIONAL: the optimizations the lowering applies, every one unless a test passes
       * fewer (CONF-GATE-NO-OPTIMIZATIONS). No key sets it, so a run applies every one. */
     optimizations: Set[Config.Optimization] = Config.Optimization.all
 ) {
@@ -128,8 +97,6 @@ final case class Config(
     "materialize.mode"                      -> materializeMode.key,
     "materialize.cost_threshold"            -> materializeCostThreshold.toString,
     "materialize.skip_unfiltered_retrieves" -> materializeSkipUnfilteredRetrieves.toString,
-    "materialize.retrieves"                 -> materializeRetrieves.key,
-    "materialize.retrieve_min_reuse"        -> materializeRetrieveMinReuse.toString,
     "materialize.as"                        -> materializeAs.key,
     "materialize.schema"                    -> materializeSchema.getOrElse(""),
     // Compiler mode: the fixed boundary set if RUNTIME mode (sorted for determinism), else
@@ -141,10 +108,7 @@ final case class Config(
     "verifiers.enabled"                     -> verifiersEnabled.toString,
     "debug.dump_dir"                        -> debugDumpDir.getOrElse(""),
     "lower.grain_first"                     -> grainFirst.toString,
-    "optimize.conditional_union"            -> optimizeConditionalUnion.toString,
-    "optimize.conditional_union_max_depth"  -> conditionalUnionMaxDepth.toString,
     "lower.cte_defs"                        -> cteDefs.toString,
-    "lowering"                              -> lowering.key,
     "evaluation.offset"                     -> evaluationOffset.text,
     "optimizations"                         -> optimizations.toSeq.map(_.key).sorted.mkString(",")
   )
@@ -195,43 +159,6 @@ object Config {
     * never carry SQL. */
   val SchemaName: scala.util.matching.Regex = "[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?".r
 
-  /** The OPTIONAL retrieve-barrier policy (`DATA-RETRIEVE-BARRIER-OPT`). Deliberately a SEPARATE type
-    * from [[MaterializeMode]] even though the key names match: the two policies govern different objects
-    * (defines vs retrieve reads), have different defaults (`costly` vs `none`), and `costly` means
-    * different things — for a define it is the structural `SqlFrameLowering.classify` rule, for a read it
-    * is call-site REUSE (a filtered read is the whole candidate set, so "filtered" cannot also be the
-    * discriminator that separates `costly` from `all`). */
-  sealed abstract class RetrieveMode(val key: String)
-  object RetrieveMode {
-    /** Today's behaviour: a retrieve is always inlined at its use site (`DATA-RETRIEVE-NO-BARRIER`). */
-    case object None   extends RetrieveMode("none")
-    /** A filtered read reused at ≥`materialize.retrieve_min_reuse` call sites becomes an object. */
-    case object Costly extends RetrieveMode("costly")
-    /** EVERY filtered read becomes an object — the diagnosis/audit setting. */
-    case object All    extends RetrieveMode("all")
-
-    def fromKey(k: String): Option[RetrieveMode] = k.toLowerCase match {
-      case "none"   => Some(None)
-      case "costly" => Some(Costly)
-      case "all"    => Some(All)
-      case _        => scala.None
-    }
-  }
-
-  /** EMIT-SQL-LOWERING-KEY: the SQL lowering. `relational` fails the compile on a construct it does not lower, naming
-    * it. Neither falls back to the other. */
-  sealed abstract class Lowering(val key: String)
-  object Lowering {
-    case object Arrays     extends Lowering("arrays")
-    case object Relational extends Lowering("relational")
-
-    def fromKey(k: String): Option[Lowering] = k.toLowerCase match {
-      case "arrays"     => Some(Arrays)
-      case "relational" => Some(Relational)
-      case _            => scala.None
-    }
-  }
-
   /** ARCH-OPTIMIZATION-OPTIONAL: a rewrite of the relational plan that only makes it smaller or faster. The plan is
     * correct without it. Each one's need, trigger, gain and drop condition are in `engine-design.md`, Optimizations. */
   sealed abstract class Optimization(val key: String)
@@ -273,7 +200,8 @@ object Config {
   val defaults: Config = Config()
 
   /** Keys no lowering reads any more. A request that sends one is refused (SVC-PROTOCOL). */
-  private val RetiredKeys = Seq("lower.project_fuse", "lower.retrieve_views")
+  private val RetiredKeys = Seq("lower.project_fuse", "lower.retrieve_views", "lowering", "materialize.retrieves",
+    "materialize.retrieve_min_reuse", "optimize.conditional_union", "optimize.conditional_union_max_depth")
 
   /** Resolve config from a caller-supplied namespaced key/value map over the defaults. Precedence: caller
     * overrides defaults (TECH-CONFIG). A known key whose value does not parse fails with [[ConfigError]],
@@ -302,11 +230,6 @@ object Config {
         .getOrElse(base.materializeCostThreshold),
       materializeSkipUnfilteredRetrieves =
         bool("materialize.skip_unfiltered_retrieves", base.materializeSkipUnfilteredRetrieves),
-      materializeRetrieves = parsed("materialize.retrieves", "none, costly or all")(RetrieveMode.fromKey)
-        .getOrElse(base.materializeRetrieves),
-      materializeRetrieveMinReuse = parsed("materialize.retrieve_min_reuse", "an integer of at least 1")(v =>
-          scala.util.Try(v.toInt).toOption.filter(_ >= 1))
-        .getOrElse(base.materializeRetrieveMinReuse),
       materializeAs = parsed("materialize.as", "temp_table or table")(MaterializeAs.fromKey)
         .getOrElse(base.materializeAs),
       materializeSchema = parsed("materialize.schema", "a schema or catalog.schema of plain identifiers")(v =>
@@ -320,11 +243,7 @@ object Config {
       debugDumpDir = overrides.get("debug.dump_dir").filter(_.nonEmpty)
         .orElse(base.debugDumpDir),
       grainFirst = bool("lower.grain_first", base.grainFirst),
-      optimizeConditionalUnion = bool("optimize.conditional_union", base.optimizeConditionalUnion),
-      conditionalUnionMaxDepth = parsed("optimize.conditional_union_max_depth", "an integer")(v =>
-          scala.util.Try(v.toInt).toOption).getOrElse(base.conditionalUnionMaxDepth),
       cteDefs = bool("lower.cte_defs", base.cteDefs),
-      lowering = parsed("lowering", "arrays or relational")(Lowering.fromKey).getOrElse(base.lowering),
       evaluationOffset = parsed("evaluation.offset", "+hh:mm or -hh:mm, at most 14:00")(EvaluationOffset.fromKey)
         .getOrElse(base.evaluationOffset)
     )

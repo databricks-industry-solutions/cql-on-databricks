@@ -3,12 +3,13 @@ package com.databricks.cql.service
 import com.databricks.cql.env.{Config, Context, DataBinding, RetrieveRelation, TerminologyBinding}
 import com.databricks.cql.ir.{Expr, ExpressionDef, Library, ParameterDef}
 import com.databricks.cql.meta.{LibraryDescribe, LibraryGraph}
-import com.databricks.cql.passes.{BuildInfo, LibraryLinker, Optimize, ParameterScope, Pipeline, RetrieveCatalog, RetrieveReads}
+import com.databricks.cql.passes.{BuildInfo, LibraryLinker, Optimize, ParameterScope, Pipeline}
 import com.databricks.cql.retrieve.TerminologyProvider
 import com.databricks.cql.spark.SystemColumns
 import com.databricks.cql.translate.CqlToElmCli
 import com.databricks.cql.transpiler.emit.{SqlNames, SqlRel, SqlRender, SqlStmt}
-import com.databricks.cql.transpiler.lower.{CallSite, SqlEvalEnv, Lowering, SqlFrameLowering}
+import com.databricks.cql.plan.RelationalLowering
+import com.databricks.cql.transpiler.lower.{CallSite, Cut, SqlEvalEnv, SqlLoweredLibrary}
 
 import scala.collection.mutable
 
@@ -66,11 +67,6 @@ final case class CompileRequest(
       * closure from that translation for `LibraryLinker.link`, without retranslating each include.
       * An ELM root with CQL-only dependencies still needs to translate those dependency sources. */
     depCql: Seq[String] = Seq.empty,
-    /** EMIT-UDF-QUALIFY: optional schema qualifier for emitted `cql_*` UDF calls (e.g.
-      * `"cql_databricks.runtime"`). Parsed from `runtime.schema` in the wire JSON. When set, every `cql_*` function
-      * call in the emitted SQL is qualified as `schema.cql_fn(…)` — so a pipeline whose session search path does not
-      * include the UDF registration schema resolves the functions. When absent or empty, bare names are emitted. */
-    udfSchema: Option[String] = None,
     /** EMIT-SQL-OBJECT-PREFIX: optional namespace for emitted SESSION object names — every `obj`/`rel`/
       * null-sidecar/retrieve-read name becomes `<prefix>__<name>`. DEFAULT OFF (`None` ⇒ bare names, the
       * long-standing emitted form). A caller lowering more than one library into ONE Spark session sets it
@@ -97,10 +93,10 @@ final case class ObservedPopulation(population: String, exclusions: Option[Strin
 
 object CompileRequest {
   /** Parse the wire JSON `{elm, cql?, knowledge?, deps?, target?, boundaries?, context?, overrides?,
-    * grainFirst?, parameters?, data?, terminology?, runtime?, observations?}`. `knowledge` (or `deps`) is the include closure
-    * (`BUILD-COMPILE-LINK`); `data` and `terminology` bind the call sites (`BIND-CALL-SITE`); `runtime.schema`
-    * qualifies the `cql_*` calls (EMIT-UDF-QUALIFY). A `libraries` field, and `sources` or `dataSource` (the per-type
-    * bindings `BIND-CALL-SITE` replaced), is refused, naming it. */
+    * grainFirst?, parameters?, data?, terminology?, observations?}`. `knowledge` (or `deps`) is the include closure
+    * (`BUILD-COMPILE-LINK`); `data` and `terminology` bind the call sites (`BIND-CALL-SITE`). A `libraries` field,
+    * `sources` or `dataSource` (the per-type bindings `BIND-CALL-SITE` replaced), and `runtime` (the schema of a
+    * function catalog the SQL no longer calls) are refused, naming them. */
   def fromJson(json: String): CompileRequest = {
     val o = ujson.read(json)
     // BIND-CALL-SITE: one field per role. A request carrying them never also carries the per-type `deps` they replace.
@@ -112,7 +108,8 @@ object CompileRequest {
     val retired = Seq("sources", "dataSource").filter(o.obj.contains)
     require(retired.isEmpty, s"a compile request has no ${retired.mkString(" or ")}: bind each role with data and " +
       "terminology (BIND-CALL-SITE)")
-    val roles = Seq("data", "terminology", "knowledge", "runtime").filter(present)
+    require(!o.obj.contains("runtime"), "a compile request has no runtime: the compiled SQL calls no function catalog")
+    val roles = Seq("data", "terminology", "knowledge").filter(present)
     val replaced = Seq("deps").filter(present)
     require(roles.isEmpty || replaced.isEmpty,
       s"a request with ${roles.mkString(", ")} has no ${replaced.mkString(", ")} (BIND-CALL-SITE)")
@@ -145,9 +142,6 @@ object CompileRequest {
         .map(_.obj.map { case (k, v) => k -> v.str }.toMap).getOrElse(Map.empty),
       sessionParameters = o.obj.get("sessionParameters").filterNot(_.isNull)
         .map(_.obj.map { case (k, v) => k -> v.str }.toMap).getOrElse(Map.empty),
-      // EMIT-UDF-QUALIFY: runtime.schema → schema qualifier for cql_* UDF calls.
-      udfSchema = o.obj.get("runtime").filterNot(_.isNull)
-        .flatMap(_.obj.get("schema")).filterNot(_.isNull).map(_.str).filter(_.nonEmpty),
       data = o.obj.get("data").filterNot(_.isNull).map(DataBinding.fromJson),
       terminology = o.obj.get("terminology").filterNot(_.isNull).map(TerminologyBinding.fromJson),
       // EMIT-SQL-OBJECT-PREFIX: absent/empty ⇒ None ⇒ bare object names (the default).
@@ -191,55 +185,10 @@ final case class DefineShape(define: String, obj: String, kind: String,
 object DefineShape {
   val Scalar   = "scalar"
   val Relation = "relation"
-  /** `DATA-RETRIEVE-BARRIER-OPT`: a materialized READ's row shape — `(__subject_id, __resource)`, one row
-    * per matching resource, payload in [[SystemColumns.Resource]]. A third value rather than a reuse of
-    * `relation` because it genuinely IS a third row shape: a read is the mount's rows post-filter, before
-    * any grain-first projection, so it carries no `__ordinal` and its payload is the resource struct
-    * rather than `__val`. A consumer that hard-coded "kind implies `__val`" reads `valueColumn` instead. */
-  val Resource = "resource"
-  /** ARCH-STMT-CUT, EMIT-SQL-CUT-RECIPE: a statement the relational lowering cut below a define. Its rows are keyed by
+  /** ARCH-STMT-CUT, EMIT-SQL-CUT-RECIPE: a statement the lowering cut below a define. Its rows are keyed by
     * the subject and the enclosing rows it is computed per, so no reader outside the plan reads it. */
   val Cut = "cut"
 }
-
-/** `DATA-RETRIEVE-BARRIER-OPT` — what a materialized READ dataset holds, in the terms a consumer can act
-  * on. This is the provenance vehicle for a dataset that has no define to name it: a read is identified by
-  * an opaque content-addressed name (`SqlNames`/`RetrieveReads.objName`), and everything a human or a
-  * report needs to say about it comes off these fields — exactly as a define recipe is correlated by
-  * `(library, libraryVersion, define)` rather than by parsing the object name.
-  *
-  * @param resourceType        the FHIR type read (`"Condition"`).
-  * @param profile             the SPECIALISED profile canonical constrained to (`LANG-RETRIEVE-PROFILE`).
-  * @param codeProperty        the element the code filter tests (`"code"`, `"type"`, `"medication"`).
-  * @param codeFilterKind      `"valueset"` | `"codes"` | `"other"` | `"none"` — what KIND of code filter
-  *                            applies, so a consumer never mistakes an unresolvable bracket for no filter
-  *                            (`CORE-NO-SILENT-MISLOWER`).
-  * @param valueSetId          the CANONICAL value-set url/oid when `codeFilterKind = "valueset"` — the key
-  *                            the runtime's `valuesets` table is keyed by (`DATA-ENVIRONMENT-LAYOUT`).
-  * @param codes               literal `(system, code)` pairs when `codeFilterKind = "codes"`.
-  * @param dateProperty        the element a folded date filter applies to.
-  * @param dateFiltered        whether a date range folded onto the read. The range itself is NOT published:
-  *                            after pushdown it is an arbitrary expression (commonly measurement-period
-  *                            derived), so only its presence and property are statically known.
-  * @param periodProperty      the coarse period pre-filter's property, when one folded.
-  * @param periodLowInclusive  the period window's inclusive low bound (a literal ISO string).
-  * @param periodHighExclusive the period window's exclusive high bound.
-  * @param consumedBy          the defines whose bodies read this read, in library order.
-  * @param callSites           how many call sites read it — the reuse figure `materialize.retrieves =
-  *                            costly` thresholds. */
-final case class ReadCoordinates(resourceType: String,
-                                 profile: Option[String] = None,
-                                 codeProperty: Option[String] = None,
-                                 codeFilterKind: String = "none",
-                                 valueSetId: Option[String] = None,
-                                 codes: Seq[(String, String)] = Nil,
-                                 dateProperty: Option[String] = None,
-                                 dateFiltered: Boolean = false,
-                                 periodProperty: Option[String] = None,
-                                 periodLowInclusive: Option[String] = None,
-                                 periodHighExclusive: Option[String] = None,
-                                 consumedBy: Seq[String] = Nil,
-                                 callSites: Int = 0)
 
 /** The compiled SQL result (EMIT-SQL-EXECUTE): the ordered statements the client runs via `spark.sql`
   * in turn, the `target` object to `SELECT` afterward, and the define names as metadata. The SQL is a
@@ -306,13 +255,6 @@ final case class DatasetRecipe(name: String, target: String, reads: Seq[String],
                                sqlFile: String = "",
                                kind: String = DefineShape.Scalar,
                                valueColumn: String = SystemColumns.Val,
-                               /** `DATA-RETRIEVE-BARRIER-OPT`: present ONLY on a materialized retrieve-READ
-                                 * recipe — the coordinates identifying which rows it holds. `None` on a
-                                 * define recipe (whose provenance is `library`/`libraryVersion`/`define`), so
-                                 * the field also distinguishes the two kinds of recipe without parsing a
-                                 * name. Named `retrieveRead` rather than `read` so it cannot be confused with
-                                 * the sibling-dependency `reads` above. */
-                               retrieveRead: Option[ReadCoordinates] = None,
                                durable: Option[DurableIdentity] = None)
 
 /** The compile-once PIPELINE PLAN (`PIPE-SQL-DAG-REUSE`, `PIPE-RUNTIME-COMPILE`, `MATERIALIZE-SINK`): the
@@ -356,7 +298,7 @@ final class CompileService(terminology: Option[TerminologyProvider] = None) {
 
 object CompileService {
   /** The SESSION-FREE SQL compile (EMIT-SQL-EXECUTE): the front end (`normalize` + `Optimize`) then
-    * [[SqlFrameLowering]] to a script rendered by [[SqlRender]]. Pure
+    * [[RelationalLowering]] to a script rendered by [[SqlRender]]. Pure
     * (no Spark), so it is directly unit-testable. The request's `data` and `terminology` bind every call site
     * (`BIND-CALL-SITE`). */
   def compileSql(request: CompileRequest): SqlCompileResult = {
@@ -370,18 +312,14 @@ object CompileService {
     val optimized = Optimize.run(Pipeline().normalize(loaded), config)
     val env = SqlEvalEnv(resolveContext(req, loaded), config, data = req.data, terminologyBinding = req.terminology,
       defineParameters = ParameterScope.of(loaded))
-    val lowered = Lowering.lower(optimized, env, req.target)
-    // EMIT-UDF-QUALIFY: scope the UDF schema qualifier so every cql_* call renders qualified.
-    SqlRender.withUdfSchema(req.udfSchema) {
-      val statements = lowered.script.statements.map(statementOut)
-      SqlCompileResult(statements, lowered.script.target, lowered.names, shapesOf(lowered))
-    }
+    val lowered = RelationalLowering.lower(optimized, env, req.target)
+    SqlCompileResult(lowered.script.statements.map(statementOut), lowered.script.target, lowered.names, shapesOf(lowered))
   }
 
   /** EMIT-SQL-VALUE-COLUMN: the per-define read contract, one entry per lowered define in Schedule order
     * (the same order as `SqlCompileResult.defines`). `SqlNames.obj` and `SqlNames.rel` are the same
     * sanitized identifier (EMIT-SQL-DROP-REL-PREFIX), so one call names either kind's object. */
-  private def shapesOf(lowered: SqlFrameLowering.SqlLoweredLibrary): Seq[DefineShape] =
+  private def shapesOf(lowered: SqlLoweredLibrary): Seq[DefineShape] =
     lowered.names.map(n => DefineShape(
       define = n,
       // EMIT-SQL-OBJECT-PREFIX: name it in the SAME namespace the script emitted under. This is the
@@ -402,7 +340,7 @@ object CompileService {
   }
 
   /** The compile-once PIPELINE PLAN (`PIPE-SQL-DAG-REUSE`): lower the WHOLE library ONCE in pipeline-cut
-    * mode (`SqlEvalEnv.cutSiblings` on — every reference to a materialized sibling lowers straight to
+    * mode (`SqlEvalEnv.pipelineCut` on — every reference to a materialized sibling lowers straight to
     * `FROM cql_<sibling>`), then partition the one resulting DAG into a [[DatasetRecipe]] per materialized
     * define. The cut set is exactly the materialized boundaries the SINGLE lowering discovered
     * (`lowered.materializedDefines`). Pure (no
@@ -412,11 +350,8 @@ object CompileService {
     val req = prepareRequest(request)
     // PIPE-DURABLE-IDENTITY: stable per-definition seams even when a later definition adds a reader.
     require(!req.durable || req.boundaries.isEmpty, "durable plans use all definition boundaries")
-    // EMIT-ROOT-INDEPENDENT: a durable plan cuts at every define, and never at a shared retrieve read, whose
-    // selection counts call sites across the whole closure being compiled.
-    val overrides =
-      if (req.durable) req.overrides ++ Map("materialize.mode" -> "all", "materialize.retrieves" -> "none")
-      else req.overrides
+    // EMIT-ROOT-INDEPENDENT: a durable plan cuts at every define.
+    val overrides = if (req.durable) req.overrides + ("materialize.mode" -> "all") else req.overrides
     val base   = Config.resolve(overrides).copy(grainFirst = req.grainFirst,
       // EMIT-SQL-OBJECT-PREFIX: the request field is the explicit tier over the
       // `emit.object_prefix` override; absent leaves the config default (empty = bare names).
@@ -434,45 +369,40 @@ object CompileService {
     // Build the dataset naming context (PIPE-EMIT-SQL): library identity + optional parameter hash.
     val dsCtx = SqlNames.DatasetNameContext(loaded.id, loaded.version.getOrElse(""),
       if (req.durable) "" else SqlNames.paramHash(req.parameters), loaded.owners)
-    // Pipeline-cut mode ON: the empty set is only the SIGNAL — `SqlFrameLowering.lower` rebinds the
-    // resolvers to its own GROWING `matDefs`, so ONE pass both discovers the boundaries and cuts references.
-    val env = SqlEvalEnv(resolveContext(req, loaded), config, cutSiblings = Some(mutable.Set.empty[String]),
+    val env = SqlEvalEnv(resolveContext(req, loaded), config, pipelineCut = true,
       datasetNameCtx = Some(dsCtx), data = req.data, terminologyBinding = req.terminology,
       defineParameters = ParameterScope.of(loaded))
-    // EMIT-UDF-QUALIFY: scope the UDF schema qualifier so every cql_* call renders qualified.
-    SqlRender.withUdfSchema(req.udfSchema) {
-      val lowered = Lowering.lower(optimized, env)
-      val plan = cutPlan(lowered, loaded.id, loaded.version.getOrElse(""), dsCtx)
-      if (!req.durable) plan
-      else {
-        val volatileKinds = Set("Now", "Today", "TimeOfDay", "Random")
-        val volatileDefinitions = optimized.statements.collect {
-          case definition: ExpressionDef if definition.expression.exists {
-            case expression: Expr => volatileKinds(expression.elmType)
-            case _ => false
-          } => definition.name
-        }.toSet
-        val dependencies = com.databricks.cql.verify.DefineGraph.dependencies(optimized)
-        val volatility = mutable.Map.empty[String, Boolean]
-        def isVolatile(name: String): Boolean = volatility.getOrElseUpdate(name,
-          volatileDefinitions(name) || dependencies.getOrElse(name, Set.empty).exists(isVolatile))
-        // EMIT-SQL-CUT-RECIPE: a cut is as volatile as the define it is cut below.
-        val nonReusable = dependencies.keys.filter(isVolatile).map(SqlNames.datasetName(_, dsCtx)).toSet ++
-          lowered.cuts.filter(c => isVolatile(c.define)).flatMap(_.published)
-        // CLIENT-RESOLVER-IDENTITY: a kept result is identified by the identities of the resolvers whose relations
-        // this compile binds. CQL that retrieves nothing binds no data, and lowering already refused a retrieve the
-        // request does not bind (BIND-CALL-SITE).
-        val identities = (relations: Seq[RetrieveRelation]) => relations.map(r => r.identity.getOrElse(
-          throw new IllegalArgumentException(s"a durable compile's relation ${r.table} has no identity " +
-            "(CLIENT-RESOLVER-IDENTITY)"))).distinct.sorted
-        // DATA-MODEL-SUBSET: the shapes of the types this compile retrieves, not of every type the request sends.
-        val retrieved = env.callSites.values.filter(_.kind == CallSite.Retrieve).map(_.request("fhirType").str).toSet
-        val bound = DurablePlan.Providers(identities(req.data.map(_.relations).getOrElse(Nil)),
-          identities(req.terminology.map(_.relations).getOrElse(Nil)),
-          DurablePlan.shapeIdentities(req.data.map(_.shapes).getOrElse(Map.empty).filter(s => retrieved(s._1))))
-        DurablePlan.annotate(plan, nonReusable, DurablePlan.parameterClaims(loaded, dsCtx), bound,
-          DurablePlan.valueSetClaims(loaded, dsCtx))
-      }
+    val lowered = RelationalLowering.lower(optimized, env)
+    val plan = cutPlan(lowered, loaded.id, loaded.version.getOrElse(""), dsCtx)
+    if (!req.durable) plan
+    else {
+      val volatileKinds = Set("Now", "Today", "TimeOfDay", "Random")
+      val volatileDefinitions = optimized.statements.collect {
+        case definition: ExpressionDef if definition.expression.exists {
+          case expression: Expr => volatileKinds(expression.elmType)
+          case _ => false
+        } => definition.name
+      }.toSet
+      val dependencies = com.databricks.cql.verify.DefineGraph.dependencies(optimized)
+      val volatility = mutable.Map.empty[String, Boolean]
+      def isVolatile(name: String): Boolean = volatility.getOrElseUpdate(name,
+        volatileDefinitions(name) || dependencies.getOrElse(name, Set.empty).exists(isVolatile))
+      // EMIT-SQL-CUT-RECIPE: a cut is as volatile as the define it is cut below.
+      val nonReusable = dependencies.keys.filter(isVolatile).map(SqlNames.datasetName(_, dsCtx)).toSet ++
+        lowered.cuts.filter(c => isVolatile(c.define)).flatMap(_.published)
+      // CLIENT-RESOLVER-IDENTITY: a kept result is identified by the identities of the resolvers whose relations
+      // this compile binds. CQL that retrieves nothing binds no data, and lowering already refused a retrieve the
+      // request does not bind (BIND-CALL-SITE).
+      val identities = (relations: Seq[RetrieveRelation]) => relations.map(r => r.identity.getOrElse(
+        throw new IllegalArgumentException(s"a durable compile's relation ${r.table} has no identity " +
+          "(CLIENT-RESOLVER-IDENTITY)"))).distinct.sorted
+      // DATA-MODEL-SUBSET: the shapes of the types this compile retrieves, not of every type the request sends.
+      val retrieved = env.callSites.values.filter(_.kind == CallSite.Retrieve).map(_.request("fhirType").str).toSet
+      val bound = DurablePlan.Providers(identities(req.data.map(_.relations).getOrElse(Nil)),
+        identities(req.terminology.map(_.relations).getOrElse(Nil)),
+        DurablePlan.shapeIdentities(req.data.map(_.shapes).getOrElse(Map.empty).filter(s => retrieved(s._1))))
+      DurablePlan.annotate(plan, nonReusable, DurablePlan.parameterClaims(loaded, dsCtx), bound,
+        DurablePlan.valueSetClaims(loaded, dsCtx))
     }
   }
 
@@ -487,7 +417,7 @@ object CompileService {
                             owners: Map[String, com.databricks.cql.ir.StatementOwner]): (String, String, String) =
     owners.get(d).map(o => (o.library, o.version, o.name)).getOrElse((rootLibrary, rootVersion, d))
 
-  def cutPlan(lowered: SqlFrameLowering.SqlLoweredLibrary,
+  def cutPlan(lowered: SqlLoweredLibrary,
               rootLibrary: String = "", rootVersion: String = "",
               dsCtx: SqlNames.DatasetNameContext = SqlNames.DatasetNameContext("", "")): PipelinePlan = {
     val matDefs  = lowered.materializedDefines
@@ -497,14 +427,9 @@ object CompileService {
       else SqlNames.obj(d, lowered.objectPrefix)
 
     val publishedToDefine: Map[String, String] = matDefs.iterator.map(d => SqlNames.datasetName(d, dsCtx) -> d).toMap
-    // DATA-RETRIEVE-BARRIER-OPT: materialized READS are published datasets too, so a consuming recipe must
-    // CUT at them exactly as it cuts at a materialized define — the read's published name becomes a
-    // declared `read` (the SDP dependency edge) instead of the walk descending into the read's own body.
-    val readPublished: Map[String, String] = // local object -> published dataset name
-      lowered.materializedReads.iterator.map(s => s.obj -> SqlNames.datasetName(s.obj, dsCtx)).toMap
     // EMIT-SQL-CUT-RECIPE: each cut is a published dataset of its own, so a recipe stops at it as at a define.
     val cutsWithRecipes = lowered.cuts.filter(_.published.isDefined)
-    val publishedNames: Set[String] = publishedToDefine.keySet ++ readPublished.values ++ cutsWithRecipes.flatMap(_.published)
+    val publishedNames: Set[String] = publishedToDefine.keySet ++ cutsWithRecipes.flatMap(_.published)
     // DATA-MATERIALIZE-STORAGE: a `table` barrier is two statements of one name, its `DROP TABLE` and its `CREATE TABLE`;
     // the name maps to the statement that creates the object, whose relation the walk reads.
     val stmtByName: Map[String, SqlStmt] = lowered.script.statements.iterator
@@ -521,7 +446,7 @@ object CompileService {
       val included = mutable.LinkedHashSet.empty[String] // local statements in D's sub-DAG (topo-ordered below)
       val reads    = mutable.LinkedHashSet.empty[String] // published sibling datasets D reads (the SDP edges)
       def visit(name: String): Unit =
-        if (publishedNames.contains(name)) reads += name              // cut: a materialized sibling / read → declared read
+        if (publishedNames.contains(name)) reads += name              // cut: a materialized sibling → declared read
         else if (stmtByName.contains(name) && !included.contains(name)) {
           included += name                                            // local: a non-materialized view / the base / D's producer
           SqlRender.tableRefs(stmtByName(name)).foreach(visit)
@@ -567,53 +492,8 @@ object CompileService {
         valueColumn    = SystemColumns.Val)
     }
 
-    /** DATA-RETRIEVE-BARRIER-OPT: one recipe per materialized READ. Structurally the same cut as a define's
-      * — walk the statement's dependencies, stop at anything published — but a read reads only the retrieve
-      * mount and the terminology table, both EXTERNAL, so its `reads` is empty and it is a source node of
-      * the dataset graph. That is precisely what makes it shareable: N measures that issue the same read
-      * declare the same source dataset, and a scheduler deduplicates it into one task. */
-    def readRecipe(s: RetrieveReads.Read): DatasetRecipe = {
-      val included = mutable.LinkedHashSet.empty[String]
-      val reads    = mutable.LinkedHashSet.empty[String]
-      def visit(name: String): Unit =
-        if (publishedNames.contains(name)) reads += name
-        else if (stmtByName.contains(name) && !included.contains(name)) {
-          included += name
-          SqlRender.tableRefs(stmtByName(name)).foreach(visit)
-        }
-      visit(s.obj)
-
-      val ordered = inOrder(included)
-      val ctes = ordered.collect {
-        case SqlStmt.CreateView(n, r) => n -> r
-        case SqlStmt.Barrier(n, r)    => n -> r
-      }
-      val query = SqlRender.renderRel(
-        SqlRel.With(ctes, SqlRel.Select(Seq(SqlRel.Proj.star), from = SqlRel.TableRef(s.obj))), 0)
-      val dsName = SqlNames.datasetName(s.obj, dsCtx)
-      val c = s.coords
-      val comment = s"-- Read: ${c.resourceType}${c.codeProperty.map(p => s" [$p]").getOrElse("")}" +
-        s" | consumed by: ${s.defines.map(authored).mkString(", ")}\n"
-      DatasetRecipe(
-        name           = dsName,
-        target         = s.obj,
-        reads          = reads.toSeq.sorted, // PIPE-READS-SORTED
-        statements     = ordered.map(statementOut),
-        query          = query,
-        library        = rootLibrary,
-        libraryVersion = rootVersion,
-        // A read is not a define and has no define name to claim. Its provenance is `retrieveRead` below;
-        // leaving this empty keeps `(library, version, define)` unambiguous rather than inventing a
-        // synthetic name a consumer might correlate against a real `ExpressionDef`.
-        define         = "",
-        sqlFile        = s"${comment}CREATE OR REFRESH MATERIALIZED VIEW $dsName\nAS\n$query",
-        kind           = DefineShape.Resource,
-        valueColumn    = SystemColumns.Resource,
-        retrieveRead   = Some(readCoordinates(s, authored)))
-    }
-
-    /** EMIT-SQL-CUT-RECIPE: one recipe per cut, the same walk as a read's, attributed to the library of its define. */
-    def cutRecipe(c: SqlFrameLowering.Cut): DatasetRecipe = {
+    /** EMIT-SQL-CUT-RECIPE: one recipe per cut, the same walk as a define's, attributed to the library of its define. */
+    def cutRecipe(c: Cut): DatasetRecipe = {
       val included = mutable.LinkedHashSet.empty[String]
       val reads    = mutable.LinkedHashSet.empty[String]
       def visit(name: String): Unit =
@@ -648,11 +528,10 @@ object CompileService {
         valueColumn    = SystemColumns.Val)
     }
 
-    // Reads first: they are the source nodes every consuming define reads, so declaring them ahead keeps
-    // the dataset list in dependency order. Then one recipe per materialized define, in schedule order (a
-    // stable, dependency-respecting dataset order for the pipeline to declare). Each cut comes before the first
-    // define recipe at or after its own define, since only that define and its readers read it.
-    val pending = mutable.ArrayBuffer[SqlFrameLowering.Cut]()
+    // One recipe per materialized define, in schedule order (a stable, dependency-respecting dataset order for the
+    // pipeline to declare). Each cut comes before the first define recipe at or after its own define, since only that
+    // define and its readers read it.
+    val pending = mutable.ArrayBuffer[Cut]()
     val cutsOf = cutsWithRecipes.groupBy(_.define)
     val defineRecipes = lowered.names.flatMap { d =>
       pending ++= cutsOf.getOrElse(d, Nil)
@@ -660,34 +539,7 @@ object CompileService {
       else { val out = pending.toList.map(cutRecipe) :+ recipe(d); pending.clear(); out }
     }
     require(pending.isEmpty, s"cuts below no stored define: ${pending.map(_.obj).mkString(", ")}")
-    PipelinePlan(lowered.materializedReads.map(readRecipe) ++ defineRecipes)
-  }
-
-  /** Project a lowering-side read onto the wire [[ReadCoordinates]] (`DATA-RETRIEVE-BARRIER-OPT`). The
-    * code filter is flattened to a KIND plus its payload so a consumer never has to case over an IR type,
-    * and an unresolvable bracket surfaces as `"other"` rather than as no filter at all. */
-  private def readCoordinates(s: RetrieveReads.Read, authored: String => String): ReadCoordinates = {
-    val c = s.coords
-    val (kind, vsId, codes) = c.codeFilter match {
-      case Some(RetrieveCatalog.ValueSet(id, _)) => ("valueset", Some(id), Nil)
-      case Some(RetrieveCatalog.Codes(cs, _))    => ("codes", None, cs)
-      case Some(RetrieveCatalog.Other(_))        => ("other", None, Nil)
-      case None                                  => ("none", None, Nil)
-    }
-    ReadCoordinates(
-      resourceType        = c.resourceType,
-      profile             = c.profile,
-      codeProperty        = c.codeProperty,
-      codeFilterKind      = kind,
-      valueSetId          = vsId,
-      codes               = codes,
-      dateProperty        = c.dateProperty,
-      dateFiltered        = c.dateFiltered,
-      periodProperty      = c.periodWindow.map(_._1),
-      periodLowInclusive  = c.periodWindow.map(_._2),
-      periodHighExclusive = c.periodWindow.map(_._3),
-      consumedBy          = s.defines.map(authored),
-      callSites           = s.callSites)
+    PipelinePlan(defineRecipes)
   }
 
   /** Resolve the EFFECTIVE CQL context (`LANG-CONTEXT-DEFAULT`) by precedence: the EXPLICIT request context

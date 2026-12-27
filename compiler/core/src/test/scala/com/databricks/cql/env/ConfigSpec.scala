@@ -15,29 +15,6 @@ class ConfigSpec extends AnyFunSuite {
     assert(c.materializeMode == Config.MaterializeMode.Costly) // DATA-MATERIALIZE-POLICY: costly is the default
     assert(c.materializeCostThreshold == Config.DefaultMaterializeCostThreshold)
     assert(c.materializeSkipUnfilteredRetrieves)
-    // DATA-RETRIEVE-BARRIER-OPT: OFF by default — an existing caller's script is byte-unchanged.
-    assert(c.materializeRetrieves == Config.RetrieveMode.None)
-    assert(c.materializeRetrieveMinReuse == 2)
-  }
-
-  test("materialize.retrieves keys: none/costly/all (no `selective` alias — a distinct policy)") {
-    assert(Config.resolve(Map("materialize.retrieves" -> "none")).materializeRetrieves == Config.RetrieveMode.None)
-    assert(Config.resolve(Map("materialize.retrieves" -> "costly")).materializeRetrieves == Config.RetrieveMode.Costly)
-    assert(Config.resolve(Map("materialize.retrieves" -> "all")).materializeRetrieves == Config.RetrieveMode.All)
-    // Unlike `materialize.mode`, `selective` is NOT an alias here — this policy never had that spelling, so it is refused.
-    val err = intercept[ConfigError](Config.resolve(Map("materialize.retrieves" -> "selective")))
-    assert(err.key == "materialize.retrieves" && err.value == "selective", err.getMessage)
-    // The two policies are independent: setting one leaves the other at its own default.
-    val c = Config.resolve(Map("materialize.retrieves" -> "all"))
-    assert(c.materializeMode == Config.MaterializeMode.Costly)
-  }
-
-  test("materialize.retrieve_min_reuse parses, and refuses a value that is not an integer of at least 1 (CORE-NO-SILENT-MISLOWER)") {
-    assert(Config.resolve(Map("materialize.retrieve_min_reuse" -> "6")).materializeRetrieveMinReuse == 6)
-    for (bad <- Seq("nope", "0")) {
-      val err = intercept[ConfigError](Config.resolve(Map("materialize.retrieve_min_reuse" -> bad)))
-      assert(err.getMessage.contains("materialize.retrieve_min_reuse") && err.getMessage.contains(s"'$bad'"), err.getMessage)
-    }
   }
 
   test("caller overrides take precedence over defaults") {
@@ -80,8 +57,6 @@ class ConfigSpec extends AnyFunSuite {
     assert(cost.getMessage.contains("'materialize.cost_threshold'") && cost.getMessage.contains("'notanumber'"), cost.getMessage)
     val flag = intercept[ConfigError](Config.resolve(Map("optimize.retrieve_pushdown" -> "yes")))
     assert(flag.getMessage.contains("'optimize.retrieve_pushdown'") && flag.getMessage.contains("'yes'"), flag.getMessage)
-    val depth = intercept[ConfigError](Config.resolve(Map("optimize.conditional_union_max_depth" -> "deep")))
-    assert(depth.getMessage.contains("'deep'"), depth.getMessage)
   }
 
   test("an unknown key is ignored (SVC-PROTOCOL)") {
@@ -89,7 +64,9 @@ class ConfigSpec extends AnyFunSuite {
   }
 
   test("a retired key is refused, naming it (SVC-PROTOCOL)") {
-    for (key <- Seq("lower.project_fuse", "lower.retrieve_views")) {
+    for (key <- Seq("lower.project_fuse", "lower.retrieve_views", "lowering", "materialize.retrieves",
+                    "materialize.retrieve_min_reuse", "optimize.conditional_union",
+                    "optimize.conditional_union_max_depth")) {
       val err = intercept[RetiredConfigKey](Config.resolve(Map(key -> "true")))
       assert(err.key == key && err.getMessage.contains(s"'$key'"), err.getMessage)
     }
@@ -99,12 +76,11 @@ class ConfigSpec extends AnyFunSuite {
     val view = Config.defaults.recordedView
     assert(view.map(_._1) == Seq(
       "optimize.retrieve_pushdown", "materialize.mode", "materialize.cost_threshold",
-      "materialize.skip_unfiltered_retrieves", "materialize.retrieves", "materialize.retrieve_min_reuse",
+      "materialize.skip_unfiltered_retrieves",
       "materialize.as", "materialize.schema",
       "materialize.boundaries", "terminology.adapter", "emit.object_prefix", "verifiers.enabled",
       "debug.dump_dir", "lower.grain_first",
-      "optimize.conditional_union", "optimize.conditional_union_max_depth",
-      "lower.cte_defs", "lowering", "evaluation.offset", "optimizations"))
+      "lower.cte_defs", "evaluation.offset", "optimizations"))
   }
 
   test("a run applies every optimization, and no key turns one off (ARCH-OPTIMIZATION-OPTIONAL)") {
@@ -112,14 +88,6 @@ class ConfigSpec extends AnyFunSuite {
     assert(Config.resolve(Map("optimizations" -> "")).optimizations == Config.Optimization.all)
     assert(Config.defaults.recordedView.toMap.get("optimizations")
       .contains("array_reduction,equal_cuts,equal_defines,lift_read_binders,shared_field"))
-  }
-
-  test("lowering picks relational by default or arrays, and a bad value fails (EMIT-SQL-LOWERING-KEY)") {
-    assert(Config.defaults.lowering == Config.Lowering.Relational)
-    assert(Config.resolve(Map("lowering" -> "arrays")).lowering == Config.Lowering.Arrays)
-    assert(Config.resolve(Map("lowering" -> "arrays")).recordedView.toMap.get("lowering").contains("arrays"))
-    val e = intercept[com.databricks.cql.error.ConfigError](Config.resolve(Map("lowering" -> "lambdas")))
-    assert(e.getMessage.contains("lowering"))
   }
 
   test("evaluation.offset is +00:00 by default, takes +hh:mm or -hh:mm up to 14:00, and refuses any other value (LANG-EVALUATION-OFFSET)") {

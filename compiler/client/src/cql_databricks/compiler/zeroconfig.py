@@ -32,15 +32,13 @@ from cql_databricks.compiler.libraries import resolve_library_provider
 
 from cql_databricks.resolvers.knowledge import library_provider
 from .resolver_binder import ResolverBinder
-from ._udfs import register_runtime_udfs
-from .compile_shim import discover_udf_schema
 from .provider import CONF_APP_NAME, make_provider
 from .session_libraries import session_provider
 from .session_scope import SessionScope
 from .session_state import SessionRecord, held_record, session_resolvers, set_session_resolvers
 
 
-def connect(spark=None, *, app_name: Optional[str] = None, udf_schema: Optional[str] = None,
+def connect(spark=None, *, app_name: Optional[str] = None,
             library_path: Optional[str | Iterable[str]] = None, engine: Optional[str] = None,
             environment: Optional[str] = None, measurement_period: Optional[tuple[str, str]] = None,
             recompute: Optional[bool] = None, data=None, terminology=None, knowledge=None,
@@ -58,9 +56,7 @@ def connect(spark=None, *, app_name: Optional[str] = None, udf_schema: Optional[
     the run ask ``describe`` first (`BIND-CALL-SITE`). ``results`` replaces the environment's result resolver, through
     which ``exec()`` reads kept results in place of computing them (`CLIENT-QUERY-REUSE`).
 
-    Emitted ``cql_*`` calls are schema-qualified through the OSS ``.udf_schema()`` knob (`EMIT-UDF-QUALIFY`,
-    `SVC-NOTEBOOK-RUNTIME-BIND`). Materialization barriers are temporary tables, which serverless runs
-    (`DATA-MATERIALIZE-STORAGE`).
+    Materialization barriers are temporary tables, which serverless runs (`DATA-MATERIALIZE-STORAGE`).
 
     ``library_path`` mounts one or more directories of CQL as the session's library source
     (`SVC-NOTEBOOK-LIBRARY-FOLDER`), typically a Databricks **Git Folder** under ``/Workspace``, or a UC Volume. Roots
@@ -74,21 +70,18 @@ def connect(spark=None, *, app_name: Optional[str] = None, udf_schema: Optional[
     conf = {CONF_APP_NAME: app_name} if app_name else {}
     session = spark if spark is not None else _active_spark()
     env = _environment(session, environment)
-    # CLIENT-DISCOVERY-PARALLEL: the environments and the runtime's location are read on the session in the
-    # background while the compiler App's endpoint is resolved here, so connect() waits for the slowest, not the sum.
-    # The environments are waited for on first use, and fail there, as when they were read then.
-    discovery = ThreadPoolExecutor(max_workers=2, thread_name_prefix="cql-discovery")
+    # CLIENT-DISCOVERY-PARALLEL: the environments are read on the session in the background while the compiler App's
+    # endpoint is resolved here, so connect() waits for the slower of the two, not the sum. The environments are waited
+    # for on first use, and fail there, as when they were read then.
+    discovery = ThreadPoolExecutor(max_workers=1, thread_name_prefix="cql-discovery")
     try:
         if session is not None and any(role is None for role in (data, terminology, knowledge, results)):
             env.prefetch(discovery, session)
-        udf_found = None if udf_schema else discovery.submit(copy_context().run, discover_udf_schema, session)
         provider = make_provider(conf)
-        udf = udf_schema or udf_found.result()
     finally:
         discovery.shutdown(wait=False)
     # `.provider(...)` injects the discovered provider directly (bypasses endpoint/auth conf resolution).
     builder = CqlClient.builder().provider(provider)
-    builder = builder.udf_schema(udf)
     if spark is not None:
         builder = builder.spark(spark)
     # CLIENT-RESOLVERS: the environment's resolvers, each replaced by the one given for its role.
@@ -113,13 +106,7 @@ def connect(spark=None, *, app_name: Optional[str] = None, udf_schema: Optional[
                                        else _library_provider(roots, spark, env))
     # SVC-NOTEBOOK-SESSION-SCOPE: header-less CQL joins the session library, kept beside the cells.
     builder = builder.session_scope(SessionScope(SessionRecord(spark)))
-    client = builder.build()
-    # SVC-RUNTIME-UDF: register the opaque-UDF catalog on a JVM-backed classic session. Since
-    # SVC-NOTEBOOK-RUNTIME-BIND qualifies every emitted `cql_*` call against the UC catalog, nothing the
-    # compiler emits calls a bare name. This is the classic-cluster path; the UC form is SVC-RUNTIME-UDF-UC.
-    # Best-effort no-op on Spark Connect (serverless).
-    register_runtime_udfs(session)
-    return client
+    return builder.build()
 
 
 class _SessionEnvironment:
@@ -220,8 +207,8 @@ def _library_roots(library_path: Optional[str | Iterable[str]]) -> list[str]:
 
 
 def _active_spark():
-    """The ambient PySpark session, or ``None`` — resolved best-effort so UDF auto-registration can find a
-    JVM-backed notebook session when ``connect()`` was called without an explicit ``spark``."""
+    """The ambient PySpark session, or ``None`` — resolved best-effort so ``connect()`` finds the notebook's session
+    when it was called without an explicit ``spark``."""
     try:
         from pyspark.sql import SparkSession  # lazy: cql-databricks must import without pyspark present
         return SparkSession.getActiveSession()
@@ -266,7 +253,7 @@ def cql(source=None, *, spark=None, client=None, endpoint=None, **kwargs) -> Cql
     runs it. This is the package's exported ``cql`` (`SVC-ZERO-CONFIG-NOTEBOOK`).
 
     With neither ``client`` nor ``endpoint``, it AUTO-DISCOVERS: the client is built once by
-    :func:`connect` — App-registry endpoint, ambient-identity OAuth, the environment, the UDF schema — with the
+    :func:`connect` — App-registry endpoint, ambient-identity OAuth, the environment — with the
     session's resolvers (:func:`use_resolvers`, `CLIENT-SESSION-RESOLVERS`), and reused for later calls until they
     change. That is the notebook path, where naming any of it
     by hand is the thing this package exists to avoid.

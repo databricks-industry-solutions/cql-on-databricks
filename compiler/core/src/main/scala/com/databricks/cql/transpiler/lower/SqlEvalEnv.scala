@@ -5,12 +5,10 @@ import com.databricks.cql.error.UnsupportedNode
 import com.databricks.cql.spark.SystemColumns
 import com.databricks.cql.transpiler.emit.{SqlExpr, SqlNames, SqlRel}
 
-/** The SQL-target evaluation environment (EMIT-SQL-EXECUTE): the Spark-FREE twin of the compiler's
-  * `lower.EvalEnv`. It carries the SAME injected shape — the active context, the frozen [[Config]], and
-  * the pure-IR materialization-policy inputs (`reuseCounts`/`skipUnfiltered`, threaded from
-  * `passes.Materialize`) — but NONE of the effectful Spark surface: no `SparkSession`, no `DataProvider`,
-  * no `Materializer`, no `TerminologyProvider` adapter. The SQL back end emits TEXT, so those seams
-  * collapse into NAMES the runtime has mounted.
+/** The SQL-target evaluation environment (EMIT-SQL-EXECUTE): the active context, the frozen [[Config]], and the
+  * bindings the lowering names, with no effectful Spark surface: no `SparkSession`, no `DataProvider`, no
+  * `Materializer`, no `TerminologyProvider` adapter. The SQL back end emits TEXT, so those seams collapse into NAMES
+  * the runtime has mounted.
   *
   * THE RETRIEVE SEAM ([[retrieveMount]], BIND-CALL-SITE). Where the compiler's
   * `EvalEnv.requireData(...).retrieve(rt)` returns a `DataFrame` for `[Encounter]`, the SQL target names the
@@ -20,7 +18,7 @@ import com.databricks.cql.transpiler.emit.{SqlExpr, SqlNames, SqlRel}
   *
   * THE TERMINOLOGY SEAM ([[valueSetMount]], BIND-CALL-SITE). A membership reads its value set's `(system, code)` rows
   * from the relations [[terminologyBinding]] gives its site, the first that holds it winning, keyed by
-  * `valueset_id`, and renders as a semi-join ([[SqlQueryLowering.membershipFilter]]). No terminology fails a
+  * `valueset_id`, and renders as a semi-join. No terminology fails a
   * membership loudly (CORE-NO-SILENT-MISLOWER).
   *
   * `describe` lowers before anything is bound, so it lowers with [[describing]]'s placeholder relations, which are
@@ -28,18 +26,10 @@ import com.databricks.cql.transpiler.emit.{SqlExpr, SqlNames, SqlRel}
 final case class SqlEvalEnv(
     /** The active CQL context; decides the base relation's grouping (LANG-CONTEXT). */
     context: Context,
-    /** Frozen engine configuration (TECH-CONFIG) — the SAME `Config` the proto path reads, so
-      * `grainFirst`, the materialize mode, and the boundary set all carry over unchanged. */
+    /** Frozen engine configuration (TECH-CONFIG). */
     config: Config = Config.defaults,
-    /** The per-name REUSE (refcount) map (DATA-MATERIALIZE-POLICY), threaded from
-      * `passes.Materialize.reuseCounts` — the reuse factor the `costly` policy multiplies a candidate's
-      * cost by. Consumed by [[SqlMaterialization]] to pick a define's statement kind. Empty → reuse 1. */
-    reuseCounts: Map[String, Int] = Map.empty,
-    /** The skip-unfiltered define-name set (DATA-SKIP-UNFILTERED) — bare retrieves that are ALWAYS a
-      * plain view, never a barrier. Threaded from `passes.Materialize.skipUnfilteredNames`. */
-    skipUnfiltered: Set[String] = Set.empty,
-    /** ARCH-CTE-DEF: the define currently being lowered, set per-define by [[SqlFrameLowering]] so a
-      * local CSE cut inside its query can be named in that define's namespace. `None` outside a define. */
+    /** BIND-CALL-SITE: the define currently being lowered, set per define by the emitter, so a call site names the
+      * define it is in. `None` outside a define. */
     currentDefine: Option[String] = None,
     /** EMIT-ROOT-INDEPENDENT, BIND-RETRIEVE-REQUEST: each define's parameters, keyed by its own library's names
       * ([[com.databricks.cql.passes.ParameterScope]]). The caller sets it from the library BEFORE
@@ -47,58 +37,10 @@ final case class SqlEvalEnv(
       * empty. A retrieve's `parameters` carries only the current define's, so a parameter another library
       * declares never changes it. */
     defineParameters: Map[String, Seq[(String, com.databricks.cql.ir.ParameterDef)]] = Map.empty,
-    /** ARCH-RESOURCE-HANDLE: the demand (navigated fields / whole-body need) per heterogeneous-`Choice`
-      * list define, from `passes.ChoiceDemand.analyze` (the SAME pure pass the compiler uses — Spark-free).
-      * The SQL het-union encoding is the demand-pruned HANDLE BY DEFAULT (the locked decision): a
-      * resource member slot carries `{__resource_type, __resource_id, <demand fields>}`, never the whole
-      * body (the boundary renders a resource by identity anyway, `JsonNormalize.isResourceHandle`). */
-    choiceDemand: Map[String, com.databricks.cql.passes.ChoiceDemand.Demand] = Map.empty,
-    /** `DATA-RETRIEVE-BARRIER-OPT`: the FILTERED reads this lowering materialized as their own objects,
-      * mapped from every [[com.databricks.cql.ir.Retrieve]] node that reads them to the object
-      * name. Selected by `passes.RetrieveReads.selected` (empty under the default
-      * `materialize.retrieves = none`, which keeps the script byte-identical).
-      *
-      * Several distinct nodes map to ONE name when they differ only in a local value-set alias — the read
-      * identity is the resolved descriptor, not the node. Consulted at the single retrieve seam
-      * ([[SqlQueryLowering.filteredRetrieve]]), which returns a bare read of the object instead of
-      * re-inlining the mount call and its predicates. The object carries the SAME
-      * `(__subject_id, __resource)` shape the inlined form produces, so every consumer is unaffected. */
-    materializedReads: Map[com.databricks.cql.ir.Retrieve, String] = Map.empty,
-    /** ARCH-SQL-CSE: the WITHIN-DEFINE namer of synthetic columns (the `__h<N>` columns a relationship's operands are
-      * routed to, the `__arr_<N>` value arrays, the `__vs_<N>` value-set keys). Reset to a fresh counter per define by
-      * [[SqlFrameLowering]] so the names are UNIQUE across every projection level of that ONE define, and small and
-      * golden-stable under sibling reordering. */
-    hoistCounter: java.util.concurrent.atomic.AtomicInteger = new java.util.concurrent.atomic.AtomicInteger(0),
-    /** PIPE-SQL-DAG-REUSE — the cross-dataset DAG-cut boundary set. When `Some`, a REFERENCE to a define
-      * in this set resolves to a bare read of its PUBLISHED dataset ([[SqlNames.datasetName]]) instead of
-      * its local object — so a dependent recipe reads a materialized SIBLING as a declared
-      * dataset (`spark.table(cql_<sibling>)`) rather than re-inlining it.
-      *
-      * It is a MUTABLE set (mirroring the mutable `hoistCounter`) that [[SqlFrameLowering]] GROWS as it
-      * materializes each define: because `Schedule` lowers a define AFTER its dependencies, by the time a
-      * consumer resolves a reference to a materialized define the set already contains it — so ONE lowering
-      * pass both discovers the boundaries and cuts the references (no two-pass, no external boundary input).
-      * `None` (the default, off the pipeline path) makes every resolver inert → the interactive `compileSql`
-      * script is byte-identical (a strict default-inert change). It affects only how a define is
-      * REFERENCED, never whether it is emitted — every materialized define still lowers its own body into
-      * its own recipe. */
-    cutSiblings: Option[scala.collection.Set[String]] = None,
-    /** LANG-QUERY-WHERE over a define DAG: the per-subject SCALAR define names already lowered when THIS
-      * define is lowered (grown by [[SqlFrameLowering]] as it steps defines in dependency order, like
-      * `cutSiblings`). A RELATION query whose clause references one of these (e.g.
-      * `… same day as "Most Recent Reading Day"`) LEFT-JOINs that define's per-subject view onto its
-      * combined frame and resolves the reference to its value column ([[SqlQueryLowering.combined]]). Empty
-      * outside a define / on the Array path — a ref there still fails loudly (CORE-NO-SILENT-MISLOWER). */
-    scalarDefs: scala.collection.Set[String] = Set.empty,
-    /** DATA-MATERIALIZE-STORAGE: the defines already stored as `table` barriers in `materialize.schema` when THIS define
-      * is lowered (grown by [[SqlFrameLowering]] in dependency order, like `scalarDefs`), so a reference to one reads
-      * `<schema>.<object>`. Empty for `temp_table` storage and on the pipeline cut, whose barriers keep one-part
-      * names. */
-    tableDefs: scala.collection.Set[String] = Set.empty,
-    /** EMIT-SQL-CORRELATED-ARRAY: the relation define names already lowered whose list is DISTINCT (a `return
-      * distinct` query or a set `union`), so a per-subject array of one dedups as its consumers' counts do. Grown
-      * by [[SqlFrameLowering]] in dependency order, like `scalarDefs`. */
-    distinctDefs: scala.collection.Set[String] = Set.empty,
+    /** PIPE-SQL-DAG-REUSE: whether this lowering is the pipeline cut, where a reader of a stored define or cut reads
+      * its PUBLISHED dataset ([[SqlNames.datasetName]]) instead of its local object, so a dependent recipe reads a
+      * materialized sibling as a declared dataset. Off the pipeline path every object keeps its local name. */
+    pipelineCut: Boolean = false,
     /** PIPE-EMIT-SQL — the naming context for published dataset names (`{library}_{version}[_{param_hash}]__
       * {define}`). Threaded from the compile request's library identity and parameter overrides. `None`
       * (the default, off the pipeline path) → `datasetName` is never called (the interactive `compileSql`
@@ -111,50 +53,15 @@ final case class SqlEvalEnv(
       * membership. */
     terminologyBinding: Option[TerminologyBinding] = None,
     /** BIND-CALL-SITE: every call site this lowering bound, by id, in first-seen order, for `describe`. Shared by
-      * every copy of the env, like [[hoistCounter]]. */
+      * every copy of the env. */
     callSites: scala.collection.mutable.LinkedHashMap[String, CallSite] =
       scala.collection.mutable.LinkedHashMap.empty
 ) {
 
-  /** The published dataset name for define `n`, using the current [[datasetNameCtx]]. Falls back to a
-    * bare `sanitize(n)` when the context is absent (should only be reached in cut mode, where the context
-    * is always set). */
-  private def publishedName(n: String): String = datasetNameCtx match {
-    case Some(ctx) => SqlNames.datasetName(n, ctx)
-    case None      => SqlNames.sanitize(n) // defensive; cut mode always has a context
-  }
-
-  /** PIPE-SQL-DAG-REUSE — the object name a REFERENCE to grain-first Relation define `n` reads: its
-    * published dataset when `n` is a cut sibling, else its local view. The consuming define
-    * keeps `n`'s list-metadata (distinct flag) from the SAME lowering pass, so the grain-first
-    * `(__subject_id, __ordinal, __val)` encoding is preserved across the cut —
-    * only the physical name it reads from changes. */
-  def relRefName(n: String): String =
-    if (cutSiblings.exists(_.contains(n))) publishedName(n)
-    else if (tableDefs.contains(n)) storedName(SqlNames.rel(n, config.objectPrefix))
-    else SqlNames.rel(n, config.objectPrefix)
-
-  /** PIPE-SQL-DAG-REUSE — the object name a REFERENCE to SCALAR define `n` reads: its published dataset
-    * when `n` is a cut sibling, else its local `obj(n)` view. The VALUE COLUMN is `SystemColumns.Val`
-    * either way (the published dataset carries the same `(__subject_id, __val)` payload,
-    * `EMIT-SQL-VALUE-COLUMN`), so only the `FROM`-relation the join reads from is redirected. */
-  def scalarRefName(n: String): String =
-    if (cutSiblings.exists(_.contains(n))) publishedName(n)
-    else if (tableDefs.contains(n)) storedName(SqlNames.obj(n, config.objectPrefix))
-    else SqlNames.obj(n, config.objectPrefix)
-
-  /** `DATA-RETRIEVE-BARRIER-OPT` — the object name a reference to materialized READ `obj` reads: its
-    * PUBLISHED dataset on the pipeline path, its local object otherwise. Unlike `relRefName`/`scalarRefName`
-    * this does not test SET MEMBERSHIP: a read reaches this method only when it was selected, and every
-    * selected read is emitted (always materialized, always before any define), so being in pipeline-cut
-    * mode at all is the whole condition. */
-  def readRefName(obj: String): String =
-    if (cutSiblings.isDefined) publishedName(obj) else if (qualifiesTables) storedName(obj) else obj
-
   /** DATA-MATERIALIZE-STORAGE: whether this lowering stores barriers as tables named `<schema>.<object>`:
     * `materialize.as = table`, off the pipeline cut. */
   def qualifiesTables: Boolean =
-    config.materializeAs == com.databricks.cql.env.Config.MaterializeAs.Table && cutSiblings.isEmpty
+    config.materializeAs == com.databricks.cql.env.Config.MaterializeAs.Table && !pipelineCut
 
   /** DATA-MATERIALIZE-STORAGE: object `obj` stored as a table in `materialize.schema`. A `table` lowering without a
     * schema fails, naming the setting. */
@@ -163,15 +70,6 @@ final case class SqlEvalEnv(
     case None => throw com.databricks.cql.error.ConfigError("materialize.schema", "",
       "a schema or catalog.schema of plain identifiers, required with materialize.as = table")
   }
-
-  /** The RELATION a reference to Relation define `n` reads ([[relRefName]]). */
-  def relRef(n: String): SqlRel = SqlRel.TableRef(relRefName(n))
-
-  /** The relation a reference to scalar define `n` reads ([[scalarRefName]]). */
-  def scalarRef(n: String): SqlRel = SqlRel.TableRef(scalarRefName(n))
-
-  /** The relation a reference to materialized read `obj` reads ([[readRefName]]). */
-  def readRef(obj: String): SqlRel = SqlRel.TableRef(readRefName(obj))
 
   /** BIND-CALL-SITE: the library, version and own name of the define being lowered, which a call site is in;
     * none outside a define. */

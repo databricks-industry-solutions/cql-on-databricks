@@ -39,7 +39,7 @@ describe("result request transport (RUN-CLIENT-REQUEST-REOPEN)", () => {
     destination: ["synthetic", "results"], publisher: "synthetic-owner", session_id: "session",
     selection_id: "generation-digest", request_hash: "request", purpose: "private",
     population: "synthetic", targets: ["Synthetic.Output"], computed_since: null,
-    calculation: { environment: "synthetic", runtime_catalog: "synthetic", runtime_schema: "runtime",
+    calculation: { environment: "synthetic",
       cql: "library Synthetic version '1'\ndefine Output: 1", period: ["2026-01-01", "2026-12-31"],
       targets: ["Synthetic.Output"] },
   };

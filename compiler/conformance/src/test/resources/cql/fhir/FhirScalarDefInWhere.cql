@@ -2,7 +2,7 @@ library FhirScalarDefInWhere version '1.0.0'
 
 // ISOLATES the shape where a RELATION query's `where` references a per-subject SCALAR sibling
 // define (LANG-QUERY-WHERE over a define DAG): `… where Reading.effective.lastInstant() same day as
-// "Latest Reading Day"` reads a scalar define inside a relation query. The relation path (SqlQueryLowering.combined) must LEFT-JOIN that scalar define's
+// "Latest Reading Day"` reads a scalar define inside a relation query. The relation path must LEFT-JOIN that scalar define's
 // per-subject view (keyed by subject) and resolve the reference to its value column — not reject it.
 //
 // "ObsCount" is a per-subject scalar (Count of the patient's Observations); "ManyObsStatuses" is a

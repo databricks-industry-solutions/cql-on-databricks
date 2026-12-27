@@ -7,7 +7,7 @@ Every setting has exactly one home:
   cannot disagree about where they point. They are read from `databricks bundle validate -o json`
   (the CLI's own merge of databricks.yml defaults and the local overrides) and exported as the env
   vars in `BUNDLE_OWNED`.
-- **Local-run settings and secrets** — `CQL_MATERIALIZE_RETRIEVES`, `SKIP_*`, the
+- **Local-run settings and secrets** — `SKIP_*`, the
   local Compiler Service endpoint — live in the optional, gitignored root `.env`.
 
 A `.env` that sets a `BUNDLE_OWNED` variable is REFUSED, not reconciled: two homes for one value is
@@ -41,12 +41,10 @@ BUNDLE_OWNED: dict[str, tuple[str, ...]] = {
     "DATABRICKS_CONFIG_PROFILE": ("workspace", "profile"),
     "UC_CATALOG": ("variables", "uc_catalog", "value"),
     "CONTENT_CATALOG": ("variables", "uc_catalog", "value"),
-    "CQL_RUNTIME_CATALOG": ("variables", "uc_catalog", "value"),
     "CQL_EXPLORER_CATALOG": ("variables", "explorer_catalog", "value"),
     "WAREHOUSE_ID": ("variables", "warehouse_id", "value"),
     "CQL_GENIE_PANEL": ("variables", "genie_panel", "value"),
     "CQL_DATABRICKS_DEPLOYMENT": ("variables", "audience", "value"),
-    "CQL_RUNTIME_SCHEMA": ("variables", "uc_schema", "value"),
 }
 
 # Set once the environment is loaded, so a child process (run-app.sh -> the backend) does not

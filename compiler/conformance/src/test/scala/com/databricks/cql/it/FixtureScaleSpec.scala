@@ -73,8 +73,7 @@ final class FixtureScaleSpec extends AnyFunSuite {
       }
       assert(c.terminology == base.terminology && c.refEnv.expansions == base.refEnv.expansions,
         s"[$library] value sets at scale")
-      assert(c.deviations.size == 2 * base.deviations.count(_.isInstanceOf[Differential.ValueFor]) +
-        base.deviations.count(_.isInstanceOf[Differential.OrderOnly]), s"[$library] deviations at scale")
+      assert(c.deviations.size == 2 * base.deviations.size, s"[$library] deviations at scale")
       runScale(spark, base, 2)
     }
   }
@@ -92,9 +91,8 @@ final class FixtureScaleSpec extends AnyFunSuite {
     val c = base.copy(
       data = Some(data.over(scaled.dir)),
       deviations = base.deviations.flatMap {
-        case Differential.ValueFor(d, subject, reason, lowering) =>
-          (0 until factor).map(k => Differential.ValueFor(d, ScaleData.replicaId(subject, k), reason, lowering))
-        case order: Differential.OrderOnly => Seq(order)
+        case Differential.ValueFor(d, subject, reason) =>
+          (0 until factor).map(k => Differential.ValueFor(d, ScaleData.replicaId(subject, k), reason))
       },
       refEnv = base.refEnv.copy(
         contextName = base.context.name,

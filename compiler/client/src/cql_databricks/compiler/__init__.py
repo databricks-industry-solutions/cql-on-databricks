@@ -22,8 +22,7 @@ only CQL that retrieves nothing compiles.
 **The Databricks layer** makes that zero-config on a workspace (`SVC-ZERO-CONFIG-NOTEBOOK`): it resolves
 the Compiler Service App endpoint from the App registry, authenticates with the ambient identity by
 serverless-to-App OAuth token exchange, finds each run's environment by its Unity Catalog tag
-(`CLIENT-ENVIRONMENT-RESOLVER`), and discovers the UDF schema from ``information_schema``. So a notebook names no
-endpoint, no token, and no catalog::
+(`CLIENT-ENVIRONMENT-RESOLVER`). So a notebook names no endpoint, no token, and no catalog::
 
     from cql_databricks.compiler import cql
     cql('define "Two": 2 + 2').exec("Two").display()
@@ -84,7 +83,6 @@ from .providers import (
     OAuth2TokenExchange,
     ObservedPopulation,
     PipelinePlan,
-    ReadCoordinates,
     RemoteProvider,
     ResourceSchema,
     SqlCompileResult,
@@ -121,8 +119,7 @@ __all__ = [
     # EMIT-SQL-VALUE-COLUMN: the uniform result shape contract.
     "DefineShape", "VALUE_COLUMN", "SCALAR", "RELATION",
     "PipelinePlan", "DatasetRecipe",
-    # DATA-RETRIEVE-BARRIER-OPT: the materialized-read dataset shape + its provenance.
-    "RESOURCE", "RESOURCE_COLUMN", "ReadCoordinates",
+    "RESOURCE", "RESOURCE_COLUMN",
     "LibraryGraph", "CredentialProvider", "NoAuth", "StaticBearer", "OAuth2TokenExchange",
     "resolve_provider", "resolve_credentials",
     "resolve_setting", "ConfigResolutionError",

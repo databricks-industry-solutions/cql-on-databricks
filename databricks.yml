@@ -88,10 +88,8 @@ variables:
     default: ""
   # The runtime LAYER (SVC-CATALOG-LAYOUT): catalog = product, `runtime` schema = the execution machinery
   # (deploy-once / version-pinned, its own grant). The bundle CREATES the schema + volume (resources below);
-  # these three knobs make its location configurable. The volume holds: the opaque-UDF catalog JAR (the
-  # `java_dependencies` target of the cql_* UC Scala UDFs, SVC-RUNTIME-UDF-UC), the compiler/runtime/uc jar,
-  # and the compiler App's JRE + 3
-  # oversized public jars (the App reads them via its `uc_securable` grant instead of the public internet).
+  # these three knobs make its location configurable. The volume holds the compiler App's three oversized public
+  # jars and the wheels (the App reads them via its `uc_securable` grant instead of the public internet).
   # Path convention: /Volumes/<uc_catalog>/<uc_schema>/<runtime_volume>, e.g. /Volumes/<uc_catalog>/runtime/artifacts.
   # DEPLOY-SANDBOX — who the deploy is for. scripts/install.sh writes sandbox; a databricks.local.yml without it is a
   # shared deploy, as every deploy was before the audience existed.
@@ -120,16 +118,15 @@ variables:
       set it in databricks.local.yml; scripts/deploy/deploy.sh refuses to deploy while it is empty.
     default: ""
   uc_schema:
-    description: The runtime LAYER schema under uc_catalog (SVC-CATALOG-LAYOUT) — holds the cql_* UC UDF catalog + the artifact volume. Bundle-created (resources.schemas.cql_databricks_runtime). After schema_prefix in a sandbox (DEPLOY-SANDBOX).
+    description: The runtime LAYER schema under uc_catalog (SVC-CATALOG-LAYOUT) — holds the artifact volume. Bundle-created (resources.schemas.cql_databricks_runtime). After schema_prefix in a sandbox (DEPLOY-SANDBOX).
     default: "${var.schema_prefix}runtime"
   runtime_volume:
-    description: Managed volume the bundle creates under uc_catalog.uc_schema (<uc_catalog>.runtime) for the runtime artifacts — a mixed store (jre/ + udf/ jars + wheels/). Named `artifacts` (not `runtime`, which would stutter as runtime.runtime; SVC-CATALOG-LAYOUT).
+    description: Managed volume the bundle creates under uc_catalog.uc_schema (<uc_catalog>.runtime) for the runtime artifacts — a store of the compiler's oversized jars (maven/) and the wheels (wheels/). Named `artifacts` (not `runtime`, which would stutter as runtime.runtime; SVC-CATALOG-LAYOUT).
     default: "artifacts"
   warehouse_id:
     description: >-
-      Serverless SQL warehouse id used at deploy time to register the cql_* UC Scala UDFs
-      (SVC-RUNTIME-UDF-UC) in one SQL session. Also the warehouse the run log, the
-      example provisioning and the Apps use. Required: scripts/deploy/deploy.sh stops while it is empty.
+      Serverless SQL warehouse id the run log, the example provisioning and the Apps use. Required:
+      scripts/deploy/deploy.sh stops while it is empty.
     default: ""
   genie_panel:
     description: >-
@@ -264,8 +261,8 @@ targets:
   #
   # No `mode: development` (SVC-CATALOG-LAYOUT): dev mode prefixes UC SCHEMA names with `dev_<user>_` (and
   # `presets.name_prefix: ""` does NOT suppress the schema prefix — only jobs/apps/volumes). But the
-  # `runtime` layer is a SHARED, version-pinned schema whose `cql_*` UDFs need a STABLE `catalog.runtime.fn`
-  # FQN — a per-dev `dev_<user>_runtime` would make every deploy a separate, unresolvable catalog. A default
+  # `runtime` layer is a SHARED, version-pinned schema holding the artifact volume, which every deploy must find at one
+  # stable name — a per-dev `dev_<user>_runtime` would make every deploy a separate, unresolvable catalog. A default
   # (no-mode) target deploys resources under their declared names: schema `runtime`, apps `cql-databricks-*`.
   # A local target that wants deployer-prefixed isolation can add `mode: development` itself.
   default:
@@ -446,11 +443,10 @@ resources:
             securable_full_name: ${resources.volumes.cql_databricks_runtime_volume.id}
             permission: READ_VOLUME
 
-  # --- Runtime-artifact store (SVC-RUNTIME-UDF, SVC-PACKAGING). The bundle CREATES the `runtime` layer schema
+  # --- Runtime-artifact store (SVC-PACKAGING). The bundle CREATES the `runtime` layer schema
   # (SVC-CATALOG-LAYOUT) + the `jars` volume under it (`cql-databricks`.`runtime`.`jars`) so
   # `databricks bundle deploy` provisions the whole layer — no manual UC setup beyond the catalog existing.
-  # deploy.sh then uploads the artifacts into it (the UDF catalog JAR the cql_* UC functions point at, the
-  # runtime jar, the compiler's JRE + 3 oversized jars). Volume references the schema RESOURCE so the bundle
+  # deploy.sh then uploads the artifacts into it (the compiler's 3 oversized jars and the wheels). Volume references the schema RESOURCE so the bundle
   # creates the schema BEFORE the volume (avoids a create race).
   volumes:
     cql_databricks_runtime_volume:
@@ -458,7 +454,7 @@ resources:
       schema_name: ${resources.schemas.cql_databricks_runtime.name}
       name: ${var.runtime_volume}
       volume_type: MANAGED
-      comment: "CQL on Databricks runtime artifacts (JRE + jars + wheels). Populated by scripts/deploy/deploy.sh; read by the compiler App + the cql_* UC UDFs' java_dependencies."
+      comment: "CQL on Databricks runtime artifacts (jars + wheels). Populated by scripts/deploy/deploy.sh; read by the compiler App and the Apps' wheel installs."
     # DATA-ENVIRONMENT-LAYOUT, DEPLOY-DEFAULT-ENVIRONMENT — the default environment's content as files, for a run that
     # reads files instead of tables: the same patients, value sets and libraries, written by
     # scripts/deploy/provision-examples.py. The users read them, as they read the schema's tables.
@@ -482,13 +478,13 @@ resources:
           privileges: [READ_VOLUME]
 
   schemas:
-    # The runtime LAYER schema (SVC-CATALOG-LAYOUT): the execution machinery — the cql_* UC Scala UDF catalog
-    # (SVC-RUNTIME-UDF-UC) + the artifact volume. Deploy-once / version-pinned, one occupant, its own grant;
+    # The runtime LAYER schema (SVC-CATALOG-LAYOUT): the execution machinery — the artifact volume.
+    # Deploy-once / version-pinned, one occupant, its own grant;
     # orthogonal to the environment schemas below. Bundle-created so `bundle deploy` provisions the layer.
     cql_databricks_runtime:
       catalog_name: ${var.uc_catalog}
       name: ${var.uc_schema}
-      comment: "CQL on Databricks runtime layer (SVC-CATALOG-LAYOUT): cql_* UC Scala UDF catalog + the artifact volume."
+      comment: "CQL on Databricks runtime layer (SVC-CATALOG-LAYOUT): the artifact volume."
     # APP-RUN-LOG, DEC-RUN-LOG-LOCATION — the Specification Explorer's run-log schema, after schema_prefix. Bundle-created so it is
     # deploy-owned, in both kinds of deploy: a bundle resource cannot depend on the audience, and a sandbox leaves it
     # empty (DEPLOY-SANDBOX). Its tables are created as the deployer by scripts/deploy/provision-run-log.py in a shared

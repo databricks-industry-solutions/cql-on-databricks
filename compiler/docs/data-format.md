@@ -28,7 +28,7 @@ boundaries.
 |---|---|---|
 | Literal or parameter | literal | Not keyed by subject (the measurement period, thresholds) |
 | Context scalar | one value per subject, a column keyed by `__subject_id` | |
-| List, relation-encoded | one row per element, with `__ordinal` | The type encoding's default. The relational lowering stores a list of resources this way |
+| List, relation-encoded | one row per element, with `__ordinal` | The type encoding's default. The lowering stores a list of resources this way |
 | List, array-encoded | an array column | Only at forced boundaries (section 3) |
 | Tuple | struct column | |
 | Choice | typed slots per type | Mirrors FHIR `value[x]`. See [language-semantics.md](language-semantics.md) section 6 |
@@ -39,7 +39,7 @@ A `Relation` list is rows keyed by `__subject_id` and `__ordinal`. An `Array` li
 `explode` converts an array to a relation. `collect_list` converts back.
 
 - Relation is the type encoding's default. Filters, projections, set operations and aggregates are native there.
-- The encoding is a tracked property. Under the relational lowering, lowering converts only when forced. Under the arrays lowering, a list define is boxed at each define unless `lower.grain_first` is on.
+- The encoding is a tracked property. The lowering converts only when forced.
 - Array is forced when the list is a struct field, when lists nest, or when an operator takes the whole
   list as one argument (positional `Indexer`, for example).
 - `__ordinal` is required. CQL lists are ordered and Spark has no row order across a shuffle.
@@ -71,8 +71,8 @@ underscore for primitive extensions (`_birthDate`), so there is no collision. pa
 | `__resource` | The resource struct a retrieve returns: the view's `resource`, passed through |
 | `__resource_id`, `__resource_type` | A resource's identity on the engine's handle for an element of a mixed list (section 7). A resource itself carries none |
 | `__choice` | The Choice discriminator |
-| `__encoding` | A value's list encoding, in the arrays lowering |
-| `__is_null` | The per-subject list-null sidecar of the arrays lowering ([list-null-tristate.md](list-null-tristate.md)) |
+| `__encoding` | A value's list encoding |
+| `__is_null` | The per-subject list-null sidecar ([list-null-tristate.md](list-null-tristate.md)) |
 
 ## 5. Defines as relations — `DATA-DEFINE-DF`
 
@@ -109,7 +109,7 @@ it, at each reference. `materialize.as` picks the storage:
 | `temp_table` (default) | `CREATE OR REPLACE TEMPORARY TABLE <name> AS …` | Databricks | the session |
 | `table` | `DROP TABLE IF EXISTS <schema>.<name>`, then `CREATE TABLE <schema>.<name> AS …` | any Spark, OSS included | until dropped |
 
-`table` needs `materialize.schema`, a `schema` or `catalog.schema`. A `table` lowering without it fails,
+`table` needs `materialize.schema`, a `schema` or `catalog.schema`. A `table` store without it fails,
 naming the setting. Every reference to a `table` barrier reads `<schema>.<name>`, and a compiled library
 reports that name as the define's object. OSS Spark has no temporary tables and cannot replace a table
 from a query, so a local run uses `table` and drops first. The run that creates `table` barriers drops
@@ -120,7 +120,7 @@ recipe's `table` statements create it in the session's current schema.
 
 A bare retrieve with no filter is never a barrier under the default policy (reason `passthru`).
 `materialize.skip_unfiltered_retrieves` (default `true`) computes the set of such defines
-(`passes.Materialize.skipUnfilteredNames`) and, under the arrays lowering, passes it as `SqlEvalEnv.skipUnfiltered`.
+(`passes.Materialize.skipUnfilteredNames`).
 `materialize.mode = all` still makes every define a barrier.
 
 ### 6.2 Policy — `DATA-MATERIALIZE-POLICY`, `EXEC-MATERIALIZE-FILTER`
@@ -129,11 +129,11 @@ A bare retrieve with no filter is never a barrier under the default policy (reas
 
 - `costly`: a define becomes a barrier when it is a measure population, or when its body prunes rows
   anywhere: a retrieve with a scan filter, or a query with `where`, `with` or `without`
-  (`EXEC-MATERIALIZE-FILTER`). Under the arrays lowering, a define whose lowered SQL is larger than 12,000 bytes also becomes a barrier (`-Dcqldatabricks.sqlBarrierBytes`). The relational lowering has no size threshold. Everything else is a view.
+  (`EXEC-MATERIALIZE-FILTER`). Everything else is a view.
 - `all`: every define is a barrier.
 - `none`: every define is a view. Results are the same.
 
-The decision and its reason (`population`, `valueset`, `date`, `profile`, `filter`, `passthru`, `pushdown`, `scalar`, `base`, `mode-all`, `mode-none`) are reported per define (`SqlMaterialization.Decision`). The arrays lowering also reports `size`.
+The decision and its reason (`population`, `valueset`, `date`, `profile`, `filter`, `passthru`, `pushdown`, `scalar`, `base`, `mode-all`, `mode-none`) are reported per define (`SqlMaterialization.Decision`).
 
 See [technical-implementation.md](technical-implementation.md) section 8 for every configuration key.
 

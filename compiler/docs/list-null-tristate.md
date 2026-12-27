@@ -7,7 +7,7 @@ This doc is the source for three requirements:
 - `ARCH-LIST-NULL-SIDECAR`: the per-subject `__is_null` sidecar.
 - `ARCH-RELATION-REDUCE`: whole-list reductions at relation grain, without an array box.
 
-Sections 4 to 6 describe the arrays lowering. The relational lowering emits no `__is_null` sidecar.
+The relational lowering emits no `__is_null` sidecar.
 
 ## 1. The problem
 
@@ -79,8 +79,6 @@ list into an array. A box is still needed for a list inside a tuple, a nested li
 
 Built and tested:
 
-- Sidecar production and the `IsNull` consumer (`SqlFrameLowering`). Fixture
-  `FhirNullableList` covers all three states and matches the Java reference.
 - `Count` at relation grain. Fixture `FhirListCount` matches the reference and pins `Count` of an empty and
   a null list at 0.
 - `FhirReturnList` runs at relation grain.

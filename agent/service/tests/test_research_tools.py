@@ -112,7 +112,7 @@ def inline_on(warehouse):
     def inline(cql, period, location=None):
         resolvers = EnvironmentResolver(warehouse).resolvers(ENVIRONMENT)
         return run_inline(content=Content(), run=warehouse, compiler=Compiler(), resolvers=resolvers,
-                          cql=cql, runtime_catalog="synthetic_runtime", period=period)
+                          cql=cql, period=period)
     return inline
 
 

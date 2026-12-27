@@ -280,7 +280,7 @@ class TypeEncodingSpec extends AnyFunSuite {
     val start = QueryLetRef("Start")
     val plusDay = Add(start, quantity(1, Some("day")))
     val root = TypeEncoding.typer(ctx)
-    val scoped = TypeEncoding.extendWith(root) { case QueryLetRef("Start") => DateType(Some(DateTimePrecision.Day)) }
+    val scoped = TypeEncoding.extend(root) { case (QueryLetRef("Start"), _) => Some(DateType(Some(DateTimePrecision.Day))); case _ => None }
     // Without the rule the let is untyped and `Any + Quantity` is a Quantity.
     assert(root(plusDay) == QuantityType(Some("day")))
     assert(scoped(plusDay) == DateType(Some(DateTimePrecision.Day)))
@@ -290,7 +290,8 @@ class TypeEncodingSpec extends AnyFunSuite {
     assert(scoped(inner) == ListType(StringType))
     // A plain function only takes the rule at the root.
     val plain: Expr => CqlType = e => TypeEncoding.typeOf(e, ctx)
-    assert(TypeEncoding.extendWith(plain) { case QueryLetRef("Start") => DateType(None) }(plusDay) == QuantityType(Some("day")))
+    assert(TypeEncoding.extend(plain) { case (QueryLetRef("Start"), _) => Some(DateType(None)); case _ => None }(plusDay) ==
+      QuantityType(Some("day")))
   }
 
   test("a Typer navigation rule types an element the model cannot, and only there (ARCH-TYPE-ATTR)") {

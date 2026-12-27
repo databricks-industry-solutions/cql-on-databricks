@@ -91,7 +91,6 @@ def test_a_selection_that_names_no_environment_is_refused(monkeypatch):
 
 def test_the_tools_run_in_the_default_environment(monkeypatch):
     """AGENT-DEFAULT-ENVIRONMENT — no argument and no caller picks the environment: every client gets the default."""
-    monkeypatch.setattr(wiring.config, "runtime_catalog", lambda: "synthetic")
     research = wiring.research(lambda: Runner())
     assert research.saved().resolvers.environment == "synthetic"
 

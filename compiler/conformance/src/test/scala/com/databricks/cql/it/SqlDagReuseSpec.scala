@@ -4,14 +4,14 @@ import com.databricks.cql.env.{Config, Context}
 import com.databricks.cql.passes.{LibraryLinker, Optimize, Pipeline}
 import com.databricks.cql.service.CompileService
 import com.databricks.cql.transpiler.emit.SqlNames
-import com.databricks.cql.transpiler.lower.{Lowering, SqlEvalEnv}
+import com.databricks.cql.plan.RelationalLowering
+import com.databricks.cql.transpiler.lower.{SqlEvalEnv}
 import org.apache.spark.sql.SparkSession
 import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatestplus.junit.JUnitRunner
 
 import java.nio.file.{Files, Path}
-import scala.collection.mutable
 
 /** The SQL-back-end cross-dataset DAG-reuse gate (`PIPE-SQL-DAG-REUSE`, `MATERIALIZE-SINK` sink flavor 4).
   * Uses `SdpDagReuse` — two MATERIALIZED defines where `Denominator = exists("DiabetesList")` references
@@ -37,21 +37,21 @@ final class SqlDagReuseSpec extends AnyFunSuite {
     * (`SqlEvalEnv.describing`), so the value-set membership lowers; nothing executes. */
   private val dsCtx = SqlNames.DatasetNameContext("SdpDagReuse", "1.0.0")
 
-  /** EMIT-SQL-LOWERING-KEY: the defaults with the lowering `-Dcqldatabricks.lowering` names. */
-  private val config: Config = Differential.harnessDefaults
+  /** The defaults every gate starts from. */
+  private val config: Config = Config.defaults
 
   private def cutPlan: com.databricks.cql.service.PipelinePlan = {
     val optimized = Optimize.run(Pipeline().normalize(Paths.read(Paths.elm(Fixture))), config)
     val env = SqlEvalEnv(Context.Patient, config,
-      cutSiblings = Some(mutable.Set.empty[String]), datasetNameCtx = Some(dsCtx)).describing
-    CompileService.cutPlan(Lowering.lower(optimized, env), dsCtx = dsCtx)
+      pipelineCut = true, datasetNameCtx = Some(dsCtx)).describing
+    CompileService.cutPlan(RelationalLowering.lower(optimized, env), dsCtx = dsCtx)
   }
 
   /** The un-cut WHOLE-LIBRARY script (the re-inlined baseline structure) as one text blob. */
   private def reinlinedScript: String = {
     val optimized = Optimize.run(Pipeline().normalize(Paths.read(Paths.elm(Fixture))), config)
     val env = SqlEvalEnv(Context.Patient, config).describing
-    val lowered = Lowering.lower(optimized, env)
+    val lowered = RelationalLowering.lower(optimized, env)
     lowered.script.statements.map(com.databricks.cql.transpiler.emit.SqlRender.render).mkString(";\n")
   }
 
@@ -162,25 +162,23 @@ final class SqlDagReuseSpec extends AnyFunSuite {
 
   Corpus.measureDefs.foreach { md =>
     test(s"PIPE-EMIT-SQL: ${md.library} full-measure SDP SQL files (CONF-GATE-MEASURE)") {
-      Ratchet.check(s"pipeline:${md.library}") {
-      val root = Pipeline().load(Paths.read(Paths.elm(md.library)))
-      val linked = Differential.buildLibrary(Corpus.offlineCase(md))
-      val config = Differential.evalConfig(md.library)
-      val optimized = Optimize.run(linked, config)
-      val measureCtx = SqlNames.DatasetNameContext(root.id, root.version.getOrElse(""))
-      val env = SqlEvalEnv(Context.Patient, config,
-        cutSiblings = Some(mutable.Set.empty[String]), datasetNameCtx = Some(measureCtx)).describing
-      val plan = CompileService.cutPlan(Lowering.lower(optimized, env),
-        root.id, root.version.getOrElse(""), dsCtx = measureCtx)
+    val root = Pipeline().load(Paths.read(Paths.elm(md.library)))
+    val linked = Differential.buildLibrary(Corpus.offlineCase(md))
+    val config = Differential.evalConfig(md.library)
+    val optimized = Optimize.run(linked, config)
+    val measureCtx = SqlNames.DatasetNameContext(root.id, root.version.getOrElse(""))
+    val env = SqlEvalEnv(Context.Patient, config,
+      pipelineCut = true, datasetNameCtx = Some(measureCtx)).describing
+    val plan = CompileService.cutPlan(RelationalLowering.lower(optimized, env),
+      root.id, root.version.getOrElse(""), dsCtx = measureCtx)
 
-      assert(plan.datasets.nonEmpty, s"${md.library} must produce at least one recipe")
+    assert(plan.datasets.nonEmpty, s"${md.library} must produce at least one recipe")
 
-      // Dump every recipe's sqlFile to build/sdp-sql/<library>/{name}.sql.
-      val outDir = Paths.rootDir.toPath.resolve(s"compiler/conformance/build/sdp-sql/${md.library}")
-      Files.createDirectories(outDir)
-      plan.datasets.foreach { r =>
-        Files.writeString(outDir.resolve(s"${r.name}.sql"), r.sqlFile)
-      }
+    // Dump every recipe's sqlFile to build/sdp-sql/<library>/{name}.sql.
+    val outDir = Paths.rootDir.toPath.resolve(s"compiler/conformance/build/sdp-sql/${md.library}")
+    Files.createDirectories(outDir)
+    plan.datasets.foreach { r =>
+      Files.writeString(outDir.resolve(s"${r.name}.sql"), r.sqlFile)
 
       // All four populations must appear as recipes.
       val names = plan.datasets.map(_.name).toSet

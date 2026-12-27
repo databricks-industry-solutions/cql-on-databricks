@@ -65,7 +65,7 @@ Read before writing code. These follow the existing code.
 ## Scala
 
 - The build runs with `-Xfatal-warnings`. Matches over the IR are exhaustive.
-- `compiler/core` and `compiler/runtime/udf` take no Databricks dependency
+- `compiler/core` takes no Databricks dependency
   (`./gradlew checkNeutrality`).
 - All SQL text is assembled in `SqlRender`, which quotes identifiers.
 

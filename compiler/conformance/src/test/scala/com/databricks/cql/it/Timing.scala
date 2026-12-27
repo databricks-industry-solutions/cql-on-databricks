@@ -11,7 +11,7 @@ import java.io.{File, FileWriter}
   *     builds the same plan). While the lowering thread is blocked on a Connect socket read it burns no
   *     CPU, so this number naturally excludes server waits.
   *   - **client_wait** = lowering BLOCKED on incidental server analyze — the `.schema`/`.columns`
-  *     round-trips (e.g. the choice/union `tagChoiceArms` path). A wait state: it does not count against
+  *     round-trips (e.g. the choice/union path). A wait state: it does not count against
   *     our CPU, but it is visible because it is eliminable. Derived as
   *     `loweringWall − client_cpu − (seamWall − seamCpu)`.
   *   - **runtime** = ALL real server execution — the WHOLE materialize seam (the `Cost` decision + the

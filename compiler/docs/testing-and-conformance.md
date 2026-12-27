@@ -28,8 +28,7 @@ directory `src/test/resources/data/measures/<library>/` holding one `<Type>.ndjs
 and an `answer-key.json`. The answer key names the library, its version, its measurement period and its
 populations (population define to population code), and gives, per patient, the value of each population
 define and the reason. An optional `deviations` list declares the measure's differences from the reference, each a
-define, its subjects and the reason (`CONF-REF-DEVIATION`), and optionally the `lowering` (`arrays` or `relational`) it
-belongs to. The CQL lives under `src/test/resources/cql/measures/`, and the include closure is
+define, its subjects and the reason (`CONF-REF-DEVIATION`). The CQL lives under `src/test/resources/cql/measures/`, and the include closure is
 read from the translated ELM. Adding a measure is adding its CQL and that directory.
 
 The measures are written for this repository, with synthetic test patients. Their CQL is a copy of the example
@@ -136,15 +135,14 @@ did not start it. The CI job has its own timeout (`timeout-minutes` in `.github/
 
 `StructureCensusSpec` lowers every corpus fixture and measure, and runs none. For each it writes one line to
 `build/structure-census.txt`: stored statements, views, bytes, the largest statement, lambdas (`->`), higher-order
-function calls, `cql_` UDF calls and folds. An `array_sort` with no comparator sorts natively and does not count. A fold
+function calls and folds. An `array_sort` with no comparator sorts natively and does not count. A fold
 is one of the two lambdas the relational lowering may write, each an `aggregate` over the values in list order whose
 lambda reads the running value and the next one (`StructureCensus.isFold`): Min and Max of Dates or DateTimes whose
-precision can vary, CQF's left fold, and Product, the exact product from one of the operand's type. The census reports and does not assert, because the array lowering is built on lambdas and
-UDFs. `-Dcqldatabricks.structureGate=true` makes an entry with a UDF call, or with a lambda or a higher-order function
-call that is not a fold, fail. The census also counts regular expression calls and the `split` calls of CQL Splits
+precision can vary, CQF's left fold, and Product, the exact product from one of the operand's type. The census reports and does not assert. `-Dcqldatabricks.structureGate=true` makes an entry with a lambda or a
+higher-order function call that is not a fold fail. The census also counts regular expression calls and the `split` calls of CQL Splits
 (`regex=`, `split=`). An entry with a regular expression call that is not a Split's `split` fails under either
-lowering, with the flag or not (`EMIT-SQL-NO-REGEX`). CI's build job runs the census with
-it under the default lowering, relational, so every entry the relational lowering lowers is checked. An entry that stores two statements with the same SQL
+lowering, with the flag or not (`EMIT-SQL-NO-REGEX`). CI's build job runs the census, so every entry the lowering
+lowers is checked. An entry that stores two statements with the same SQL
 is listed in `build/structure-duplicates.txt`, a report: sharing them is an optimization (`ARCH-OPT-EQUAL-CUTS`). An entry it does not lower yet is reported as not lowered. A statement may take at most 25 analyzer
 iterations, the bound the growth families run under.
 
@@ -156,18 +154,16 @@ list function called N times, a choice read N times, tuples holding lists N deep
 deep. Each run sets the session's
 `spark.sql.analyzer.maxIterations` to the bound. A family stops at the first N that reaches the bound, the statement
 limit or the run limit, and that N is its result. Each N's statements, bytes, largest statement and times, and the
-stopping N, go to `build/growth-report.txt`. The families report and do not assert, because today's lowering stops
-early on several by design. `-Dcqldatabricks.growthGate=true` makes a family that stops fail. Statements or bytes that
+stopping N, go to `build/growth-report.txt`. The families report and do not assert. `-Dcqldatabricks.growthGate=true` makes a family that stops fail. Statements or bytes that
 grow more than 2.5 times when N doubles are a report line.
 
-Under the relational lowering every family reaches N = 32 and passes the gate.
+Every family reaches N = 32 and passes the gate.
 
 `nested-lists` and `nested-single-value` are each a column one SELECT level below the next, so a statement would be N
 levels deep. The depth cut (`ARCH-STMT-CUT`) stores the levels below once a frame would pass 16 analyzer iterations.
 At N = 32 `nested-lists` is 3 statements and 7,288 bytes, and `nested-single-value` is 6 statements and 8,027 bytes.
 `nested-single-value` reads each level's source twice, in its null test and in its return (`LANG-QUERY`). The IR keeps
-that source one node (`ARCH-IR`), so its SQL grows linearly. The array lowering writes the source as text at each
-read, so its SQL doubles at each level and it stops at N = 16 on the statement limit.
+that source one node (`ARCH-IR`), so its SQL grows linearly.
 
 `nested-lists` writes its tuple inside the define that reads it. A define's result is read back over Spark Connect,
 and a value whose type is 2N levels deep fails the transport's protobuf nesting limit from N = 24 on, whatever SQL
@@ -179,7 +175,7 @@ A Databricks SQL warehouse can take a time to plan a statement that grows with t
 in a fraction of a second. A GROUP BY over a chain of levels, each reading the level below several times, is one:
 in plain SQL the warehouse planned it in 3 s at 8 levels, 79 s at 10 and did not finish in five minutes at 12, while the
 chain alone planned in under a second at each depth. The local gates do not show this.
-`WarehousePlanTimeSpec` lowers the fixture `LetChainDepth` with the relational lowering, loads the harness's views as
+`WarehousePlanTimeSpec` lowers the fixture `LetChainDepth`, loads the harness's views as
 tables of a scratch schema in the catalog `databricks.local.yml` names, and on that warehouse runs `EXPLAIN EXTENDED`
 of each emitted statement's query, then the statement. A query that takes more than a minute to plan, or whose plan is an
 error, fails. Its plain-SQL test stores the chain at 8, 10 and 12 levels and plans a GROUP BY over each stored chain. A warehouse keeps planning a statement the run
@@ -192,8 +188,8 @@ leaves it out.
 
 `src/test/resources/reference-sql/` holds hand-written Spark SQL for four defines of the stress measure
 `StressPatterns`: a correlated `Last`, a per-visit fourteen-step `let` chain, a function called twelve times and a tuple of nested lists. Each
-file is written from the measure's CQL and the CQL, FHIR and QI-Core specifications. None copies or adapts SQL either
-lowering emits. `ReferenceSqlSpec` runs each file over the measure's data, compares its value for each patient with
+file is written from the measure's CQL and the CQL, FHIR and QI-Core specifications. None copies or adapts SQL the
+compiler emits. `ReferenceSqlSpec` runs each file over the measure's data, compares its value for each patient with
 the CQF reference, and writes its statements and bytes to `build/reference-sql.txt`. The compiler's statements and
 bytes for the same define are reported against twice the file's, a budget and not a gate. The spec records the numbers.
 Its Spark tests skip without a Connect server. Its offline check, that no file holds a lambda, a higher-order call or a
@@ -201,10 +197,8 @@ UDF call, runs on every build.
 
 ## No optimizations — `CONF-GATE-NO-OPTIMIZATIONS`
 
-`NoOptimizationsDifferentialSpec` runs every corpus entry as `SqlDifferentialSpec` does, under the relational lowering
-with the optimization list empty (`ARCH-OPTIMIZATION-OPTIONAL`). Every entry must give the reference's answers and stay
-within every limit. A failure is counted under its own ratchet key, `no-optimizations:<library>`. The spec cancels
-under the array lowering, which has no optimization list.
+`NoOptimizationsDifferentialSpec` runs every corpus entry as `SqlDifferentialSpec` does, with the optimization list empty (`ARCH-OPTIMIZATION-OPTIONAL`). Every entry must give the reference's answers and stay
+within every limit. A failure is counted under its own ratchet key, `no-optimizations:<library>`.
 
 ## Run cleanup — `CONF-RUN-CLEANUP`
 

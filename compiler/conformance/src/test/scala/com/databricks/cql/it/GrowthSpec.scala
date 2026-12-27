@@ -4,7 +4,8 @@ import com.databricks.cql.env.{Config, Context}
 import com.databricks.cql.error.UnsupportedNode
 import com.databricks.cql.passes.{Optimize, Pipeline}
 import com.databricks.cql.transpiler.emit.{SqlRender, SqlStmt}
-import com.databricks.cql.transpiler.lower.{SqlEvalEnv, Lowering}
+import com.databricks.cql.plan.RelationalLowering
+import com.databricks.cql.transpiler.lower.{SqlEvalEnv}
 import com.databricks.cql.translate.CqlToElmCli
 import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
@@ -18,8 +19,8 @@ import scala.collection.mutable
   * statement limit (CONF-PERF-STATEMENT-LIMIT), or the run limit (CONF-RUN-TIME-LIMIT). That N, and the statements,
   * bytes and times of each N before it, are the family's result, written to `build/growth-report.txt`.
   *
-  * The families report and do not assert: the array lowering stops early on several by design. The relational
-  * lowering's gate asserts that every family reaches N = 32; `-Dcqldatabricks.growthGate=true` turns that assertion on.
+  * The families report by default. With `-Dcqldatabricks.growthGate=true` the gate asserts that every family reaches
+  * N = 32.
   * Statements or bytes that grow more than 2.5 times when N doubles are a report line, not a failure. */
 @RunWith(classOf[JUnitRunner])
 final class GrowthSpec extends AnyFunSuite {
@@ -60,12 +61,12 @@ final class GrowthSpec extends AnyFunSuite {
     val elm = translated.elmJson.getOrElse(
       fail(s"[${f.name} N=$n] generated CQL failed to translate: ${translated.errors.mkString("; ")}\n$cql"))
     val lib = Pipeline().normalize(elm)
-    val config = Differential.harnessDefaults.copy(materializeAs = Config.MaterializeAs.Table,
+    val config = Config.defaults.copy(materializeAs = Config.MaterializeAs.Table,
       materializeSchema = Some(SparkConnect.barrierSchema))
     try {
       val t0 = System.nanoTime()
       val lowered = RunTimeLimit.withinJvm(s"lowering ${f.name} N=$n") {
-        Lowering.lower(Optimize.run(lib, config), SqlEvalEnv(Context.Unfiltered, config))
+        RelationalLowering.lower(Optimize.run(lib, config), SqlEvalEnv(Context.Unfiltered, config))
       }
       val lowerMs = (System.nanoTime() - t0) / 1000000L
       val rendered = lowered.script.statements.filterNot(_.isInstanceOf[SqlStmt.DropTable]).map(SqlRender.render)
@@ -113,7 +114,7 @@ object GrowthSpec {
 /** One family of generated CQL: `cql(n)` is a library of size `n` whose target define is `Result`. */
 final case class GrowthFamily(name: String, what: String, cql: Int => String)
 
-/** CONF-GATE-GROWTH: the shapes that grew in the array lowering, each as CQL of size N with no data (the
+/** CONF-GATE-GROWTH: the shapes whose plan can grow with their size, each as CQL of size N with no data (the
   * Unfiltered context, a list of tuples as its input). */
 object GrowthFamilies {
 

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import asdict
 import json
 
 from cql_databricks.compiler.providers import PipelinePlan
@@ -42,9 +41,6 @@ class PreparedPlan:
                 raise ValueError(f"unknown compiler dependencies for {recipe.name!r}: {sorted(missing)}")
             origin = {"library": recipe.library, "version": recipe.library_version, "define": recipe.define,
                       "kind": recipe.kind, "value_column": recipe.value_column}
-            if recipe.retrieve_read is not None:
-                origin["retrieve_read"] = {name: value for name, value in asdict(recipe.retrieve_read).items()
-                                           if name not in ("consumed_by", "call_sites")}
             definitions.append(Definition(
                 key=recipe.name, fingerprint=identity.fingerprint, reusable=identity.reusable,
                 reads=tuple(recipe.reads), origin_json=json.dumps(origin)))

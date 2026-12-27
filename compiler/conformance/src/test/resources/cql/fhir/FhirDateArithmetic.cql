@@ -8,7 +8,7 @@ library FhirDateArithmetic version '1.0.0'
 //     (the birthDate+age arithmetic the Range branch of `performedSpan` performs, `dateArith`), and
 //   - `end of` a half-open parameter Interval        ->  the boundary `addUnit` ladder + `date_format`.
 // This is the `__h0..__h5` shape that surfaced the `date_format` pattern escaping bug and that the
-// `(timestamp, precision)` companion-field optimization targets. LANG-INTERVAL / ARCH-TEMPORAL-CSE.
+// `(timestamp, precision)` companion-field optimization targets. LANG-INTERVAL.
 //
 // Reuses the shared data/fhir Patient.ndjson (no new data). Discriminates over the shared birthDates:
 //   1967-01-19 (+40y = 2007 -> <= end MP -> TRUE) ; 1990-12-31 (+40y = 2030 -> FALSE) ; 2008-* (FALSE).

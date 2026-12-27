@@ -15,11 +15,6 @@ dependencies {
     // EMIT-SQL-EXECUTE (Phase 5): the SQL back end (`…cqldatabricks.transpiler.*`) is folded into the
     // compiler, which the service dep above already brings transitively — the SQL-path differential
     // lowers a library to a script and diffs it (executed via spark.sql) against the Java reference.
-    // EXEC-UDF-LIBRARY (compiler/docs/execution-model.md): the opaque-UDF catalog. The
-    // conformance suite (the EXEC-SELFDIFF gate) installs it into the shared Connect session seam
-    // (SparkConnect.session -> CqlRuntimeUdfs.install): ship the JAR (`addArtifact`) + register by name.
-    // testImplementation because the install is test-only wiring (the production doorway is the client).
-    testImplementation project(':compiler:runtime:udf')
     // The JVM execution engine (the direct-execute collect kernel + the session-view
     // staging materializer) lives in conformance (src/test, package `runtime`) — it is validation-only
     // (the sole production doorway is the Python client), so it is not a shipped module.
@@ -120,12 +115,6 @@ tasks.named('test') {
     dependsOn 'translateCorpus'
     // CONF-GATE-WAREHOUSE-PLAN: the warehouse planning gate runs only under its own task, `warehousePlanGate`.
     filter { excludeTestsMatching 'com.databricks.cql.it.WarehousePlanTimeSpec' }
-    // EXEC-UDF-LIBRARY: build the opaque-UDF catalog JAR and hand the test JVM its path, so the session
-    // seam (SparkConnect.session) can `spark.addArtifact` it to the Connect server and register the
-    // catalog by name. Absolute path — the (local or remote) Connect client uploads the file at runtime.
-    def udfJar = project(':compiler:runtime:udf').tasks.named('jar')
-    dependsOn udfJar
-    systemProperty 'cqldatabricks.udfJar', udfJar.get().archiveFile.get().asFile.absolutePath
     // Pin the test worker JVM to UTC (CONF-GROUND-TRUTH). The cqframework reference interprets an
     // offset-less DateTime literal (the date-only Measurement Period default `@2026-01-01T00:00:00`) at
     // the host JVM's default zone; the engine reads Spark `timestamp_ntz` (zone-agnostic, wall-clock ==
@@ -209,18 +198,11 @@ tasks.named('test') {
     // `cqldatabricks.frontier=true` opts the not-yet-graduated measures (Corpus.frontierMeasures) into the
     // executable corpus for a focused iteration, without wedging the default green
     // suite; `cqldatabricks.measureReport`/`measureReportDetail` toggle the pseudo-MeasureReport dump.
-    ['cqldatabricks.blessPlans', 'cqldatabricks.skipMeasures', 'cqldatabricks.cseDebug', 'cqldatabricks.grainFirst', 'cqldatabricks.noGrainFirst', 'cqldatabricks.conditionalUnion', 'cqldatabricks.cteDefs', 'cqldatabricks.protoDump', 'cqldatabricks.dumpRawProto', 'cqldatabricks.dumpPreOptimizeIr', 'cqldatabricks.updateGolden', 'cqldatabricks.dumpExplain',
+    ['cqldatabricks.blessPlans', 'cqldatabricks.skipMeasures', 'cqldatabricks.grainFirst', 'cqldatabricks.noGrainFirst', 'cqldatabricks.cteDefs', 'cqldatabricks.updateGolden',
      'cqldatabricks.frontier', 'cqldatabricks.measureReport', 'cqldatabricks.measureReportDetail',
-     'cqldatabricks.test', 'cqldatabricks.maxStatementMs', 'cqldatabricks.materialize.mode', 'cqldatabricks.materialize.cost_threshold', 'cqldatabricks.barrierTrace', 'cqldatabricks.testHeap',
-     // DATA-RETRIEVE-BARRIER-OPT: re-run the corpus with filtered retrieve reads promoted to their own
-     // barrier objects. The barrier is a pure restructuring, so `retrieves=all` MUST diff clean against
-     // the reference — that run is the correctness gate for the feature (`Differential.withMaterialize`).
-     'cqldatabricks.materialize.retrieves', 'cqldatabricks.materialize.retrieve_min_reuse',
-     // Two-layer eval S1 (EXEC-SQL-BACKEND): the SQL emitter is the PRIMARY execution substrate now — the
-     // SQL differential ([[SqlDifferentialSpec]]) runs by default. `cqldatabricks.protoBackend=true` opts the
-     // DataFrame/Connect-proto gates ([[DifferentialSpec]], [[PlanShapeSpec]]) back in; `cqldatabricks.sqlBackend`
-     // survives only as a legacy no-op knob. The emit-size cap guards the SQL dump on a blown-up measure.
-     'cqldatabricks.protoBackend', 'cqldatabricks.sqlBackend', 'cqldatabricks.sqlMaxStmtBytes',
+     'cqldatabricks.test', 'cqldatabricks.maxStatementMs', 'cqldatabricks.materialize.mode', 'cqldatabricks.materialize.cost_threshold', 'cqldatabricks.testHeap',
+     // The emit-size cap guards the SQL dump on a blown-up measure (EXEC-SQL-BACKEND).
+     'cqldatabricks.sqlMaxStmtBytes',
      // Opt-in measure throughput scale harness (MeasureScaleSpec): skips by default, so these only matter
      // when a scale sweep is explicitly requested.
      'cqldatabricks.scale', 'cqldatabricks.scaleFactors', 'cqldatabricks.scaleMeasure',
@@ -242,8 +224,6 @@ tasks.named('test') {
      'cqldatabricks.noOptimizationsGate',
      // Opt-in measurement of SQL shapes' analyzer and plan cost (SparkShapesSpec).
      'cqldatabricks.sparkShapes', 'cqldatabricks.sparkShapesOnly',
-     // EMIT-SQL-LOWERING-KEY: the lowering every gate compiles with.
-     'cqldatabricks.lowering',
      // LANG-EVALUATION-OFFSET: the Spark session time zone of a run that shows no lowering reads it.
      'cqldatabricks.sessionTimeZone'].each { k ->
         def v = System.getProperty(k)

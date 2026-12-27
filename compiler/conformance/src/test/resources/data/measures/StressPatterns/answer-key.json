@@ -98,47 +98,5 @@
       "measure-population-exclusion": 0,
       "why": "Two visits at +09:00 and -03:30. A 30 minute ST-1 period inside the first visit, and an ST-3 at +01:00. The problem recorded date comes before the markers. The visit triple and the problem follow up hold. The choice span does not, since the period is under an hour."
     }
-  },
-  "deviations": [
-    {
-      "define": "Collapsed Marker Spans",
-      "subjects": [
-        "sp-04"
-      ],
-      "reason": "the array lowering returns a closed null high as null, not the maximum DateTime (CQL Reference, Interval Operators, End)",
-      "lowering": "arrays"
-    },
-    {
-      "define": "Long Collapsed Span",
-      "subjects": [
-        "sp-04"
-      ],
-      "reason": "the array lowering returns a closed null high as null, not the maximum DateTime (CQL Reference, Interval Operators, End)",
-      "lowering": "arrays"
-    },
-    {
-      "define": "Span Over Ten Years",
-      "subjects": [
-        "sp-04"
-      ],
-      "reason": "the array lowering returns a closed null high as null, not the maximum DateTime (CQL Reference, Interval Operators, End)",
-      "lowering": "arrays"
-    },
-    {
-      "define": "Collapsed Marker Spans",
-      "subjects": [
-        "sp-06"
-      ],
-      "reason": "the array lowering reads an open null low (a Period with no start, FHIRHelpers ToInterval) as unbounded, not unknown, so collapse merges it (Interval Operators, Overlaps)",
-      "lowering": "arrays"
-    },
-    {
-      "define": "Long Collapsed Span",
-      "subjects": [
-        "sp-06"
-      ],
-      "reason": "the array lowering reads an open null low (a Period with no start, FHIRHelpers ToInterval) as unbounded, not unknown, so collapse merges it (Interval Operators, Overlaps)",
-      "lowering": "arrays"
-    }
-  ]
+  }
 }

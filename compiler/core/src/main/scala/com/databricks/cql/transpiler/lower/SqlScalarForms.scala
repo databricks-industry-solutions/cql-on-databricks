@@ -326,8 +326,8 @@ object SqlScalarForms {
   /** Equivalence at a CQL type, as a reusable two-argument comparison — the ONE place a type's
     * equivalence rule lives, so the `~` arms cannot drift apart. Total by construction (`<=>`):
     * equivalence NEVER returns null. Types whose equivalence needs the operand IR (precision-aware
-    * temporals, dimensional quantities, Code/Concept) keep their dedicated `Equivalent` arms in
-    * `SqlColumnLowering.lower` and reach here only as `<=>` on the already canonical struct/string encoding. */
+    * temporals, dimensional quantities, Code/Concept) have their own forms and reach here only as `<=>` on the already
+    * canonical struct/string encoding. */
   private[cql] def equivAt(t: CqlType): (SqlExpr, SqlExpr) => SqlExpr = t match {
     case StringType  => (a, b) => normalizeString(a) <=> normalizeString(b)
     case DecimalType => (a, b) => Call("round", Seq(a, int(2))) <=> Call("round", Seq(b, int(2)))
