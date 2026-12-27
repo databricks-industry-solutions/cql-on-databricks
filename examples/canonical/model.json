@@ -52,6 +52,13 @@
       ]
     },
     {
+      "name": "medication",
+      "resource": "Medication",
+      "viewDefinitions": [
+        "medication.json"
+      ]
+    },
+    {
       "name": "service_request",
       "resource": "ServiceRequest",
       "viewDefinitions": [

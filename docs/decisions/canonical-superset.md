@@ -23,17 +23,19 @@ and a measure that reads a lost fact gives a different answer.
 
 ## What was measured
 
-Measured locally on the 10,000 synthetic example patients and the 10 example measures, for the period 2026.
+Measured locally on the 10,000 synthetic example patients and the 10 example measures, for the period 2026, and
+at 1,000,000 synthetic patients per measure on a SQL warehouse, where a row says so.
 
 | Question | Result |
 |---|---|
 | How wide is a flat model that keeps what the 10 measures read, reversibly? | 557 columns over 10 ViewDefinitions. Every list needs its position and a presence column, every choice each form, every date its FHIR text. With them, all 10 measures run and give the FHIR answer for every patient |
 | How much of that does OMOP CDM 5.4 hold? | 17 columns exactly, and 42 with a loss. Cut to OMOP's columns, 0 of 10 measures can run. With extension columns beside OMOP, all 10 run only when about 540 of the 557 columns are extensions |
-| Does a store that keeps the resource give the FHIR answer? | Yes. Every stored resource equals its source in all 10 types, and all 10 measures give the same answer over the store's FHIR view as over FHIR, with 0 differences in every population |
+| Does a store that keeps the resource give the FHIR answer? | Yes. Every stored resource equals its source in all 11 types, and all 10 measures give the same answer over the store's FHIR views alone as over FHIR, with 0 differences in every population. At 1,000,000 patients per measure on a SQL warehouse, every subject's answer in every population of all 10 measures equals the expected answer over the store's FHIR views, as it does over FHIR |
 | Are its flat columns good enough for analytics? | Three of the measures' own questions in plain SQL over the flat columns ("Has Diabetes", "HbA1c Tests In Period", "Colonoscopy Within 10 Years") give the same patients as CQL: 1,825, 1,736 and 2,480 |
 | Does OMOP derived from it work? | 9 CDM tables as views, with no required column empty, no duplicate key and no orphan row. Diabetes prevalence by sex over them totals 1,825, the CQL answer |
 | What does the engine run over it? | The same plan as over FHIR: 337 plan lines and 12 aggregates for "Has Diabetes". Over the flat tables, rebuilt, the same define is 734 lines and 44 aggregates |
-| What does it cost? | 1.86 times the space of the FHIR tables alone, in local Parquet. The build takes 8 seconds |
+| What does it cost? | 1.86 times the space of the FHIR tables alone, in local Parquet, and the build takes 8 seconds. At 1,000,000 patients per measure: 2.40 times the space of the FHIR tables (934 MB against 390 MB over the 10 data sets), 65 to 126 seconds to build each on serverless compute, and the 10 measures take 1,381 seconds over the store against 1,336 over FHIR, 3 percent more, each measure run once |
+| Do the analytics and OMOP views hold up at that size? | Over each 1,000,000-patient store, the 9 OMOP views have no required column empty, no duplicate key, no orphan person and no local concept id collision. An analytics query over the `event` view and a research query over the OMOP views each answer in 0.6 to 1.3 seconds |
 
 ## Options
 
@@ -61,4 +63,7 @@ every use at once.
 - Sources other than FHIR. Such a source would keep its own record, build `resource` where it can, and leave a fact
   it never had null; a check per measure that the rows hold what it reads is not built.
 - The OMOP standard vocabulary, which is licensed. The example's OMOP views hold local concept ids.
-- A measurement at real size on a SQL warehouse.
+- A Medication resource read through `medicationReference`. Four measures retrieve Medication, and the store has a
+  `medication` table for it, but no data set measured holds a Medication.
+- Repeated timings. Each measure ran once over each source, and a warm warehouse can move a run by several
+  seconds.

@@ -1,0 +1,47 @@
+{
+  "resourceType": "ViewDefinition",
+  "name": "medication",
+  "resource": "Medication",
+  "status": "active",
+  "description": "One row per Medication, the drug a MedicationRequest's medicationReference names. A Medication belongs to no patient, so it has no patient_id and no codings in the coding table. The model keeps the Medication itself beside these columns.",
+  "select": [
+    {
+      "column": [
+        {
+          "name": "id",
+          "path": "getResourceKey()"
+        },
+        {
+          "name": "profile",
+          "path": "meta.profile.first()"
+        },
+        {
+          "name": "status",
+          "path": "status"
+        },
+        {
+          "name": "code_system",
+          "path": "code.coding.first().system"
+        },
+        {
+          "name": "code",
+          "path": "code.coding.first().code"
+        },
+        {
+          "name": "code_display",
+          "path": "code.coding.first().display"
+        },
+        {
+          "name": "code_text",
+          "path": "code.text",
+          "tag": [
+            {
+              "name": "canonical/column",
+              "value": "code_display"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

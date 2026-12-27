@@ -156,12 +156,13 @@ def test_the_example_model():
     m = read_canonical_model(EXAMPLE)
     assert [t.name for t in m.resource_tables()] == [
         "patient", "encounter", "condition", "observation", "procedure", "immunization", "medication_request",
-        "service_request", "device_request", "coverage"]
+        "medication", "service_request", "device_request", "coverage"]
     assert [t.name for t in m.tables if not t.keeps_resource] == ["coding", "observation_component"]
-    shared = {"id", "patient_id", "profile"}
     for t in m.resource_tables():
         names = {c.name for c in t.columns}
-        assert shared <= names, t.name
+        # A Medication belongs to no patient; every other table is a patient's record.
+        assert {"id", "profile"} | ({"patient_id"} if t.name != "medication" else set()) <= names, t.name
+        assert t.name != "medication" or "patient_id" not in names
         assert all(c.type == "TIMESTAMP" for c in t.columns if c.name in ("start", "end", "recorded")), t.name
     projections = sorted((EXAMPLE / "projections").rglob("*.sql"))
     assert len(projections) == 10

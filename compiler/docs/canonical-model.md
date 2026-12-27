@@ -58,6 +58,7 @@ and the original stays beside them.
 | `procedure` | procedure | `encounter_id`, `status`, `code*`, `start`, `end`, `status_reason` |
 | `immunization` | immunization | `encounter_id`, `status`, `code*`, `start`, `recorded`, `status_reason` |
 | `medication_request` | order | `encounter_id`, `status`, `intent`, `do_not_perform`, `code*`, `medication_id`, `start`, `recorded`, `status_reason` |
+| `medication` | drug a `medication_request` names by `medication_id` | `status`, `code*`. It has no `patient_id`, since a Medication belongs to no patient |
 | `service_request` | order | `encounter_id`, `status`, `intent`, `do_not_perform`, `code*`, `start`, `recorded` |
 | `device_request` | order | `encounter_id`, `status`, `intent`, `code*`, `start`, `recorded` |
 | `coverage` | coverage | `status`, `code*`, `start`, `end` |
