@@ -8,7 +8,7 @@ it wrong. The reference set makes every identifier a narration needs SELECTABLE 
 
 WHAT IT IS FOR:
 
-1. **The browser's reads** (`specRetrieves.ts`): served on `/api/translate` as `referenceSets`, one per
+1. **The browser's reads** (`specRetrieves.ts`): served on `/api/explorer/translate` as `referenceSets`, one per
    library in the closure.
 2. **A section's AI draft and its accounting check** (`SPEC-EXPLAIN-ACCOUNTING`).
    Coverage needs a denominator, and this is it: every reference site, every read, every terminology

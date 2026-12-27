@@ -97,7 +97,7 @@ class LibraryIndex:
 
 @dataclass
 class LibraryNarrative:
-    """One library's authored prose, as the wire carries it (`narratives` on `/api/translate`)."""
+    """One library's authored prose, as the wire carries it (`narratives` on `/api/explorer/translate`)."""
 
     library: str
     version: str

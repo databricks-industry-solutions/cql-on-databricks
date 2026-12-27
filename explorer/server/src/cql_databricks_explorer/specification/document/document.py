@@ -1,4 +1,4 @@
-"""A library's Specification document, served by ``/api/libraries/{name}/{version}/specification``.
+"""A library's Specification document, served by ``/api/explorer/libraries/{name}/{version}/specification``.
 
 The prose a measure's FHIR resource states, overlaid on the document its ELM builds (`SPEC-MEASURE-METADATA`).
 """

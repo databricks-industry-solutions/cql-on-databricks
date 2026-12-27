@@ -74,6 +74,22 @@ class TestRegistry:
                          "review the cql with the user before running it"):
                 assert gate not in body, (name, gate)
 
+    def test_every_route_a_skill_names_is_one_the_explorer_serves(self):
+        """SVC-MCP-SKILLS — a skill is served verbatim, so a route it names that the Explorer no longer serves
+        fails first for an agent, as a 404. `EXPECTED` is the Explorer's route table, which its own test holds
+        equal to what the App serves. Placeholders (`<name>`, `{name}`) match any path parameter."""
+        from cql_databricks_explorer.tests.test_app_routes import EXPECTED
+
+        def shape(path: str) -> str:
+            return re.sub(r"<[^>]+>|\{[^}]+\}", "{}", path)
+
+        served = {shape(path) for path, _verb in EXPECTED}
+        named = [(skill.name, path) for skill in skills.list_skills()
+                 for path in re.findall(r"/api/[^\s`'\")]+", skill.read())]
+        assert named, "no skill names a route, so this test checks nothing"
+        for name, path in named:
+            assert shape(path) in served, f"{name} names {path}, which the Explorer does not serve"
+
     def test_the_what_if_skill_is_never_called_an_experiment(self):
         """The workflow's user-facing name is what-if: "experiment" reads as a beta feature."""
         assert "experiment" not in skills.get_skill("what-if").lower().replace("agent-inline-experiments", "")

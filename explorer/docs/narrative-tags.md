@@ -32,7 +32,7 @@ library HypertensionBPControl version '1.0.0'
 
 The translator writes tags into `annotation[].t[]` as `{name, value}` pairs. Root tags land on the
 library's annotation, element tags on the statement's. The server reads both from the ELM, parses them
-once and sends the result with the ELM (`narratives` on `/api/translate`). The client renders what the
+once and sends the result with the ELM (`narratives` on `/api/explorer/translate`). The client renders what the
 server parsed and never parses a tag.
 
 ## Root-level tags: the Overview

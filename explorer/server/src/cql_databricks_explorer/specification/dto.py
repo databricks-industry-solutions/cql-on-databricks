@@ -7,9 +7,9 @@ dataclass.
 
 | endpoint | system | fields it actually reads |
 |---|---|---|
-| `POST /api/translate` | the compiler proxy | `cql`, `includes`, `include_elm` |
-| `POST /api/libraries/resolve` | knowledge (`KNOWLEDGE-RESOLVE-API`) | `cql` |
-| `POST /api/sample-run` | Explorer (`APP-NO-UI-MOCK`) | `cql` |
+| `POST /api/explorer/translate` | the compiler proxy | `cql`, `includes`, `include_elm` |
+| `POST /api/explorer/libraries/resolve` | knowledge (`KNOWLEDGE-RESOLVE-API`) | `cql` |
+| `POST /api/explorer/sample-run` | Explorer (`APP-NO-UI-MOCK`) | `cql` |
 
 **It is not a shared CONTRACT; it is one class reused for convenience.** Two of the three consumers read
 a single field, so there is no coupling here to resolve — only a class to stop sharing, by letting each
@@ -44,7 +44,7 @@ class TranslateRequest(BaseModel):
 
 
 # SPEC-READ-REF, APP-COHORT-ALGEBRA — the insight request bodies of the Explorer's
-# `/api/libraries/…` routes (`routes/runs.py`).
+# `/api/explorer/libraries/…` routes (`routes/runs.py`).
 
 class DefineRefDto(BaseModel):
     """A define, library-qualified."""
