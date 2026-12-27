@@ -1,14 +1,12 @@
-// APP-STEP-INTO-PATIENT / ACC-KA-TRACE — the Patient Lens. The per-member trace lets you step DOWN
-// from an aggregate into one member's Case (APP-STEP-INTO-PATIENT); the "Climb to Pathway" block
-// traces UP from the criterion that placed them to the guideline recommendation it realizes
-// (ACC-KA-TRACE). Live gates computation (APP-LIVING-MEASURE): Static shows the reading prompt.
+// The Patient Lens. The per-member trace lets you step DOWN from an aggregate into one member's Case,
+// and the "Climb to Pathway" block traces UP from the criterion that placed them to the guideline
+// recommendation it realizes. Live gates computation (APP-LIVING-MEASURE): Static shows the reading prompt.
 //
 // There is no surrounding INSPECTOR. The right pane is the Workbench (APP-WORKBENCH): it holds assertions
 // about the document, not a second rendering of it, and the population summary and Artifact card sit in
-// the Workbench's pinned Context block. The Patient Lens itself is only passing
-// through — APP-PATIENT-FOCUS makes patient focus a MODE that re-centers the whole document, so a
-// member list in a side panel is a contradiction with a scheduled end. It is exported rather than
-// deleted so the Workbench can keep it reachable until the left pane grows its Members tab.
+// the Workbench's pinned Context block. The Patient Lens is
+// exported but rendered nowhere: a member list does not fit the right pane, and Analytics' Patient Journey
+// lists the members instead (`APP-MEMBER-LIST`).
 
 import { useMemo, useState } from "react";
 import { Check, X, ArrowUp, ArrowRight, Search } from "../../kit/icons.tsx";
@@ -93,17 +91,11 @@ export function stageProgress(s: RunStage | null): PillProgress {
   }
 }
 
-/** The searchable member list plus the stepped-into trace (APP-STEP-INTO-PATIENT).
+/** The searchable member list plus the stepped-into trace.
  *
  *  CURRENTLY UNMOUNTED. The right pane is scoped to data about the SELECTION (`APP-INSPECTOR`),
- *  and a member list is not that. `APP-PATIENT-FOCUS` makes stepping into a member a MODE
- *  that re-centres the whole document, which a side panel cannot do.
- *
- *  It is KEPT, not deleted. This is the only implementation of `APP-STEP-INTO-PATIENT`,
- *  a specified and reviewed feature. Deleting a working surface loses the work rather than re-siting it.
- *  What it needs is the mode `APP-PATIENT-FOCUS` describes. Nothing here should be EXTENDED in the
- *  meantime — an unmounted component is not a foundation to build on — and if that mode is abandoned,
- *  this goes with it. */
+ *  and a member list is not that. Nothing here should be EXTENDED: an unmounted component is not a
+ *  foundation to build on. */
 export function PatientLens({ patients, selectedId, onSelect, computed, running, runStage, error }: {
   patients: PatientRow[];
   selectedId: string | null;
@@ -151,8 +143,8 @@ export function PatientLens({ patients, selectedId, onSelect, computed, running,
   );
 }
 
-/** The per-member trace (APP-STEP-INTO-PATIENT) plus the up-climb to the Pathway recommendation the
- *  deciding criterion realizes (ACC-KA-TRACE). The deciding step is flagged; its recommendation, when
+/** The per-member trace plus the up-climb to the Pathway recommendation the deciding criterion
+ *  realizes. The deciding step is flagged; its recommendation, when
  *  authored, is shown as pluggable, attributed guideline content (APP-CLINICAL-BOUNDARY). */
 function PatientTrace({ patient }: { patient: PatientRow }) {
   const deciding = decidingCriterion(patient);
@@ -178,7 +170,7 @@ function PatientTrace({ patient }: { patient: PatientRow }) {
         <pre className="mw-raw-json">{JSON.stringify(patient.values, null, 2)}</pre>
       </details>
 
-      {/* ACC-KA-TRACE (up) — climb from the deciding define to the guideline recommendation it realizes. */}
+      {/* Climb from the deciding define to the guideline recommendation it realizes. */}
       <div className="mw-pathway">
         <div className="mw-pathway-head"><span className="up" aria-hidden="true"><ArrowUp size={12} /></span>Climb to Pathway</div>
         {rec ? (

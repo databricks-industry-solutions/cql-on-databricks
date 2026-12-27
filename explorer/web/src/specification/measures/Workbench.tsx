@@ -3,8 +3,8 @@
 // THE RULE: this pane holds assertions ABOUT the document, never a second rendering OF it.
 //
 // ITS SCOPE IS DATA ABOUT THE SELECTION, AND ONLY THAT. Neither the PATIENT LENS nor the ASSISTANT is about the
-// selected thing's data, so neither is in this pane. The patient lens is a member list, and its "glass-box as a
-// MODE, not a panel" (`APP-PATIENT-FOCUS`) contradicts this panel's model. It is per-member run tracing, and runs
+// selected thing's data, so neither is in this pane. The patient lens is a member list, which
+// contradicts this panel's model. It is per-member run tracing, and runs
 // have their own surface. The assistant would be a disabled shell reserving tab space for conversations not wired
 // yet, and it needs a home elsewhere when the substrate lands.
 //
@@ -443,11 +443,9 @@ export function Workbench({
 
       <InspectorScope ctx={ctx} entry={entry} read={read} tab={tab} onTab={setTab} />
 
-      {/* APP-DEBUG IS NOT HERE. It was a `Run output` disclosure at the pane's foot with the raw
-          engine result. Because it sat BELOW the tab body rather than inside it, it appeared under
-          every tab (reported as "why does Terminology show Run output?"). Details, Demographics and
-          Terminology now report what a run produced, so a JSON dump is a developer's console, not a
-          clinical surface. The `run` payload is unchanged and unchanged code is `git revert` away. */}
+      {/* NO RAW RUN OUTPUT HERE. Below the tab body it would show under every tab, and Details,
+          Demographics and Terminology already report what a run produced, so a JSON dump is a
+          developer's console, not a clinical surface. */}
     </aside>
   );
 }

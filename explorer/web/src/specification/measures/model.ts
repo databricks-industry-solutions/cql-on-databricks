@@ -1,7 +1,6 @@
-// APP-MEASURE-DOC / APP-LIVING-MEASURE / APP-STEP-INTO-PATIENT / ACC-KA-TRACE / SVC-RUN-EVAL
-// — the Explorer workspace's domain helpers: the top-level module map, the per-tab view type,
-// and the pure functions that turn a Live /api/explorer/run result (SVC-RUN-EVAL) into the population funnel
-// and the Patient Lens, plus the Knowledge-Architecture up-trace (ACC-KA-TRACE) from a deciding
+// APP-MEASURE-DOC / APP-LIVING-MEASURE — the Explorer workspace's domain helpers: the top-level module map, the per-tab view type,
+// and the pure functions that turn a Live /api/explorer/run result into the population funnel
+// and the Patient Lens, plus the Knowledge-Architecture up-trace from a deciding
 // criterion to its Pathway recommendation. Kept framework-free and unit-testable; the React
 // components consume these.
 
@@ -30,7 +29,7 @@ export const MEASURE_UTILITY: { id: MeasureView; label: string }[] = [];
 // Criterion DOM ids live in specModel.ts (`specCellId`), library-qualified — a name-only id collided
 // whenever two libraries, or two overloads, declared the same name (APP-SPEC-MODEL).
 
-/** APP-DEFAULT-EXAMPLE — the bundled example artifact every feature demonstrates on: the Example
+/** The bundled example artifact every feature demonstrates on: the Example
  *  Condition measure when present (the reviewed landing example), else the first measure, else the first
  *  definition. Shared by the workspace landing and the welcome page so they all
  *  point at the same concrete, offline-capable example. */
@@ -62,8 +61,8 @@ export const POPULATIONS = [
   "Numerator",
   "Numerator Exclusions",
   // Continuous-variable measures. Present so they are recognized as populations everywhere the six
-  // above are; what the terminal does with them is `specScoring.ts`'s and is deliberately refused
-  // (APP-FLOW-GRAIN). The spellings are the XSD's `PopulationKind`, singular `-exclusion` there and
+  // above are; what the terminal does with them is `specScoring.ts`'s and is deliberately refused.
+  // The spellings are the XSD's `PopulationKind`, singular `-exclusion` there and
   // written out here as the define names CQL declares.
   "Measure Population",
   "Measure Population Exclusions",
@@ -215,7 +214,7 @@ export function preComputedToRunResult(
   };
 }
 
-// APP-EXEC-MODE / DOC-ENVIRONMENT-PICKER — the compute pill's Environment group. ExecMode covers the OFFLINE
+// DOC-ENVIRONMENT-PICKER — the compute pill's Environment group. ExecMode covers the OFFLINE
 // read state that needs no backend: `static` (None — read the spec, no data + no compute). The real targets are
 // the environments the user can see (`GET /api/environments`), listed alongside it; picking one sets the mode to
 // `live` and runs there. `deck` and `sample` are not offered; the union keeps them for the Inspector's run-state
@@ -438,7 +437,7 @@ export function landingLabel(l: Landing): string { return LANDING_LABEL[l]; }
 
 // Abbreviated landing tokens for the Patient Lens list chip — the compact type-chip vocabulary the nav
 // and Define view use (pop/def/vs/…), so a patient row reads as [landing chip] + name, parallel to a
-// nav row (APP-STEP-INTO-PATIENT, APP-STYLE-GUIDE). The full prose stays in the stepped-in header.
+// nav row (APP-STYLE-GUIDE). The full prose stays in the stepped-in header.
 const LANDING_CHIP: Record<Landing, string> = {
   numerator: "num", denominator: "den", excluded: "exc", population: "ip", out: "out",
 };
@@ -455,8 +454,8 @@ export function landingChip(l: Landing): string { return LANDING_CHIP[l]; }
  *  continuous-variable measure, and inventing one to fill a type is the speculative abstraction
  *  `CONTRIBUTING.md` forbids.
  *
- *  So: this is correct for a proportion and states nothing useful for anything else. Generalize it when
- *  the per-member path lands (`APP-STEP-INTO-PATIENT`), together with the landing vocabulary. */
+ *  So: this is correct for a proportion and states nothing useful for anything else. Generalize it
+ *  together with the landing vocabulary. */
 function classify(vals: Record<string, unknown>): Landing {
   const t = (n: string) => isTruthy(vals[n]);
   if (t("Numerator")) return "numerator";
@@ -492,12 +491,12 @@ export function patientRows(run: RunResult | null): PatientRow[] {
 // from the Specification overlay, each labelled with its provenance; a define nobody has narrated
 // shows nothing at all, which is honest (`CONTRIBUTING.md`, "Derived Data").
 
-// ── Knowledge-Architecture up-trace (ACC-KA-TRACE) ───────────────────────────────────────────────
+// ── Knowledge-Architecture up-trace ───────────────────────────────────────────────
 // The KA reference makes the clinical lineage NAVIGABLE: from an
 // executable define (L3/L4) climb UP to the Pathway recommendation (L1) it realizes — "this numerator
 // implements recommendation 3.2." That up-hop is the glass-box at the knowledge
-// level, and it is the Patient-Lens crown jewel's other direction (APP-STEP-INTO-PATIENT climbs
-// down into the Case; this climbs up to the guideline).
+// level, and it is the Patient Lens's other direction (the lens climbs
+// down into the Case, and this climbs up to the guideline).
 //
 // The Pathway layer (CPGRecommendation → FHIR PlanDefinition) is not yet real in the model — that is
 // W2 (ACC-KA-LAYERS). Here the recommendation is PLUGGABLE, ATTRIBUTED, authored content

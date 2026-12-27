@@ -1,12 +1,11 @@
-// APP-DIAGNOSTICS — turn the compiler's raw diagnostics into clinical, plain-language
+// Turn the compiler's raw diagnostics into clinical, plain-language
 // messages, and run the live validation loop against the engine.
 //
-// APP-DIAGNOSTICS: validation is on-demand via the Compiler Service (browser → BFF /api/explorer/translate →
+// Validation is on-demand via the Compiler Service (browser → BFF /api/explorer/translate →
 // CQL Compiler Service), surfaced as PLAIN-LANGUAGE messages in a panel — explicitly NOT a language
 // server, and NOT raw compiler markers in the gutter. Fail-loud is preserved (CORE-NO-SILENT-MISLOWER):
-// `ok:false` always carries at least one message. Full natural-language explanation is S3
-// (APP-NL/APP-AI-CACHE); this is a deterministic, no-token humanization so S2 already reads
-// clearly for a clinical author.
+// `ok:false` always carries at least one message. This is a deterministic, no-token humanization that
+// reads clearly for a clinical author.
 
 import type { TranslateResult } from "../wire.ts";
 import { currentEnvironment } from "../environment.ts";

@@ -1,4 +1,4 @@
-"""Guarded LIVE integration test — Path A of the notebook cql() smoke (SVC-RUN-EVAL over EXEC-SQL-BACKEND).
+"""Guarded LIVE integration test — Path A of the notebook cql() smoke (EXEC-SQL-BACKEND).
 
 Hits the DEPLOYED CQL on Databricks Compiler Service App via the OSS client's RemoteProvider + a StaticBearer token,
 compiles `define "One": 1 + 1`, runs the emitted SQL in a LOCAL SparkSession, and asserts One == 2. This

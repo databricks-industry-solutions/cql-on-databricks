@@ -10,7 +10,7 @@
     "url": "git+https://github.com/databricks-industry-solutions/cql-on-databricks.git"
   },
   "type": "module",
-  "description": "Monaco Monarch grammar for CQL (APP-GRAMMAR): client-side syntax highlighting, no round-trip. Real diagnostics come from the sidecar (APP-DIAGNOSTICS).",
+  "description": "Monaco Monarch grammar for CQL (APP-GRAMMAR): client-side syntax highlighting, no round-trip. Real diagnostics come from the sidecar.",
   "exports": {
     "./cql.monarch": "./src/cql.monarch.ts"
   }

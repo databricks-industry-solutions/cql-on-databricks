@@ -29,10 +29,10 @@
 //   > a terminal borrowed from another scoring type.
 //
 // WHAT IS DELIBERATELY NOT BUILT: the continuous-variable distribution terminal and the ratio's two
-// population structures (`APP-FLOW-GRAIN`). The CV terminal is blocked on more than a fixture — in real CV eCQMs the
+// population structures. The CV terminal is blocked on more than a fixture — in real CV eCQMs the
 // Measure Observation is a CQL FUNCTION, which `specDocument.ts` treats as transparent, the metrics
 // request filters out, and the pipeline materializes no per-subject relation for. A distribution over it
-// is a probe that pays for a run (`APP-PROBE`). Every function below therefore states the shape and
+// would need its own run. Every function below therefore states the shape and
 // returns null for what it cannot compute, rather than approximating it.
 
 /** The four scoring types FHIR defines for `Measure.scoring`, which are also the XSD's `ScoringKind`. */
@@ -92,8 +92,7 @@ export function removesFrom(kind: ScoringKind | null, population: string): strin
   return null;
 }
 
-/** What a measure REPORTS — the terminal, which varies with scoring while the population structure does not
- *  (`APP-FLOW-GRAIN`).
+/** What a measure REPORTS — the terminal, which varies with scoring while the population structure does not.
  *
  *  `unsupported` is a first-class member and not an error: it is how a surface knows to draw the population
  *  structure and say plainly that the terminal is not available, rather than fall through to a rate. */

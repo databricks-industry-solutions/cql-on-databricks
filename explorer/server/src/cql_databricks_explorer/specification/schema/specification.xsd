@@ -516,8 +516,8 @@
     <xs:attribute name="provenance" use="required">
       <xs:annotation>
         <xs:documentation>
-          `derived` — measured by a run, `runId` names which. `sample` — illustrative, never measured
-          (`SPEC-SAMPLE-METRIC`); `computed` MUST be false and `runId` MUST be absent, because there
+          `derived` — measured by a run, `runId` names which. `sample` — illustrative, never measured;
+          `computed` MUST be false and `runId` MUST be absent, because there
           was no run. Those two are the whole vocabulary here: a metric is never `authored` (nobody
           asserts a count) and never `narrated` (a number is not prose).
         </xs:documentation>
@@ -571,7 +571,7 @@
     <xs:annotation>
       <xs:documentation>
         REND-BADGES — section-level health clues, each scoped to this section's defines and each a
-        portal to exactly one lens. Distinct in kind from EXPLORER-DEFINE-STATUS, which is operational
+        portal to exactly one lens. Distinct in kind from the per-define status, which is operational
         processing status at root level.
       </xs:documentation>
     </xs:annotation>
@@ -1228,7 +1228,7 @@
         meaning-bearing prose, reviewable. `derived` — organised from the CQL, trustworthy as a
         faithful reflection of it.
 
-        `sample` — ILLUSTRATIVE, NOT MEASURED (`SPEC-SAMPLE-METRIC`). A figure that shows what the
+        `sample` — ILLUSTRATIVE, NOT MEASURED. A figure that shows what the
         document looks like populated, before any run has populated it. It exists because a
         specification full of "not computed" cannot be reviewed as a document, and because a design
         cannot be judged on placeholders — not because a number was unavailable and one was needed.

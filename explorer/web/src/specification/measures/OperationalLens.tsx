@@ -1,8 +1,8 @@
-// APP-MEASURE-DETAIL — the Operational lens: the OPERATE/RUN face of the living
+// The Operational lens: the OPERATE/RUN face of the living
 // document, a responsive FLEX tile grid focused on operations — scheduling, data freshness, data
-// requirements & gaps (APP-DATA-REQS), run context, and the last result.
+// requirements & gaps, run context, and the last result.
 // Results-analytics live in the Analytical lens; this lens answers "is it running, on fresh data,
-// on schedule?". Tiles compute when the doc is computed (APP-EXEC-MODE).
+// on schedule?". Tiles compute when the doc is computed.
 
 import { useMemo } from "react";
 import { analyzeDataRequirements } from "../authoring/dataRequirements.ts";
@@ -82,7 +82,7 @@ export function OperationalLens({ source, counts, funnel, live, running, runStag
         </div>
       </section>
 
-      {/* Data requirements & gaps (APP-DATA-REQS). */}
+      {/* Data requirements & gaps. */}
       <section className="mw-tile span2">
         <div className="mw-tile-head"><span className="mw-ctag vs">Data</span><span className="mw-cname">Requirements &amp; gaps</span>
           <div className="right"><span className="mw-out-badge"><b className="tnum">{retrieves.length}</b> resources · <b className="tnum">{valueSets.length}</b> value sets</span></div></div>

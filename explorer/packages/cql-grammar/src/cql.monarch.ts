@@ -1,8 +1,8 @@
-// APP-GRAMMAR (explorer/README.md).
+// APP-GRAMMAR (explorer/docs/requirements.md).
 //
 // A Monaco Monarch tokenizer for CQL — client-side syntax highlighting only (keystroke-live, no
 // round-trip). This is deliberately NOT a parser: real diagnostics/validation come from the
-// sidecar's `translate` op (APP-DIAGNOSTICS). Seeded here so the S1 editor has highlighting on
+// sidecar's `translate` op. Seeded here so the S1 editor has highlighting on
 // day one; the keyword set is widened as the editor matures.
 //
 // Typed loosely (no Monaco dependency in S0). Shape matches monaco.languages.IMonarchLanguage.

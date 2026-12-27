@@ -111,7 +111,7 @@ describe("the score (RUN-CLIENT-MEASURE-SCORE)", () => {
   });
 });
 
-describe("absent figures (SPEC-SAMPLE-METRIC)", () => {
+describe("absent figures", () => {
   it("is null with no metric set, so the caller renders nothing rather than a zero", () => {
     expect(resolveMetric(null, metric("Numerator"), LIB)).toBeNull();
   });

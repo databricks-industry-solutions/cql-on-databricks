@@ -84,9 +84,9 @@ export function MeasureNarrative({ definition, metrics, funnel, live, selected, 
    *  Distinct from `onSelect`, which toggles selection in place — clicking a reference is navigation
    *  and leaving the reader where they were is the bug this exists to fix. */
   onNavigate: (sel: Selection) => void;
-  /** APP-SPEC-CELLS — a cell "Run" (compute so this criterion's figure appears). */
+  /** A cell "Run" (compute so this criterion's figure appears). */
   onRunCell: (name: string) => void;
-  /** APP-DEBUG — the per-subject results from the run, keyed by subject id → define → value.
+  /** The per-subject results from the run, keyed by subject id → define → value.
    *  Passed through to each SpecCell so it can render a "View results" output table. */
   results?: Record<string, Record<string, unknown>> | null;
   /** APP-SPEC-MODEL — the specification to render, already collapsed and filtered. The left nav
@@ -858,7 +858,7 @@ function DefineSection({ entry, view, live, metrics, reads, selected, onSelect, 
         + (collapsed ? " collapsed" : "")}
       id={entry.domId} data-crit-name={entry.name}
       onClick={() => onSelect({ kind: "define", name: entry.name })} aria-current={selected || undefined}>
-      {/* APP-SPEC-CELLS — the same action bar a population carries. A define is a reusable clinical
+      {/* The same action bar a population carries. A define is a reusable clinical
           asset, so the actions apply: copy its CQL, focus it. Run is absent — a define is computed
           by running the measure. HIDDEN, pending a decision on the control. The bar surfaced on
           hover and stuck open on selection, making selected sections hard to read. Code and CSS stay
@@ -960,7 +960,7 @@ function DefinitionRow({ entry, summary, selected, onSelect, link }: {
 
 /** SPEC-DOCUMENT — one population criterion (or COMMON) with its Concepts and Rules.
  *
- *  The population keeps the notebook-cell chrome (APP-SPEC-CELLS) because it is a criterion you can
+ *  The population keeps the notebook-cell chrome because it is a criterion you can
  *  run; Concepts and Rules below it are reading surfaces, so they stay light. A population that merely
  *  re-states another renders its own CQL and nothing more — the decomposition lives in the section of
  *  the population it reaches, and is never repeated here (SPEC-PLACEMENT). */
@@ -1673,7 +1673,7 @@ function ReportedResult({ funnel, metrics }: { funnel: Funnel | null; metrics: M
   );
 }
 
-/** SPEC-SAMPLE-METRIC — the mark, wherever sample figures are. One per surface that shows them.
+/** The mark, wherever sample figures are. One per surface that shows them.
  *
  *  "The renderer MARKS it wherever it appears, as plainly as the EXPLAIN chip marks interpreted prose"
  *  is an obligation, not a nicety: a figure in a clinical specification is indistinguishable from a
@@ -2494,8 +2494,7 @@ function CqlPane({ entry, link, cites, hasProse }: {
  *  reserved for real state (`design-system.md` section 2). The one exception is a criterion that
  *  REMOVES — an exclusion — which is the exclusion role the funnel already draws in `crit`.
  *
- *  WITH NO FIGURE IT RENDERS NOTHING. There is no "not computed" pill: `SPEC-SAMPLE-METRIC`'s own
- *  argument is that "a specification full of not computed cannot be reviewed as a document", and that
+ *  WITH NO FIGURE IT RENDERS NOTHING. There is no "not computed" pill: the argument is that "a specification full of not computed cannot be reviewed as a document", and that
  *  is exactly what a per-element absence marker produces — three or four words of chrome beside every
  *  clinical claim, forty times a page. The compute pill states the data state once, in the toolbar. */
 function Metric({ metric, metrics, library }: {
@@ -2598,7 +2597,7 @@ function SpecSection({ id, title, className, collapsed: shut, onToggle, cards, c
   );
 }
 
-// APP-SPEC-CELLS — a criterion section behaves like a NOTEBOOK CELL. Hovering marks it in the left
+// A criterion section behaves like a NOTEBOOK CELL. Hovering marks it in the left
 // margin with a faint hairline bar (the candidate) and reveals a floating action bar. Selecting (click, or the nav) turns that same bar accent — one mark, two colours,
 // and nothing paints behind the prose (APP-LOGIC-VIEW). The chrome is absolutely positioned so it never
 // reflows the reading column (APP-STABLE-LAYOUT). Copy / Run / Focus are wired; the Genie verb is
@@ -2682,7 +2681,7 @@ function VariantsTable({ entry }: { entry: SpecEntry }) {
  *  table would otherwise dominate the reading column. */
 const VARIANTS_INLINE_MAX = 8;
 
-// ── Per-define results table (APP-DEBUG) ──────────────────────────────────
+// ── Per-define results table ──────────────────────────────────
 // Extract per-subject values for a single define from the run results.
 function extractDefineResults(
   results: Record<string, Record<string, unknown>> | null | undefined,
@@ -2718,7 +2717,7 @@ function shortSubject(id: string): string {
 
 const MAX_VISIBLE_ROWS = 50;
 
-/** APP-DEBUG — the per-define output table, rendered as a notebook cell output below the criterion.
+/** The per-define output table, rendered as a notebook cell output below the criterion.
  *  Shows subject × value in a compact scrollable table with a truth summary bar at the top. */
 function DefineResultsTable({ rows, defineName }: { rows: { subject: string; value: unknown }[]; defineName: string }) {
   const truthy = rows.filter((r) => {

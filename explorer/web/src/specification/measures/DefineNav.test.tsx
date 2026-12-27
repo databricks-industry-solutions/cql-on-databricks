@@ -80,7 +80,7 @@ describe("the Outline Libraries grouping (APP-SPEC-MODEL)", () => {
   });
 
   it("carries no figure at all when there is no data source", () => {
-    // APP-NAV-METRIC / SPEC-SAMPLE-METRIC — one statement of absence, not one per row. Forty rows
+    // APP-NAV-METRIC — one statement of absence, not one per row. Forty rows
     // each saying "not computed" is what made the document unreviewable; the compute pill says it once.
     const { container } = renderNavPane();
     expect(container.querySelectorAll(".mw-node-met")).toHaveLength(0);

@@ -28,7 +28,7 @@ import type { SpecRetrieve } from "./specRetrieves.ts";
 // retrieves are graph leaves that feed the Data-type facet; they were never rows (APP-SPEC-MODEL).
 export const TYPE_CHIP: Record<SpecEntryKind, string> = { population: "pop", define: "def", function: "fn" };
 
-// EXPLORER-DEFINE-STATUS — status indicator classes for the per-define pipeline status dot.
+// Status indicator classes for the per-define pipeline status dot.
 const STATUS_CLASS: Record<DefineStatusValue, string> = {
   unknown: "st-unknown", stale: "st-stale", computing: "st-computing", fresh: "st-fresh", error: "st-error",
 };

@@ -1,4 +1,4 @@
-// APP-STEP-INTO-PATIENT / SPEC-ATTRITION / APP-DESIGN-SYSTEM — the population funnel, built from the
+// SPEC-ATTRITION / APP-DESIGN-SYSTEM — the population funnel, built from the
 // measure's metric set (`metricFunnel`) or a Live run's counts (`buildFunnel`). Semantic colors per
 // design-system.md: population/denominator on the info→navy scale, the Numerator on --good, exclusions on
 // --tfail and exceptions on --twarn. When a patient is selected in the Patient Lens, a lava pin marks each

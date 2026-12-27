@@ -26,7 +26,7 @@ from cql_databricks.resolvers import EnvironmentResolver
 from cql_databricks.result import run_inline
 from cql_databricks_common.warehouse import user_session
 
-#: APP-DEFAULT-EXAMPLE — the example measure the first run and the welcome page open.
+#: The example measure the first run and the welcome page open.
 MEASURE = "HypertensionBPControl"
 #: The measurement period, inside the example patients' validity (provision-examples.py).
 PERIOD = ("2026-01-01", "2026-12-31")

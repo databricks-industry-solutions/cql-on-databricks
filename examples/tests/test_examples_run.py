@@ -4,7 +4,7 @@ This test imports each RUNNABLE notebook in `examples/` into a temp workspace fo
 submits it as a one-time job run on SERVERLESS compute, waits, and asserts result_state SUCCESS with the
 `{"ok": true, ...}` payload every module exits on. Running the REPO copy (not a deployed copy) is
 deliberate: it validates the notebooks as they live in source, which is what keeps them up to date
-(BUILD-CLIENT, SVC-RUN-EVAL).
+(BUILD-CLIENT).
 
 SCOPE — this is the SMOKE, not the oracle (SVC-EXAMPLE-NOTEBOOKS). The notebooks are
 narrative-led: each cell's expected result is stated in the markdown above it, not asserted in code. So a

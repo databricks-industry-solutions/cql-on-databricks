@@ -61,7 +61,7 @@ def router(*, contents: EnvironmentContents) -> APIRouter:
 
     @router.post("/api/explorer/sample-run")
     def sample_run(req: TranslateRequest) -> dict[str, Any]:
-        # APP-NO-UI-MOCK / APP-EXEC-MODE: the synthetic Test Deck funnel, computed on the BFF (no
+        # APP-NO-UI-MOCK: the synthetic Test Deck funnel, computed on the BFF (no
         # embedded data under src/). Offline — no compiler, no Spark session; deterministic + clearly
         # synthetic (deck-NNN subjects). Same RunResult shape as /api/run so the SPA renders it identically.
         return sample_deck.sample_run(req.cql or "")
