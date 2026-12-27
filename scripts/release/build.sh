@@ -41,9 +41,9 @@ print(' '.join(f'{a}-{v}.jar' for _,a,v in manifest.maven_jars()))"); do
   [ -f "$out/compiler-app/lib/$jar" ] || { echo "!!! $jar is not in the installDist output; bootstrap.py MAVEN_JARS and Gradle disagree"; exit 1; }
   mv "$out/compiler-app/lib/$jar" "$cache/$jar"
 done
-echo "==> [2/5] the UI App's shell SPA, with every UI it lists (npm, APP-UI-HOST)"
-( cd "$here" && npm ci --no-audit --no-fund --silent && npm run -s ui:build )
-cp -R "$here/ui/web/dist" "$out/ui-dist"
+echo "==> [2/5] the Explorer App's web SPA, with every module (npm, APP-UI-HOST)"
+( cd "$here" && npm ci --no-audit --no-fund --silent && npm run -s explorer:build )
+cp -R "$here/explorer/web/dist" "$out/ui-dist"
 
 echo "==> [3/5] the wheels: the client at $version, and the agent's packages"
 client_copy="$(mktemp -d)"
@@ -61,7 +61,7 @@ rm -rf "$client_copy"
 
 echo "==> [4/5] every Python source the Apps run parses under Python 3.11 (SVC-PY311-SYNTAX)"
 PYTHONPYCACHEPREFIX="$(mktemp -d)" python3.11 -m compileall -q "$here/compiler/client/src/cql_databricks" \
-  "$here/ui/server/src" "$here/explorer/server/src" "$here/common/src" "$here/agent/service/src" "$here/agent/server/src" \
+  "$here/explorer/server/src" "$here/common/src" "$here/agent/service/src" "$here/agent/server/src" \
   "$here/agent/skills" "$here/compiler/server/deploy" || {
   echo "!!! a source the Apps run does not parse under Python 3.11 (SVC-PY311-SYNTAX). Fix the syntax above."; exit 1; }
 

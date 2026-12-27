@@ -10,20 +10,17 @@
     "url": "git+https://github.com/databricks-industry-solutions/cql-on-databricks.git"
   },
   "type": "module",
-  "description": "APP-UI-HOST \u2014 the npm workspaces of the UI App: the shell (ui/web), the kit every UI shares (ui/kit) and each UI's web package. `npm run ui:build` builds the shell with every UI ui/server/src/cql_databricks_ui/uis.json lists into ui/web/dist.",
+  "description": "APP-UI-HOST \u2014 the npm workspaces: the Explorer's web SPA (explorer/web) and its CQL grammar package. `npm run explorer:build` builds the SPA into explorer/web/dist.",
   "workspaces": [
-    "ui/kit",
-    "ui/web",
     "explorer/web",
-    "explorer/packages/*",
-    "welcome"
+    "explorer/packages/*"
   ],
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "ui:dev": "npm run dev -w @cql-databricks/ui-web --",
-    "ui:build": "npm run build -w @cql-databricks/ui-web",
+    "explorer:dev": "npm run dev -w @cql-databricks/explorer --",
+    "explorer:build": "npm run build -w @cql-databricks/explorer",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present"
   },

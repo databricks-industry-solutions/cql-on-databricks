@@ -3,7 +3,7 @@
 The CQL annotation vocabulary for the Specification's prose (`SPEC-NARRATIVE-TAGS`), and the notation an
 author writes inside a tag (`SPEC-NARRATIVE-NOTATION`). Each piece of prose the Specification shows has a
 named home: a CQL annotation tag. This document lists the tags, the Specification element each one fills
-(`explorer/server/src/cql_databricks_explorer/schema/specification.xsd`), what the reader sees, and how to
+(`explorer/server/src/cql_databricks_explorer/specification/schema/specification.xsd`), what the reader sees, and how to
 write links to the CQL, bound references, figures and small charts in the tag text.
 
 The skill for writing them is `agent/skills/clinical-explain/SKILL.md`. The check that holds them to the
@@ -13,7 +13,7 @@ rules is `explorer/scripts/check-narratives.sh` (`SPEC-NARRATIVE-CHECK`).
 
 A tag is a `@name: value` line in the comment block directly above a declaration. The value runs to the
 next tag or the end of the comment, over as many lines as it needs. The CQL spec allows any valid
-identifier as a tag name, so the vocabulary is open. A tag the Specification Explorer does not recognise is ignored,
+identifier as a tag name, so the vocabulary is open. A tag the Explorer does not recognise is ignored,
 never guessed at.
 
 ```cql
@@ -80,7 +80,7 @@ none opens it (`SPEC-CQL-VIEW`).
 
 ## The notation (`SPEC-NARRATIVE-NOTATION`)
 
-A tag value is markdown in the dialect of `explorer/web/src/markdown.tsx`, plus references that start with
+A tag value is markdown in the dialect of `explorer/web/src/specification/markdown.tsx`, plus references that start with
 `#`. One dialect serves the tags and the `Measure` resource's FHIR `markdown` fields, so an Overview field
 reads the same whichever source it comes from.
 
@@ -225,9 +225,9 @@ Every prose element has a `provenance` attribute.
 | `derived` | Built from the CQL: structure, polarity, metrics, source links. Never prose. | no mark |
 
 The page shows only `authored` prose (`DOC-EXPLAIN-REMOVE`). The schema still has a `narrated` value, but
-nothing the Specification Explorer serves carries it, and the page refuses to render it (`NarratedRun` in
+nothing the Explorer serves carries it, and the page refuses to render it (`NarratedRun` in
 `MeasureNarrative.tsx`). Genie One explains a measure on request, in the Genie panel or in Genie One itself,
-and nothing it writes reaches the page. The Specification Explorer reads tags and never writes them (`APP-READ-ONLY`,
+and nothing it writes reaches the page. The Explorer reads tags and never writes them (`APP-READ-ONLY`,
 `APP-NARRATIVE-TAGS`).
 
 ## Where the prose comes from
@@ -315,7 +315,7 @@ An ELM `Annotation` carries two things:
 
 `annotation[]` also holds `CqlToElmInfo` and `CqlToElmError` entries. Filter on `type == "Annotation"`.
 
-The Specification Explorer reads only `t[]`. It skips `s`, so a plain comment above a define is not shown as prose.
+The Explorer reads only `t[]`. It skips `s`, so a plain comment above a define is not shown as prose.
 The translator attaches the comment block before a declaration even when the block is about something
 else, and only a tag says which declaration it belongs to. `SPEC-COMMENT-NARRATION` describes reading `s`:
 a comment block with no blank line before the declaration documents it, and one separated by a blank line

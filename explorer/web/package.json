@@ -10,11 +10,14 @@
     "url": "git+https://github.com/databricks-industry-solutions/cql-on-databricks.git"
   },
   "type": "module",
-  "description": "The Specification Explorer's web package (APP-UI-CONTRACT): the Specification UI the UI App's shell mounts at /explorer. Its server routes are cql_databricks_explorer (../server).",
+  "description": "APP-UI-HOST \u2014 the Explorer's web SPA: the shell, the kit and every module (src/specification, src/welcome), in one build the Explorer App serves. Its routes are cql_databricks_explorer (../server).",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "doc:design": "node ../scripts/build-design-doc.mjs",
@@ -22,7 +25,6 @@
   },
   "dependencies": {
     "@cql-databricks/cql-grammar": "*",
-    "@cql-databricks/ui-kit": "*",
     "@modelcontextprotocol/client": "^2.4.0",
     "@modelcontextprotocol/core": "^2.4.0",
     "@modelcontextprotocol/ext-apps": "^2.0.4",
@@ -31,9 +33,5 @@
     "react-dom": "^19.2.0",
     "react-router-dom": "^7.18.7",
     "zod": "^4.6.7"
-  },
-  "exports": {
-    ".": "./src/index.tsx",
-    "./*": "./src/*"
   }
 }

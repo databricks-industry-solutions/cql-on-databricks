@@ -1,8 +1,8 @@
-"""The Specification's prose quoted from the measure's FHIR resource (`SPEC-MEASURE-METADATA`).
+"""The Specification module: the living Specification document (`APP-UI-CONTRACT`).
 
-`DEC-SPEC-SPLIT` split the Specification's prose from the FHIR `Measure` it quotes, and the overlay
-model went to `cql_databricks_explorer.specification.model`. The quoting (`measure_metadata.py`) came back here
-at CARVE-CONTENT: content holds Library and Measure but not the Specification
-(`DEC-SPECIFICATION-SCOPE`), so turning a Measure into the document's authored prose is the Specification Explorer's.
-Vocabulary and tag alignment: `explorer/docs/narrative-tags.md`.
+What it owns (`docs/systems.md`): the Specification document (narrative and its provenance, lenses, outline,
+composition), the derivations for reading it (`explain/`, the narration loader, the sample deck), opening and running a
+library without editing it, the run log and the Genie panel. It owns no bindings and does not run measures: it asks the
+client, like any other caller. ``module.py`` is what the App mounts. The App itself, its shared routes and the SPA it
+serves are the Explorer's server (``cql_databricks_explorer``).
 """

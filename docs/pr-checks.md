@@ -92,7 +92,7 @@ endpoint, a new bundle variable with a default.
 | App names, Job name, maintenance principal name | `databricks.yml`, `provider.py` | `COMPAT-CONFIG` | Never rename. The client finds the compiler App by name |
 | Bundle variables, `databricks.local.yml` keys and script flags | `databricks.yml`, `scripts/` | `COMPAT-CONFIG` | Keep an old name as an alias. Add a format version before the first break |
 
-Not contracts: the Specification Explorer's `/api/*` routes (only its own web UI calls them), the emitted SQL text, the
+Not contracts: the Explorer's `/api/*` routes (only its own web UI calls them), the emitted SQL text, the
 Specification XSD (rebuilt on every read), and imports between this repository's features, which deploy together.
 
 The note, in the PR description, one per contract changed:

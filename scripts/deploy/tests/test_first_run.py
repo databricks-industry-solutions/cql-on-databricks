@@ -38,11 +38,12 @@ def test_the_link_is_the_welcome_tour():
         first_run.welcome_url("")
 
 
-def test_the_welcome_path_is_the_ui_apps_intro():
-    """APP-UI-URLS — a UI's path is its id, and the welcome tour is the UI App's intro (`uis.json`)."""
-    import json
-    listing = json.loads((_ROOT / "ui/server/src/cql_databricks_ui/uis.json").read_text())
-    assert first_run.WELCOME_PATH == "/" + listing["intro"]
+def test_the_welcome_path_is_the_tour_modules_id():
+    """APP-UI-URLS — a module's path is its id, so the link the deploy prints opens the welcome tour, the Explorer's
+    intro (`explorer/web/src/shell/modules.test.tsx` pins that the tour is the intro)."""
+    tour = (_ROOT / "explorer/web/src/welcome/index.tsx").read_text()
+    assert first_run.WELCOME_PATH == "/welcome"
+    assert 'id: "welcome"' in tour
 
 
 def test_the_compiler_gets_the_deployers_own_sign_in_fresh_on_each_request():

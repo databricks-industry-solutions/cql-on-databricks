@@ -8,32 +8,29 @@ does. No feature builds its own store for it.
 
 ```mermaid
 flowchart TD
-  subgraph UIS["UIs"]
-    EXPLORER["Specification Explorer"]
-    WELCOME["Welcome tour"]
+  subgraph EXPLORERFEATURE["Explorer"]
+    HOST["Explorer App: server, shell and kit"]
+    SPECIFICATION["Specification module"]
+    WELCOME["Welcome module"]
   end
-  subgraph APPS["Apps"]
-    UIAPP["UI App"]
-    AGENT["Agent"]
-  end
+  AGENT["Agent"]
   subgraph FOUNDATION["Foundation"]
     CLIENT["Client: compiler, data_bindings, result"]
     COMPILER["Compiler service"]
   end
   LAKE[("Unity Catalog and Delta")]
 
-  EXPLORER --> UIAPP
-  WELCOME --> UIAPP
-  EXPLORER --> AGENT
-  EXPLORER --> CLIENT
-  UIAPP --> CLIENT
+  HOST --> SPECIFICATION
+  HOST --> WELCOME
+  SPECIFICATION --> AGENT
+  SPECIFICATION --> CLIENT
+  HOST --> CLIENT
   AGENT --> CLIENT
   CLIENT --> COMPILER
   CLIENT --> LAKE
 ```
 
-An arrow means "depends on". The UI App serves the UIs without importing them: it lists them as data
-(`APP-UI-HOST`).
+An arrow means "depends on". The Explorer App lists its modules in code, once in its server and once in its web shell (`APP-UI-HOST`). A module depends on the kit and the contract, never on another module (`APP-UI-LINKS`).
 
 ## compiler
 
@@ -77,37 +74,20 @@ An arrow means "depends on". The UI App serves the UIs without importing them: i
 
 - **Owns:** the tools over the client's results and data bindings (`service`), the MCP surface, a tool registry
   and the MCP App (`server`), and the skills the server serves and the deploy publishes (`skills`).
-- **Doesn't own:** the Specification tools. The Specification Explorer registers those.
+- **Doesn't own:** the Specification tools. The Explorer registers those.
 - **Interface:** MCP.
-
-## ui
-
-`ui/{server,web,kit}`.
-
-- **Owns:** the UI App, the one Databricks App every UI runs in (`APP-UI-HOST`): the list of UIs, the UI contract
-  (`APP-UI-CONTRACT`), the URL layout (`APP-UI-URLS`), the App's user API scopes (`APP-UI-SCOPES`), the routes every
-  UI shares (health, the workspace host, the environments, the cache revision), the shell and its intro, and the kit:
-  the top bar, the theme, the icons, the design tokens and the data cache.
-- **Doesn't own:** any UI. It imports none and names them only in `uis.json`.
-- **Interface:** an App, and to a UI the contract and the kit.
 
 ## explorer
 
-`explorer/{web,server}`.
+`explorer/{server,web,packages/cql-grammar}`.
 
-- **Owns:** the Specification document (narrative, provenance, lenses, outline), opening and running a
-  library without editing it (`APP-READ-ONLY`), the run log and the Genie panel.
-- **Doesn't own:** running measures or deriving results. It calls the client, as the signed-in user, like
-  any other caller (`SEC-OBO`). The App it runs in is the UI App's.
-- **Interface:** a UI of the UI App, at `/explorer`.
+- **Owns:** everything people open in a browser, in one Databricks App, the Explorer App (`APP-UI-HOST`). Each visualization is a module with its own paths and routes (`APP-UI-URLS`):
+  - **Specification**, at `/explorer`: the Specification document (narrative, provenance, lenses, outline), opening and running a library without editing it (`APP-READ-ONLY`), the run log and the Genie panel.
+  - **Welcome**, at `/welcome`: the welcome tour, the Explorer's intro (`APP-WELCOME`). It has no routes, and it links into the Specification by URL (`APP-UI-LINKS`).
 
-## welcome
-
-`welcome/`.
-
-- **Owns:** the welcome tour, the UI App's intro (`APP-WELCOME`).
-- **Doesn't own:** any route. It links into the Specification Explorer by URL (`APP-UI-LINKS`).
-- **Interface:** a UI of the UI App, at `/welcome`.
+  Around the modules it owns what they share: the module contract (`APP-UI-CONTRACT`), the App's user API scopes (`APP-UI-SCOPES`), the routes every module shares (health, the workspace host, the environments, the cache revision), the web shell and its intro, and the kit: the top bar, the theme, the icons, the design tokens and the data cache.
+- **Doesn't own:** running measures or deriving results. The Specification calls the client, as the signed-in user, like any other caller (`SEC-OBO`).
+- **Interface:** an App. A new visualization is a new module (`explorer/README.md`, "Add a module").
 
 ## installer
 
@@ -124,7 +104,7 @@ An arrow means "depends on". The UI App serves the UIs without importing them: i
 | App | Feature |
 |---|---|
 | `cql-databricks-compiler` | compiler |
-| `cql-databricks-ui` | ui, which serves every UI: explorer and welcome |
+| `cql-databricks-ui` | explorer, which serves every module: the Specification and the welcome tour |
 | `mcp-cql-databricks` | agent |
 
 The Apps find each other by name (`SVC-APP-TOPOLOGY`). None of them uses Lakebase.
@@ -150,5 +130,5 @@ The client's mode is fixed when you construct it. It never switches per call (`B
 6. Contracts customers implement, the data contract (the per-type views returning a `resource` struct)
    and the change log, are versioned on purpose (`DATA-CONTRACT`).
 
-Known crossings: the agent reads result tables through the client's reader (`agent/wiring.py`). The UI App, Specification Explorer and agent servers import `cql_databricks_common`. A dependency check
+Known crossings: the agent reads result tables through the client's reader (`agent/wiring.py`). The Explorer's and the agent's servers import `cql_databricks_common`. A dependency check
 (`CHECK-FEATURE-DEPS`) is not built yet.

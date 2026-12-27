@@ -6,7 +6,7 @@
 # a privilege on an environment. Each Python App's principal does need USE CATALOG on uc_catalog, in both kinds of
 # deploy: the Apps platform installs the client wheel from the runtime volume as the App's principal, and the App's
 # `uc_securable` volume resource gives READ VOLUME but not USE CATALOG, so without it the App fails "Error installing
-# packages". In a shared deploy the Specification Explorer's principal also writes the run log in explorer_catalog, so it gets
+# packages". In a shared deploy the Explorer's principal also writes the run log in explorer_catalog, so it gets
 # USE CATALOG there too (APP-RUN-LOG); its schema grants are the bundle's. The compiler App installs no wheel from the
 # volume and reads no data (SVC-STATELESS), so it gets nothing.
 #

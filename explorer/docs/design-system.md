@@ -1,8 +1,6 @@
 # Design system
 
-The Specification Explorer's tokens, type scale and component rules (`APP-DESIGN-SYSTEM`, `APP-STYLE-GUIDE`). Token values
-live in `ui/kit/src/theme.css`. The `--t*` tokens, the resets and the bar every UI shares live in
-`ui/kit/src/chrome.css`. The Specification Explorer's components live in `explorer/web/src/measures/measures.css`.
+The Explorer's tokens, type scale and component rules (`APP-DESIGN-SYSTEM`, `APP-STYLE-GUIDE`). Token values live in `explorer/web/src/kit/theme.css`. The `--t*` tokens, the resets and the bar every module shares live in `explorer/web/src/kit/chrome.css`. The Specification's components live in `explorer/web/src/specification/measures/measures.css`.
 
 ## Type
 
@@ -98,7 +96,7 @@ Dark uses navy grounds, lighter navy surfaces, and its own semantic hues tuned f
 
 ## Icons
 
-Icons come from `lucide-react`, re-exported under semantic names in `ui/kit/src/icons.tsx`. Don't use
+Icons come from `lucide-react`, re-exported under semantic names in `explorer/web/src/kit/icons.tsx`. Don't use
 Unicode glyphs or ad-hoc SVG. Add a new icon there. The one exception is a product's own mark that lucide does
 not have, such as `Genie`: it is copied from the Databricks design system into `icons.tsx`, with its source.
 

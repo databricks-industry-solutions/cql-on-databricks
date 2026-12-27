@@ -1,5 +1,5 @@
 {
-  "//": "APP-EDITOR — typecheck config for the Specification Explorer's web package (DOM + JSX). Its routes are Python (../server).",
+  "//": "APP-UI-HOST — typecheck config for the Explorer's web SPA: the shell, the kit and every module (DOM + JSX). Its routes are Python (../server).",
   "compilerOptions": {
     "target": "ES2023",
     "lib": ["ES2023", "DOM", "DOM.Iterable"],

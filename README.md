@@ -36,7 +36,7 @@ flowchart LR
 | Population Measures | Calculate measure populations over everyone, and keep the results as tables. |
 | Dashboards and Alerts | Build dashboards, alerts, and pipelines on the results as ordinary tables in Unity. |
 | Questions About Results | Ask questions about results from Genie or any MCP client, through read-only MCP tools ([agent](agent/README.md)). |
-| Measure Review | Read a measure as a document, run it, and trace a count down to one patient in the [Specification Explorer](explorer/README.md). |
+| Measure Review | Read a measure as a document, run it, and trace a count down to one patient in the [Explorer](explorer/README.md). |
 | Care Gaps | Find each patient's open care gap, with the evidence, from the measure's own definitions.  |
 | Cohorts, Features, and Rules | Build care-management cohorts, model features, and payment-integrity rules on the result tables. |
 
@@ -76,7 +76,7 @@ Each component has a `README.md` in its folder. Docs that span components start 
 | [Python client](compiler/client/README.md) (`cql-databricks`) | `compiler/client` | Runs CQL from a notebook or Job and returns a DataFrame. Includes Data Bindings and [durable calculations](compiler/client/docs/calculation-architecture.md), which compute the requested defines and their dependencies into Delta tables you own, and reuse results already computed |
 | [Compiler](compiler/README.md) | `compiler/{core,service,server}` | Compiles CQL to run on Spark, plus the compile service and its App, which are stateless and store nothing |
 | Conformance | `compiler/conformance`, `compiler/cqf` | Measure corpus, test patients, expected results, and the CQF reference engine |
-| [Specification Explorer](explorer/README.md) | `explorer/`, `explorer/server/` | An App to read, edit, run, and review measures |
+| [Explorer](explorer/README.md) | `explorer/` | The one App that serves everything people open in a browser: the Specification module, to read, run, and review measures, and the welcome tour |
 | [Agent](agent/README.md) | `agent/` | MCP tools and skills over the results |
 | [Common](common/README.md) | `common/` | The shared server library |
 | [Deploy](docs/deploy.md) | `databricks.yml`, `scripts/deploy/`, `scripts/jobs/` | The Asset Bundle, its deploy scripts, and Job entry points |
@@ -161,7 +161,7 @@ results = cql(library="OmopVisits").exec("Visit Count", "Had Emergency Visit")
 
 [docs/getting-started.md](docs/getting-started.md) has a path for each of these:
 
-- Business users in a notebook, Genie One, or the Specification Explorer
+- Business users in a notebook, Genie One, or the Explorer
 - Named environments, such as PROD and UAT
 - Engineers who bring their own data
 - Contributors who build locally

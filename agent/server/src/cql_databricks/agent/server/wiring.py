@@ -1,7 +1,7 @@
 """RUN-CLIENT-MIGRATION, SEC-OBO — agent reads share the durable client and caller SQL credentials.
 
 RUN-CLIENT-SESSION-REUSE — every tool reads on the signed-in user's held warehouse session
-(``cql_databricks_common.warehouse``), the same one the Specification Explorer's runs use in its process.
+(``cql_databricks_common.warehouse``), the same one the Explorer's runs use in its process.
 """
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ def user_writer() -> WorkspaceFolderWriter:
 
 
 def assistant_server() -> FastMCP:
-    """RUN-CLIENT-RESULT-SETS — exact complete selections from Specification Explorer or publishing Jobs, read only."""
+    """RUN-CLIENT-RESULT-SETS — exact complete selections from the Explorer or publishing Jobs, read only."""
     def runner():
         warehouse = config.warehouse_id()
         if not warehouse:

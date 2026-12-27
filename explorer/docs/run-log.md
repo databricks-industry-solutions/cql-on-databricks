@@ -1,11 +1,11 @@
 # Run log
 
-Every Specification Explorer run is logged to two Delta tables in `<explorer_catalog>.explorer` (`APP-RUN-LOG`). An
+Every Explorer run is logged to two Delta tables in `<explorer_catalog>.explorer` (`APP-RUN-LOG`). An
 operator can see who ran what, on which data and warehouse, which defines were computed or reused, how
 long each step took, and any errors. The log holds no CQL, patient data or result values.
 
 The column definitions are `RUN_COLUMNS` and `STEP_COLUMNS` in
-`explorer/server/src/cql_databricks_explorer/run_log.py`.
+`explorer/server/src/cql_databricks_explorer/specification/run_log.py`.
 
 ## `explorer.runs`: one row per run
 
@@ -51,12 +51,12 @@ Set in `databricks.local.yml`:
 - `run_log_readers_group`: the group that gets `SELECT` on the `explorer` schema, so on both tables and any later one
   there. `scripts/deploy/deploy.sh` refuses to deploy while it is empty.
 
-The bundle creates the `explorer` schema with its grants: `USE SCHEMA` and `MODIFY` to the UI App's service
+The bundle creates the `explorer` schema with its grants: `USE SCHEMA` and `MODIFY` to the Explorer App's service
 principal, `USE SCHEMA` and `SELECT` to the readers group. They are the schema's whole grant list, so a grant made on
 it by hand is revoked by the next deploy. `scripts/deploy/deploy.sh` then runs `scripts/deploy/provision-run-log.py`,
 in a shared deploy, which creates both tables with `CREATE TABLE IF NOT EXISTS`, fails if their columns differ from
 the definition, and grants the readers group `USE CATALOG` on `explorer_catalog`, which the bundle doesn't hold.
-`scripts/deploy/grant-app-access.sh` grants the UI App's principal the same. A sandbox keeps no run log, so its
+`scripts/deploy/grant-app-access.sh` grants the Explorer App's principal the same. A sandbox keeps no run log, so its
 `explorer` schema, named after the sandbox, stays empty (`DEPLOY-SANDBOX`).
 
 The App only inserts. It writes in the background, so logging never delays a run. A failed write is logged

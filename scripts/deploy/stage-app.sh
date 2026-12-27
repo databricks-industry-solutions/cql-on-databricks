@@ -2,8 +2,8 @@
 # Stage the two Python App payloads (SVC-APP-TOPOLOGY, APP-PER-FEATURE, SVC-PACKAGING) for `databricks bundle deploy`.
 #
 # One payload per Python App, each with its app.yaml at the ROOT (where a Databricks App expects it):
-#   ui         ui/server/build/app        — cql_databricks_ui/ (with uis.json) + every UI's server package
-#              (cql_databricks_explorer/) + common (COMMON-LIBRARY) + the built shell SPA (dist/), APP-UI-HOST
+#   ui         explorer/server/build/app  — cql_databricks_explorer/ (the Explorer App, every module's routes included)
+#              + common (COMMON-LIBRARY) + the built web SPA (dist/), APP-UI-HOST
 #   agent      agent/server/build/app     — cql_databricks.agent + common
 # The client (`cql_databricks.compiler`, `.data_bindings`, `.resolvers`, `.result`) arrives in the client wheel each App
 # pip-installs (BINDINGS-INTO-CLIENT, RESULT-INTO-CLIENT), so it is not staged as source.
@@ -21,16 +21,15 @@
 # separate copies of it would drift, and the failure mode is an App that starts with an unsubstituted value.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/../.." && pwd)"
-ui_src="$here/ui/server/src"
 explorer_src="$here/explorer/server/src"
 common_src="$here/common/src"
-out_ui="$here/ui/server/build/app"
+out_ui="$here/explorer/server/build/app"
 out_agent="$here/agent/server/build/app"
 # BUILD-TAXONOMY — the agent's three components are in every payload that serves the agent, from the release's wheels.
 venv_py="$here/.venv/bin/python"
 [ -x "$venv_py" ] || { echo "!!! $venv_py not found — run scripts/setup.sh; staging installs the agent's wheels with it"; exit 1; }
 
-# DEPLOY-RELEASE-ARTIFACTS — the UI App's shell SPA comes from the release; nothing is built here.
+# DEPLOY-RELEASE-ARTIFACTS — the Explorer App's web SPA comes from the release; nothing is built here.
 release="$here/build/release"
 python3 "$here/scripts/release/manifest.py" verify "$release" >/dev/null \
   || { echo "!!! build/release/ is not a checked release; scripts/release/prepare.sh makes it"; exit 1; }
@@ -82,10 +81,9 @@ stage_agent() {
   done
 }
 
-echo "==> assemble the UI App at $out_ui (+ dist/)"
-# APP-UI-HOST — the host, then every UI's server package. A UI that uis.json lists with a server and that is not
-# staged here fails the App at import, so the host's registry check names it at startup.
-stage "$out_ui" "$here/ui/server/deploy" "$ui_src" "$explorer_src" "$common_src"
+echo "==> assemble the Explorer App at $out_ui (+ dist/)"
+# APP-UI-HOST — the Explorer's server, every module's routes included, then common.
+stage "$out_ui" "$here/explorer/server/deploy" "$explorer_src" "$common_src"
 cp -R "$release/ui-dist" "$out_ui/dist"
 echo "==> assemble the agent App at $out_agent"
 stage "$out_agent" "$here/agent/server/deploy" "$common_src"
@@ -125,13 +123,13 @@ s = open(p).read()
 mapping = {
     "__UC_CATALOG__": os.environ.get("BUNDLE_VAR_uc_catalog", ""),
     # DEPLOY-SANDBOX — the deploy kind, sandbox or shared: the Apps of a shared deploy refuse ungoverned environment
-    # tags, and the Specification Explorer of a sandbox says it has no run log.
+    # tags, and the Explorer of a sandbox says it has no run log.
     "__CQL_DATABRICKS_DEPLOYMENT__": os.environ.get("BUNDLE_VAR_audience", ""),
     # APP-RUN-LOG — the catalog of the shared `explorer` schema, and the build the log records.
     "__CQL_EXPLORER_CATALOG__": os.environ.get("BUNDLE_VAR_explorer_catalog", ""),
     "__CQL_APP_VERSION__": os.environ.get("CQL_APP_VERSION", ""),
     "__WAREHOUSE_ID__": os.environ.get("BUNDLE_VAR_warehouse_id", ""),
-    # APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — whether the Genie panel of the Specification Explorer is set up: true or false.
+    # APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — whether the Genie panel of the Explorer is set up: true or false.
     "__CQL_GENIE_PANEL__": os.environ.get("BUNDLE_VAR_genie_panel", ""),
 }
 for placeholder, val in mapping.items():

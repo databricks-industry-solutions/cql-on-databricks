@@ -53,7 +53,7 @@ targets:
       # explorer_catalog: "<catalog>"
       # APP-RUN-LOG — the account group that may read the run log. Required by scripts/deploy/deploy.sh.
       run_log_readers_group: "<operators-group>"
-      # APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — true sets up the Specification Explorer's Genie panel (Genie One's own View).
+      # APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — true sets up the Explorer's Genie panel (Genie One's own View).
       # The deploy checks that you can reach Genie One first. Leave it false on a workspace without Genie One.
       genie_panel: false
       # DEPLOY-AGENT-SKILLS — the catalog.schema the agent's skills are published in as UC skills; created if
