@@ -4,7 +4,7 @@ A release is one folder, ``build/release/``, that the deploy reads and nothing e
 
 - ``compiler-app/``: the compiler App's installed tree, without the three oversized public jars;
 - ``wheels/``: the client wheel and the agent's wheels;
-- ``ui-dist/``: the UI App's built shell SPA, with every UI it lists;
+- ``ui-dist/``: the Explorer App's built web SPA, with every module;
 - ``manifest.json``: the format, the version, where it was built from, the compiler version the App reports, every
   file's sha256, and each public Maven jar the deploy fetches itself, with its coordinates and sha256.
 

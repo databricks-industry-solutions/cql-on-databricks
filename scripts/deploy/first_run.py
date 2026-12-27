@@ -1,5 +1,5 @@
 """DEPLOY-FIRST-RUN — end the deploy on a result: run one example measure over the default environment, as the
-deployer, on the warehouse, then print its counts, how long it took, and the link to the welcome tour in the UI App.
+deployer, on the warehouse, then print its counts, how long it took, and the link to the welcome tour in the Explorer App.
 
 The run is the agent's ``run_cql`` path (``run_inline``, ``CLIENT-INLINE-WAREHOUSE``): temporary views, nothing kept.
 It reaches the compiler App as the deployer, by the one sign-in its caller names. From a laptop (``profile``) that is the
@@ -32,16 +32,16 @@ MEASURE = "HypertensionBPControl"
 PERIOD = ("2026-01-01", "2026-12-31")
 #: The populations the deploy prints, in the order a reader expects them.
 POPULATIONS = ("Initial Population", "Denominator", "Denominator Exclusions", "Numerator")
-#: APP-WELCOME, APP-UI-URLS — the welcome tour's path in the UI App, which an install links to.
+#: APP-WELCOME, APP-UI-URLS — the welcome tour's path in the Explorer App, which an install links to.
 WELCOME_PATH = "/welcome"
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples" / "measures"
 
 
 def welcome_url(app_url: str) -> str:
-    """APP-WELCOME — the welcome tour of the UI App at ``app_url``."""
+    """APP-WELCOME — the welcome tour of the Explorer App at ``app_url``."""
     if not app_url:
-        raise ValueError("the UI App has no URL yet; it may still be starting")
+        raise ValueError("the Explorer App has no URL yet; it may still be starting")
     return app_url.rstrip("/") + WELCOME_PATH
 
 

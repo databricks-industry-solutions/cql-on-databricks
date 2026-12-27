@@ -43,7 +43,7 @@ PLAN = {
         "Creates the runtime and default environment schemas in your catalog, each named after your sandbox name, "
         "and the Volume.",
         "Uploads the compiler, runtime functions and client, and publishes the base environment.",
-        "Deploys the three Apps (compiler, the UI App, agent). Only you can use them.",
+        "Deploys the three Apps (compiler, the Explorer App, agent). Only you can use them.",
         "Loads the example measures and the synthetic patients into the default environment.",
         "Publishes the example notebooks to /Shared/cql_databricks/examples, and the skills to your own Genie Code folder.",
         "Runs one example measure and prints the link to the welcome tour.",
@@ -53,7 +53,7 @@ PLAN = {
     "shared": [
         "Everything a sandbox does, with no schema prefix, then:",
         "Grants the groups in databricks.local.yml on the Apps and the default environment.",
-        "Creates the Specification Explorer run log tables in the explorer schema.",
+        "Creates the Explorer run log tables in the explorer schema.",
         "Creates the maintenance service principal and the draft-results expiry Job.",
         "Publishes the skills to the workspace skills folder and as Unity Catalog skills.",
         "Governs the environment tags, adds the project's admins, and connects Genie One if configured.",

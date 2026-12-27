@@ -1,7 +1,7 @@
 # Repository structure
 
 The repository is split into **features**. A feature has a name you can say to a user ("use the
-compiler", "open the Specification Explorer"), its own `README.md` and its own requirement family (`BUILD-TAXONOMY`).
+compiler", "open the Explorer"), its own `README.md` and its own requirement family (`BUILD-TAXONOMY`).
 What each feature owns is in [`systems.md`](systems.md).
 
 ## Levels
@@ -11,7 +11,7 @@ What each feature owns is in [`systems.md`](systems.md).
 | Deployable group | What ships as one unit at one version | none |
 | Feature | A unit with its own scope, interface, docs and requirements | top level |
 | Component | A build unit inside a feature, named by its role | one level down, only when a feature has more than one |
-| Module | A file or package | as the language dictates |
+| File | A file or package | as the language dictates |
 
 **Foundation** is the deployable group the apps are built on: the compiler and its client, which holds Data
 Bindings and the results. It ships at one version.
@@ -25,7 +25,7 @@ Bindings and the results. It ships at one version.
 5. Dependencies between features go one way, down the table below. HTTP counts as a dependency.
 6. The build enforces layer rules, not directories. `./gradlew checkNeutrality` keeps Databricks out of
    `compiler/core`.
-7. "Module" means a file, as in Python and TypeScript.
+7. In the Explorer, a "module" is one visualization: a folder in its `web` component and, when it has routes, a subpackage of its `server` component, under one name (`APP-UI-CONTRACT`).
 
 Shared roles mean the same thing in every feature:
 
@@ -35,6 +35,7 @@ Shared roles mean the same thing in every feature:
 | `service` | Logic that's host-agnostic |
 | `server` | The Databricks App that hosts the service |
 | `client` | The Python package callers import |
+| `web` | The browser code an App serves |
 
 ## Features
 
@@ -44,18 +45,12 @@ Lowest first. A feature may depend only on features above it.
 |---|---|---|---|
 | compiler | Foundation | `core`, `service`, `server`, `client`, `conformance`, `cqf` | App, library |
 | agent | app | `service`, `server`, `skills` | App (MCP) |
-| ui | app | `server`, `web`, `kit` | App: the UI App, which serves every UI (`APP-UI-HOST`) |
-| explorer | UI | `web`, `server` | a UI of the UI App |
-| welcome | UI | none | a UI of the UI App, its intro |
+| explorer | app | `server`, `web`, `packages/cql-grammar` | App: the Explorer App, which serves every module (`APP-UI-HOST`) |
 | installer | deploy | none | library (a Python package on each GitHub Release) |
 
 The apps use Foundation only through its public interface: its clients and HTTP API.
 
-A UI is a feature people open in a browser: the Specification Explorer, the welcome tour, a review UI. Every UI is served by the UI
-App (`ui`), so a UI depends on `ui` (its kit and its contract) and `ui` imports no UI: it lists them as data in
-`uis.json`. A UI's paths and routes carry its id (`/explorer/...`, `/api/explorer/...`, `APP-UI-URLS`), and a UI
-reaches another only by a URL (`APP-UI-LINKS`). The root `package.json` holds the npm workspaces: the shell, the kit
-and each UI's web package.
+Everything people open in a browser is one feature, the Explorer, served by one App. Each visualization is a module of it: the Specification, the welcome tour, and any visualization added later. A module's paths and routes carry its id (`/explorer/...`, `/api/explorer/...`, `APP-UI-URLS`), and a module reaches another only by a URL (`APP-UI-LINKS`). The root `package.json` holds the npm workspaces: the Explorer's web package and its CQL grammar package.
 
 ## Compiler and client
 

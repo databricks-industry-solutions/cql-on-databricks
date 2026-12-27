@@ -293,7 +293,7 @@ def resolve_libraries(source: str, *, spark=None, environment: Optional[str] = N
 
     Resolved in this session, as the notebook's user, in the environment ``environment`` names, else
     ``CQL_DATABRICKS_ENVIRONMENT``, else the default (`CLIENT-ENVIRONMENT`). The resolver is
-    :func:`cql_databricks.compiler.resolve.resolve`, the one the Specification Explorer uses, so both resolve alike. An include not
+    :func:`cql_databricks.compiler.resolve.resolve`, the one the Explorer uses, so both resolve alike. An include not
     found raises, naming it.
 
     Before BUILD-RESOLVE-COMPILE this asked an App (``bff_app_name``), an edge against the feature

@@ -2,7 +2,7 @@
 # Run CQL on Databricks locally — its three Apps (SVC-APP-TOPOLOGY, APP-PER-FEATURE):
 #   1. CQL Compiler Service  (JVM, :8080)    — translates CQL to ELM/SQL
 #   2. agent MCP server      (Python, :3002) — the agent's tools at /mcp
-#   3. the UI App            (Python, :3000) — serves the shell SPA, every UI and /api (APP-UI-HOST)
+#   3. the Explorer App      (Python, :3000) — serves the web SPA, every module and /api (APP-UI-HOST)
 #   4. Vite dev server       (:5173)         — HMR + proxy to :3000 (dev mode only, --dev flag)
 # The evaluator's point App is not started: nothing here calls it (`./gradlew :evaluator:service:run` runs it).
 #
@@ -17,7 +17,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 venv_py="$here/.venv/bin/python"
-shell="$here/ui/web"
+shell="$here/explorer/web"
 compiler="$here/compiler/server"
 
 dev=false; skip_build=false
@@ -51,8 +51,8 @@ if ! $skip_build; then
   ( cd "$here" && ./gradlew -q :compiler:server:installDist )
 
   if ! $dev; then
-    echo "==> building CQL on Databricks SPA (npm run ui:build)…"
-    ( cd "$here" && npm install --silent && npm run ui:build )
+    echo "==> building CQL on Databricks SPA (npm run explorer:build)…"
+    ( cd "$here" && npm install --silent && npm run explorer:build )
   fi
 fi
 
@@ -63,13 +63,13 @@ if [ ! -x "$compiler_bin" ]; then
   exit 1
 fi
 if ! $dev && [ ! -f "$shell/dist/index.html" ]; then
-  echo "ERROR: SPA not built at $shell/dist. Run: npm run ui:build" >&2
+  echo "ERROR: SPA not built at $shell/dist. Run: npm run explorer:build" >&2
   exit 1
 fi
 
-# APP-UI-HOST, DEC-SPA-OUTPUT — the UI App serves the SPA from one path, config.spa_dist_dir(): `dist/` beside its
-# packages. The deploy copies the release's ui-dist there (scripts/deploy/stage-app.sh). A local run copies the
-# shell's build there the same way. `--dev` copies nothing: Vite serves the SPA.
+# APP-UI-HOST, DEC-SPA-OUTPUT — the Explorer App serves the SPA from one path, config.spa_dist_dir(): `dist/` beside
+# its packages. The deploy copies the release's ui-dist there (scripts/deploy/stage-app.sh). A local run copies the
+# web build there the same way. `--dev` copies nothing: Vite serves the SPA.
 if ! $dev; then
   spa_dist="$("$venv_py" -c 'from cql_databricks_common.config import spa_dist_dir; print(spa_dist_dir())')"
   if [ "$(basename "$spa_dist")" != dist ]; then
@@ -93,19 +93,19 @@ echo "==> starting Compiler Service on :8080…"
 PORT=8080 "$compiler_bin" &
 pids+=($!)
 
-# ── 4. Start the agent (:3002) and the UI App (:3000) ──────────────────────────
+# ── 4. Start the agent (:3002) and the Explorer App (:3000) ──────────────────────────
 echo "==> starting the agent's MCP server on :3002…"
 PORT=3002 "$venv_py" -m cql_databricks.agent.server.app &
 pids+=($!)
 
-echo "==> starting the UI App on :3000…"
-PORT=3000 "$venv_py" -m cql_databricks_ui &
+echo "==> starting the Explorer App on :3000…"
+PORT=3000 "$venv_py" -m cql_databricks_explorer &
 pids+=($!)
 
 # ── 5. Wait for the backends, then start Vite (--dev) or open browser ──────────
 # The backends must be accepting connections BEFORE Vite starts, otherwise the SPA
 # loads instantly and its /api calls hit ETIMEDOUT while uvicorn is still booting.
-echo "==> waiting for the UI App…"
+echo "==> waiting for the Explorer App…"
 until curl -sf http://127.0.0.1:3000/api/health >/dev/null 2>&1; do sleep 0.5; done
 
 if $dev; then

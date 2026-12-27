@@ -2,7 +2,7 @@
 
 ``find_results`` · ``get_population_summary``.
 
-**NOTICE, THEN ASK.** A population question usually has an answer already: a Specification Explorer run in the environment's
+**NOTICE, THEN ASK.** A population question usually has an answer already: an Explorer run in the environment's
 ``draft_results``, or a Job's published results in its ``results`` (`RUN-CLIENT-DRAFT-RESULTS`). ``find_results``
 says whether the caller's own, or an official one, exists for exactly this measure, environment and period, and when
 it was computed (`RUN-CLIENT-RESULT-OWNERSHIP`). It never computes; the model tells the user and asks whether to reuse it.
