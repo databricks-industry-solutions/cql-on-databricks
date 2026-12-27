@@ -12,7 +12,7 @@ Tests that run SQL need a Spark Connect server at `sc://localhost:15002`. Start 
 
 `connectServer` stops whatever listens on its port before it starts.
 
-Without a server, the plan-executing tests cancel rather than fail, so the rest of the suite runs offline. `checkAll` doesn't start the server. So start `:compiler:conformance:connectServer` first, or the differential specs cancel instead of running. To make a missing server fail the run, pass `-Dcqldatabricks.requireConnect=true`. CI runs every gate this way. `-Dcqldatabricks.sparkRemote=<url>` points the suite at another Spark Connect endpoint.
+Without a server, the plan-executing tests cancel rather than fail, so the rest of the suite runs offline. `checkAll` doesn't start the server either, so start it first or the differential specs cancel. To make a missing server fail the run, pass `-Dcqldatabricks.requireConnect=true`. `-Dcqldatabricks.sparkRemote=<url>` points the suite at another Spark Connect endpoint.
 
 When two checkouts or sessions share a machine, give each its own port, on both commands (`CONF-CONNECT-PORT`):
 
@@ -25,7 +25,7 @@ Behind a Maven mirror, pass `-PmavenRepoUrl=<mirror-url>` to every Gradle comman
 
 ## The Gates
 
-The compiler is checked against ground truth. The reference is the Java CQF engine, which `compiler/cqf` wires in and `compiler/conformance` runs in process (`CONF-GROUND-TRUTH`). The four result gates (`CONF-GATES`) run in CI with `-Dcqldatabricks.requireConnect=true`.
+The reference is the Java CQF engine, which `compiler/cqf` wires in and `compiler/conformance` runs in process (`CONF-GROUND-TRUTH`). CI starts a Connect server and runs `:compiler:conformance:test` with `-Dcqldatabricks.requireConnect=true` and the structure and growth gates on. That run includes the four required gates (`CONF-GATES`): per-operator, property-based, whole-measure, and scorekey. A separate CI job runs `NoOptimizationsDifferentialSpec` with `-Dcqldatabricks.noOptimizationsGate=true`.
 
 | Gate | Test | What It Checks |
 |---|---|---|
@@ -35,24 +35,24 @@ The compiler is checked against ground truth. The reference is the Java CQF engi
 | Scorekey (`CONF-GATE-SCOREKEY`) | `MeasureScoreSpec` | Each population define, per patient, reduced to 0 or 1 and compared with the measure's answer key |
 | Reference answer keys (`CONF-REF-ANSWER-KEY`) | `RefScoreSpec` | The same answer-key comparison, on the reference alone with no Spark, so a change to a measure's CQL, data, or key is checked offline |
 | No optimizations (`CONF-GATE-NO-OPTIMIZATIONS`) | `NoOptimizationsDifferentialSpec` | Every corpus entry under the relational lowering with the optimization list empty (`ARCH-OPTIMIZATION-OPTIONAL`) |
-| Structure (`CONF-GATE-STRUCTURE`) | `StructureCensusSpec` | Lowers every fixture and runs none. It writes `build/structure-census.txt`, and `-Dcqldatabricks.structureGate=true` fails an entry with a UDF call, or with a lambda or higher-order call that is not a fold. A regular expression call that is not a CQL `Split`'s split fails (`EMIT-SQL-NO-REGEX`). Two statements with the same SQL are listed in `build/structure-duplicates.txt`, a report, since sharing them is an optimization (`ARCH-OPT-EQUAL-CUTS`) |
-| Growth (`CONF-GATE-GROWTH`) | `GrowthSpec` | CQL whose size grows with N, run with no data for N = 1, 2, 4, 8, 16, and 32. It writes `build/growth-report.txt`, and `-Dcqldatabricks.growthGate=true` fails a family that stops early |
+| Structure (`CONF-GATE-STRUCTURE`) | `StructureCensusSpec` | Every fixture and measure, lowered and not run, with a report of each entry's size and shape |
+| Growth (`CONF-GATE-GROWTH`) | `GrowthSpec` | Generated CQL whose size grows with N, lowered and run with no data |
 | Reference SQL (`CONF-REFERENCE-SQL`) | `ReferenceSqlSpec` | Hand-written SQL for four defines of `StressPatterns`, compared with the reference. The compiler's statements and bytes for the same define are reported against twice the file's, as a budget and not a gate |
 | Warehouse planning (`CONF-GATE-WAREHOUSE-PLAN`) | `WarehousePlanTimeSpec`, run by `warehousePlanGate` | `EXPLAIN` of each statement on a Databricks SQL warehouse. The default test task leaves it out |
 
 A few gates run only when asked for. `-Dcqldatabricks.scale=true` starts the fixture scale sweep (`CONF-SCALE-FIXTURE-DATA`). `./gradlew :compiler:conformance:warehousePlanGate` runs the warehouse gate, which needs the workspace that `databricks.local.yml` configures. The gate runs through the Databricks CLI, so the test handles no credential. `-Dcqldatabricks.skipMeasures=true` drops the measures from the executing gates for a fast, focused run.
 
-The structure census (`CONF-GATE-STRUCTURE`) lowers every corpus fixture and measure without running it. For each entry, it reports the stored statements, the views, the bytes, the largest statement, the lambdas, the higher-order calls (an `array_sort` without a comparator is not counted), the `cql_` UDF calls, and the folds. A fold is one of the two lambdas that the relational lowering may write. Those are the Min and Max of Dates or DateTimes, and Product over its operand's type, each an `aggregate` over the values in list order whose lambda reads the running value and the next one (`LANG-AGGREGATE-FUNCTIONS`). The census also counts regular expression calls and the Splits' `split` calls, and a regular expression call that is not a Split's `split` fails (`EMIT-SQL-NO-REGEX`). A statement may take at most 25 analyzer iterations. Two statements with the same SQL, once the numbered names are folded out, are listed in `build/structure-duplicates.txt`. That list is a report, since sharing the SQL is an optimization (`ARCH-OPT-EQUAL-CUTS`).
+The structure census (`CONF-GATE-STRUCTURE`) lowers every corpus fixture and measure without running it. It writes `build/structure-census.txt`. For each entry, it reports the stored statements, the views, the bytes, the largest statement, the lambdas, the higher-order calls (an `array_sort` without a comparator is not counted), the `cql_` UDF calls, and the folds. A fold is one of the two lambdas the relational lowering may write (for Min and Max of Dates or DateTimes, and for Product over its operand's type), each an `aggregate` over the values in list order whose lambda reads the running value and the next one (`LANG-AGGREGATE-FUNCTIONS`). The census also counts regular expression calls and the Splits' `split` calls. With `-Dcqldatabricks.structureGate=true`, an entry fails when it has a UDF call, a lambda or higher-order call that is not a fold, or a regular expression call that is not a Split's `split` (`EMIT-SQL-NO-REGEX`). Two statements with the same SQL, once the numbered names are folded out, are listed in `build/structure-duplicates.txt`. That list is a report, since sharing the SQL is an optimization (`ARCH-OPT-EQUAL-CUTS`).
 
-The growth gate (`CONF-GATE-GROWTH`) lowers and runs generated CQL families of size N, for N = 1, 2, 4, 8, 16, and 32. The families are a let chain, lets read several times under a `where` and under a `with`, a nested correlated `First`, a list function called N times, a choice read N times, tuples holding lists N deep, and queries over one value nested N deep. A family stops at the first N that reaches the analyzer bound, the statement limit, or the run limit, and that N is its result. With `-Dcqldatabricks.growthGate=true`, a family that stops fails. Statements or bytes that grow more than 2.5 times when N doubles appear as a report line. A family reads back only values that Spark Connect can return, so `nested-lists` writes its tuple inside the define that reads it.
+The growth gate (`CONF-GATE-GROWTH`) lowers and runs generated CQL families of size N, for N = 1, 2, 4, 8, 16, and 32. The families are a let chain, lets read several times under a `where` and under a `with`, a nested correlated `First`, a list function called N times, a choice read N times, tuples holding lists N deep, and queries over one value nested N deep. A family stops at the first N that reaches the analyzer bound (25 iterations), the statement limit, or the run limit, and that N is its result. With `-Dcqldatabricks.growthGate=true`, a family that stops fails. The gate writes `build/growth-report.txt`, where statements or bytes that grow more than 2.5 times when N doubles appear as a report line. A family reads back only values that Spark Connect can return, so `nested-lists` writes its tuple inside the define that reads it.
 
-On a Databricks SQL warehouse, the warehouse-plan gate (`CONF-GATE-WAREHOUSE-PLAN`) checks the let-chain fixture (`LetChainDepth`, with 8, 10, 12, and 16 lets). Each statement the relational lowering emits for it must plan within one minute, and no statement may run past the five-minute limit. A plain-SQL let chain stored at 8, 10, and 12 levels must plan, and so must a `GROUP BY` over each stored chain. The warehouse, its catalog, and the CLI profile are those that `databricks.local.yml` names.
+On a Databricks SQL warehouse, the warehouse-plan gate (`CONF-GATE-WAREHOUSE-PLAN`) checks the let-chain fixture (`LetChainDepth`, a chain of twelve lets). Each statement the relational lowering emits for it must plan within one minute, and no statement may run past the five-minute limit. The gate also plans a plain-SQL chain 8, 10, and 12 levels deep, stores each, and plans a `GROUP BY` over each stored chain. The warehouse, its catalog, and the CLI profile are those that `databricks.local.yml` names.
 
-The reference evaluates every subject that a run gives it. A subject that it can't evaluate fails the run, and the error names the subject. So a fixture can't pass while it checks fewer patients than it claims (`CONF-REF-EVERY-SUBJECT`).
+The reference evaluates every subject that a run gives it. A subject that it can't evaluate fails the run, and the error names the subject, so a fixture can't pass while checking fewer patients than it claims (`CONF-REF-EVERY-SUBJECT`).
 
 ## Failures and Refusals
 
-In the differential, operator, measure-score, included-reuse, and pipeline gates, a case that fails fails the run, and a construct the lowering refuses is a failure, not a skip.
+In the differential, operator, measure-score, included-reuse, and pipeline gates, a failing case fails the run, and a construct the lowering refuses counts as a failure, not a skip.
 
 ## Measure Discovery
 
@@ -66,21 +66,20 @@ A pattern that a compiler fix depends on is a fixture, not a measure. Fixtures s
 
 ## Declared Deviations
 
-The reference is the oracle. A difference from it is allowed only when it is declared with a reason. A fixture declares it in `Differential.Case.deviations`, and a measure declares it in its `answer-key.json` (`CONF-REF-DEVIATION`). Two examples:
+The reference is the oracle. A difference from it is allowed only when it is declared with a reason. A fixture declares it in `Differential.Case.deviations`, and a measure declares it in its `answer-key.json` (`CONF-REF-DEVIATION`). A fixture's declaration is a `Differential.ValueFor(define, subject, reason)`, which accepts a different value for one define and one subject only, so the same define's difference on another subject still fails. A declaration that no longer fires fails the gate, so a deviation can't outlive the behavior it describes.
 
-- **Whitespace:** String equivalence normalizes whitespace, as the spec says. CQF 4.8.0 does not ([language-semantics.md](language-semantics.md), section 1).
-- **Order:** The order of an unsorted query result is one that neither engine owes. `Differential.OrderOnly(define)` accepts only a permutation of the same elements, so a real change in value still fails.
+For example, string equivalence treats a tab as a space, as the CQL specification says, and CQF 4.8.0 does not ([language-semantics.md](language-semantics.md), section 1). The fixture declares that one value.
 
 ## Time Limits
 
 Each statement may run for at most `-Dcqldatabricks.maxStatementMs`, which defaults to 10,000 ms. A statement over the limit fails the run and names the statement (`CONF-PERF-STATEMENT-LIMIT`). A statement that plans or runs far more than its rows need is the usual cause.
 
-No statement and no run takes longer than five minutes (`CONF-RUN-TIME-LIMIT`). `RunTimeLimit.bounded` enforces that limit. When five minutes pass, it interrupts every operation of the Connect session and fails with what ran, how long it ran, and the cancellation it received. The Spark optimizer and planner don't check for interrupts, though. So a limit hit also marks the session unusable, and every later statement on it fails at once (`RunTimeLimit.Unusable`). Start a fresh server before the next spec. A server whose optimizer spins may ignore `SIGTERM`, and then it needs `SIGKILL`. The CI job has its own timeout, which `.github/workflows/ci.yml` sets.
+No statement and no run takes longer than five minutes (`CONF-RUN-TIME-LIMIT`). `RunTimeLimit.bounded` enforces that limit. When five minutes pass, it interrupts every operation of the Connect session and fails with what ran, how long it ran, and the cancellation it received. The Spark optimizer and planner don't check for interrupts, so a limit hit also marks the session unusable, and every later statement on it fails at once (`RunTimeLimit.Unusable`). Start a fresh server before the next spec. A server whose optimizer spins may ignore `SIGTERM`, and then it needs `SIGKILL`. The CI job has its own timeout, which `.github/workflows/ci.yml` sets.
 
 A limit hit is a result, not a retry. Record the shape and the size where the run stopped, and find the cause. Never raise the limit to get a pass. `-Dcqldatabricks.runTimeLimitMs` may only lower it. Each run first checks that the Connect server answers (`CONF-RUN-TIME-LIMIT`).
 
-Each differential run removes the tables and views it creates once it has collected their results, whether it passed or failed (`CONF-RUN-CLEANUP`). Without that cleanup, one measure run left about 8 GB of query plans on a local server with the default 12 GB heap.
+Each differential run removes the tables and views it creates once it has collected their results, whether it passed or failed (`CONF-RUN-CLEANUP`).
 
 ## Golden Snapshots
 
-`CONF-GOLDEN-PLAN` checks the structure of a plan, and the emitted SQL is not snapshot-tested. The golden files are in `src/test/resources/golden/<fixture>/`, and they hold IR trees. `-Dcqldatabricks.blessPlans=true` writes a new artifact to the dump directory, never to `src/`. Review the artifact and move it into the golden directory by hand.
+The golden snapshots check the structure of a plan, not the emitted SQL (`CONF-GOLDEN-PLAN`). The golden files are in `src/test/resources/golden/<fixture>/`, and they hold IR trees. `-Dcqldatabricks.blessPlans=true` writes a new artifact to the dump directory, never to `src/`. Review the artifact and move it into the golden directory by hand.

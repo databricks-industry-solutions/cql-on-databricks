@@ -11,7 +11,7 @@ The compiler runs as an HTTP service, separate from any UI. It is stateless, hol
 
 Run the local host with `./gradlew :compiler:service:runCompileHost -Dcqldatabricks.hostPort=<port>`.
 
-The App starts from `compiler/server/deploy/bootstrap.py`, which fetches the JRE and the public jars it needs and starts the JVM. All three hosts call the same `CompileService`.
+The App starts from `compiler/server/deploy/bootstrap.py`. Its Java runtime is the `jdk4py` package, it reads the three jars too large for App source from the runtime Volume, and then it starts the JVM. Both hosts call the same `CompileService`.
 
 ## Endpoints
 
@@ -19,18 +19,18 @@ Paths are lowercase kebab-case (`BUILD-URL-KEBAB`).
 
 | Endpoint | Request | Response | Hosts |
 |---|---|---|---|
-| `POST /compile-sql` | `{elm or cql, deps?, target? or targets?, boundaries?, context?, overrides?, parameters?, data?, terminology?, …}` | `{statements: [{name, kind, sql}], target, defines}` (`EMIT-SQL-EXECUTE`) | all |
-| `POST /compile-pipeline` | The same, plus `durable?` | `{compilerVersion, datasets: [...]}` (see [pipeline plans](#pipeline-plans)) | all |
-| `POST /describe` | `{elm or cql, deps?, context?, …}` | The `LibraryGraph`: defines, dependencies, boundaries, versions, and every retrieved resource type (`EMIT-DESCRIBE-RETRIEVE-TYPES`) | all |
-| `GET /capabilities` | | The compiler version and protocol | all |
-| `GET /health` | | `{status: "ok"}` | App and local |
-| `POST /translate` | `{cql, includes?}` | `{elm, diagnostics, ok}` | App and local |
-| `POST /resource-schema` | `{types: [...]}` or `{}` | The mount DDL for each type and the same struct as Spark's JSON schema (`CLIENT-RESOURCE-SCHEMA`), or the list of modeled resource types (`SVC-RESOURCE-SCHEMA`) | App and UC |
-| `POST /merge-cql` | `{fragments: [cql, ...]}`, header-less, in order | `{cql, defines}`: one library, with the latest declaration of each name winning, and the defines of the last fragment (`SVC-NOTEBOOK-SESSION-SCOPE`) | all |
+| `POST /compile-sql` | `{elm or cql, knowledge?, target? or targets?, boundaries?, context?, overrides?, parameters?, data?, terminology?, …}` | `{statements: [{name, kind, sql}], target, defines, shapes}` (`EMIT-SQL-EXECUTE`) | Both |
+| `POST /compile-pipeline` | The same, plus `durable?` | `{compilerVersion, batchProtocol, datasets: [...]}`, and `engineVersion` from the App (see [pipeline plans](#pipeline-plans)) | Both |
+| `POST /describe` | `{elm or cql, knowledge?, context?, …}` | The `LibraryGraph`: defines, dependencies, boundaries, versions, and every retrieved resource type (`EMIT-DESCRIBE-RETRIEVE-TYPES`) | Both |
+| `GET /capabilities` | | The compiler version. The App adds its name, protocol, engine version, and methods | Both |
+| `GET /health` | | `{status: "ok"}` | Both |
+| `POST /merge-cql` | `{fragments: [cql, ...]}`, header-less, in order | `{cql, defines}`: one library, with the latest declaration of each name winning, and the defines of the last fragment (`SVC-NOTEBOOK-SESSION-SCOPE`) | Both |
+| `POST /translate` | `{cql, includes?}` | `{elm, diagnostics, ok}` | App |
+| `POST /resource-schema` | `{types: [...]}` or `{}` | The mount DDL for each type and the same struct as Spark's JSON schema (`CLIENT-RESOURCE-SCHEMA`), or the list of modeled resource types (`SVC-RESOURCE-SCHEMA`) | App |
 
-The caller resolves the CQL include closure and sends it in `deps` (`BUILD-COMPILE-LINK`). The service links what it is given and does no library lookup. `LibraryLinker` flattens the root and its dependencies into one library, and it drops what no root needs. A missing dependency fails the compile.
+The caller resolves the CQL include closure and sends it in `knowledge` (`BUILD-COMPILE-LINK`). The service links what it is given and does no library lookup. `LibraryLinker` flattens the root and its dependencies into one library, and it drops what no root needs. A missing dependency fails the compile.
 
-A retired request key is refused with a 400 that names it: `sources`, `dataSource`, and `libraries` (`BIND-CALL-SITE`), and the override keys `lower.project_fuse` and `lower.retrieve_views`. An unknown override key is ignored. A known override whose value does not parse is refused with a 400 that names the key and the value (`SVC-PROTOCOL`, `CORE-NO-SILENT-MISLOWER`). The keys are listed in [configuration.md](configuration.md). The host's own settings fail the same way: a `PORT` or `CQL_COMPILER_THREADS` that is not an integer stops the host at start.
+A retired request key is refused with a 400 that names it: `sources`, `dataSource`, `libraries` (`BIND-CALL-SITE`), and `runtime`. A retired override key is refused the same way, an unknown override key is ignored, and a known override whose value does not parse is refused with a 400 that names the key and the value (`SVC-PROTOCOL`, `CORE-NO-SILENT-MISLOWER`). [configuration.md](configuration.md) lists the override keys, live and retired. The App checks its own settings at start, and a `PORT` or `CQL_COMPILER_THREADS` that is not an integer stops it.
 
 `data` and `terminology` bind each retrieve and value-set call site ([data-contract.md](data-contract.md)). The Python client builds the request in `CompileRequest.to_json` (`compiler/client/src/cql_databricks/compiler/providers.py`).
 
@@ -38,18 +38,13 @@ A retired request key is refused with a 400 that names it: `sources`, `dataSourc
 
 - **Stateless:** No session, no workspace, no catalog query, and no SQL execution. Schema comes from the static FHIR model (`SVC-STATELESS`).
 - **Deterministic:** The same request gives the same output (`CORE-DETERMINISM`).
-- **Cached:** The App keeps an in-process LRU of successful compile responses, at most 128 entries and 64 MiB. The key is the compiler version, the operation, and the whole request body (`SVC-COMPILE-CACHE`).
-- **Credentials:** A Job calls the App with its own identity, through the token exchange, which retries `invalid_grant` (`SVC-EXCHANGE-RETRY`).
+- **Cached:** The App keeps an in-process LRU of successful `/compile-sql` and `/compile-pipeline` responses, at most 128 entries and 64 MiB. The key is the compiler version, the operation, and the request body with its object keys sorted (`SVC-COMPILE-CACHE`).
 
-A compile response does not depend on data, so a client can reuse it across runs.
-
-## Retrieves
-
-Each retrieve reads the relation that the request binds to its call site, and the engine reads each of its rows as `(__subject_id, __resource)`. The request includes the call's `value_set`, `codes`, `date_property`, `date_low`, `date_high`, and `parameters`, so a binding can narrow what it returns. The plan reapplies every filter. The compiler does not know where data lives, so the same compiled plan runs against the conformance corpus and against tables a caller binds. See [data-contract.md](data-contract.md).
+A compile response depends on the bound relations and their shapes but never on their rows, so a client can reuse it across runs.
 
 ## Pipeline Plans
 
-`/compile-pipeline` compiles a measure into a `PipelinePlan`, one SQL recipe per materialized define. The caller builds and runs its own dataset graph from the plan. The compiler describes the plan and never runs it (`BUILD-COMPILE-SERVICE`, `PIPE-RUNTIME-COMPILE`). In this repository, the client (`cql_databricks.result`) is the caller. It runs each recipe on a SQL warehouse or a cluster.
+`/compile-pipeline` compiles a measure into a `PipelinePlan`, one SQL recipe per materialized define. The caller builds and runs its own dataset graph from the plan. The compiler describes the plan and never runs it (`BUILD-COMPILE-SERVICE`, `PIPE-RUNTIME-COMPILE`). In this repository, the caller is the client's `cql_databricks.result` package, which runs each recipe on a SQL warehouse or a cluster.
 
 A caller works in four steps:
 
@@ -71,7 +66,7 @@ Each recipe (`DatasetRecipe`, and its Python twin in `providers.py`) has these f
 | `query` | The same logic as one `WITH … SELECT * FROM <target>`, with no DDL, for a declarative orchestrator |
 | `library`, `libraryVersion`, `define` | The ELM coordinates, with the define's raw name |
 | `sqlFile` | A deploy-ready `CREATE OR REFRESH MATERIALIZED VIEW` (or `VIEW`) statement (`PIPE-EMIT-SQL`) |
-| `kind`, `valueColumn` | The row shape (`scalar` or `relation`) and its payload column |
+| `kind`, `valueColumn` | The row shape (`scalar`, `relation`, or `cut`) and its payload column |
 | `durable` | The durable identity, when the request asks for it (see [durable identity](#durable-identity)) |
 
 The row shape travels with the recipe, so a reader never probes the schema (`ARCH-NO-RUNTIME-SCHEMA`). A scalar publishes `(__subject_id, __val)`, and a relation publishes `(__subject_id, __ordinal, __val)` (`EMIT-SQL-VALUE-COLUMN`).
@@ -90,16 +85,16 @@ Spark reads backslash escapes inside a SQL string literal, and it reads `'it''s'
 
 ### Durable Identity
 
-With `durable: true`, each recipe has a `durable` object with four fields: `format` (`cql-result-identity-v1`), `fingerprint`, `reusable`, and `parameters` (`service/DurablePlan.scala`, `PIPE-DURABLE-IDENTITY`).
+With `durable: true`, each recipe has a `durable` object with five fields: `format` (`cql-result-identity-v1`), `fingerprint`, `reusable`, `parameters`, and `valueSets` (`service/DurablePlan.scala`, `PIPE-DURABLE-IDENTITY`).
 
-- **Fingerprint:** The fingerprint is a SHA-256 over the format, the recipe's query, the typed values of the parameters in the define's dependency closure, the `[read, fingerprint]` pairs of its upstream recipes, and the bound data source's `catalog.schema`.
+- **Fingerprint:** The fingerprint is a SHA-256 over the format, the recipe's query, the typed values of the parameters in the define's dependency closure, the `[read, fingerprint]` pairs of its upstream recipes, the identities of the bound data and terminology resolvers, and the shape of each retrieved type.
 - **Excluded Inputs:** The destination, the caller, and the compiler version are not part of it (`DEC-RESULT-IDENTITY`).
 - **Bindings:** A durable compile that retrieves data needs a `data` binding for each retrieve call site, and each bound relation needs an identity (`BIND-CALL-SITE`, `CLIENT-RESOLVER-IDENTITY`). A retrieve that the request does not bind fails and names its site, because the result would have no source address.
 - **Reusable:** `reusable` is false for a define that uses `Now`, `Today`, `TimeOfDay`, or `Random`, and for every define that reads one.
 
-The compile response lists the value sets that each recipe reads. The client completes each fingerprint with the digests of those value sets' codes, upstream recipes first, because the compiler reads no catalog. A durable compile that retrieves data with no data identity fails, since the result would have no source address. The fingerprint covers the shape of each type the compile retrieves (`PIPE-DURABLE-IDENTITY`, `DATA-MODEL-SUBSET`).
+`valueSets` lists every value set that the recipe's define, or a define it reads, uses. The client completes each fingerprint with the digests of those value sets' codes, upstream recipes first, because the compiler reads no catalog (`PIPE-DURABLE-IDENTITY`). A view that changes its shape gives a new fingerprint, and one that keeps its shape and changes its rows keeps it (`DATA-MODEL-SUBSET`).
 
-The client reads each sibling through an outer common table expression over its current Delta table, and it embeds the compiler query unchanged. No compiler SQL is parsed or rewritten. The fingerprint identifies a calculation. It doesn't change when the source data changes, because the data source serves as-of data.
+The client reads each sibling through an outer common table expression over its current Delta table, and it embeds the compiler query unchanged. No compiler SQL is parsed or rewritten.
 
 ## Session Requirements
 
@@ -107,18 +102,10 @@ The client's `exec()` runs the compiled statements only on a session with ANSI m
 
 ## Clients
 
-The Python client reaches the service through a `CompileProvider`. `RemoteProvider` is HTTP. The client picks the endpoint from explicit arguments, Spark conf, or the environment, or it discovers the App in a notebook. See the [client README](../client/README.md) and [calculation-architecture.md](../client/docs/calculation-architecture.md).
+The Python client reaches the service through a `CompileProvider`, and `RemoteProvider` is the one that speaks HTTP. The client picks the endpoint from explicit arguments, Spark conf, or the environment, or it discovers the App in a notebook. See the [client README](../client/README.md) and [calculation-architecture.md](../client/docs/calculation-architecture.md).
 
 The client and the service tolerate added and omitted optional fields in both directions. The Python surface is append-only (`BUILD-CLIENT-COMPAT`). A compile result without the per-define shapes that the client reads (`EMIT-SQL-VALUE-COLUMN`) is refused, and the error names the upgrade. The App and the client are upgraded together.
 
 ## Notebook Authoring
 
-A measure can be authored across notebook cells, with the `%%cql` cell magic and mounted folders of library files (`SVC-NOTEBOOK-CELL-LIBRARY`). The magic registers with the Python extension, and it takes no options. A cell declares and never runs, like a Python `def`. Running the cell compiles it first. So a CQL error fails in that cell and changes nothing, and a cell that compiles is then declared (`SVC-NOTEBOOK-CQL-MAGIC`). A cell with a `library` header is its own library. A later cell includes it, and Python runs it with `cql(library="<Name>")`. A cell without one joins the session library. The declared cells belong to the Spark session, not the Python process (`CLIENT-SESSION-STATE`). Its rows are one temporary view, `__cqldatabricks_session`, so they end with the session. Reading with no Spark session finds nothing, and declaring a cell with none raises.
-
-CQL with no `library` header, from a `%%cql` cell or a `cql("...")` string, joins one library per Spark session. A later fragment sees the earlier defines unqualified, and redeclaring a name replaces it. `using` follows the translator: an identical repeat is accepted, and a second version of a model is an error. A fragment joins only if the whole library still compiles. The compiler merges the fragments with `merge-cql`. `cql()` with no source runs the session library as it stands, and it fails when nothing has joined. Its `exec()` with no targets runs the populations, else every define. `cql("...")` with a fragment runs only that fragment's defines. A run of the session library under a prefix of its own also makes each define it ran a temporary view named after the define, so a `%sql` cell reads it by name (`EMIT-SQL-OBJECT-PREFIX`). `reset(spark)` clears the session library (`SVC-NOTEBOOK-SESSION-SCOPE`).
-
-A notebook mounts one or more folders of `.cql` files with `connect(library_path=...)`. Library references resolve in one order: the `%%cql` cells, then the mounted folders, then the environment's knowledge. A library from the environment's knowledge resolves its includes there only (`SVC-NOTEBOOK-LIBRARY-FOLDER`, `CLIENT-KNOWLEDGE-INCLUDES`).
-
-`reset(spark)` drops the temporary views that the client registered for relations and the libraries that `%%cql` cells declared. It then drops the session record and returns the session's resolvers to the environment's. It is safe to call twice, and result views are left alone (`CLIENT-SESSION-RESET`).
-
-`use_resolvers(data=, terminology=, knowledge=, results=)` sets the resolvers that a notebook's `cql()` calls and `%%cql` cells run through. The `results` argument is where `exec()` reads kept results (`CLIENT-QUERY-REUSE`). Each role given replaces the environment's resolver for that role, and each role not given is the environment's. A call sets every role, so `use_resolvers()` with none returns to the environment. A value of the wrong role fails, naming the role. Setting the resolvers touches no workspace, and the next `cql()` or cell builds its client with them. They are Python objects, so restarting Python loses them, as it loses a DataFrame. A client from `connect()` takes its resolvers as arguments and is not changed by them (`CLIENT-SESSION-RESOLVERS`).
+A notebook declares CQL in `%%cql` cells and in `cql("...")` strings. CQL with no `library` header joins one library per Spark session, and the client merges the fragments with `/merge-cql` (`SVC-NOTEBOOK-SESSION-SCOPE`). The [client README](../client/README.md#the-session-library) describes the session library, the cell magic, `reset(spark)`, and `use_resolvers()`.

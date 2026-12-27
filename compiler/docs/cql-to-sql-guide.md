@@ -1,6 +1,6 @@
 # From CQL to SQL: A Worked Example
 
-This guide follows one CQL library through the relational lowering and shows the Spark SQL it produces. The example is the conformance fixture `GuideWalkthrough`, and the differential checks each define against the HL7 reference engine on the shared synthetic FHIR deck (`data/fhir/`). [compiler-internals.md](compiler-internals.md) describes the passes, and [language-semantics.md](language-semantics.md) describes what each construct means.
+This guide follows one CQL library through the relational lowering and shows the Spark SQL it produces. The example is the conformance fixture `GuideWalkthrough`, and the differential checks each define against the CQF reference engine on the shared synthetic FHIR deck (`data/fhir/`). [compiler-internals.md](compiler-internals.md) describes the passes, and [language-semantics.md](language-semantics.md) describes what each construct means.
 
 ## The Example
 
@@ -27,7 +27,7 @@ define "Visits With Observation":
 define "Visit Count": Count("Visits In Period")
 ```
 
-The fixture has more defines. The SQL below is the script for these five, as the conformance harness lowers it, with the schema prefix and runtime catalog removed. Long statements are cut down, and each cut is marked `...`.
+The fixture defines more than these five. The SQL below is the script for these five, as the conformance harness lowers it, with the schema prefix and runtime catalog removed. Long statements are cut down, and each cut is marked `...`.
 
 ## Subjects and the Base View
 
@@ -90,20 +90,24 @@ A subject with no rows is missing from the grouped side, so the left join gives 
 
 A query binds an alias to each element of its source. In the plan, `where` becomes a filter, `return` becomes a map, and several sources become a product. `Visits In Period` keeps the encounters whose period falls in the measurement period.
 
-Every filter the relational lowering writes reads its predicate through a generator:
+Every filter the relational lowering writes projects its predicate as a column, `__pred`, and reads it through a generator:
 
 ```sql
-FROM (...) AS __l5 LATERAL VIEW explode(array(<predicate>)) __k AS __keep
+SELECT __subject_id, __ordinal, __val
+FROM (
+  SELECT __subject_id, __ordinal, __val, ..., <predicate> AS __pred
+  FROM (...)
+) AS __kp LATERAL VIEW explode(array(__pred)) __k AS __keep
 WHERE __keep
 ```
 
-Spark pushes a plain `WHERE` down through the projections beneath it by copying each column's expression into the predicate. Over a deep chain of computed columns, the predicate grows past the time limit. Spark does not push a filter on a generated column below its generator, so this form keeps the predicate at its own size. A null predicate drops the row, as false does (`LANG-QUERY-WHERE`).
+Spark pushes a plain `WHERE` down through the projections beneath it by copying each column's expression into the predicate. Over a deep chain of computed columns, the predicate grows with the statement. Spark does not push a filter on a generated column below its generator, so this form keeps the predicate at its own size. A null predicate drops the row, as false does (`LANG-QUERY-WHERE`).
 
 A `return` maps each row to a new value. CQL's `return` is distinct by default, so the relation keeps the first row of each value. `return all` keeps every row.
 
 ## Correlation
 
-`Visits With Observation` keeps each visit `E` that some Observation `O` points to. The `such that` condition reads `E`, a row of the enclosing query, so the inner relation is correlated. The relational lowering writes no correlated subquery. It decorrelates the query into joins (`EMIT-SQL-CORRELATED-JOIN`):
+`Visits With Observation` keeps each visit `E` that some Observation `O` points to. The `such that` condition reads `E`, a row of the enclosing query, so the inner relation is correlated. The relational lowering writes no correlated subquery. Instead, it decorrelates the query into joins (`EMIT-SQL-CORRELATED-JOIN`):
 
 1. Each enclosing visit is keyed by its ordinal (`__k_E`) and value (`__v_E`).
 2. The Observation rows join to the visits on the subject, so each Observation meets each visit of its patient.
@@ -112,26 +116,29 @@ A `return` maps each row to a new value. CQL's `return` is distinct by default, 
 5. The answer joins back to the visits on the subject and the ordinal.
 
 ```sql
-WITH __q_6dbdea2c AS (SELECT __subject_id, __ordinal, __val FROM Visits_In_Period)
-SELECT * FROM __q_6dbdea2c AS __i LEFT OUTER JOIN (
+WITH __q_4aa4e5a4 AS (SELECT __subject_id, __ordinal, __val FROM Visits_In_Period)
+SELECT * FROM __q_4aa4e5a4 AS __i LEFT OUTER JOIN (
   SELECT __subject_id, __k_E AS __ordinal, (count(__val) > 0) AS __r0
   FROM (
-    SELECT ... FROM (SELECT __subject_id, __ordinal AS __k_E, __val AS __v_E FROM __q_6dbdea2c AS __o) AS __s
-      JOIN (<the Observation scan>) AS __p USING (__subject_id)
-  ) AS __i LATERAL VIEW explode(array((__val.encounter.reference = concat('Encounter/', __v_E.id)))) __k AS __keep
-  WHERE __keep
+    SELECT ... FROM (
+      SELECT ..., (__val.encounter.reference = concat('Encounter/', __v_E.id)) AS __pred
+      FROM (SELECT ... FROM (SELECT __subject_id, __ordinal AS __k_E, __val AS __v_E FROM __q_4aa4e5a4 AS __o) AS __s
+              JOIN (<the Observation scan>) AS __p USING (__subject_id)) AS __i
+    ) AS __kp LATERAL VIEW explode(array(__pred)) __k AS __keep
+    WHERE __keep
+  ) AS __i
   GROUP BY __subject_id, __k_E
 ) AS __rj0 USING (__subject_id, __ordinal)
 ...
 ```
 
-`with` is an `exists` per row, and `without` is a `not exists`. The enclosing rows are keyed only by the rows the reduction reads. The common table expression `__q_6dbdea2c` holds the visit input, so both sides read it from one written statement.
+`with` is an `exists` per row, and `without` is a `not exists`. The correlated relation is keyed only by the enclosing rows it reads. The common table expression `__q_4aa4e5a4` holds the visit input, so both sides read it from one written statement.
 
 ## Defines as Views or Tables
 
-Each define becomes a temporary view or a stored relation, and the materialize policy chooses between them (`DATA-MATERIALIZE-POLICY`). Under the default `costly`, the populations and the defines that prune rows are stored. Storage is a session temporary table by default (`DATA-MATERIALIZE-STORAGE`). A define that reads another joins to its relation on the subject. When a caller sets `emit.object_prefix`, each run's object names start with that prefix, so two libraries with a define of the same name do not overwrite each other in one session (`EMIT-SQL-OBJECT-PREFIX`). The compiler's default is no prefix.
+Each define becomes a temporary view or a stored relation, and the materialize policy chooses between them (`DATA-MATERIALIZE-POLICY`). Under the default `costly`, the populations and the defines that prune rows are stored. Storage is a session temporary table by default (`DATA-MATERIALIZE-STORAGE`). A define that reads another joins to its relation on the subject. `emit.object_prefix` starts each object name with a prefix, so two libraries with a define of the same name do not overwrite each other in one session (`EMIT-SQL-OBJECT-PREFIX`). The compiler's default is no prefix, and the client's `exec()` on Spark sends a prefix of each run's own.
 
-`Visit Count` reads the visits and counts them per subject. The planner keeps the list of visits as rows and does not box it into an array. A list define of resources is published as its rows, and a Date or DateTime is published as CQL text, which a reader types again.
+`Visit Count` reads the visits and counts them per subject. The planner keeps the list of visits as rows and does not box it into an array. A list define of resources is published as its rows, and a Date or DateTime is published as CQL text, which a reader converts back to its type.
 
 A statement sometimes becomes several statements. A cut stores part of a define so that the rest of it reads the stored rows. The cut kinds, and the reasons the planner makes them, are in [Cuts](compiler-internals.md#cuts).
 
@@ -143,11 +150,11 @@ The planner takes each node's type from the CQL translator, and each operator ta
 |---|---|
 | Boolean | `BOOLEAN`. `and`, `or`, and `not` are three-valued, as in CQL. |
 | Integer, Long | `INT`, `BIGINT` |
-| Decimal | `DECIMAL(28,8)`. Division is `try_divide`, which returns null on a zero divisor. |
+| Decimal | `DECIMAL(28,8)`. Division rounds to 8 places, and a zero divisor gives null. |
 | String | `STRING` |
 | Quantity | `STRUCT<value DECIMAL(28,8), unit STRING>` |
 | Code | `STRUCT<system, version, code, display, userSelected>` |
-| Interval | A struct of its `low` and `high` bounds |
+| Interval | A struct of its bounds |
 | Date, DateTime | `STRUCT<ts TIMESTAMP_NTZ, p INT, off INT>` |
 | FHIR resource | The resource struct, as the bound relation holds it |
 
@@ -155,22 +162,7 @@ A FHIR choice element, such as `value[x]`, has one slot per member type. `is T` 
 
 ## What the Compiler Refuses
 
-The planner refuses a construct it does not plan, and it names the define and the construct (`CORE-NO-SILENT-MISLOWER`). It plans every define, so one compile reports every refused define.
-
-The client refuses to run a script on a session where `spark.sql.ansi.enabled` is not `true` (`EMIT-SQL-ANSI-MODE`). The SQL forms rely on ANSI casts and errors, and without ANSI mode Spark returns a wrong value for an integer overflow or a failed cast.
-
-A CQL run-time condition, such as `singleton from` over several elements, gives null (`LANG-RUNTIME-COND`). It does not fail the run.
-
-## Checking Each Step
-
-The verifiers (`CONF-VERIFIER`) turn each stage into a checked invariant, so a pass bug surfaces at the pass that caused it.
-
-| After | Invariant | Check |
-|---|---|---|
-| Load | Every ELM node is lifted. An unmodeled node becomes an explicit unknown and fails the compile before Normalize, in every build (`CORE-NO-SILENT-MISLOWER`). | `OnlyKernelNodes`, `WellFormedLibrary` |
-| Resolve | No reference cycles | `DefineGraph.assertAcyclic` |
-| Normalize | The kernel type-checks, and every binder name is unique within its define. | `WellTyped`, `ResolvedNames` |
-| Lower | Every node emits SQL, or the compile fails with `UnsupportedNode`. | The lowering refuses what it does not plan. |
+The planner refuses a construct it does not plan. The compile fails at the first refused define, and the error names the define and the construct (`CORE-NO-SILENT-MISLOWER`). [Checks Between Passes](compiler-internals.md#checks-between-passes) describes the checks that run after each pass.
 
 ## Names in the SQL
 
@@ -189,10 +181,11 @@ The verifiers (`CONF-VERIFIER`) turn each stage into a checked invariant, so a p
 | `__rj<n>`, `__r<n>` | The join to a reduction, and its value |
 | `__k_<binder>`, `__v_<binder>` | An enclosing row's ordinal and value, in a correlated relation |
 | `__q_<hash>` | A frame input written as a common table expression |
+| `__pred`, `__kp` | A filter's predicate as a column, and the relation that holds it |
 | `__keep` | A filter's predicate, read through a generator |
-| `<define>_<kind>_<hash>` | A cut, where the kind is `_red_`, `_in_`, `_let_`, or `_deep_` |
+| `<define>_<kind>_<hash>` | A cut, where the kind is `red`, `in`, `let`, `deep`, or `fold` |
 | `cql_<run>__<define>` | A run's object for a define, when `emit.object_prefix` is set |
 
 ## Running the Script
 
-The client runs the statements on the caller's Spark session, after it checks that ANSI mode is on. On a SQL warehouse, it runs each stored statement once the statements that it reads are done, and it runs several statements at a time (`RUN-CLIENT-PARALLEL-DEFINES`). It then reads each target define from its object. In a notebook, each define that runs also becomes a temporary view named after the define, so a `%sql` cell can read it by name (`SVC-NOTEBOOK-SESSION-SCOPE`).
+The client's `exec()` runs the statements in order on the caller's Spark session, after it checks that ANSI mode is on ([Session Requirements](compiler-service.md#session-requirements)), and then reads each target define from its object. A durable run (`materialize()`) on a SQL warehouse runs each stored statement once the statements it reads are done, with up to 4 in flight by default (`RUN-CLIENT-PARALLEL-DEFINES`). A run of a notebook's session library also makes each define it ran a temporary view named after the define, so a `%sql` cell can read it by name (`SVC-NOTEBOOK-SESSION-SCOPE`).

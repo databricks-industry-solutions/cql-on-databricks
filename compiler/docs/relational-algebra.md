@@ -4,7 +4,7 @@ A CQL define reads as a program for one patient: take this patient's encounters,
 
 ## A Superset of Relational Algebra
 
-Codd's relational algebra works on relations that are sets of flat tuples. In its usual textbook form, it has six operators: selection (σ), projection (π), product (×), union (∪), difference (−), and rename (ρ). Join, semi-join (⋉), and anti-join (▷) are built from them. A SQL engine plans in this algebra, so a lowering that stays in it gets join reordering, predicate pushdown, and parallel execution from the engine. An opaque function call hides its shape from the planner instead ([relational-lowering.md](../../docs/decisions/relational-lowering.md)).
+Codd's relational algebra works on relations that are sets of flat tuples. In its usual textbook form, it has six operators: selection (σ), projection (π), product (×), union (∪), difference (−), and rename (ρ). Join, semi-join (⋉), and anti-join (▷) are built from them. A SQL engine plans in this algebra, so a lowering that stays in it gets join reordering, predicate pushdown, and parallel execution from the engine. An opaque function call, by contrast, hides its shape from the planner ([relational-lowering.md](../../docs/decisions/relational-lowering.md)).
 
 The plan (`plan/Plan.scala`, `ARCH-PLAN-DAG`) keeps those operators and extends them in five ways. The next section shows the CQL construct that needs each one:
 
@@ -23,7 +23,7 @@ Each relation operator in the plan has one SQL form (`plan/PlanEmit.scala`). The
 | `Map` | Extended projection (π) | A `SELECT` of computed columns |
 | `Product` | Product (×), within each subject | A join on `__subject_id` |
 | `Concat` | Bag union (⊎) | `UNION ALL`, numbered again left arm first |
-| `Distinct` | Duplicate elimination (δ), first row kept | `GROUP BY` the value, with `min_by` over the ordinal |
+| `Distinct` | Duplicate elimination (δ), first row kept | `GROUP BY` the value's equality key, keeping the least ordinal |
 | `Except`, `Intersect` | Anti-join (▷) and semi-join (⋉) on the value | `LEFT ANTI JOIN` and `LEFT SEMI JOIN` with null-safe equality |
 | `Unnest`, `Flatten` | Unnest (μ) | `LATERAL VIEW posexplode` |
 | `Sort` | Sort (τ) | `row_number()` over the sort keys, ties in input order |
@@ -63,7 +63,7 @@ A relation also shows a null list and an empty list the same way, with no rows. 
 
 Codd's selection is two-valued. SQL adds a third value, and CQL has three values too (`LANG-3VL`), but the two languages place the unknowns differently:
 
-- **Membership:** In CQL, `null in { null }` is `true`, because list membership treats two nulls as equal. In SQL, `NULL IN (NULL)` is null. The lowering writes membership, `distinct`, `except`, and `intersect` with null-safe equality (`<=>`).
+- **Membership:** In CQL, `null in { null }` is `true`, because `in` of a null is true when the list holds a null (CQL Reference, List Operators, In). In SQL, `NULL IN (NULL)` is null. The lowering writes membership, `distinct`, `except`, and `intersect` with null-safe equality (`<=>`).
 - **Precision:** In CQL, `@2012 < @2012-05-01` is null, because a date known only to the year might fall on either side of May 1. A SQL timestamp has no precision, so the comparison is always true or false. The lowering holds each date's precision as data and compares at the precision both values have (`LANG-INTERVAL`).
 
 Equivalence (`~`) is a third rule, total and never null. [language-semantics.md](language-semantics.md) has the rules for each type.
@@ -74,7 +74,7 @@ A FHIR Condition holds its codes as `code.coding`, an array of structs, inside a
 
 ### A Fold Is Not an Aggregate
 
-The aggregates that grouping offers (`count`, `sum`, `min`, `max`) give the same answer in any row order, which lets the engine split a group across workers and combine the parts. A CQL `aggregate` clause is a left fold: each step reads the running value and the next element, in order (`LANG-QUERY-AGGREGATE`). `CumulativeMedicationDuration`'s `rolloutIntervals` moves each supply interval to start after the one before it ends, so each interval's start depends on every interval before it. For lists of any length, no combination of selection, projection, join, and grouping expresses that dependence, because relational algebra has no iteration (it can't even compute a transitive closure). The lowering writes the fold as a recursive common table expression, a least fixpoint with one level per row of the longest list. A running sum is the exception, since addition gives the same total in any grouping of the rows, so it lowers as a `sum`.
+The aggregates that grouping offers (`count`, `sum`, `min`, `max`) give the same answer in any row order, which lets the engine split a group across workers and combine the parts. A CQL `aggregate` clause is a left fold: each step reads the running value and the next element, in order (`LANG-QUERY-AGGREGATE`). A medication rollout (the fixture `AggregateRollout`) moves each supply interval to start after the one before it ends, so each interval's start depends on every interval before it. For lists of any length, no combination of selection, projection, join, and grouping expresses that dependence, because relational algebra has no iteration (it can't even compute a transitive closure). The lowering writes the fold as a recursive common table expression, a least fixpoint with one level per row of the longest list. A running sum is the exception, since addition gives the same total in any grouping of the rows, so it lowers as a `sum`.
 
 Min and Max of Dates and DateTimes at mixed precision need a fold too. `@2012` and `@2012-05-01` have no order between them, so a set of such dates has no total order, and SQL's `max` assumes one. The lowering follows the reference engine's left fold over the values in order ([relational-lowering.md](../../docs/decisions/relational-lowering.md)).
 
@@ -87,7 +87,7 @@ Min and Max of Dates and DateTimes at mixed precision need a fold too. `@2012` a
 The extensions above define what the plan computes. Each one also needs a SQL form that the engine plans as relational operators, not as a call it can't see into. The lowering relies on these Spark SQL features:
 
 - **Nested Types as Columns:** `STRUCT`, `ARRAY`, and `MAP` are ordinary column types. A resource stays one struct from the bound view to the define that reads it, and Catalyst prunes nested columns, so a define that reads `code.coding` scans only those leaves and not the whole resource ([data-shapes.md](../../docs/decisions/data-shapes.md)).
-- **Generators with Positions:** `LATERAL VIEW posexplode` unnests an array with each element's position, which becomes the new `__ordinal`. A filter also reads its predicate through `LATERAL VIEW explode(array(<predicate>))`, because Spark does not push a filter on a generated column down through the projections beneath it, so the predicate keeps its own size.
+- **Generators with Positions:** `LATERAL VIEW posexplode` unnests an array with each element's position, which becomes the new `__ordinal`. A filter also projects its predicate as a column and reads it through `LATERAL VIEW explode(array(__pred))`, because Spark does not push a filter on a generated column down through the projections beneath it, so the predicate keeps its own size.
 - **Arg-Min and Arg-Max:** `min_by(__val, __ordinal)` is `First`, and `max_by(__val, __ordinal)` is `Last`, each in one `GROUP BY` with no self-join. `Distinct` keeps the first of equal values the same way.
 - **Struct Ordering:** Spark compares and orders structs field by field, so a struct whose first field is a sort key orders by that key. `collect_list` doesn't guarantee an order, so a list that nests back into an array is collected as `named_struct('o', __ordinal, 'v', __val)` and sorted with `sort_array`. `collapse` keeps the latest end as `max(named_struct('at', <instant>, 'v', <end>))`, which picks by instant and keeps the end's own precision.
 - **Window Functions:** `row_number`, `lag`, and running `max` and `sum` number the rows after a sort, a union, or a product, and they solve `collapse`.
@@ -120,7 +120,7 @@ Both follow from five properties of the original algebra:
 - **Min, Max, Any, and All:** These return a value that is already in the input, so they fit. The maximum is the value with no larger value beside it, an anti-join on `<`, and `bool_or` is an `exists`. Spark's `max` and `bool_or` read each row once, whereas the anti-join compares each row with every other row of its subject.
 - **Arg-Min, Arg-Max, `lag`, and a Running `max`:** Once ordinals exist, these fit the same way. The first row is the row with no smaller ordinal in its subject, the row before is the row with the greatest smaller ordinal, and a running maximum is the maximum over the rows with smaller ordinals. Each is a join on `<` that grows with the square of a subject's rows, whereas `min_by`, `max_by`, `lag`, and a window `max` read the rows in order once.
 - **Merging Intervals:** `collapse` fits too, given the successor function that decides when two intervals meet ([Merging Intervals Without Windows Is Quadratic](#merging-intervals-without-windows-is-quadratic)).
-- **Nested Values:** A query that reads flat tables and returns a flat result gains no expressive power from nested values (see Wong in References). A resource could be normalized into one table per repeating element, and every query would still be expressible. The cost is those tables and a join for each path a measure reads. `explode`, `posexplode`, `collect_list`, `sort_array`, `arrays_zip`, `arrays_overlap`, `array_contains`, and `element_at` compute inside one row instead, so the value-set test `arrays_overlap(arrays_zip(code.coding.system, code.coding.code), <expansion>)` is a semi-join that never leaves its row ([A Resource Is a Tree](#a-resource-is-a-tree)).
+- **Nested Values:** A query that reads flat tables and returns a flat result gains no expressive power from nested values (see Wong in References). A resource could be normalized into one table per repeating element, and every query would still be expressible. The cost is those tables and a join for each path a measure reads. The lowering unnests only where a computation iterates, and `arrays_zip`, `arrays_overlap`, `array_contains`, and `element_at` compute inside one row, so the value-set test `arrays_overlap(arrays_zip(code.coding.system, code.coding.code), <expansion>)` is a semi-join that never leaves its row ([A Resource Is a Tree](#a-resource-is-a-tree)).
 
 ### Outside the Algebra's Scope
 

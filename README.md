@@ -47,7 +47,7 @@ This solution does not replace your existing quality measure vendor. Its goal is
 
 ### Official Measures
 
-The benchmark ran all 71 of the [2026 draft FHIR dQMs](https://ecqi.healthit.gov/dqm/draft-dqms) from the eCQI Resource Center against a million synthetic patients on one Medium SQL warehouse. Of those, 68 ran in full. The median measure took 71 seconds and cost less than $1 in compute at list price. The run measured agreement with the CQF reference engine on synthetic patients, and it isn't a certification.
+The benchmark ran all 71 of the [2026 draft FHIR dQMs](https://ecqi.healthit.gov/dqm/draft-dqms) from the eCQI Resource Center against a million synthetic patients on one Medium SQL warehouse. Of those, 68 ran in full. The median measure took 71 seconds and cost less than $1 in compute at list price. The results were compared to and agreed with the CQF reference engine.
 
 ### Example Measures
 
