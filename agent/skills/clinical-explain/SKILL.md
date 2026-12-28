@@ -78,7 +78,7 @@ take no line links.
 The steward's FHIR `Measure` resource supplies some of these fields: `description`, `purpose` (read as
 `@intent`), `rationale`, `clinicalRecommendationStatement` and `usage`. A CQL tag replaces the field's
 text. Before you write over a steward's field, fetch the composed document with
-`GET /api/libraries/<name>/<version>/specification`. If the steward's text is right, reuse it word for
+`GET /api/explorer/libraries/<name>/<version>/specification`. If the steward's text is right, reuse it word for
 word and do not reword it. The check still requires `@description` and `@intent` on a measure library, so
 write them even when the resource has them. Reuse the steward's text only if it has no double quote, no
 `@` and no line that starts with `*`.

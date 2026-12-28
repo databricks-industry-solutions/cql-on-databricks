@@ -94,7 +94,7 @@ def create_app(modules: Sequence[Module] | None = None) -> FastAPI:
     _check_ids(modules)
     app = FastAPI(title="CQL on Databricks", version="0.1.0", lifespan=_lifespan)
 
-    # PERF-RESPONSE-GZIP — /api/translate with include_elm returns ~3 MB of ELM JSON, which was
+    # PERF-RESPONSE-GZIP — /api/explorer/translate with include_elm returns ~3 MB of ELM JSON, which was
     # going over the wire uncompressed even though the browser asks for gzip. ELM is extremely
     # repetitive: measured on a nine-library closure, level 6 takes it to 250 KB (8.2%) for 18 ms of
     # CPU, where level 9 buys 0.8% more for 3.4x the cost. Starlette excludes text/event-stream by

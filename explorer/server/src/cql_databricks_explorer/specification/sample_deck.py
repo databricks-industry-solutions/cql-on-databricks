@@ -3,7 +3,7 @@
 The Test Deck is the OFFLINE compute mode: a deterministic, plausible eCQM funnel over
 the population defines a measure declares, so the funnel / Patient Lens / charts are demoable with NO
 live-data connection. The SPA fabricates no data (APP-NO-UI-MOCK), so the generator lives here
-and the deck is API-served (`POST /api/sample-run`). "Offline" = no live-data/Spark connection — the BFF
+and the deck is API-served (`POST /api/explorer/sample-run`). "Offline" = no live-data/Spark connection — the BFF
 serves it with no compiler and no session; it is deterministic (a fixed seed) and clearly SYNTHETIC (subject
 ids are `deck-NNN`), never presented as real data.
 """
