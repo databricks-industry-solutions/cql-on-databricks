@@ -41,6 +41,8 @@ flowchart LR
 | Cohorts, Features, and Rules | Build care-management cohorts, model features, and payment-integrity rules on the result tables. |
 | Data Mapping and Quality | Map only what the measures read, check each mapping against its source in plain SQL, and run data-quality rules as ordinary CQL defines ([notebook 06](examples/06_mapping_your_data.ipynb)). |
 
+Together these uses form a learning health system, a cycle in which care produces data, data becomes knowledge, and knowledge changes care. Because every step reads the same CQL definitions, FHIR data, value sets, and results, people and agents can hand work to each other without losing meaning.
+
 This solution does not replace your existing quality measure vendor. Its goal is getting CQL running on Databricks. What gets built on top of it is up to you.
 
 ## Measure Testing
@@ -70,20 +72,20 @@ All ten run over the 10,000 synthetic patients in `examples/data`, 1,000 synthes
 
 ## Features and Components
 
-The repository is split into features, and a feature with more than one build unit is split into components. Each feature has a `README.md` in its folder, and [docs/architecture.md](docs/architecture.md) maps the whole repository. The client and the conformance suite are components of the compiler, listed here on their own because people use them directly.
+The repository is split into features, and a feature with more than one build unit is split into components. Each feature has a `README.md` in its folder, and [docs/architecture.md](docs/architecture.md) maps the whole repository. The client is a component of the compiler, listed here on its own because people use it directly.
 
 | Part | Code | What it does |
 |---|---|---|
-| [Python client](compiler/client/README.md) (`cql-databricks`), a component of the compiler | `compiler/client` | Runs CQL from a notebook or Job and returns a DataFrame. Includes Data Bindings and [durable calculations](compiler/client/docs/calculation-architecture.md), which compute the requested defines and their dependencies into tables you own, and reuse results already computed |
-| [Compiler](compiler/README.md) | `compiler/{core,service,server}` | Compiles CQL to run on Spark, plus the compile service and its App, which are stateless and store nothing |
-| Conformance, components of the compiler | `compiler/conformance`, `compiler/cqf` | Measure corpus, test patients, expected results, and the CQF reference engine |
+| [Client](compiler/client/README.md) (`cql-databricks` for Python), a component of the compiler | `compiler/client` | Runs CQL from a notebook or Job and returns a DataFrame. Includes Data Bindings and [durable calculations](compiler/client/docs/calculation-architecture.md), which compute the requested defines and their dependencies into tables you own, and reuse results already computed |
+| [Compiler](compiler/README.md) | `compiler/{core,service,server,conformance,cqf}` | Compiles CQL to run on Spark. Includes the compile service and its App, which are stateless and store nothing, and the [conformance suite](compiler/docs/conformance.md) (measure corpus, test patients, expected results, and the CQF reference engine) |
 | [Explorer](explorer/README.md) | `explorer/` | The one Databricks App that serves everything people open in a browser: the Specification module, to read, run, and review measures, and the welcome tour |
 | [Agent](agent/README.md) | `agent/` | MCP tools and skills over the results |
 | [Installer](installer/README.md) | `installer/` | Installs a sandbox from a Databricks notebook |
 | [Common](common/README.md) | `common/` | The shared server library (not a feature) |
-| [Deploy](docs/deploy.md) | `databricks.yml`, `scripts/deploy/`, `scripts/jobs/` | The Asset Bundle, its deploy scripts, and Job entry points (not a feature) |
 
 ## Getting Started
+
+For the full guide to installing, each tool and who it's for, the environments every evaluation reads from, and bringing your own data, see [Getting Started](docs/getting-started.md).
 
 ### Install
 
@@ -161,13 +163,11 @@ use_resolvers(data=DataFrameDataResolver({"Patient": spark.table("patient"), "En
 results = cql(library="OmopVisits").exec("Visit Count", "Had Emergency Visit")
 ```
 
-[Getting Started](docs/getting-started.md) goes further: installing, each tool and who it's for, the environments every evaluation reads from, and bringing your own data.
-
 ## How It Works
 
 A CQL engine usually evaluates one patient at a time, whereas this compiler translates CQL (through ELM and a typed intermediate form) into Spark SQL that evaluates every patient at once. Patient context is enforced through an implicit join on every SQL expression. It returns ordinary DataFrames, which can be further composed downstream, and ensures lineage back to the original CQL that produced them.
 
-To learn more, start with [environments](docs/getting-started.md#environments), which decide where every evaluation finds its inputs, then read the guide for each major component:
+To learn more, read the guide for each major component:
 
 - **Data Mapping:** [data-contract.md](docs/data-contract.md) shows how to map your own tables to FHIR with a view per type, and defines the contract those views meet.
 - **Client:** [compiler/client/README.md](compiler/client/README.md) covers `cql-databricks`, the Python package that helps run and manage the CQL execution and results.
