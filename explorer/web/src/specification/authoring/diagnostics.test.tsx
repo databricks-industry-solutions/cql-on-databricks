@@ -1,8 +1,8 @@
-// APP-DIAGNOSTICS (PROC-TDD) — plain-language humanization + the translate transport.
+// PROC-TDD — plain-language humanization + the translate transport.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { humanize, humanizeAll, translate } from "./diagnostics.ts";
 
-describe("humanize (APP-DIAGNOSTICS)", () => {
+describe("humanize", () => {
   it("strips a leading location token", () => {
     expect(humanize("[3:5] something went wrong").summary).toBe("Something went wrong");
   });

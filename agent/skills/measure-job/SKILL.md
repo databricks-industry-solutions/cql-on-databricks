@@ -105,8 +105,7 @@ Run the Job once and give the user its run link. The run page shows:
 - The timeline: when each task started and how long it ran. The first tasks start a SQL session; later tasks start
   faster.
 
-Each define's table has one row per patient: `__subject_id` and the define's value in `__val`. A list-valued define
-also has `__ordinal`. Count the patients in each population table to report the measure.
+A population define's table has one row per patient, with the patient in `__subject_id` and the define's value in `__val`. A define over a list of resources has one row per resource instead, with its order in `__ordinal`. To report the measure, count the rows whose `__val` is true in each population table.
 
 ## 6. Keep it current, and what it is not
 

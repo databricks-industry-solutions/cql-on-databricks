@@ -1,6 +1,6 @@
 # Overview
 
-Clinical Quality Language (CQL) is a domain-specific language that healthcare uses to express clinical logic so clinicians can read it and machines can compute it. CMS publishes its quality measures in CQL, but the language can do much more: care gap closure, care management, risk adjustment, research, interoperable analytics, and clinically aware agents. Most CQL today runs on a specialized engine, or someone hand-translates it into another language that can quickly drift from the original specification.
+Clinical Quality Language (CQL) is a domain-specific language that healthcare uses to express clinical logic that clinicians can read and machines can compute. CMS publishes its quality measures in CQL, but the language can do much more: care gap closure, care management, risk adjustment, research, interoperable analytics, and clinically aware agents. Most CQL today runs on a specialized engine, or someone hand-translates it into another language that can quickly drift from the original specification.
 
 CQL on Databricks runs that clinical logic where your data already lives. It compiles CQL to run on Spark, over your whole population, in your own workspace, and under your Unity Catalog governance. One Spark job evaluates every patient at once, inside your existing data pipelines. Mapping your data to FHIR, computing measures, and checking the results all happen in the same pipeline.
 
@@ -8,13 +8,13 @@ This project aims to make CQL the common language of clinical agents and analyti
 
 ## Benefits
 
-**Translation Drift:** The published CQL runs as written. Nobody hand-translates it to another language, so there is no copy that drifts from the specification, and the clinician who wrote it can still understand the intent.
+**Avoids Translation Drift:** Executing the published CQL eliminates the need to hand-translate it to another language and the drift that goes along with it.
 
-**Clinical Semantic Layer:** A specification written in natural language is interpreted a little differently by everyone who reads it. CQL addresses that issue using a formal and unambiguous language that compiles and runs the same way every time. Agents and models are probabilistic, but the clinical definitions they act on can't be.
+**Provides a Clinical Semantic Layer:** A specification written in natural language is interpreted a little differently by every person, and every agent, that reads it. CQL addresses that issue using a formal and unambiguous language that compiles and runs the same way every time.
 
-**Unified Stack:** Your analytics stack becomes your measurement stack. Results are Delta tables, so dashboards, alerts, pipelines, and Genie work on them directly. Everything becomes simpler, and you iterate faster and more efficiently.
+**Unifies the Stack:** Your analytics stack becomes your measurement stack. Define results are plain tables, so dashboards, alerts, pipelines, and Genie work on them directly. Everything becomes simpler, and you iterate faster and more efficiently.
 
-**Governance:** The compute runs in your workspace as the current user. There's no extract to another system and no external engine to configure or manage. Measures and results are Unity Catalog assets, so they get its full range of capabilities: a semantic layer (search, tags, lineage, pages), access controls (row filters, column masks), and much more.
+**Keeps Your Governance:** The compute runs in your workspace as the current user. There's no extract to another system and no external engine to configure or manage. Measures and results are Unity Catalog assets, so they get its full range of capabilities: a semantic layer (search, tags, lineage, pages), access controls (row filters, column masks), and much more.
 
 ## Uses
 
@@ -23,7 +23,7 @@ HL7 describes clinical knowledge in three layers: the narrative guideline, the s
 ```mermaid
 flowchart LR
   CQL["CQL<br/>your own libraries and measures"] --> S["Compiled for Spark"]
-  S --> T[("Governed Delta tables")]
+  S --> T[("Governed tables")]
   T --> Q["Quality reporting"]
   T --> G["Care gaps"]
   T --> C["Care-management cohorts"]
@@ -39,6 +39,7 @@ flowchart LR
 | Measure Review | Read a measure as a document, run it, and trace a count down to one patient in the [Explorer](explorer/README.md). |
 | Care Gaps | Find each patient's open care gap, with the evidence, from the measure's own definitions.  |
 | Cohorts, Features, and Rules | Build care-management cohorts, model features, and payment-integrity rules on the result tables. |
+| Data Mapping and Quality | Map only what the measures read, check each mapping against its source in plain SQL, and run data-quality rules as ordinary CQL defines ([notebook 06](examples/06_mapping_your_data.ipynb)). |
 
 This solution does not replace your existing quality measure vendor. Its goal is getting CQL running on Databricks. What gets built on top of it is up to you.
 
@@ -46,7 +47,7 @@ This solution does not replace your existing quality measure vendor. Its goal is
 
 ### Official Measures
 
-The benchmark ran all 71 of the [2026 draft FHIR dQMs](https://ecqi.healthit.gov/dqm/draft-dqms) from the eCQI Resource Center against a million synthetic patients on one Medium SQL warehouse. Of those, 68 ran in full. The median measure took 71 seconds and cost less than $1 in compute at list price. Check out[docs/benchmarks.md](docs/benchmarks.md) explaining our methodology and the results.
+The benchmark ran all 71 of the [2026 draft FHIR dQMs](https://ecqi.healthit.gov/dqm/draft-dqms) from the eCQI Resource Center against a million synthetic patients on one Medium SQL warehouse. Of those, 68 ran in full. The median measure took 71 seconds and cost less than $1 in compute at list price. The results were compared to and agreed with the CQF reference engine.
 
 ### Example Measures
 
@@ -59,27 +60,28 @@ The repository ships ten example measures written for it, with synthetic patient
 | Adult flu immunization | `AdultFluImmunization` | Proportion, patient | Adults seen in the flu season who were vaccinated in it, with declined or contraindicated vaccines as exceptions |
 | Colorectal screening | `ColorectalScreening` | Proportion, patient | Adults 45 to 75 current on colorectal cancer screening, each test with its own lookback |
 | Diabetes kidney protection | `DiabetesKidneyProtection` | Proportion, patient | Adults 18 to 80 with diabetes and kidney disease covered by a renin-angiotensin blocker for 180 days, on an SGLT2 inhibitor, and monitored |
-| Statin after a cardiac event | `StatinAfterCardiacEvent` | Proportion, patient | Adults 21 to 85 after a heart attack, unstable angina, or revascularization who started a statin within 30 days and stayed on it for 80% of the days |
+| Statin after a cardiac event | `StatinAfterCardiacEvent` | Proportion, patient | Adults 21 to 85 after a heart attack, unstable angina, or revascularization who started a statin within 30 days, stayed on it for 80% of the days, and had an LDL check |
 | Older adult preventive care | `OlderAdultPreventiveCare` | Proportion, patient | Adults 65 and older with vaccines current, cognition assessed, and depression screened and followed up |
 | Child asthma emergency follow-up | `ChildAsthmaEmergencyFollowUp` | Proportion, encounter | Emergency visits for asthma by patients 5 to 17 with a controller medication and a follow-up visit within 14 days |
 | Emergency return within 72 hours | `EmergencyReturnWithin72Hours` | Ratio, encounter | Unplanned returns within 72 hours, per emergency visit that ended at home (lower is better) |
 | Emergency time to glucose | `EmergencyTimeToGlucose` | Continuous variable, encounter | Minutes from arrival to the first blood glucose for adults with altered mental status, as a median (lower is better) |
 
-All ten run over the 10,000 synthetic patients in `examples/data`, 1,000 synthesized for each measure (`DATA-SYNTH-SMALL`). The first four share `MeasureCommon`. The other six share five larger libraries: status helpers, common exclusions, medication coverage, emergency episodes, and payer category. The compiler compiles all ten, and their results match the CQF reference engine apart from the deviations each declares. The conformance tests keep their own hand-written patients per measure, whose answer keys are checked against the CQF reference engine and the compiler ([testing-and-conformance.md](compiler/docs/testing-and-conformance.md)).
+All ten run over the 10,000 synthetic patients in `examples/data`, 1,000 synthesized for each measure (`DATA-SYNTH-SMALL`). The first four share `MeasureCommon`. The other six share five larger libraries: status helpers, common exclusions, medication coverage, emergency episodes, and payer category. The compiler compiles all ten, and their results match the CQF reference engine apart from the deviations each declares. The conformance tests keep their own hand-written patients per measure, whose answer keys are checked against the CQF reference engine and the compiler ([conformance.md](compiler/docs/conformance.md)).
 
-## Components
+## Features and Components
 
-Each component has a `README.md` in its folder. Docs that span components start at [docs/README.md](docs/README.md).
+The repository is split into features, and a feature with more than one build unit is split into components. Each feature has a `README.md` in its folder, and [docs/architecture.md](docs/architecture.md) maps the whole repository. The client and the conformance suite are components of the compiler, listed here on their own because people use them directly.
 
-| Component | Code | What it does |
+| Part | Code | What it does |
 |---|---|---|
-| [Python client](compiler/client/README.md) (`cql-databricks`) | `compiler/client` | Runs CQL from a notebook or Job and returns a DataFrame. Includes Data Bindings and [durable calculations](compiler/client/docs/calculation-architecture.md), which compute the requested defines and their dependencies into Delta tables you own, and reuse results already computed |
+| [Python client](compiler/client/README.md) (`cql-databricks`), a component of the compiler | `compiler/client` | Runs CQL from a notebook or Job and returns a DataFrame. Includes Data Bindings and [durable calculations](compiler/client/docs/calculation-architecture.md), which compute the requested defines and their dependencies into tables you own, and reuse results already computed |
 | [Compiler](compiler/README.md) | `compiler/{core,service,server}` | Compiles CQL to run on Spark, plus the compile service and its App, which are stateless and store nothing |
-| Conformance | `compiler/conformance`, `compiler/cqf` | Measure corpus, test patients, expected results, and the CQF reference engine |
-| [Explorer](explorer/README.md) | `explorer/` | The one App that serves everything people open in a browser: the Specification module, to read, run, and review measures, and the welcome tour |
+| Conformance, components of the compiler | `compiler/conformance`, `compiler/cqf` | Measure corpus, test patients, expected results, and the CQF reference engine |
+| [Explorer](explorer/README.md) | `explorer/` | The one Databricks App that serves everything people open in a browser: the Specification module, to read, run, and review measures, and the welcome tour |
 | [Agent](agent/README.md) | `agent/` | MCP tools and skills over the results |
-| [Common](common/README.md) | `common/` | The shared server library |
-| [Deploy](docs/deploy.md) | `databricks.yml`, `scripts/deploy/`, `scripts/jobs/` | The Asset Bundle, its deploy scripts, and Job entry points |
+| [Installer](installer/README.md) | `installer/` | Installs a sandbox from a Databricks notebook |
+| [Common](common/README.md) | `common/` | The shared server library (not a feature) |
+| [Deploy](docs/deploy.md) | `databricks.yml`, `scripts/deploy/`, `scripts/jobs/` | The Asset Bundle, its deploy scripts, and Job entry points (not a feature) |
 
 ## Getting Started
 
@@ -127,7 +129,7 @@ FROM visit_occurrence;
 
 A second view, `patient`, gives one Patient per person: `patient_id` and a `resource` holding the `id`.
 
-**2. Write the CQL:** Once the notebook has run `%reload_ext cql_databricks.compiler`, a `%%cql` cell declares a library. The CQL speaks only FHIR, so nothing in it depends on OMOP.
+**2. Write the CQL:** Once the notebook has run `%reload_ext cql_databricks.compiler`, a `%%cql` cell declares a library. The CQL reads only FHIR resources, so nothing in it depends on OMOP.
 
 ```cql
 %%cql
@@ -159,18 +161,19 @@ use_resolvers(data=DataFrameDataResolver({"Patient": spark.table("patient"), "En
 results = cql(library="OmopVisits").exec("Visit Count", "Had Emergency Visit")
 ```
 
-[docs/getting-started.md](docs/getting-started.md) has a path for each of these:
-
-- Business users in a notebook, Genie One, or the Explorer
-- Named environments, such as PROD and UAT
-- Engineers who bring their own data
-- Contributors who build locally
-
-[docs/concepts.md](docs/concepts.md) explains environments, resolvers, the data contract, and results, and [docs/usage-scenarios.md](docs/usage-scenarios.md) covers what people use it for.
+[Getting Started](docs/getting-started.md) goes further: installing, each tool and who it's for, the environments every evaluation reads from, and bringing your own data.
 
 ## How It Works
 
-A CQL engine usually evaluates one patient at a time, whereas this compiler translates CQL (through ELM and a typed intermediate form) into a Spark SQL that evaluates every patient at once. Patient context is enforced through an implicit join on every SQL expression. It returns ordinary DataFrames which can be further composed downstream and ensure lineage back to the original CQL that produced it.
+A CQL engine usually evaluates one patient at a time, whereas this compiler translates CQL (through ELM and a typed intermediate form) into Spark SQL that evaluates every patient at once. Patient context is enforced through an implicit join on every SQL expression. It returns ordinary DataFrames, which can be further composed downstream, and ensures lineage back to the original CQL that produced them.
+
+To learn more, start with [environments](docs/getting-started.md#environments), which decide where every evaluation finds its inputs, then read the guide for each major component:
+
+- **Data Mapping:** [data-contract.md](docs/data-contract.md) shows how to map your own tables to FHIR with a view per type, and defines the contract those views meet.
+- **Client:** [compiler/client/README.md](compiler/client/README.md) covers `cql-databricks`, the Python package that helps run and manage the CQL execution and results.
+- **Compiler:** [compiler/README.md](compiler/README.md) describes the compiler and its compile service. [Compiler Design](compiler/docs/design.md) describes the compiler's goals, its design principles, and each stage from its inputs to the Spark SQL, and [transforms.md](compiler/docs/transforms.md) gives what each CQL construct means and the SQL it becomes.
+- **Explorer:** [explorer/README.md](explorer/README.md) covers the App that visualizes a measure for clinical review, allows you to run it against your SQL warehouse, and analyze the results.
+- **Genie Integration:** [agent/README.md](agent/README.md) describes the MCP tools and skills that let Genie One answer questions from the results and run CQL. [The Agent in Genie One](docs/deploy.md#the-agent-in-genie-one) shows how the deploy connects it for each user.
 
 ## Support and Contributing
 
@@ -178,7 +181,7 @@ To adopt it in production, talk to your Databricks account team. Databricks Prof
 
 Open a GitHub issue for bugs or questions, and the team will review it on a best-effort basis. 
 
-All patient data in this repository is synthetic. There are no real patients and no PHI. Never attach real patient data, PHI, or credentials to an issue or a security report.
+All patient data in this repository is synthetic. There are no real patients and no PHI. Never attach real patient data, PHI, or credentials to an issue.
 
 ## License
 

@@ -1,83 +1,102 @@
 # Compiler
 
-The compiler translates Clinical Quality Language (CQL) to Spark SQL. Each CQL expression evaluates over
-the whole population at once, grouped by context (Patient, Practitioner and so on), not one patient at a
-time.
+The compiler translates Clinical Quality Language (CQL) into Spark SQL. Each CQL define is evaluated across the whole population at once, grouped by its context, and never one patient at a time. The compiler derives the SQL deterministically from the authored CQL and its ELM, with no person or agent involved.
 
-The compiler only emits SQL text. There is no Spark session in the compile path. The caller runs the SQL
-in their own session, so the output can be read, diffed and reviewed before it runs.
+The compiler only translates: CQL goes in, and a Spark SQL script and its metadata come out. Nothing in the compile path opens a Spark session. The caller runs the SQL in its own session, so the output can be read, diffed, and reviewed before it runs.
 
-The compiler lowers each measure to SQL with one lowering, the relational lowering (`DEC-RELATIONAL-LOWERING`).
+## Scope
 
-`compiler/core` takes no Databricks dependency (`ARCH-PURITY`). This keeps them
-testable on a local Spark server. `./gradlew checkNeutrality` fails the build if a Databricks artifact
-reaches either of them.
+In scope:
+
+- **Batch Evaluation:** Evaluating authored CQL over a whole population, through ELM.
+- **Data Model:** FHIR R4, abstracted so other models can be added.
+- **Contexts:** The `Patient`, `Population`, and `Unfiltered` contexts. `Patient` gives one result per patient. `Population` and `Unfiltered` have no per-subject grouping, so each treats the whole population as one subject. `Unfiltered` is the default.
+- **CQL Semantics:** Three-valued logic, ordered lists, intervals and temporal precision, UCUM quantities, terminology membership, and Choice types.
+- **Target:** Spark SQL, the only target.
+
+Out of scope:
+
+- **Single-Patient Decisions:** Low-latency decision support for one patient. Evaluating one patient works, but nothing is tuned for it.
+- **CQL Parsing:** Writing a CQL parser. The compiler uses the cqframework `cql-to-elm` translator in process (`TECH-ELM-INPUT`).
+- **Other Backends:** Other SQL dialects and execution backends.
+- **Other Models:** QDM and other data models. The compiler can take them, but only FHIR R4 is implemented.
+- **Result Formats:** Building `MeasureReport` or QRDA output. The compiler emits each result in the CQL data model, traceable to the CQL define that produced it (`DATA-EXPORT`, [What a Result Looks Like](docs/design.md#what-a-result-looks-like)).
+
+## Verification
+
+The compiler earns trust by matching a reference engine's results on conformance tests. The reference is the Java CQF engine (`org.cqframework:engine-jvm`), which the tests run in process, and nothing at run time depends on it. [conformance.md](docs/conformance.md) describes the gates.
+
+## Rules
+
+Every change follows four rules.
+
+- **Faithfulness:** The answer must match the CQL specification (`CORE-FAITHFULNESS`). A fast wrong answer is a failure.
+- **Loud Failure:** An unsupported construct fails at compile time (`CORE-NO-SILENT-MISLOWER`).
+- **Determinism:** The same ELM, data, and compiler version give the same output (`CORE-DETERMINISM`).
+- **Isolation:** One patient's bad data never fails the batch. A CQL-defined run-time condition becomes a per-row result, as the specification defines it (`CORE-ISOLATE-ANOMALY`).
 
 ## Components
 
-| Directory | What it does |
-|---|---|
-| `core` | CQL to ELM to a typed IR to Spark SQL text. Also the static FHIR R4 model |
-| `service` | `CompileService`, the compile boundary, and a local HTTP host for development and tests |
-| `server` | The Compiler Service App (`cql-databricks-compiler`) that hosts `CompileService` on Databricks |
-| `client` | The `cql-databricks` Python package. See [its README](client/README.md) |
-| `conformance` | The conformance suite: upstream operator tests, differentials against the reference engine, the measure corpus |
-| `cqf` | A wrapper over the CQF reference engine, used by the conformance suite |
+| Directory | Language | Depends On | What It Does |
+|---|---|---|---|
+| `core` | Scala | cqframework `cql-to-elm`, Spark (compile only) | CQL to ELM to IR to Spark SQL text, with CQL semantics and the static FHIR R4 model |
+| `service` | Scala | `core` | `CompileService`, the compile operations, and a local HTTP host |
+| `server` | Scala | `core`, `service` | The Compiler Service App (`cql-databricks-compiler`), with authentication and a response cache |
+| `cqf` | Scala | `core`, cqframework `engine-jvm` | The CQF reference engine, wired for in-memory evaluation as the conformance oracle |
+| `conformance` | Scala | `core`, `service`, `cqf` | The CQL corpus, test data, golden snapshots, and the differential tests |
+| `client` | Python | The compile service, over HTTP | The `cql-databricks` package, which runs the compiled SQL with `spark.sql`. See [its README](client/README.md) |
 
-The client ships Data Bindings, which read an environment's libraries and measures where its tags put them, and
-durable calculations (`cql_databricks.result`).
-See the [Data Bindings README](client/src/cql_databricks/data_bindings/README.md).
+Inside `core`, `sema` holds the CQL semantics and the FHIR model, `plan` holds the relational lowering, and `transpiler` holds the call-site bindings, the materialization choice, and the SQL rendering.
 
-## Build and test
+`compiler/core` takes no Databricks dependency (`ARCH-PURITY`). `./gradlew checkNeutrality` fails the build if a Databricks SDK, Databricks Connect, Databricks JDBC, or Unity Catalog artifact resolves into it.
+
+The compiler returns a pipeline plan from `/compile-pipeline`, and the caller runs it in its own execution model ([service.md](docs/service.md)). The client's `cql_databricks.result` package is one such caller.
+
+## Build and Test
+
+Run the commands from the repository root. The build uses the Gradle wrapper, `./gradlew`, which runs Gradle 9.7.0, and `gradle.properties` pins the other versions (`TECH-TOOLCHAIN`).
+
+- **JDK 17:** Set `JAVA_HOME` to a JDK 17. The build targets Java 17 bytecode.
+- **Scala 2.13.16:** Spark 4.1 is built only for Scala 2.13.
+- **Apache Spark 4.1.2:** A `compileOnly` dependency. It matches Databricks Runtime 18.
+- **cqframework 4.8.0:** The CQL-to-ELM translator and the Java CQL engine, which is the test-only reference. The `cql-bom` manages both.
+- **ScalaTest 3.2.19:** The test framework.
+- **Python Client:** The `clientTest` task runs the Python client's unit tests from `.venv`. `scripts/setup.sh` creates that virtual environment (`BUILD-CLIENT`).
 
 ```bash
-./gradlew checkAll                        # neutrality check, every JVM test, the client tests
-./gradlew checkNeutrality                 # the no-Databricks-dependency rule only
-./gradlew :compiler:conformance:test      # the conformance suite
+./gradlew checkAll                           # neutrality, every project's tests, the client tests, and the shipped schemas
+./gradlew checkNeutrality                    # the no-Databricks-dependency rule only (ARCH-PURITY)
+./gradlew :compiler:core:test                # the compiler unit tests, with no Spark server
+./gradlew :compiler:conformance:test         # the conformance suite, after translating the CQL corpus to ELM
 ./gradlew :compiler:service:runCompileHost   # the local compile host
-./gradlew clientTest                      # the Python client tests (needs scripts/setup.sh)
+./gradlew clientTest                         # the Python client tests (needs scripts/setup.sh)
 ```
 
-The conformance suite runs the compiled SQL on a local Spark Connect server that the build starts. See
-[getting-started.md](docs/getting-started.md).
+`:compiler:conformance:test` runs `translateCorpus` first, so the ELM is always current. Tests that run SQL need a local Spark Connect server, which the build doesn't start. Start one with the command in [Spark Connect Server](docs/conformance.md#spark-connect-server).
 
-## Docs
+Gradle's continuous mode reruns tests as the source changes, and `--tests` narrows a run to one test suite:
 
-Read in this order.
+```bash
+./gradlew -t :compiler:core:test
+./gradlew -t :compiler:core:test --tests "*Bool3Spec*"
+```
 
-| File | What it covers |
+Test reports are at `<project>/build/reports/tests/test/index.html`. API documentation comes from `./gradlew aggregateScaladoc` for every Scala project, or from `./gradlew :compiler:core:scaladoc` for one project. The output is at `<project>/build/docs/scaladoc/index.html`.
+
+## Documentation
+
+| File | Read It For |
 |---|---|
-| [overview.md](docs/overview.md) | Scope and the trust model |
-| [engine-design.md](docs/engine-design.md) | The passes: CQL to ELM to typed IR to SQL |
-| [cql-to-sql-guide.md](docs/cql-to-sql-guide.md) | A walk through the CQL to SQL transform on one worked example, for a new reader |
-| [performance.md](docs/performance.md) | The size and run time of the example measures' SQL, and how to measure them again |
-| [language-semantics.md](docs/language-semantics.md) | Three-valued logic, intervals, quantities, terminology |
-| [execution-model.md](docs/execution-model.md) | Set-at-a-time evaluation and the relational lowering |
-| [data-binding.md](docs/data-binding.md) | How retrieves reach data: the data contract, a `resource` struct per row |
-| [data-model.md](docs/data-model.md) | The static FHIR R4 element model |
-| [data-format.md](docs/data-format.md) | Value types, list encoding, system columns |
-| [list-null-tristate.md](docs/list-null-tristate.md) | Null versus empty lists |
-| [testing-and-conformance.md](docs/testing-and-conformance.md) | Differentials against the reference engine and SQL snapshots |
-| [transformation-catalog.md](docs/transformation-catalog.md) | How each CQL operator lowers to SQL |
-| [compiler-service.md](docs/compiler-service.md) | The compile service and its hosts |
-| [pipeline-runtime.md](docs/pipeline-runtime.md) | How compiled measures run |
-| [pipeline-walkthrough.md](docs/pipeline-walkthrough.md) | One measure end to end |
-| [modules.md](docs/modules.md) | Gradle projects and their dependencies |
-| [getting-started.md](docs/getting-started.md) | Build and run the conformance suite locally |
-| [technical-implementation.md](docs/technical-implementation.md) | Toolchain versions |
-| [engineering-principles.md](docs/engineering-principles.md) | Code-quality rules |
-| [glossary.md](docs/glossary.md) | Terms |
+| [design.md](docs/design.md) | The compiler's goals and principles, how its inputs reach it, and how its stages turn them into SQL |
+| [transforms.md](docs/transforms.md) | What each CQL construct means, the SQL it becomes, and why that SQL takes its form |
+| [service.md](docs/service.md) | The HTTP endpoints, the hosts, the configuration keys, and pipeline plans |
+| [conformance.md](docs/conformance.md) | The test gates, what each checks, and how to run them |
+| [glossary.md](docs/glossary.md) | Terms used in the compiler documentation |
+| [requirements.md](docs/requirements.md) | The compiler's requirement IDs |
 
-Requirements are in [docs/requirements.md](docs/requirements.md).
+## Known Gaps
 
-## Known gaps
-
-- CQL operator coverage is incomplete. Four of the sixteen upstream operator test files are vendored:
-  logical, nullological, comparison and arithmetic.
-- The measure corpus is the ten example measures written for this repository, copies of those in `examples/`,
-  each over its own hand-written synthetic patients with expected results per patient. They run under the
-  differential (`CONF-GATE-MEASURE`) and the scorekey (`CONF-GATE-SCOREKEY`). Four are small proportion
-  measures. Six are larger, with shared libraries and encounter-based, ratio and continuous-variable scoring. The
-  compiler's harder patterns are covered by small fixtures as well, so a measure can change without losing them.
-- Where the compiler differs from the reference engine, the difference is documented and tested.
-- The relational lowering refuses a construct it does not lower yet, and names it.
+- **Operator Coverage:** Only five upstream test files are vendored, under `conformance/src/test/resources/cql-tests/` (aggregate functions, arithmetic, comparison, logical, and nullological operators), so the upstream tests cover part of CQL's operators.
+- **Unsupported Constructs:** The relational lowering refuses any construct it does not plan, and the error names the construct and its define.
+- **Reference Deviations:** Where the compiler differs from the reference engine, the difference is declared on its fixture with a reason (`CONF-REF-DEVIATION`).
+- **Other Contexts:** The compiler accepts a `Practitioner` context, but a Practitioner row has a null subject key, so the context doesn't group by practitioner.

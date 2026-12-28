@@ -3,9 +3,8 @@
 `pyproject.toml` and `deploy/requirements.txt` are TWO declarations of ONE dependency set: the first is
 what local dev installs, the second is what the Databricks App container installs. Nothing makes them
 agree, and drift between them is invisible locally (a developer's venv already has the package) and fatal
-in the deployed App. It has happened twice — `psycopg_pool` (`DEPLOY-APP-GRANTS`, a startup crash) and
-`cql_databricks` (`SVC-PACKAGING`, a crash on the first measure run from the deployed Explorer). This
-test is the third one's cost.
+in the deployed App: a missing `cql_databricks` (`SVC-PACKAGING`), for example, crashes the first measure run
+from the deployed Explorer.
 
 It compares NAMES only, not version specifiers: the deploy file legitimately pins tighter floors than
 pyproject (`databricks-sdk>=0.122`) and names one dependency as a UC-volume wheel path rather than a PyPI

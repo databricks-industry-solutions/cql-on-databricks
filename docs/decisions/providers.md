@@ -1,223 +1,42 @@
-# Providers
+# Relations and Resolvers
 
-Status: agreed, and partly replaced by [environments.md](environments.md), which says what. Each `CLIENT-*` and `BIND-*` ID below is a requirement in
-[compiler/docs/requirements.md](../../compiler/docs/requirements.md), and `DEC-PROVIDER-RELATION` is listed in
-[decisions/README.md](README.md).
+This record says why a run gets each role (data, terminology, knowledge, and results) through one interface, and why a retrieve reads a relation. The rules for environments are in [environments.md](environments.md). The requirements are in the [compiler registry](../../compiler/docs/requirements.md), and `DEC-PROVIDER-RELATION` is listed in the [decision index](README.md).
 
-## Problem
+## Why Each Role Has One Interface
 
-A CQL evaluation needs four things: clinical data, terminology (value sets), knowledge (libraries and
-measures) and results. The compiler takes each of them explicitly in its request. The client finds them in
-many different ways, each hard-coded:
+Before the resolvers, the client found each role in many ways, and each way had its own precedence and failure modes. Data came from a schema tag, a mount, a catalog setting, or the only tagged schema in scope. Two separate mechanisms turned tables into table functions. The compiler request mixed FHIR types with reserved keys, and the same data could arrive in two forms.
 
-| Role | How the client finds it today |
-|---|---|
-| Data | `source_binding`, `data_source=` (schema tag), `mount()`, the only tagged schema in scope, `data_catalog=`, the bare `retrieve_<Type>` name |
-| Terminology | The `runtime.valuesets` view, built at deploy over every tagged terminology schema; `valueset_table=`; `mount(valuesets=)` |
-| Knowledge | `%%cql` cells, then `library_path=` folders, then tagged knowledge schemas; `location=` in `resolve()` |
-| Results | Durable calculation code in `cql_databricks.result` |
+A result's identity also covered the data source's address rather than the relation it read. An edited mapping behind the same address could then reuse an old result. The identity now covers each relation a site was bound to, so a change to the mapping computes again.
 
-Problems with this:
+One interface per role gives one lookup path, one request field per role, and one place where a shape is checked against the model.
 
-- **Too many paths.** Each has its own precedence and failure modes. `data_catalog=` sends a setting
-  (`data.fhir_catalog`) the compiler's `Config.resolve` ignores, so its schema is never applied. `mount()` and
-  `publish_data_source()` are two ways to turn tables into UDTFs.
-- **The UDTF contract is brittle.** Its seven parameters are positional, so removing `library` broke every
-  function. Stale traces remain: "eight" in comments (`SqlEvalEnv.scala`, `client.py`) and `_ids` parsing in
-  `BatchInputs.scala`, which nothing calls.
-- **Terminology is a snapshot.** `runtime.valuesets` unions the schemas tagged when its owner built it, in the
-  deployer's scopes, not the reader's. `runtime.measures` and `runtime.libraries` have no readers.
-- **The compiler request mixes namespaces.** `sources` holds FHIR types beside the reserved key `valuesets`. Data has two forms (`dataSource`, `sources`), and so does knowledge (`deps`, `libraries`).
-- **Kept results can go stale.** A result's identity covers the data source's address, not its logic or its
-  value sets, so an edited mapping reuses an old score.
-- **No dev overrides for data or terminology.** Knowledge can override one library on top of a store. Data and
-  terminology can only replace the whole source.
+## Where CQL Runs
 
-## Where CQL runs
-
-| Compute | Who | Why |
+| Compute | Who runs it | Why |
 |---|---|---|
-| SQL warehouse | The Explorer, the agent and Genie's MCP tools, as the user | An App's forwarded user token gets only `sql` among compute scopes: no Databricks Connect, serverless, cluster or Jobs scope, and "Databricks blocks access to any functionality outside the approved scopes" |
-| Spark session | Notebooks, Jobs, SDP pipelines | Customer code runs there |
+| SQL warehouse | The Explorer, the agent and Genie's tools, as the user | The Apps' forwarded user token reaches only the `sql` compute scope, so no Databricks Connect, cluster, or Jobs compute is open to them |
+| Spark session | Notebooks, Jobs, and SDP pipelines | Customer code runs there |
 
-Both run the same compiled SQL. The warehouse is the fast path (see Measurements), so published data must be
-readable by SQL alone.
+Both run the same compiled SQL. The warehouse is the fast path, so published data must be readable by SQL alone.
 
-## How a retrieve gets its rows
+## How a Retrieve Gets Its Rows
 
-| Need | Build it as | Pushdown | Runs on |
-|---|---|---|---|
-| Data already in FHIR shape | A Delta table or UC view | Catalyst pushes predicates and projections into the scans | Warehouse and Spark |
-| A mapping that SQL can express | A UC view | Through the view, into the source scans | Warehouse and Spark |
-| A different source per retrieve (a value set and date range served by a historical view, say) | A provider whose `retrieve` picks the relation from the request, in the client | Into whichever relation it picks | Warehouse and Spark; custom code runs only in notebooks and Jobs |
-| The same, usable from the Explorer and Genie | A UC SQL function that branches on its arguments; the arguments are literals, so Catalyst drops the branches not taken | The arguments, and Catalyst through the inlined body | Warehouse and Spark |
-| Mapping that needs PySpark (an OMOP-to-FHIR job, say) | A pipeline or Job that materializes FHIR to Delta; the table is then the source | Scans of the materialized table prune by file skipping; nothing reaches the source tables | Warehouse and Spark |
-| Iterating on a PySpark mapping (dev) | A DataFrame returned by the provider | Catalyst through the DataFrame's plan, except through Python UDFs | Spark only |
+A relation locates the rows. It never has a mapping language of its own, so the mapping lives in the view, the pipeline, or the DataFrame. The options, from the simplest to the most custom:
 
-A DataFrame lives in one Spark session. A warehouse can't read it, so a DataFrame provider on a warehouse run
-fails loudly, naming the provider. Nothing is materialized behind the caller's back.
-
-## Proposal
-
-Each role is an interface with methods made for that role. We ship several implementations; customers write
-their own. The client resolves everything through providers, and nothing else.
-
-### Interfaces
-
-```python
-class DataProvider(ABC):                        # CLIENT-DATA-RESOLVER
-    reusable: bool = True                       # False for dev providers: their results are never reused
-    def identity(self) -> str: ...              # goes into the result fingerprint (CLIENT-RESOLVER-IDENTITY)
-    def types(self) -> frozenset[str]: ...      # a missing type fails before the run
-    def retrieve(self, request: RetrieveRequest) -> Relation: ...
-    def change_log(self) -> Relation | None: return None   # DATA-CHANGE-LOG-PERIODS
-
-class TerminologySource(ABC):                   # CLIENT-TERMINOLOGY-RESOLVER
-    def identity(self) -> str: ...
-    def expansions(self, refs: Sequence[ValueSetRef]) -> Relation: ...   # (valueset_id, version, system, code)
-    def find_code(self, code: str, system: str | None) -> Sequence[ValueSetRef]: ...  # AGENT-VALUE-SET-LOOKUP
-
-class TerminologyStore(TerminologySource):
-    def publish(self, value_sets: Sequence[ValueSet]) -> PublishReport: ...
-
-class KnowledgeSource(ABC):                     # CLIENT-KNOWLEDGE-RESOLVER
-    def identity(self) -> str: ...
-    def library(self, name: str, version: str | None) -> LibrarySource | None: ...
-    def measure(self, url: str, version: str | None) -> MeasureResource | None: ...
-    def libraries(self) -> Iterable[LibraryRef]: ...
-
-class KnowledgeStore(KnowledgeSource):
-    def publish(self, closure: LibraryClosure) -> PublishReport: ...
-
-class ResultStore(ABC):                         # CLIENT-RESULT-RESOLVER; Delta only
-    def find(self, fingerprint: str) -> TableRef | None: ...
-    def write(self, recipe: Recipe, relation: Relation) -> TableRef: ...
-```
-
-`Relation` (`BIND-RELATION`) is one of:
-
-| Kind | Names | Runs on |
+| Need | Build it as | Runs on |
 |---|---|---|
-| `TableRelation` | A Delta table or UC view returning the data contract, a `resource` struct per row (`BIND-CONTRACT`) | Warehouse and Spark |
-| `FunctionRelation` | A UC SQL function returning `(__subject_id, __resource)`, called with the request's arguments | Warehouse and Spark |
-| `VolumeRelation` | A volume folder of `<Type>.ndjson` or FHIR Bundles, read with `read_files` | Warehouse and Spark |
-| `DataFrameRelation` | A DataFrame; the client registers it as a temp view under a name it owns | Spark only |
+| Data already in FHIR shape | A Delta table or UC view. Catalyst pushes predicates and projections into the scans. | Warehouse and Spark |
+| A mapping SQL can express | A UC view, pushed down through the view into the source scans | Warehouse and Spark |
+| A different source per retrieve | A custom resolver that picks the relation from the call site. The Apps read published views only. | Warehouse and Spark, with custom code in notebooks and Jobs only |
+| A mapping that needs PySpark | A pipeline or Job that materializes FHIR to Delta, which then becomes the source | Warehouse and Spark |
+| Iterating on a PySpark mapping | A DataFrame, for development only | Spark only |
 
-A relation names something; it never carries a field-mapping language of its own. Mapping logic lives in the
-view, the function, the pipeline or the DataFrame. The shape is checked against the model before the run
-(`BIND-SCHEMA-CHECK`) and reshaped by the shared code (`BIND-RESHAPE`): missing fields become typed nulls, extra
-fields are dropped. So a model change is absorbed once.
+A DataFrame lives in one Spark session, and a warehouse cannot read it. A DataFrame on a warehouse run therefore fails, naming the resolver. Nothing is materialized behind the caller's back. The shape of every relation is checked against the model before the run (`BIND-SCHEMA-CHECK`), and the shared reshape code (`BIND-RESHAPE`) absorbs the difference once, so a model change touches one place.
 
-- **One request object, per retrieve** (`BIND-RETRIEVE-REQUEST`). `RetrieveRequest` holds `fhir_type`,
-  `value_set`, `codes`, `date_property`, `date_low`, `date_high` and `parameters`. A new field gets a default, so
-  old providers never break, and a retired field stays and is ignored. The provider is asked once for each
-  retrieve in the CQL, so it may pick a different relation for each. It may ignore every field but `fhir_type`:
-  the engine re-applies the filters (`BIND-CAPABILITY`). Whatever it returns must hold every resource that
-  matches the request; a relation missing some returns wrong results without an error.
-- **Functions take the arguments they declare, by name**. The client reads a function's
-  parameters from `information_schema.parameters` and the compiler calls it with only those, as named arguments
-  (`fn(value_set => …, date_low => …)`). A function declares only what it uses, so adding a request field never
-  breaks one, and no function has a fixed positional signature.
-- **Read and write are separate interfaces** (`CLIENT-RESOLVER-READ-WRITE`). One class may implement both. Code
-  that reads takes a `Source`; `publish` takes a `Store`, so publishing into a read-only folder is a type error.
-  Data has no `publish`: customers own their tables. A result store's job is writing, so `write` is on it.
-- **Knowledge is looked up at compile time** and returns CQL and ELM, not rows. The include-closure algorithm
-  stays in one place in the client core. Providers only answer lookups.
-- **Overrides are composition** (`CLIENT-RESOLVER-OVERLAY`). `Overlay(dev, base)` exists for each role: per type
-  for data, per value set for terminology, per library for knowledge. Today's knowledge lookup order (cells,
-  folders, stores) becomes an explicit chain. An overlay's `reusable` is false when any layer's is.
+## Why Reads and Writes Are Separate
 
-### Shipped implementations
+Reading and writing are separate interfaces (`CLIENT-RESOLVER-READ-WRITE`). One class may implement both. Code that reads takes a source, and publishing takes a store. Publishing into a read-only folder is then a type error, not a runtime surprise. Knowledge is looked up at compile time and returns CQL and ELM rather than rows, and the include-closure algorithm stays in one place in the client.
 
-| Role | Implementations |
-|---|---|
-| Data | Delta table or view; UC SQL function; volume folder of `<Type>.ndjson` or Bundles; DataFrame (Spark only). Never a workspace folder |
-| Terminology | Delta table; FHIR `ValueSet` JSON in a volume (both computes) or a workspace folder (Spark only). A value set must carry its expansion; one with only `compose` fails |
-| Knowledge | `%%cql` session cells; folder (workspace or volume); Delta store |
-| Results | Delta, in a schema the caller names. Never a folder |
+## Why Overrides Compose
 
-### Default resolver
-
-`TaggedResolver` finds providers by schema tag, in the caller's catalog scopes, as the caller:
-
-| Tag on a schema | Provider it yields |
-|---|---|
-| `cql_databricks_data_source = <name>` | A data provider over the schema's `retrieve_<Type>` objects: each a table, view or SQL function |
-| `cql_databricks_terminology = <name>` | A Delta terminology provider over its `valueset` table |
-| `cql_databricks_knowledge = <name>` | A Delta knowledge store over its `library` and `measure` tables |
-
-The Explorer, the agent and Genie's MCP tools use it to list sources and pick one by name. Terminology for a run
-is every tagged terminology schema in the caller's scopes, read at each compile; this replaces
-`runtime.valuesets`. Tags stay on schemas: Unity Catalog can tag functions, but `information_schema` has no view
-for function tags, and a kept result's address is a `catalog.schema`.
-
-### Compiler request
-
-The request carries one field per role (`BIND-CALL-SITE`), in place of `dataSource`, `sources` (with its
-`valuesets` key) and `deps`/`libraries`:
-
-```json
-{"data": {"<retrieve id>": <relation>, ...}, "terminology": [<relation>, ...], "knowledge": [...]}
-```
-
-`describe`, which the client already calls before binding, returns each retrieve with an id and its request. The
-client asks the provider for each one and sends the relations keyed by retrieve id; the compiler embeds them in
-the SQL it emits, passing a function its request as named arguments. A `DataFrameRelation` is registered as a temp
-view under a name the client owns. Which relation each retrieve used is in the SQL, so the fingerprint covers it.
-The client never patches the SQL the compiler returns.
-
-### Results and identity
-
-A kept result's fingerprint covers each provider's `identity()` in place of the data source's address
-(`CLIENT-RESOLVER-IDENTITY`, amending `RUN-CLIENT-RESULT-IDENTITY`), and the terminology's too. A run with any
-provider whose `reusable` is false is never reused and never kept.
-
-## What is removed
-
-| Removed | Replaced by |
-|---|---|
-| `mount()`, `reset()`'s mount handling (`CLIENT-SESSION-RESOLVERS`) | Data and terminology providers; `Overlay` for dev |
-| `connect(data_catalog=)` and the ignored `data.fhir_catalog` setting | A data provider named by address |
-| `source_binding` | A data provider, or an `Overlay` per type |
-| "Only one tagged source in scope" | `TaggedResolver` naming the source; see `DEC-NOTEBOOK-DEFAULT-RESOLVER` |
-| `connect(valueset_table=)` | A terminology provider |
-| `runtime.measures`, `runtime.libraries`, `runtime.valuesets`, `bind_knowledge_views` | Providers from `TaggedResolver` |
-| `POST /api/knowledge-sources/reload` in the Explorer | Nothing: no caller |
-| `_ids` parsing in `BatchInputs.scala` | Nothing |
-| The seven positional retrieve parameters | `BIND-RETRIEVE-REQUEST` |
-
-Removed requirements are deleted from their registry; git keeps their history.
-
-## Measurements
-
-2026-10-31, `DiabetesHighOrMissingA1c`, the same compiled SQL on every arm, the UC `cql_*` functions, run from a
-laptop, one run per arm. Times are medians of five runs; "cold" is the first run in a new session.
-
-`synthetic-population-small` (4,000 patients):
-
-| Compute | Cold | Warm | One patient |
-|---|---|---|---|
-| Warehouse Small | 46.8 s | 9.1 s | 7.1 s |
-| Serverless Spark | 50.6 s | 12.5 s | 11.2 s |
-| Serverless Spark, data from DataFrames through `mount()` | — | 18.6 s | 18.1 s |
-
-Counting one define per query, the warehouse was faster on all 14 defines, by 1.1× to 1.9×.
-
-`synthetic-population-large`, Diabetes cohort (250,000 patients):
-
-| Compute | Cold | Warm | One patient |
-|---|---|---|---|
-| Warehouse Small | 35.2 s | 15.6 s (11.0–26.3) | 11.3 s |
-| Warehouse Medium | 36.0 s | 11.0 s | 11.3 s |
-| Warehouse Large | 36.9 s | 12.1 s | 11.9 s |
-| Warehouse X-Large | 35.0 s | 11.5 s | 10.9 s |
-| Serverless Spark | 72.6 s | 20.1 s | 19.0 s |
-
-- The warehouse is faster at every size; serverless can't be sized.
-- Warehouse size barely matters at 250,000 patients, and 62× the data cost about 1.7×. The time is fixed
-  overhead (planning about 28 KB of SQL per statement, the UDF calls), not data, so that is what to make faster.
-- Session JVM UDFs (`spark.addArtifact` with `registerJavaFunction`) load on serverless, but run in the same
-  Safespark sandbox as the UC functions, a preview limit allows 5 UDF calls per query, and a struct return failed.
-  They are not a path for the runtime functions.
-
-`DEC-PROVIDER-RELATION` is settled by "How a retrieve gets its rows" and `BIND-RELATION`.
+A developer overrides one part of a run by layering a resolver over the others. An overlay exists for each role: per type for data, per value set for terminology, and per library for knowledge. A developer can replace one FHIR type's data or one value set without copying the rest. An overlay is reusable only when every layer is, so a developer's override never leaves its results in a shared store (`CLIENT-RESOLVER-OVERLAY`).

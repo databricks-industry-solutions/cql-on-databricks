@@ -6,7 +6,7 @@
 // shared spine. The funnel is the document's own `ReportedResult`.
 //
 // The spec reads STATIC by default; selecting a Data Source (APP-LIVING-MEASURE) gates the run
-// (SVC-RUN-EVAL) that streams the funnel and counts into the document. The registry provides the
+// that streams the funnel and counts into the document. The registry provides the
 // artifact and its source; /api/explorer/translate drives the CQL compile status (part of reading the doc, so it
 // runs regardless of Live). Narrative / CQL / Data Requirements reuse the wired authoring components.
 
@@ -238,7 +238,7 @@ export function MeasureWorkspace({ chrome }: {
   // address; a link carrying one is simply ignored.
   const navTab = useMemo(
     () => parseNavTab(new URLSearchParams(location.search).get("nav")), [location.search]);
-  // APP-EXEC-MODE — the OFFLINE state: `static` reads the spec. The real targets are the environments
+  // The OFFLINE state: `static` reads the spec. The real targets are the environments
   // (`runEnvironment`) below.
   // Restore from localStorage so the last selection survives a page reload.
   const stored = useRef(loadCompute());
@@ -437,7 +437,7 @@ export function MeasureWorkspace({ chrome }: {
   // generated stub.
   const source = loadedSource ?? "";
 
-  // DOC-ENVIRONMENT-PICKER / SVC-RUN-EVAL — run in the picked environment, by its name; the backend binds its
+  // DOC-ENVIRONMENT-PICKER — run in the picked environment, by its name; the backend binds its
   // published views.
   // RUN-CLIENT-REQUEST-REOPEN — the calculation whose results were last looked up or shown, so a finished
   // run is not followed by a redundant reopen of what it just returned.
@@ -656,7 +656,7 @@ export function MeasureWorkspace({ chrome }: {
   const selectInSpec = useCallback((sel: Selection) => (
     setSelected(selectionToken(sel) === selectedToken ? null : sel)
   ), [setSelected, selectedToken]);
-  // APP-SPEC-CELLS — a cell "Run": select it and ensure the doc is computed so its inline figure
+  // A cell "Run": select it and ensure the doc is computed so its inline figure
   // appears. Per-define isolated runs are future work (needs a define-scoped run).
   const runCell = useCallback((name: string) => {
     setSelected({ kind: "define", name });

@@ -9,7 +9,7 @@
 // (TECH-ELM-INPUT): it translates CQL→ELM in-process and ships that capability — ELM is an internal
 // IR-input.
 //
-// Holds (see modules.md):
+// Holds (see compiler/README.md):
 //   * the in-process CQL→ELM front end (`com.databricks.cql.translate`, TECH-ELM-INPUT);
 //   * the IR sealed ADT + TreeNode/RuleExecutor (ARCH-IR), the immutable Env + frozen
 //     Config (ARCH-ENV, TECH-CONFIG), the pass pipeline (ARCH-PIPELINE), Load/Emit, the
@@ -52,7 +52,7 @@ dependencies {
     compileOnly "org.apache.spark:spark-connect-client-jvm_${scalaBinaryVersion}:${sparkVersion}"
 }
 
-// BUILD-FHIR-CODEGEN (compiler/docs/data-model.md, compiler/docs/data-model.md):
+// BUILD-FHIR-CODEGEN (compiler/docs/design.md):
 // the static FHIR R4 element model is CODE-GENERATED at build time from the vendored XSDs, which live
 // under this project's model-schemas/fhir-r4 (an ASSET dir owned by its ONLY consumer — a reusable
 // input/specification, referenced via rootProject.file), into build/generated-sources/fhir-model (NOT
@@ -89,7 +89,7 @@ tasks.register('generateFhirModel', JavaExec) {
     outputs.dir(fhirModelOut).withPropertyName('fhirModel')
 }
 
-// BUILD-MODEL-EXTENSIONS (compiler/docs/data-model.md): the extension values each supported CQL model declares
+// BUILD-MODEL-EXTENSIONS (compiler/docs/design.md): the extension values each supported CQL model declares
 // (`Patient.race` is the us-core-race extension), generated from the model's own model info, read from the
 // translator's `quick` jar on the codegen classpath so it always matches the model the ELM was translated with.
 // Each entry is `<Model>:<version>:<classpath resource>`; supporting another model is one more entry.

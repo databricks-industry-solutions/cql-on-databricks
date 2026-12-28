@@ -4,7 +4,7 @@ import { modulePath } from "../kit/contract.ts";
 
 /** APP-UI-LINKS — a step that opens the Explorer names it by URL, never by import: the Explorer's id, a view and
  *  the execution mode the link opens in (`APP-EXPLORER-URL`). With no `open`, the Explorer opens the example
- *  measure (`APP-DEFAULT-EXAMPLE`). */
+ *  measure. */
 export interface ExampleTarget { view: "define" | "cql"; mode: "static" | "deck" }
 
 /** The Explorer URL an example target opens. */

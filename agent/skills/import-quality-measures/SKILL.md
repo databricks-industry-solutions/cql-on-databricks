@@ -30,7 +30,7 @@ Ask what they want to import and where it is, unless they already said. Then loo
   tool that fits where it is. Don't guess a location. If you can't reach it, say what you tried and ask.
 - Work out its form: one FHIR `Bundle`, a folder or archive of FHIR JSON resources, value-set resources, rows of
   codes, or only CQL text. Packages often ship each resource twice, as JSON and XML; read the JSON.
-- Measure content and code systems carry their own terms. Before you import, tell the user that the content's
+- Measure content and code systems come with their own terms. Before you import, tell the user that the content's
   owner sets the terms, and ask them to confirm they may use it here. Don't copy it anywhere beyond the
   import's folder.
 

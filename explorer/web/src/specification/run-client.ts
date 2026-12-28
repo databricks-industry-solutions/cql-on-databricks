@@ -1,4 +1,4 @@
-// APP-EVALUATION, SVC-RUN-EVAL — the SPA's client over the run endpoint (via the backend).
+// The SPA's client over the run endpoint (via the backend).
 //
 // RUN-CLIENT-RESULT-SETS — the backend compiles and materializes through the durable client under
 // caller SQL credentials. It returns one complete selection and its counts, never partial outputs.
@@ -180,7 +180,7 @@ export async function fetchWarehouses(): Promise<WarehouseList> {
   return await response.json() as WarehouseList;
 }
 
-/** APP-NO-UI-MOCK / APP-EXEC-MODE — the Synthetic funnel, computed on the BFF (not the SPA,
+/** APP-NO-UI-MOCK — the Synthetic funnel, computed on the BFF (not the SPA,
  *  which embeds no data). Deterministic + offline (no live-data connection; the BFF needs no compiler/Spark).
  *  Resolves with the RunResult shape the workspace renders; degrades to `ok:false` on any failure so the
  *  offline mode still surfaces a message rather than throwing. */
@@ -198,7 +198,7 @@ export async function sampleRun(cql: string): Promise<RunResult> {
   }
 }
 
-/** Run a measure's CQL against the local target (SVC-RUN-EVAL). Resolves with the RunResult — including
+/** Run a measure's CQL against the local target. Resolves with the RunResult — including
  *  `ok:false` + `error`/`diagnostics` on a failed run — so the UI renders a clinical message rather than
  *  throwing. Rejects only on a transport failure (backend unreachable). */
 export async function runMeasure(cql: string, opts: RunCallOptions): Promise<RunResult> {
@@ -223,7 +223,7 @@ export async function runMeasure(cql: string, opts: RunCallOptions): Promise<Run
     method: "POST",
     headers: {
       "content-type": "application/json",
-      // SVC-SESSION-INSTANCE: bind this run to THIS instance's session.
+      // Bind this run to THIS instance's session.
       "x-explorer-instance": EXPLORER_INSTANCE_ID,
     },
     body: JSON.stringify(body),

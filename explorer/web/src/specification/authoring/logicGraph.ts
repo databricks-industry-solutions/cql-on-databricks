@@ -21,8 +21,7 @@ export interface LogicNode {
   dependents: string[];
   /** The node's CQL slice (defines/functions); null for value-set / retrieve leaves. */
   cql: string | null;
-  /** A deterministic, non-AI description for leaves; defines/functions read their name + CQL (the
-   *  AI-generated plain-language summary is APP-NL, S3). */
+  /** A deterministic, non-AI description for leaves; defines/functions read their name + CQL. */
   hint: string;
   /** Longest-path layer over `deps` (0 = leaf), for topological sort. */
   layer: number;

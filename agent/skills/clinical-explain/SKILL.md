@@ -124,8 +124,8 @@ period. A visit that began on the last day and ran past midnight does not count.
   and concrete nouns. Use the words of the clinic, not the words of the code.
 - Say what the rule does. Do not say how the code is built. Not "the first arm removes readings taken on
   an inpatient day". Write "a reading taken on a day the patient was in hospital does not count."
-- When a technical fact changes the clinical reading, state the fact clinically. Let the CQL carry the
-  mechanism. Write "a patient with no recorded reading fails", not "the comparison propagates null".
+- When a technical fact changes the clinical reading, state the fact clinically. Leave the
+  mechanism to the CQL. Write "a patient with no recorded reading fails", not "the comparison propagates null".
 - State numbers exactly as the logic has them. Say inclusive or strict, and say which end of the period
   a date is anchored to. Write "ages 40 to 75 inclusive, at the end of the measurement period". Never
   write "roughly" or "about".
@@ -213,7 +213,7 @@ A tag value is markdown with `#` references. Use this subset:
 
 Headings, block quotes, images, nested lists and raw HTML render as the characters you typed.
 
-### What the translator cannot carry
+### What the translator cuts
 
 The CQL translator cuts tag text in four ways. The check reads the raw source and reports each one.
 
@@ -264,7 +264,7 @@ Rules for references:
   line. One link gives one line or one contiguous range. Two places need two links. A line link needs
   link text.
 - **The server adds a line for a bound phrase.** A phrase bound to a define, a code list or a read that
-  the define uses directly carries the line of that use. It needs no line link of its own.
+  the define uses directly has the line of that use. It needs no line link of its own.
 - **A reference cannot sit inside bold, inline code or a table cell.**
 - **A `\#` is a literal `#`.** A `#` followed by a space or a digit is text, so "#1 cause" stays as it is.
 - **Bind a phrase once per element.** Bind it where the sentence first names the thing. The phrase is the
@@ -279,7 +279,7 @@ Rules for references:
 - **Cite the define the sentence is about.** A figure for the numerator must not sit in a sentence about
   the exclusions.
 - **Use `element` only for a define that returns a list.** On a Boolean, `element` resolves to nothing.
-- **Never state the base beside a share.** The renderer names the base. Writing "of the 11,154 in the
+- **Never state the base beside a share.** The renderer shows the base. Writing "of the 11,154 in the
   denominator" types the number the reference exists to avoid.
 - **Cite each figure once.** Every define that returns a count cites its own figure or chart once, in the
   sentence the figure supports. A figure in every sentence is clutter. An `Interval` or a `DateTime`
@@ -301,7 +301,7 @@ A chart earns its place only when it supports the claim in its own sentence. A c
   the chart shows an absence mark.
 - **At most one chart per element.**
 - **`sparkline` is not built.** The parser reports it as an authoring error. Do not use it.
-- **Charts carry no numbers.** The client fills each chart from the run.
+- **Charts have no numbers.** The client fills each chart from the run.
 
 ### Code tables
 
@@ -320,7 +320,7 @@ so check each row against the CQL yourself.
 
 The check enforces some coverage rules. You enforce the rest by reading.
 
-1. **Every claim links to lines.** Each prose field on a criterion carries a line link or a bound phrase.
+1. **Every claim links to lines.** Each prose field on a criterion has a line link or a bound phrase.
    The check does not test this. Read it yourself.
 2. **Every decision line has a link.** A decision line is a `where`, a `such that`, a date bound or a
    comparison. The check fails when a decision line has no link.

@@ -1,6 +1,6 @@
 library IntervalOpenClosed version '1.0.0'
 
-// transformation-catalog.md section 32 (LANG-INTERVAL): open boundaries normalize to closed via
+// compiler/docs/transforms.md (LANG-INTERVAL): open boundaries normalize to closed via
 // discrete successor/predecessor (open low -> low+1, open high -> high-1) before the Allen relations
 // run, so every relation works on closed bounds.
 

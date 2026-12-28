@@ -60,7 +60,7 @@ export function isQualitativeStat(d: Definition): boolean {
   return d.status === "draft" || d.status === "lic" || d.cat === "lib";
 }
 
-/** Community feedback shown on a measure's operational detail (APP-COMMUNITY). */
+/** Community feedback shown on a measure's operational detail. */
 export interface Comment {
   who: string;
   text: string;

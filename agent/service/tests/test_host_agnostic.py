@@ -1,6 +1,6 @@
 """BUILD-TAXONOMY — the agent's service is host-agnostic: it imports the client and nothing that hosts it.
 
-A service is logic that's host-agnostic (`docs/structure.md`). The server publishes these tools over MCP and runs
+A service is logic that's host-agnostic (`docs/architecture.md`). The server publishes these tools over MCP and runs
 them in an App; the moment a tool imports either, it has a shape only that host can call, and a second caller —
 a Job, a notebook, another transport — would have to bring the App along. Nothing else stops that import, so
 this does, as ``./gradlew checkNeutrality`` does for the compiler's wall.

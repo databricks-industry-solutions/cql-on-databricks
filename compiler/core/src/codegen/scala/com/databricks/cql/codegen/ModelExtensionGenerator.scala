@@ -9,7 +9,7 @@ import org.w3c.dom.{Element => DomElement, NodeList}
 import scala.collection.mutable
 
 /** Build-time generator of the extension values a CQL model declares (`BUILD-MODEL-EXTENSIONS`,
-  * `compiler/docs/data-model.md`). A model info (QICore 6.0.0) surfaces FHIR extensions as elements: `Patient.race`
+  * `compiler/docs/design.md`). A model info (QICore 6.0.0) surfaces FHIR extensions as elements: `Patient.race`
   * is the us-core-race extension, and its `ombCategory` is the sub-extension of that url. Each element's `target`
   * names the extension url and how its `value[x]` is read; its type is the value's System or FHIR type. This emits
   * those facts as data (`sema.generated.ModelExtensions`); `sema.ExtensionModel` maps a value type to its slots.

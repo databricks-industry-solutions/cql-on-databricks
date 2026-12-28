@@ -13,7 +13,7 @@ published FHIR ``Measure`` resource (``authored`` by the steward — ``measure_m
 a narration instance (``narrated`` — ``parser.py``). They compose in ``compose()``,
 authored wins the slot, and every field says which it is: ``provenance`` + ``author`` + ``source_ref``.
 
-Wire shape is camelCase (``coding-standards.md``); ``None`` fields are omitted so an absent narration
+Wire shape is camelCase (``CONTRIBUTING.md``); ``None`` fields are omitted so an absent narration
 is absent on the wire rather than a null the renderer has to special-case.
 """
 from __future__ import annotations

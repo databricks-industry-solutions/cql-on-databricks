@@ -2,8 +2,7 @@
 
 One batch load per knowledge source holds every library (identity, CQL, data requirements) and the
 measure → library edges in memory. Include closure, discovery and source lookups then run over that
-list in Python, which is what they always did; only the read moved, from a Lakebase mirror kept fresh by
-a sync job to the Lakehouse tables themselves.
+list in Python.
 
 **The derivations do not change** (`CONTENT-NO-DERIVED-COLUMNS`): base64-decoding the CQL
 attachment, parsing the CQL header, and exploding ``Measure.library`` into edges happen here, at load.

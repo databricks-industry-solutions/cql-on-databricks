@@ -8,7 +8,7 @@ import org.scalatestplus.junit.JUnitRunner
 
 import java.io.File
 
-/** Data-conformance gate (`DATA-SCHEMA-CONTRACT`, `compiler/docs/data-model.md`): the
+/** Data-conformance gate (`DATA-SCHEMA-CONTRACT`, `docs/data-contract.md`): the
   * committed FHIR NDJSON sample data conforms, per resource type, to the model-derived raw schema
   * ([[FhirSchema.rawResourceSchema]]). Reading with the EXPLICIT declared schema in FAILFAST mode
   * fails loud on any type mismatch — so the schema the engine lowers against (and the lazy

@@ -62,7 +62,7 @@ export interface ResultSetAddress {
   };
 }
 
-/** `POST /api/explorer/run` result (SVC-RUN-EVAL): per-member define values + population counts. */
+/** `POST /api/explorer/run` result: per-member define values + population counts. */
 export interface RunResult {
   resultSet?: ResultSetAddress;
   ok: boolean;
@@ -178,7 +178,7 @@ export interface DescribeResult {
   warnings?: string[];
 }
 
-/** EXPLORER-DEFINE-STATUS — how a define's result stands, where a reader is shown it.
+/** How a define's result stands, where a reader is shown it.
  *
  *  **Nothing feeds this live, and that is a consequence rather than an oversight.** It comes
  *  from the SDP pipeline's event log, which says which of a pipeline's defines are computing; a

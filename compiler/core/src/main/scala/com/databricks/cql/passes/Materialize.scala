@@ -6,7 +6,7 @@ import com.databricks.cql.ir._
 /** The materialization DECISION layer (DATA-MATERIALIZE, DATA-SKIP-UNFILTERED, DATA-MATERIALIZE-POLICY,
   * `03` section 6 / `04` section 8). A PURE planning step over the define DAG + the frozen [[Config]]:
   * it records the inputs a re-run reproduces from, and — crucially under the unified cost-driven policy
-  * (`data-format.md` section 6.2) — it is the SINGLE SOURCE of the policy INPUTS: the per-name reuse
+  * (`compiler/docs/service.md`) — it is the SINGLE SOURCE of the policy INPUTS: the per-name reuse
   * (refcount) map and the skip-unfiltered set. It performs NO Spark action and writes nothing — the
   * physical writer (Delta/Iceberg) is a host-side seam (see [[Plan]]), kept out of engine-core so the
   * decision is unit-testable and storage-agnostic (ARCH-SEAMS).

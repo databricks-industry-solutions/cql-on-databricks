@@ -50,7 +50,7 @@
 //
 // Result types arrive from the translator (`EnableResultTypes`); until a given deployment's ELM carries
 // them, `returns` is null, `metricForm` yields `none`, and `computational` cannot be told apart from
-// `qualifying`. That is reported rather than approximated (`coding-standards.md`, "Data provenance") —
+// `qualifying`. That is reported rather than approximated (`CONTRIBUTING.md`, "Derived Data") —
 // a metric that cannot be drawn honestly is not drawn.
 
 import { elmReferenceData } from "../authoring/elmDefines.ts";

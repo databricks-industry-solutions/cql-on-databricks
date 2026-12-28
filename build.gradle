@@ -1,4 +1,4 @@
-// Root build configuration shared by every system (TECH-TOOLCHAIN, BUILD-TAXONOMY).
+// Root build configuration shared by every feature (TECH-TOOLCHAIN, BUILD-TAXONOMY).
 // Decisions realized here:
 //   TECH-SCALA       Scala for the engine core.
 //   TECH-TOOLCHAIN   Scala 2.13.16 / JDK 17 / Spark 4.1.2 pin (DBR 18 floor).
@@ -210,7 +210,7 @@ tasks.register('checkAll') {
     dependsOn 'checkResourceSchemas'
 }
 
-// Aggregate entry point for generating every system's API docs.
+// Aggregate entry point for generating every feature's API docs.
 tasks.register('aggregateScaladoc') {
     group = 'documentation'
     description = 'Generate Scala API docs (scaladoc) for every project.'

@@ -64,7 +64,7 @@ def compiler_token() -> str | None:
 
 
 def spark_remote() -> str:
-    """The Spark Connect endpoint in-process runs execute against (SVC-RUN-EVAL / SVC-BINDING-RUNTIME).
+    """The Spark Connect endpoint in-process runs execute against (SVC-BINDING-RUNTIME).
     Local dev points at the standalone OSS Connect server; CQL_DATABRICKS_CONNECT overrides (same env the
     Compiler Service uses, for one source of truth)."""
     return os.environ.get("CQL_DATABRICKS_CONNECT") or "sc://localhost:15002"

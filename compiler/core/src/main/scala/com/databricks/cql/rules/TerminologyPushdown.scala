@@ -2,7 +2,7 @@ package com.databricks.cql.rules
 
 import com.databricks.cql.ir._
 
-/** Terminology retrieve pushdown (ARCH-PUSHDOWN, `engine-design.md` section 7 — the highest-value
+/** Terminology retrieve pushdown (ARCH-PUSHDOWN, `compiler/docs/design.md` — the highest-value
   * case for quality measures, which are code-dominated): fold a value-set-membership `where` conjunct into its
   * retrieve source, rewriting `[X] C where C.code in "VS"` into the value-set-filtered retrieve
   * `[X: "VS"] C`. The lowering then realizes the retrieve's code filter as a broadcast semi-join
@@ -10,7 +10,7 @@ import com.databricks.cql.ir._
   *
   * The fold is EXACT — the retrieve code filter IS the membership predicate — so the conjunct is
   * removed entirely; no precise per-consumer filter need remain downstream (contrast the date-range
-  * case, `engine-design.md` section 7 step 6, where the pushed range is coarser and the `where`
+  * case, `compiler/docs/design.md` step 6, where the pushed range is coarser and the `where`
   * stays). This is the sound rewrite for the (a) self-attribute + value-set class.
   *
   * Idempotent + convergent (ARCH-HAZARDS): only an UNFILTERED retrieve source (`codes` empty) whose

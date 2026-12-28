@@ -663,7 +663,7 @@
    the figure takes the end of the row. */
 .mw-node .mw-define-st + .mw-node-met { margin-left: 6px; }
 
-/* EXPLORER-DEFINE-STATUS — per-define pipeline status dot in the left nav (APP-STYLE-GUIDE). */
+/* Per-define pipeline status dot in the left nav (APP-STYLE-GUIDE). */
 .mw-define-st { width: 7px; height: 7px; border-radius: 50%; margin-left: auto; flex: none; }
 .mw-define-st.st-unknown { background: var(--tline); }
 .mw-define-st.st-stale { background: var(--twarn); }
@@ -1228,7 +1228,7 @@
 /* No `.mw-spec-pop { margin-bottom: 18px }` or `.mw-spec-def { margin-bottom: 12px }`: both are dead, because both are `.mw-spec-cell` too, and `.mw-spec-cell { margin: 0 -14px 8px }` is declared LATER at equal specificity (0,1,0), so it wins. A cell's rhythm is the 8px that one declaration sets. A stated value that never renders is how "why is the space between populations bigger?" comes to have no answer in the CSS.
    THE RHYTHM ITSELF: a population still sits further from its neighbour than a define does (28px against 16px), because a cell carries 10px of vertical padding for its selection affordance where a define carries 9/7. That difference is a real decision and is still open; a dead rule is not the place to make it. */
 
-/* APP-SPEC-CELLS — criterion sections as notebook-style cells. Hover marks the cell and floats an
+/* Criterion sections as notebook-style cells. Hover marks the cell and floats an
    action bar; selection (nav or click) persists as the margin BAR alone, never a fill
    (APP-LOGIC-VIEW). Chrome is absolutely positioned so it never reflows the reading column
    (APP-STABLE-LAYOUT). Bled into the container padding for breathing room. */
@@ -1354,7 +1354,7 @@
 .mw-scoring-caveat { margin: 0; font-size: 12px; color: var(--tink-2);
   padding-left: 10px; border-left: 2px solid var(--twarn); }
 
-/* SPEC-SAMPLE-METRIC — the mark. "Marked wherever it appears, as plainly as the EXPLAIN chip marks
+/* The sample-figure mark. "Marked wherever it appears, as plainly as the EXPLAIN chip marks
    interpreted prose" is an obligation: a figure in a clinical document is indistinguishable from a real
    one once drawn. Neutral, like the EXPLAIN chip — provenance is not a state of the measure, so it must
    not borrow good/info/warn/crit. */
@@ -1639,7 +1639,7 @@
 .mw-tstep .decides { margin-left: 7px; font-size: 9.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--tacc-i); background: var(--tacc-w); border-radius: 4px; padding: 1px 5px; vertical-align: middle; }
 .mw-lens-hint { font-size: 11px; color: var(--tink-2); text-align: center; padding: 14px 8px; line-height: 1.5; } .mw-lens-hint b { color: var(--tink-2); }
 
-/* ACC-KA-TRACE (up) — climb from the deciding define to the Pathway recommendation it realizes. */
+/* Climb from the deciding define to the Pathway recommendation it realizes. */
 .mw-pathway { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--tline); }
 .mw-pathway-head { display: flex; align-items: center; gap: 7px; font-family: var(--f-mono); font-size: 9.5px; text-transform: uppercase; letter-spacing: .1em; color: var(--tink); margin-bottom: 9px; font-weight: 500; }
 .mw-pathway-head .up { color: var(--tinfo); font-size: 12px; }
@@ -1652,7 +1652,7 @@
 .mw-pathway-src { font-family: var(--f-mono); font-size: 9.5px; color: var(--tink-2); }
 .mw-pathway-none { font-size: 11px; color: var(--tink-2); margin: 0; } .mw-pathway-none b { color: var(--tink-2); }
 
-/* Raw output viewer (APP-DEBUG) — collapsible sections showing the engine's actual result for debugging
+/* Raw output viewer — collapsible sections showing the engine's actual result for debugging
    classification mismatches, define-name misalignment, and unexpected values. */
 .mw-raw-section { margin-top: 8px; }
 .mw-raw-section > summary { cursor: pointer; list-style: none; }
@@ -1668,7 +1668,7 @@
 .mw-raw-full > summary { font-family: var(--f-mono); font-size: 10px; color: var(--tink-2); cursor: pointer; }
 .mw-raw-json { font-family: var(--f-mono); font-size: 10px; line-height: 1.45; color: var(--tink-2); background: var(--panel); border: 1px solid var(--tline); border-radius: 6px; padding: 8px; margin: 6px 0 0; max-height: 300px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
 
-/* Per-define results table (APP-DEBUG) — notebook-cell output below a criterion. */
+/* Per-define results table — notebook-cell output below a criterion. */
 .mw-define-results { margin-top: 12px; border: 1px solid var(--tline); border-radius: 8px; background: var(--panel); overflow: hidden; }
 .mw-dr-summary { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--tline); background: var(--panel-2); }
 .mw-dr-bar { width: 48px; height: 5px; border-radius: 3px; background: color-mix(in oklch, var(--tink) 10%, transparent); overflow: hidden; flex: none; }
@@ -2117,7 +2117,7 @@
 /* 9px / 7px. A COLLAPSED ROW IS A LIST ROW: section padding on a shut row is 48px of pitch for 24px of content, which over a 251-declaration library is ~2,000px of nothing. A row is one height open or shut, with no collapsed-only padding, so toggling does not move the heading a few pixels under the pointer that just pressed it. Not tighter than this: these sections expand IN PLACE, and a row that is snug shut is cramped open. */
 /* NO RULE BETWEEN SECTIONS. A `border-top` on every define would put a hairline between each define and the next down the whole card. With the eyebrow drawing a rule of its own at each subdivision, the document would have two rules of the SAME weight (`--tline-2`) doing different jobs: one marking a subdivision, forty marking nothing but adjacency. The one that means something stays. Spacing and the change-bar gutter separate one section from the next. */
 .mw-define { position: relative; padding: 9px 12px 7px 14px; margin: 0 -12px 0 -14px; }
-/* APP-SPEC-CELLS — a define carries the same action bar a population criterion does, on the same
+/* A define carries the same action bar a population criterion does, on the same
    hover/selected trigger. `.mw-define` is `position: relative` above, which is what anchors it. */
 .mw-define:hover .mw-cell-actions, .mw-define.selected .mw-cell-actions,
 .mw-define .mw-cell-actions:focus-within { opacity: 1; transform: none; pointer-events: auto; }
@@ -2196,7 +2196,7 @@
    `ToInterval` and `toInterval`, so the widest thing in the row was also the least distinguishing. The cap
    is presentational only: it hides nothing the open section does not state in full, and it makes no claim
    about the data (trimming the types out of the string here would be the client-side derivation
-   `coding-standards.md` forbids — the row wants the ELM's operand NAMES, which is a parser change). */
+   `CONTRIBUTING.md` forbids — the row wants the ELM's operand NAMES, which is a parser change). */
 /* RE-SIZED FOR THE 21px NAME: `meta` 12px. A signature at `caption` reads as a footnote to the name rather than as part of it; one step down from the name's register is the relationship this wants. */
 .mw-define-head .sig { font-family: var(--f-mono); font-size: 12px; color: var(--tink-2);
   max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -3,8 +3,7 @@
 // The Narrative view is a single, ordered list of every definition with its CQL on demand
 // (APP-LOGIC-VIEW); the CQL view is the whole library read-only. This module is the pure derivation
 // the views render — a light SOURCE scan (not a parser; real semantics come from the engine via
-// translate, APP-DIAGNOSTICS). Plain-language summaries per define are AI-generated in S3
-// (APP-NL/APP-AI-CACHE); here each entry carries its own CQL slice.
+// translate). Each entry carries its own CQL slice.
 
 export type DefineKind = "define" | "function";
 

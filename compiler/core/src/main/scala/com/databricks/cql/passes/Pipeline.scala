@@ -10,8 +10,7 @@ import com.databricks.cql.verify.{DefineGraph, Verifier}
 /** The multi-pass compiler pipeline (ARCH-PIPELINE, `02` section 2):
   *
   * {{{
-  * CQL -> [Translate] -> ELM JSON -> [Load] -> [Resolve] -> [Type/Encoding] -> [Normalize]
-  *                                -> [Optimize] -> [Lower] -> [Schedule]
+  * CQL -> [Translate] -> ELM JSON -> [Load] -> [Resolve] -> [Normalize] -> [Optimize] -> [Lower]
   * }}}
   *
   * The PUBLIC surface is **CQL** (`normalizeCql`, TECH-ELM-INPUT) — this is CQL on Databricks, not
@@ -20,8 +19,9 @@ import com.databricks.cql.verify.{DefineGraph, Verifier}
   * (the same ELM feeds the engine and the ground-truth reference, CONF-GROUND-TRUTH), not as
   * the public contract.
   *
-  * SCOPE. Load, Resolve (cycle detection), Type/Encoding, Normalize (function inlining +
-  * the fixpoint rewrite batch), Lower, and Schedule. The Optimize slot (retrieve pushdown,
+  * SCOPE. Load, Resolve (cycle detection), Normalize (function inlining + the fixpoint rewrite
+  * batch), and Lower, which orders the defines (Schedule) before it plans them. Types are a
+  * recomputable attribute, not a stage (ARCH-TYPE-ATTR). The Optimize slot (retrieve pushdown,
   * ARCH-PUSHDOWN) is wired here via [[optimize]] and gated by `config.optimizeRetrievePushdown`;
   * its rule batch grows one rule at a time (ARCH-SEAMS), each kept green against the
   * optimized-vs-unoptimized self-diff. The verifier scaffold runs at pass boundaries (CONF-VERIFIER).

@@ -1,4 +1,4 @@
-// APP-MEASURE-DOC / APP-STEP-INTO-PATIENT / ACC-KA-TRACE (PROC-TDD) — the Explorer
+// APP-MEASURE-DOC (PROC-TDD) — the Explorer
 // workspace's pure domain helpers: the Live-run → funnel + Patient Lens transforms, and the KA
 // up-trace (deciding criterion → Pathway recommendation).
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
@@ -20,7 +20,7 @@ const RUN: RunResult = {
   },
 };
 
-describe("buildFunnel (SVC-RUN-EVAL)", () => {
+describe("buildFunnel", () => {
   it("returns null for an absent or failed run", () => {
     expect(buildFunnel(null)).toBeNull();
     expect(buildFunnel({ ok: false })).toBeNull();
@@ -86,7 +86,7 @@ describe("funnelFromCounts (SPEC-POPULATION-CASCADE, RUN-CLIENT-MEASURE-SCORE)",
   });
 });
 
-describe("patientRows classification (APP-STEP-INTO-PATIENT)", () => {
+describe("patientRows classification", () => {
   const rows = patientRows(RUN);
   const by = (id: string) => rows.find((r) => r.id === id)!;
 
@@ -104,7 +104,7 @@ describe("patientRows classification (APP-STEP-INTO-PATIENT)", () => {
   });
 });
 
-describe("decidingCriterion — the criterion that placed a member (ACC-KA-TRACE)", () => {
+describe("decidingCriterion — the criterion that placed a member", () => {
   const rows = patientRows(RUN);
   const by = (id: string) => rows.find((r) => r.id === id)!;
 
@@ -117,7 +117,7 @@ describe("decidingCriterion — the criterion that placed a member (ACC-KA-TRACE
   });
 });
 
-describe("pathwayFor — climb to the guideline recommendation (ACC-KA-TRACE up)", () => {
+describe("pathwayFor — climb to the guideline recommendation", () => {
   it("returns the authored recommendation for a linked define", () => {
     const rec = pathwayFor("Numerator")!;
     expect(rec.rec).toBe("3.2");

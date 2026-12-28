@@ -1,7 +1,7 @@
 # The agent App (mcp-cql-databricks) — runtime deps (SVC-APP-TOPOLOGY, APP-PER-FEATURE).
 # MUST stay in lockstep with `[project] dependencies` of the distributions this App runs — these are two
-# declarations of one dependency set, and a drift between them is what DEPLOY-APP-GRANTS records as the
-# `ModuleNotFoundError: psycopg_pool` class of live crash. `test_deploy_requirements.py` compares them.
+# declarations of one dependency set, and a drift between them crashes the deployed App with
+# `ModuleNotFoundError`. `test_deploy_requirements.py` compares them.
 fastapi>=0.115
 # PERF-RESPONSE-GZIP — starlette is named here in its OWN right, not left to fastapi's pin, and the floor
 # is the release that stopped `GZipMiddleware` compressing `text/event-stream` (0.46, "Don't compress on
@@ -14,11 +14,8 @@ fastapi>=0.115
 starlette>=0.46
 uvicorn[standard]>=0.30
 requests>=2.25
-# Databricks SDK for Lakebase OAuth token generation (generate_database_credential).
-# Floor is the release carrying `WorkspaceClient.postgres` (PostgresAPI) — lakebase.py calls
-# `w.postgres.generate_database_credential(endpoint)`. A lower floor is satisfied by whatever SDK the
-# Apps image preinstalls, so pip skips the upgrade and every Lakebase read fails with
-# `'WorkspaceClient' object has no attribute 'postgres'`.
+# The Databricks SDK floor matches the distributions' pyproject. It is named here because a lower floor is
+# satisfied by whatever SDK the Apps image preinstalls, so pip skips the upgrade.
 databricks-sdk>=0.122
 # SVC-MCP-TOOLS — the MCP transport (agent/README.md). This App's server IS this dependency.
 # Brings the official `mcp` SDK transitively, per the Databricks AI dev kit.

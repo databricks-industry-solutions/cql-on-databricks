@@ -9,7 +9,7 @@
 # on the deployed `name:` and nowhere else (ACC-BRAND-NAMING). The staged payload is `agent/server/build/app`.
 #
 # The env below is substituted by the same staging pass as the other Apps' (scripts/deploy/stage-app.sh) — the
-# tools read the results catalog and the warehouse. No Lakebase: environments are tagged catalogs
+# tools read the results catalog and the warehouse, and find an environment by its Unity Catalog tags
 # (CLIENT-ENVIRONMENT). It calls the compiler to translate and compile the CQL its tools run, so it names the
 # compiler App and holds CAN_USE on it.
 

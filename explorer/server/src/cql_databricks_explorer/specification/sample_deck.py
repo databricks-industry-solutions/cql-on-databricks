@@ -1,6 +1,6 @@
 """APP-NO-UI-MOCK — the synthetic Test Deck funnel, computed on the BFF (not the SPA).
 
-The Test Deck is the OFFLINE compute mode (APP-EXEC-MODE): a deterministic, plausible eCQM funnel over
+The Test Deck is the OFFLINE compute mode: a deterministic, plausible eCQM funnel over
 the population defines a measure declares, so the funnel / Patient Lens / charts are demoable with NO
 live-data connection. The SPA fabricates no data (APP-NO-UI-MOCK), so the generator lives here
 and the deck is API-served (`POST /api/explorer/sample-run`). "Offline" = no live-data/Spark connection — the BFF
@@ -34,7 +34,7 @@ def _rand(i: int, k: int) -> float:
 
 
 def sample_run(cql: str) -> dict:
-    """A deterministic synthetic run for the Test Deck (APP-EXEC-MODE): a plausible eCQM funnel (60
+    """A deterministic synthetic run for the Test Deck: a plausible eCQM funnel (60
     members) over the population defines the source declares, computed with no backend. Returns the shaped
     RunResult ({ok, results, counts}) the SPA renders — the SAME shape as a real /api/run."""
     declared = [n for n in POP_ORDER if re.search(r'define\s+"' + re.escape(n) + r'"', cql or "")]

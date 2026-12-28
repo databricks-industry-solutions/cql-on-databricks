@@ -11,7 +11,7 @@
 // machine belongs to Monaco, and pulling the editor into a read-only page to colour twelve lines
 // would be an absurd dependency.
 //
-// A LEXER, NOT A PARSER (`APP-DIAGNOSTICS`). It colours tokens; it does not know whether the CQL
+// A LEXER, NOT A PARSER. It colours tokens; it does not know whether the CQL
 // is valid, and it must never imply that it does. Real diagnostics come from the compiler.
 //
 // The classes mirror Monarch's own token names so the two stay legible side by side: comment,

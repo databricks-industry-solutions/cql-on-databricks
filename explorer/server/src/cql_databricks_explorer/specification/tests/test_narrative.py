@@ -158,7 +158,7 @@ def test_what_does_not_resolve_keeps_its_words_and_is_reported(narrative):
     assert messages == [
         "`Nope` does not resolve in NotationProbe",
         "#L9 is outside Initial Population, whose body has 1 lines",
-        "the sparkline chart is not built (explorer/docs/narrative-tags.md)",
+        "the sparkline chart is unsupported (explorer/docs/narrative-tags.md)",
         "unknown parameter bogus on #Initial Population",
         "a define reference needs link text: `Has Hypertension`",
     ]

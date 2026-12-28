@@ -1,4 +1,4 @@
-// The single testing component (testing-and-conformance.md, modules.md). It holds:
+// The single testing component (compiler/docs/conformance.md, compiler/README.md). It holds:
 //   * CQL→ELM translation, our own tool on the cqframework cql-to-elm library (TECH-ELM-INPUT);
 //   * the ground-truth reference — the maintained Java CQL engine (engine-jvm), run
 //     IN-PROCESS (no Node subprocess) (CONF-GROUND-TRUTH);

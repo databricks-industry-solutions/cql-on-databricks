@@ -19,7 +19,7 @@ object SqlSites {
   private[cql] def baseView(prefix: String): String = SqlNames.qualify("__frame_base", prefix)
 
   /** The relation of the subjects a library is evaluated for (ARCH-SET-EVAL): the context's per-subject resource
-    * ([[contextRel]]), or for an ungrouped context one synthetic subject, read from no data. */
+    * ([[contextRel]]), or for an ungrouped context one population-wide subject, read from no data. */
   private[cql] def baseRel(env: SqlEvalEnv, lib: Library): SqlRel =
     contextRel(env, lib).getOrElse(
       SqlRel.Select(Seq(SqlRel.Proj(str(SystemColumns.UnfilteredSubject), SystemColumns.SubjectId)),

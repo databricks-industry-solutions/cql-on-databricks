@@ -2,7 +2,7 @@ package com.databricks.cql.env
 
 import com.databricks.cql.error.{ConfigError, RetiredConfigKey}
 
-/** Immutable engine configuration (TECH-CONFIG, `technical-implementation.md` section 8).
+/** Immutable engine configuration (TECH-CONFIG, `compiler/docs/service.md`).
   *
   * Resolved once, up front, and frozen into the `Env` (ARCH-ENV) — never read from
   * mutable global/session state. This is what lets the engine run correctly where
@@ -17,8 +17,7 @@ final case class Config(
     /** Retrieve predicate pushdown (ARCH-PUSHDOWN). `false` = execute exactly as
       * written — the optimizer-faithfulness ground truth. */
     optimizeRetrievePushdown: Boolean = true,
-    /** The single cost-driven materialization policy (DATA-MATERIALIZE-POLICY, `data-format.md`
-      * section 6.2): `none` (never), `all` (every candidate), or `costly` (cost × reuse over
+    /** The single cost-driven materialization policy (DATA-MATERIALIZE-POLICY, `compiler/docs/service.md`): `none` (never), `all` (every candidate), or `costly` (cost × reuse over
       * [[materializeCostThreshold]]). Default `costly`. */
     materializeMode: Config.MaterializeMode = Config.MaterializeMode.Costly,
     /** The `X` a candidate's `Cost.score(frame) × reuse` must EXCEED to be materialized under
@@ -72,7 +71,7 @@ final case class Config(
       * byte-unchanged; the grain-first fixtures turn it on and are checked against the plan-shape
       * goldens. */
     grainFirst: Boolean = false,
-    /** ARCH-CTE-DEF (`engine-design.md`). When `true`, EVERY define is lowered as a named, referenceable
+    /** ARCH-CTE-DEF (`compiler/docs/design.md`). When `true`, EVERY define is lowered as a named, referenceable
       * CTE-def relation (a Spark temp view referenced by name) rather than inlined into one threaded
       * frame — so the unresolved plan is a faithful define-once / reference-many DAG (`read named_table`
       * leaves), reads define-by-define, and materialization barriers (`localCheckpoint`) attach ONLY to
@@ -160,7 +159,7 @@ object Config {
   val SchemaName: scala.util.matching.Regex = "[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?".r
 
   /** ARCH-OPTIMIZATION-OPTIONAL: a rewrite of the relational plan that only makes it smaller or faster. The plan is
-    * correct without it. Each one's need, trigger, gain and drop condition are in `engine-design.md`, Optimizations. */
+    * correct without it. Each one's need, trigger, gain and drop condition are in `compiler/docs/design.md`, Feasibility and Optimization. */
   sealed abstract class Optimization(val key: String)
   object Optimization {
     /** ARCH-OPT-ARRAY-REDUCTION: a reduction over an array a row holds is an array function of it. */

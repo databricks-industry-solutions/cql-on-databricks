@@ -1,4 +1,4 @@
-// APP-DATA-REQS — the data-requirements ANALYSIS behind the Data requirements view.
+// The data-requirements ANALYSIS behind the Data requirements view.
 //
 // GOAL: the real analysis comes from the engine's retrieve/`RetrieveHints` surface (the compiler area)
 // via the OSS `cql-databricks` `describe` call (browser → BFF → Compiler Service).
@@ -98,7 +98,7 @@ const TEMPORAL_FIELD: Record<string, string> = {
   Claim: "billablePeriod",
 };
 
-/** Analyze a CQL library's data requirements (APP-DATA-REQS). Value-set bindings + declared
+/** Analyze a CQL library's data requirements. Value-set bindings + declared
  *  canonicals are read from source; date windows, projected columns, and code expansions are mocked
  *  deterministically until the engine `describe` surface is wired (see module header). */
 export function analyzeDataRequirements(cql: string): DataRequirements {
