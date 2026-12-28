@@ -39,8 +39,8 @@ _AGENT = ("service", "server", "skills")
 
 #: App -> (its requirements.txt, the pyprojects of the distributions it runs).
 APPS = {
-    # APP-UI-HOST — the Explorer App runs the Explorer's server, every module's routes included.
-    "ui": (_EXPLORER_ROOT / "deploy" / "requirements.txt", (_EXPLORER_ROOT / "pyproject.toml", _COMMON)),
+    # APP-EXPLORER-HOST — the Explorer App runs the Explorer's server, every module's routes included.
+    "explorer": (_EXPLORER_ROOT / "deploy" / "requirements.txt", (_EXPLORER_ROOT / "pyproject.toml", _COMMON)),
     "agent": (_ROOT / "agent" / "server" / "deploy" / "requirements.txt",
               tuple(_ROOT / "agent" / c / "pyproject.toml" for c in _AGENT) + (_COMMON,)),
 }
@@ -52,7 +52,7 @@ _NOT_DEPLOYED = {"python-dotenv",
                  # COMMON-LIBRARY. stage-app.sh copies its package into each App as SOURCE, so pip
                  # never installs it.
                  "cql-databricks-common",
-                 # APP-UI-HOST — the Explorer's server, staged into the Explorer App as SOURCE as common is.
+                 # APP-EXPLORER-HOST — the Explorer's server, staged into the Explorer App as SOURCE as common is.
                  "cql-databricks-explorer",
                  # The agent, staged into the payload: its server declares cql-databricks-common, which pip
                  # in an App cannot resolve (not on PyPI).
@@ -116,11 +116,11 @@ def test_the_agent_app_stages_the_agent_not_its_wheel():
         assert f'"$here/agent/{component}"' in build, component
 
 
-def test_the_ui_app_runs_without_the_agent():
+def test_the_explorer_app_runs_without_the_agent():
     """APP-GENIE-PANEL — the Explorer reaches Genie One, which reaches the agent's App; the Explorer App runs none of the agent."""
     stage = (_ROOT / "scripts" / "deploy" / "stage-app.sh").read_text()
-    assert 'stage_agent "$out_ui"' not in stage
-    names = _requirements_names(APPS["ui"][0])
+    assert 'stage_agent "$out_explorer"' not in stage
+    names = _requirements_names(APPS["explorer"][0])
     assert not {n for n in names if n.startswith("cql-databricks-agent") or n in ("fastmcp", "openai")}, names
     source = _EXPLORER_ROOT / "src" / "cql_databricks_explorer"
     importers = [p for p in source.rglob("*.py")
@@ -245,13 +245,13 @@ def test_the_default_environment_and_its_maintenance_grant_ship_together():
     spec = importlib.util.spec_from_file_location("app_grants", _ROOT / "scripts" / "deploy" / "app_grants.py")
     grants_module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(grants_module)
-    sp = {"ui": "sp-ui", "agent": "sp-agent"}.get
-    names = dict(ui_app="ui", agent_app="agent", principal_of=sp)
+    sp = {"explorer": "sp-explorer", "agent": "sp-agent"}.get
+    names = dict(explorer_app="explorer", agent_app="agent", principal_of=sp)
     sandbox = grants_module.changes(catalog="c", explorer_catalog="c", audience="sandbox", **names)
-    assert sandbox == [("c", "sp-ui", ["USE_CATALOG"], []), ("c", "sp-ui", [], ["USE_SCHEMA", "SELECT"]),
+    assert sandbox == [("c", "sp-explorer", ["USE_CATALOG"], []), ("c", "sp-explorer", [], ["USE_SCHEMA", "SELECT"]),
                        ("c", "sp-agent", ["USE_CATALOG"], []), ("c", "sp-agent", [], ["USE_SCHEMA", "SELECT"])]
     shared = grants_module.changes(catalog="c", explorer_catalog="v", audience="shared", **names)
-    assert ("v", "sp-ui", ["USE_CATALOG"], []) in shared and not any(c[0] == "v" and c[1] == "sp-agent" for c in shared)
+    assert ("v", "sp-explorer", ["USE_CATALOG"], []) in shared and not any(c[0] == "v" and c[1] == "sp-agent" for c in shared)
     assert not any("USE_CATALOG" in remove for *_, remove in shared + sandbox)
     assert '"$here/scripts/deploy/app_grants.py"' in (_ROOT / "scripts" / "deploy" / "grant-app-access.sh").read_text()
     assert "\n  catalogs:" not in bundle.split("\nresources:", 1)[1]
@@ -289,7 +289,7 @@ def test_run_log_ddl_and_grants_ship_together():
         "cql_databricks_explorer_shared"]
     assert (schema["catalog_name"], schema["name"]) == ("${var.explorer_catalog}", "${var.schema_prefix}explorer")
     assert {g["principal"]: g["privileges"] for g in schema["grants"]} == {
-        "${resources.apps.cql_databricks_ui.service_principal_client_id}": ["USE_SCHEMA", "MODIFY"],
+        "${resources.apps.cql_databricks_explorer.service_principal_client_id}": ["USE_SCHEMA", "MODIFY"],
         "${var.run_log_readers}": ["USE_SCHEMA", "SELECT"]}
     bundle = (_ROOT / "databricks.yml").read_text()
     deploy = (_ROOT / "scripts" / "deploy" / "deploy.sh").read_text()
@@ -386,6 +386,6 @@ def test_the_apps_that_use_the_compiler_are_created_one_after_the_other():
     import yaml
     apps = yaml.safe_load((_ROOT / "databricks.yml").read_text())["resources"]["apps"]
     users = [k for k, a in apps.items() if any("app" in r for r in a.get("resources") or [])]
-    assert sorted(users) == ["cql_databricks_agent", "cql_databricks_ui"]
+    assert sorted(users) == ["cql_databricks_agent", "cql_databricks_explorer"]
     agent_apps = [r["app"]["name"] for r in apps["cql_databricks_agent"]["resources"] if "app" in r]
-    assert "${resources.apps.cql_databricks_ui.name}" in agent_apps
+    assert "${resources.apps.cql_databricks_explorer.name}" in agent_apps

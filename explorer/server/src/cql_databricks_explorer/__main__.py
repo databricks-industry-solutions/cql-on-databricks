@@ -1,4 +1,4 @@
-"""`python -m cql_databricks_explorer` — run the Explorer's App with uvicorn (`APP-UI-HOST`).
+"""`python -m cql_databricks_explorer` — run the Explorer's App with uvicorn (`APP-EXPLORER-HOST`).
 
 Local dev: `PORT=3000 python -m cql_databricks_explorer` (the Vite dev server proxies /api here). Requires a running
 CQL Compiler Service (CQL_COMPILER_ENDPOINT); `scripts/run-app.sh` starts both.

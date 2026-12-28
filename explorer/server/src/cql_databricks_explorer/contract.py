@@ -1,11 +1,11 @@
-"""APP-UI-CONTRACT — what a module's server gives the Explorer's App, and what the App gives it.
+"""APP-MODULE-CONTRACT — what a module's server gives the Explorer's App, and what the App gives it.
 
 A module is one visualization of the Explorer: the Specification, the welcome tour. A module with routes exposes one
-``MODULE`` value, which the App lists in ``app.py`` (`APP-UI-HOST`).
+``MODULE`` value, which the App lists in ``app.py`` (`APP-EXPLORER-HOST`).
 
 The App builds what every module shares once (``Host``) and calls each module's ``mount`` with it. A mount returns the
 module's routers, the stores its responses depend on (`PERF-CACHE-REVISION`), and which of its GETs a browser may cache.
-Every route a module serves sits under ``/api/<id>/`` (`APP-UI-URLS`), and the App refuses a mount with one outside it.
+Every route a module serves sits under ``/api/<id>/`` (`APP-MODULE-URLS`), and the App refuses a mount with one outside it.
 """
 from __future__ import annotations
 
@@ -49,10 +49,10 @@ class Mount:
 
 @dataclass(frozen=True)
 class Module:
-    """One module's server (`APP-UI-CONTRACT`).
+    """One module's server (`APP-MODULE-CONTRACT`).
 
-    ``id`` is the module's first path segment and its API prefix (`APP-UI-URLS`), the same id its web side declares.
-    ``scopes`` are the user API scopes its routes call with as the signed-in user (`APP-UI-SCOPES`).
+    ``id`` is the module's first path segment and its API prefix (`APP-MODULE-URLS`), the same id its web side declares.
+    ``scopes`` are the user API scopes its routes call with as the signed-in user (`APP-EXPLORER-SCOPES`).
     """
 
     id: str

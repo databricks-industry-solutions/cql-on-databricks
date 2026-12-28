@@ -3,7 +3,7 @@
 // THE FAILURE THESE PIN. The bar was a `1fr auto 1fr` grid. At half a laptop screen (720px) the centre took 588px, so
 // each side track was 54px wide while the right zone's buttons needed 106px: they painted over the centre. jsdom does
 // no layout, so these read the stylesheet (`chrome.css`); the widths were measured in a browser at 600 to 1440px. Each
-// UI's compact steps for its own controls are its own (the Explorer's: `topBar.css.test.tsx`).
+// module's compact steps for its own controls are its own (the Explorer's: `topBar.css.test.tsx`).
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";

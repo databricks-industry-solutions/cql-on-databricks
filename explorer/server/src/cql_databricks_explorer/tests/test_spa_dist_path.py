@@ -1,4 +1,4 @@
-"""APP-UI-HOST, DEC-SPA-OUTPUT — the SPA the build writes is the SPA the Explorer App serves, deployed and local.
+"""APP-EXPLORER-HOST, DEC-SPA-OUTPUT — the SPA the build writes is the SPA the Explorer App serves, deployed and local.
 
 The build writes `explorer/web/dist`. The App serves `config.spa_dist_dir()`, which is `dist/` beside its packages. The
 deploy and `scripts/run-app.sh` each copy the build to that one path. These tests pin each end of both copies, so a
@@ -40,24 +40,24 @@ def _build_output() -> Path:
 def test_the_build_writes_explorer_web_dist():
     """DEC-SPA-OUTPUT — the one build of the SPA is `explorer/web/dist`, which the release and the local run copy."""
     assert _build_output() == _WEB / "dist"
-    assert 'cp -R "$here/explorer/web/dist" "$out/ui-dist"' in (_ROOT / "scripts" / "release" / "build.sh").read_text()
+    assert 'cp -R "$here/explorer/web/dist" "$out/explorer-dist"' in (_ROOT / "scripts" / "release" / "build.sh").read_text()
 
 
 def test_the_server_reads_dist_beside_its_packages():
-    """APP-UI-HOST — the App serves `dist/` beside `cql_databricks_common/`, in a checkout and in a payload alike."""
+    """APP-EXPLORER-HOST — the App serves `dist/` beside `cql_databricks_common/`, in a checkout and in a payload alike."""
     assert config.spa_dist_dir() == Path(cql_databricks_common.__file__).resolve().parent.parent / "dist"
 
 
 def test_the_deploy_copies_the_build_beside_the_packages_it_stages():
-    """APP-UI-HOST — stage-app.sh stages common's packages and the release's copy of the build into one payload root,
+    """APP-EXPLORER-HOST — stage-app.sh stages common's packages and the release's copy of the build into one payload root,
     so `dist/` there is `spa_dist_dir()` in the App."""
     stage = (_ROOT / "scripts" / "deploy" / "stage-app.sh").read_text()
-    assert 'stage "$out_ui" "$here/explorer/server/deploy" "$explorer_src" "$common_src"' in stage
-    assert 'cp -R "$release/ui-dist" "$out_ui/dist"' in stage
+    assert 'stage "$out_explorer" "$here/explorer/server/deploy" "$explorer_src" "$common_src"' in stage
+    assert 'cp -R "$release/explorer-dist" "$out_explorer/dist"' in stage
 
 
 def test_a_local_run_copies_the_build_to_the_path_the_server_reads():
-    """APP-UI-HOST — run-app.sh without --dev copies the build to the path `spa_dist_dir()` names, and stops when the
+    """APP-EXPLORER-HOST — run-app.sh without --dev copies the build to the path `spa_dist_dir()` names, and stops when the
     build or the copy is missing."""
     run_app = (_ROOT / "scripts" / "run-app.sh").read_text()
     assert 'shell="$here/explorer/web"' in run_app

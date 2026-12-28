@@ -15,7 +15,7 @@ from cql_databricks.compiler.libraries import LibraryFiles, glob_match
 from cql_databricks.data_bindings import KNOWLEDGE_TAG, Corpus, Library, TaggedSchema
 
 HOME = "/Workspace/Users/a@example.org"
-UI = "https://ui.example.org"
+EXPLORER = "https://explorer.example.org"
 VS = "http://example.org/ValueSet/essential-hypertension"
 
 BASE_CQL = f"""library BPControl version '1.0.0'
@@ -83,7 +83,7 @@ def _save(cql=DRAFT_CQL, base="BPControl", folder_files=None, translate=None, **
     folder_files = folder_files if folder_files is not None else _Folder()
     out = drafts.save_library(cql, base, corpus=_corpus, translate=translate or _translate(),
                               files=lambda: folder_files, writer=lambda: folder_files, home=lambda: HOME,
-                              explorer=lambda: UI, **kwargs)
+                              explorer=lambda: EXPLORER, **kwargs)
     return out, folder_files
 
 
@@ -128,7 +128,7 @@ class TestSave:
     def test_a_dry_run_writes_nothing(self):
         out, folder = _save(dry_run=True)
         assert out["dryRun"] is True and "files" not in out and folder.files == {}
-        assert out["link"].startswith(UI)
+        assert out["link"].startswith(EXPLORER)
 
     def test_a_folder_the_user_names_is_used(self):
         out, folder = _save(folder=f"{HOME}/my/drafts/")
@@ -146,7 +146,7 @@ class TestLink:
     def test_the_link_opens_the_draft_at_its_folder_in_the_specification(self):
         out, _ = _save(define="Numerator")
         url = urlsplit(out["link"])
-        assert f"{url.scheme}://{url.netloc}{url.path}" == f"{UI}/explorer/define"
+        assert f"{url.scheme}://{url.netloc}{url.path}" == f"{EXPLORER}/explorer/define"
         assert parse_qs(url.query) == {"at": [f"folder:{FOLDER}"], "open": ["BPControl130@0.1.0"],
                                        "crit": ["Numerator"]}
 

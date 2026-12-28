@@ -39,7 +39,7 @@ def test_the_link_is_the_welcome_tour():
 
 
 def test_the_welcome_path_is_the_tour_modules_id():
-    """APP-UI-URLS — a module's path is its id, so the link the deploy prints opens the welcome tour, the Explorer's
+    """APP-MODULE-URLS — a module's path is its id, so the link the deploy prints opens the welcome tour, the Explorer's
     intro (`explorer/web/src/shell/modules.test.tsx` pins that the tour is the intro)."""
     tour = (_ROOT / "explorer/web/src/welcome/index.tsx").read_text()
     assert first_run.WELCOME_PATH == "/welcome"

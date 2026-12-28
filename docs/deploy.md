@@ -211,7 +211,7 @@ Unity Gateway can't register a Databricks App as your own MCP server, so the dep
 | Resource | Name |
 |---|---|
 | Compiler App | `cql-databricks-compiler` |
-| Explorer App, which serves the Explorer: the Specification and the welcome tour | `cql-databricks-ui` |
+| Explorer App, which serves the Explorer: the Specification and the welcome tour | `cql-databricks-explorer` |
 | MCP App | `mcp-cql-databricks` |
 | Skills and MCP Service | 7 UC skills and `cql_databricks` in `<agent_skills_schema>`, and the same 7 skills in `/Workspace/.assistant/skills` |
 | Agent connection | `mcp_cql_databricks_<workspace id>` |

@@ -10,7 +10,7 @@
     "url": "git+https://github.com/databricks-industry-solutions/cql-on-databricks.git"
   },
   "type": "module",
-  "description": "APP-UI-HOST \u2014 the npm workspaces: the Explorer's web SPA (explorer/web) and its CQL grammar package. `npm run explorer:build` builds the SPA into explorer/web/dist.",
+  "description": "APP-EXPLORER-HOST \u2014 the npm workspaces: the Explorer's web SPA (explorer/web) and its CQL grammar package. `npm run explorer:build` builds the SPA into explorer/web/dist.",
   "workspaces": [
     "explorer/web",
     "explorer/packages/*"

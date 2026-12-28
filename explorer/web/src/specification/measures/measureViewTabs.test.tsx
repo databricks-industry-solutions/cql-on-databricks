@@ -4,7 +4,7 @@
 //
 // THE BUG THESE PIN. The workspace once read the view from a welcome deep link before the URL, so after one the view
 // stayed "define" whatever the URL said: a press that changed the view changed the address and showed nothing. The
-// welcome tour now links by URL (`APP-UI-LINKS`); the last test here follows such a link.
+// welcome tour now links by URL (`APP-MODULE-LINKS`); the last test here follows such a link.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
@@ -199,7 +199,7 @@ describe("the bar on each tab (EXPLORER-TOP-BAR, APP-STABLE-LAYOUT, SPEC-CQL-FOL
   });
 });
 
-describe("a link's mode does not pin anything (APP-URL-ROUTING, APP-EXPLORER-URL, APP-UI-LINKS)", () => {
+describe("a link's mode does not pin anything (APP-URL-ROUTING, APP-EXPLORER-URL, APP-MODULE-LINKS)", () => {
   it("drops `mode` from the address once applied, and lets a tab change the view after it", async () => {
     // The welcome tour's "Trace a count to one patient": the example at the Specification, in the deck mode.
     const seen = renderWorkspace("/explorer/define?open=Example%401.0.0&mode=deck");

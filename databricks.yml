@@ -292,16 +292,15 @@ resources:
             securable_full_name: ${resources.volumes.cql_databricks_runtime_volume.id}
             permission: READ_VOLUME
 
-    # --- The Explorer App — every module of the Explorer in one App: the web SPA + Python/FastAPI (APP-UI-HOST,
+    # --- The Explorer App — every module of the Explorer in one App: the web SPA + Python/FastAPI (APP-EXPLORER-HOST,
     # SVC-APP-TOPOLOGY). source_code_path is the STAGED payload (scripts/deploy/stage-app.sh): app.yaml +
     # cql_databricks_explorer/ + common + the built web SPA (dist/) + requirements.txt. It serves the SPA, its shared
-    # /api routes and each module's under /api/<id>/ (APP-UI-URLS). The Specification's routes proxy /translate to the
+    # /api routes and each module's under /api/<id>/ (APP-MODULE-URLS). The Specification's routes proxy /translate to the
     # compiler App (SEC-APP-TO-APP) and run durable calculations through the client (`cql_databricks.result`), all as
-    # the signed-in user (`DEC-EVALUATOR-APP-REHOME`). The resource key and the App name stay `cql_databricks_ui` and
-    # `cql-databricks-ui`, so a redeploy updates the installed App in place.
-    cql_databricks_ui:
-      name: cql-databricks-ui
-      description: "CQL on Databricks — the Explorer App: the Specification, the welcome tour and every other Explorer module (APP-UI-HOST)."
+    # the signed-in user (`DEC-EVALUATOR-APP-REHOME`).
+    cql_databricks_explorer:
+      name: cql-databricks-explorer
+      description: "CQL on Databricks — the Explorer App: the Specification, the welcome tour and every other Explorer module (APP-EXPLORER-HOST)."
       source_code_path: ./explorer/server/build/app
       # SEC-OBO — USER AUTHORIZATION. Declaring these scopes is what makes the platform forward the
       # signed-in user's OAuth access token (`x-forwarded-access-token`), which is the whole of
@@ -336,7 +335,7 @@ resources:
       # `does not have required scopes`. Restarting the App does not help — it restarts the
       # container, not a session. See `docs/deploy.md`
       #
-      # APP-UI-SCOPES — this App's scopes are its own and every module's together, since a scope belongs to the App,
+      # APP-EXPLORER-SCOPES — this App's scopes are its own and every module's together, since a scope belongs to the App,
       # not to one module. Each module declares its own (`cql_databricks_explorer.specification.module.SCOPES`), and
       # `explorer/server/.../tests/test_module_contract.py` fails when this list differs from their union:
       #   sql — the App's environment list, and every Specification warehouse statement as the user: durable
@@ -424,15 +423,15 @@ resources:
             name: ${resources.apps.cql_databricks_compiler.name}
             permission: CAN_USE
         # AGENT-EXPLORER-LINK — save_library links to the Explorer, so the agent reads the Explorer App's URL from the
-        # Apps API by this resource's name (`CQL_UI_APP`, valueFrom: ui), as it does the compiler's.
+        # Apps API by this resource's name (`CQL_EXPLORER_APP`, valueFrom: explorer), as it does the compiler's.
         # DEPLOY-APP-GRANTS — this reference also orders this App after the Explorer App. Both declare the compiler App as
         # a resource, so creating each writes its service principal into the compiler App's permissions; created at
         # once, one write failed with RESOURCE_CONFLICT and left an App in a fatal state. A bundle has no depends_on
         # for resources: a reference is the only ordering edge.
-        - name: ui
-          description: "The Explorer App, for links to the Explorer (APP-UI-HOST)."
+        - name: explorer
+          description: "The Explorer App, for links to the Explorer (APP-EXPLORER-HOST)."
           app:
-            name: ${resources.apps.cql_databricks_ui.name}
+            name: ${resources.apps.cql_databricks_explorer.name}
             permission: CAN_USE
         # SVC-PACKAGING — requirements.txt installs the cql-databricks wheel from the runtime volume (not on
         # PyPI, and an App's requirements.txt takes no relative path). pip reads it as the App's service
@@ -497,7 +496,7 @@ resources:
       name: ${var.schema_prefix}explorer
       comment: "CQL on Databricks Explorer shared schema (APP-RUN-LOG): the run log, runs and run_steps."
       grants:
-        - principal: ${resources.apps.cql_databricks_ui.service_principal_client_id}
+        - principal: ${resources.apps.cql_databricks_explorer.service_principal_client_id}
           privileges: [USE_SCHEMA, MODIFY]
         - principal: ${var.run_log_readers}
           privileges: [USE_SCHEMA, SELECT]

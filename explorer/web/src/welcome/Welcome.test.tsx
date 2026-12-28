@@ -58,7 +58,7 @@ describe("Welcome — the steps (APP-WELCOME)", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("links to the example measure in the step's view and mode, by the Explorer's URL (APP-UI-LINKS)", () => {
+  it("links to the example measure in the step's view and mode, by the Explorer's URL (APP-MODULE-LINKS)", () => {
     renderWelcome();
     expect(screen.getByRole("link", { name: /Read the example measure/ }).getAttribute("href"))
       .toBe("/explorer/define?mode=static");

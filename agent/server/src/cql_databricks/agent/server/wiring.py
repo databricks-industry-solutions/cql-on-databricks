@@ -158,7 +158,7 @@ def research(runner) -> Research:
 
     return Research(corpus=corpus, code_lookup=code_lookup, translate=translate, inline=inline,
                     scoring_for=scoring_for, saved=saved, files=user_files, writer=user_writer, home=home,
-                    explorer=config.ui_endpoint)
+                    explorer=config.explorer_endpoint)
 
 
 def mcp_http_app(server: FastMCP, *, path: str = "/"):

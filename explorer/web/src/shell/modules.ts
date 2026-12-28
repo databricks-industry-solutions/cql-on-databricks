@@ -1,4 +1,4 @@
-// APP-UI-HOST — the Explorer's modules, in the order a path that names none lists them, and the two the shell opens
+// APP-EXPLORER-HOST — the Explorer's modules, in the order a path that names none lists them, and the two the shell opens
 // on its own: `home`, where `/` goes once the reader has seen the intro, and `intro`, which `/` opens on first run. A
 // module with routes is also listed on the server (`cql_databricks_explorer.app.MODULES`).
 import type { Module } from "../kit/contract.ts";

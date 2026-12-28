@@ -1,5 +1,5 @@
-/* APP-UI-CONTRACT, EXPLORER-TOP-BAR — what every module's screen shares: the `.mw` token set with its light and dark
-   registers, the resets inside `.mw`, and the one bar (`TopBar.tsx`). A UI's screen is a `.mw` root; its own styles
+/* APP-MODULE-CONTRACT, EXPLORER-TOP-BAR — what every module's screen shares: the `.mw` token set with its light and dark
+   registers, the resets inside `.mw`, and the one bar (`TopBar.tsx`). A module's screen is a `.mw` root; its own styles
    live in its own package. The OS preference is the default, and the shell's theme toggle stamps data-mw-theme to
    override. The values come from theme.css. */
 
@@ -157,7 +157,7 @@
 .mw-bar-tools { display: flex; align-items: center; gap: 6px; }
 
 
-/* APP-UI-URLS — the shell's page for a path that names no UI. */
-.mw-no-ui { max-width: 560px; margin: 96px auto; padding: 0 24px; }
-.mw-no-ui h1 { font-size: 20px; font-weight: 600; margin: 0 0 8px; }
-.mw-no-ui ul { padding-left: 18px; }
+/* APP-MODULE-URLS — the shell's page for a path that names no module. */
+.mw-no-module { max-width: 560px; margin: 96px auto; padding: 0 24px; }
+.mw-no-module h1 { font-size: 20px; font-weight: 600; margin: 0 0 8px; }
+.mw-no-module ul { padding-left: 18px; }

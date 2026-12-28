@@ -1,7 +1,7 @@
-"""The Explorer's App (`APP-UI-HOST`): the one Databricks App that serves every module of the Explorer.
+"""The Explorer's App (`APP-EXPLORER-HOST`): the one Databricks App that serves every module of the Explorer.
 
 It serves the built web SPA (dist/), the routes every module shares (health, the workspace host, the environments and
-the cache revision), and each module's own routes under ``/api/<id>/`` (`APP-UI-URLS`). The modules with routes are
+the cache revision), and each module's own routes under ``/api/<id>/`` (`APP-MODULE-URLS`). The modules with routes are
 ``MODULES``, and what a module provides is ``contract.py``'s. Every data-touching call runs as the signed-in user
 (`SEC-OBO`). Browser -> the App -> Compiler Service / SQL warehouse.
 """
@@ -30,15 +30,15 @@ from .specification.module import MODULE as SPECIFICATION
 
 log = logging.getLogger(__name__)
 
-#: APP-UI-HOST — the modules with routes of their own. A module with no routes (the welcome tour) is listed only in
+#: APP-EXPLORER-HOST — the modules with routes of their own. A module with no routes (the welcome tour) is listed only in
 #: the web shell (`web/src/shell/modules.ts`).
 MODULES: tuple[Module, ...] = (SPECIFICATION,)
 
-#: APP-UI-SCOPES — the user API scopes the App's shared routes call with: the environments are read on the user's
+#: APP-EXPLORER-SCOPES — the user API scopes the App's shared routes call with: the environments are read on the user's
 #: warehouse session. The App's scopes are these and every module's together.
 HOST_SCOPES = frozenset({"sql"})
 
-#: APP-UI-URLS — a module id is its first path segment and its API prefix: lower-case letters, digits and hyphens.
+#: APP-MODULE-URLS — a module id is its first path segment and its API prefix: lower-case letters, digits and hyphens.
 _ID = re.compile(r"^[a-z][a-z0-9-]*$")
 
 #: Path segments the App serves itself, which no module may take.
@@ -46,7 +46,7 @@ RESERVED_IDS = frozenset({"api", "assets"})
 
 
 def app_scopes(modules: Iterable[Module]) -> frozenset[str]:
-    """APP-UI-SCOPES — every scope the App must declare: its own and each module's. Scopes belong to the App, not to a
+    """APP-EXPLORER-SCOPES — every scope the App must declare: its own and each module's. Scopes belong to the App, not to a
     module, so every module's token carries them all."""
     out = set(HOST_SCOPES)
     for module in modules:
@@ -71,7 +71,7 @@ def _routes(router) -> Iterable[str]:
 
 
 def _check_ids(modules: Sequence[Module]) -> None:
-    """APP-UI-URLS — a bad id, a reserved one or a repeated one fails the App before it serves anything."""
+    """APP-MODULE-URLS — a bad id, a reserved one or a repeated one fails the App before it serves anything."""
     ids = [m.id for m in modules]
     bad = [i for i in ids if not _ID.match(i) or i in RESERVED_IDS]
     if bad:
@@ -81,7 +81,7 @@ def _check_ids(modules: Sequence[Module]) -> None:
 
 
 def _check_mount(module: Module, mount: Mount) -> None:
-    """APP-UI-URLS — every route of a module sits under ``/api/<id>/``, so two modules can never answer one path."""
+    """APP-MODULE-URLS — every route of a module sits under ``/api/<id>/``, so two modules can never answer one path."""
     prefix = f"/api/{module.id}/"
     outside = sorted(p for r in mount.routers for p in _routes(r) if not (p + "/").startswith(prefix))
     if outside:
@@ -148,7 +148,7 @@ def create_app(modules: Sequence[Module] | None = None) -> FastAPI:
     # whatever follows it. `tests/test_app_routes.py` pins the order for exactly that reason.
     app.include_router(deployment_routes.router(compiler=compiler))
     app.include_router(environments_routes.router(environments=environments))
-    # APP-UI-URLS — each module's routes, under `/api/<id>/`, in `MODULES`' order.
+    # APP-MODULE-URLS — each module's routes, under `/api/<id>/`, in `MODULES`' order.
     for _, mount in mounts:
         for router in mount.routers:
             app.include_router(router)
@@ -157,7 +157,7 @@ def create_app(modules: Sequence[Module] | None = None) -> FastAPI:
     # explorer:build`; tolerate that so the API is still usable in a fresh checkout.
     # APP-URL-ROUTING — the SPA uses BrowserRouter (history-based client-side routing). Non-API paths
     # that don't match a static asset must fall back to index.html so the React router can handle them
-    # (e.g. /explorer/define or /welcome opened in a new tab or refreshed, `APP-UI-URLS`).
+    # (e.g. /explorer/define or /welcome opened in a new tab or refreshed, `APP-MODULE-URLS`).
     dist = config.spa_dist_dir()
     if dist.is_dir():
         index_html = dist / "index.html"

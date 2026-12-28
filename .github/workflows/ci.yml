@@ -119,7 +119,7 @@ jobs:
           # the whole Python surface and a new component's tests are picked up by adding it there.
           .venv/bin/python -m pytest -q
 
-      # Every npm workspace from the root (APP-UI-HOST): the Explorer's web package and its CQL grammar.
+      # Every npm workspace from the root (APP-EXPLORER-HOST): the Explorer's web package and its CQL grammar.
       - name: Frontend tests
         run: |
           npm ci

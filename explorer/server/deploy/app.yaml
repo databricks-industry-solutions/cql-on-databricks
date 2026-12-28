@@ -1,10 +1,10 @@
-# Databricks App descriptor — the Explorer App, which serves every module of the Explorer (APP-UI-HOST,
+# Databricks App descriptor — the Explorer App, which serves every module of the Explorer (APP-EXPLORER-HOST,
 # SVC-APP-TOPOLOGY).
 #
 # The web SPA + a Python/FastAPI backend (cql_databricks_explorer/), which mounts each module's routes. It hosts no JVM:
 # the Explorer reaches the compiler App over HTTP for authoring compiles, and runs calculations and result reads
 # through the client (cql_databricks.result) on the SQL warehouse. The container runs the Python backend, which serves
-# the built web SPA (dist/), the shared /api routes and each module's under /api/<id>/ (APP-UI-URLS).
+# the built web SPA (dist/), the shared /api routes and each module's under /api/<id>/ (APP-MODULE-URLS).
 #
 # SEC-OBO — every data-touching call acts as the SIGNED-IN USER, from the OAuth access token the
 # platform forwards as `x-forwarded-access-token` (cql_databricks_common/workspace.py `user_client()`).

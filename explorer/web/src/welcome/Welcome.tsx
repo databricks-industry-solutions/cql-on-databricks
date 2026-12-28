@@ -51,7 +51,7 @@ export function Welcome({ onClose, theme }: {
 
   const explore = useCallback((x: WelcomeExplore, primary: boolean) => {
     const cls = primary ? "mw-welcome-primary" : "mw-welcome-ghost";
-    // APP-UI-LINKS — into the Explorer by its URL, as any link would.
+    // APP-MODULE-LINKS — into the Explorer by its URL, as any link would.
     if ("example" in x) {
       return <Link key={x.label} className={cls} to={exampleUrl(x.example)}>{x.label} →</Link>;
     }

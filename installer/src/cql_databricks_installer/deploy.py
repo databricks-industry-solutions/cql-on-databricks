@@ -207,7 +207,7 @@ def _deploy(workspace, work: Path, release_version: str, bundle: dict, *, user: 
                              default=str(variables["default_base_environment"]).lower() == "true")
     step("grant each App's service principal its access (DEPLOY-APP-GRANTS)")
     app_grants.run(workspace, catalog=variables["uc_catalog"], explorer_catalog=variables["explorer_catalog"],
-                   audience="sandbox", ui_app=app_names["cql_databricks_ui"],
+                   audience="sandbox", explorer_app=app_names["cql_databricks_explorer"],
                    agent_app=app_names["cql_databricks_agent"])
     for key in plan.resources["schemas"]:
         bundle_mod.ensure_schema(workspace, plan.resolved("schemas", key), later=False)
@@ -220,7 +220,7 @@ def _deploy(workspace, work: Path, release_version: str, bundle: dict, *, user: 
             app_names))
     step("every App acts as the signed-in user (DEPLOY-APP-USER-AUTHORIZATION)")
     problems = check_app_user_authorization.check(
-        workspace, [app_names["cql_databricks_ui"], app_names["cql_databricks_agent"]])
+        workspace, [app_names["cql_databricks_explorer"], app_names["cql_databricks_agent"]])
     if problems:
         raise InstallError("; ".join(problems) + ". Ask your workspace admin to turn on user authorization for "
                            "Databricks Apps, then install again (SEC-OBO).")
@@ -237,7 +237,7 @@ def _deploy(workspace, work: Path, release_version: str, bundle: dict, *, user: 
                                              compiler_app=app_names["cql_databricks_compiler"], sign_in="notebook")
     for line in first_run.summary(measure, seconds):
         print(line)
-    welcome = first_run.welcome_url(workspace.apps.get(app_names["cql_databricks_ui"]).url or "")
+    welcome = first_run.welcome_url(workspace.apps.get(app_names["cql_databricks_explorer"]).url or "")
     print(f"==> Open the welcome tour: {welcome}")
     shutil.rmtree(work, ignore_errors=True)
     return {"installed": release_version, "sandbox_name": sandbox_name, "catalog": catalog, "environment": name,

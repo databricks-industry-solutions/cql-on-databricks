@@ -56,7 +56,7 @@ from typing import Any, Callable, Iterable
 
 log = logging.getLogger("cql_databricks_explorer.cache_stamp")
 
-#: Which GETs are cacheable is each module's to say (`Mount.cacheable`, `APP-UI-CONTRACT`), as an ALLOWLIST: a route
+#: Which GETs are cacheable is each module's to say (`Mount.cacheable`, `APP-MODULE-CONTRACT`), as an ALLOWLIST: a route
 #: added without a thought about caching is revalidated by a round trip, never pinned at an answer that was true once.
 #: The App's own routes are all live state (health, the workspace host, the revision), so it names none.
 

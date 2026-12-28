@@ -19,12 +19,12 @@ function chrome(over: Partial<Chrome> & { introOpen?: boolean } = {}): Chrome & 
   } as Chrome & { intro: NonNullable<Chrome["intro"]> };
 }
 
-describe("the UI's slot (APP-GENIE-PANEL, APP-UI-CONTRACT)", () => {
+describe("the module's slot (APP-GENIE-PANEL, APP-MODULE-CONTRACT)", () => {
   it("renders a module's own controls OUTSIDE the app-toggle cluster", () => {
     // The cluster's whole claim is that it holds the controls about the APP and nothing else
     // (design-system section 6). The Genie panel is about the measure, so putting its button inside would make
     // that claim false — and the claim is what earns those two their place at the bar's end.
-    renderBar({ uiTools: <button aria-label="Genie" /> });
+    renderBar({ moduleTools: <button aria-label="Genie" /> });
     const genie = screen.getByLabelText("Genie");
     expect(genie).toBeInTheDocument();
     expect(genie.closest(".mw-bar-tools")).toBeNull();
@@ -92,7 +92,7 @@ describe("TopBar (EXPLORER-TOP-BAR)", () => {
     }
   });
 
-  it("draws no intro button when the deploy lists no intro (APP-UI-HOST)", () => {
+  it("draws no intro button when the deploy lists no intro (APP-EXPLORER-HOST)", () => {
     render(<MemoryRouter><TopBar theme="system" onThemeChange={() => {}} /></MemoryRouter>);
     expect(screen.queryByRole("button", { name: "Welcome" })).toBeNull();
     expect(screen.getByRole("button", { name: /Appearance/ })).toBeTruthy();

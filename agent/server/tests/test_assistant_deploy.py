@@ -42,8 +42,8 @@ def _env(name: str) -> dict | None:
 
 def test_genie_one_is_reached_as_the_reader():
     """APP-GENIE-PANEL, SEC-OBO — the panel's calls carry the reader's token, so the scope is the Explorer App's, which
-    hosts the Explorer (`APP-UI-SCOPES`)."""
-    scopes = _BUNDLE["resources"]["apps"]["cql_databricks_ui"]["user_api_scopes"]
+    hosts the Explorer (`APP-EXPLORER-SCOPES`)."""
+    scopes = _BUNDLE["resources"]["apps"]["cql_databricks_explorer"]["user_api_scopes"]
     assert _GENIE_SCOPE in scopes, (
         "the Explorer App must declare `ai-gateway`: the Genie One MCP server takes the forwarded user token "
         "only with it, and every question 403s in the deployed App while local dev keeps working")
@@ -100,26 +100,26 @@ def test_the_mcp_app_reads_with_sql_and_writes_only_workspace_files():
     assert _BUNDLE["resources"]["apps"]["cql_databricks_agent"]["user_api_scopes"] == ["sql", "workspace.workspace"]
 
 
-def test_the_agent_finds_the_explorer_by_the_ui_apps_name():
+def test_the_agent_finds_the_explorer_by_the_explorer_apps_name():
     """AGENT-EXPLORER-LINK, DEPLOY-APP-GRANTS — the agent declares the Explorer App as a resource and reads its URL by
     name, and that reference is the one ordering edge between the two Apps: the Explorer App names no other App."""
     agent_yaml = yaml.safe_load((_REPO_ROOT / "agent" / "server" / "deploy" / "app.yaml").read_text())
-    entry = next(e for e in agent_yaml["env"] if e["name"] == "CQL_UI_APP")
-    assert entry == {"name": "CQL_UI_APP", "valueFrom": "ui"}
-    ui = _app_resources("cql_databricks_agent")["ui"]
-    assert ui["app"]["name"] == "${resources.apps.cql_databricks_ui.name}"
+    entry = next(e for e in agent_yaml["env"] if e["name"] == "CQL_EXPLORER_APP")
+    assert entry == {"name": "CQL_EXPLORER_APP", "valueFrom": "explorer"}
+    explorer = _app_resources("cql_databricks_agent")["explorer"]
+    assert explorer["app"]["name"] == "${resources.apps.cql_databricks_explorer.name}"
     assert "resources.apps" not in yaml.safe_dump(
-        {k: v for k, v in _BUNDLE["resources"]["apps"]["cql_databricks_ui"].items() if k != "resources"})
+        {k: v for k, v in _BUNDLE["resources"]["apps"]["cql_databricks_explorer"].items() if k != "resources"})
 
 
-def test_the_ui_url_is_the_apps_or_the_local_one(monkeypatch):
+def test_the_explorer_url_is_the_apps_or_the_local_one(monkeypatch):
     """AGENT-EXPLORER-LINK — deployed, the Explorer App's URL from its name; locally, the Explorer App on :3000."""
-    monkeypatch.delenv("CQL_UI_APP", raising=False)
-    monkeypatch.delenv("CQL_UI_ENDPOINT", raising=False)
-    assert config.ui_endpoint() == "http://localhost:3000"
-    monkeypatch.setenv("CQL_UI_APP", "cql-databricks-ui")
-    monkeypatch.setattr(config, "_APP_URLS", {"cql-databricks-ui": "https://ui.example.org"})
-    assert config.ui_endpoint() == "https://ui.example.org"
+    monkeypatch.delenv("CQL_EXPLORER_APP", raising=False)
+    monkeypatch.delenv("CQL_EXPLORER_ENDPOINT", raising=False)
+    assert config.explorer_endpoint() == "http://localhost:3000"
+    monkeypatch.setenv("CQL_EXPLORER_APP", "cql-databricks-explorer")
+    monkeypatch.setattr(config, "_APP_URLS", {"cql-databricks-explorer": "https://explorer.example.org"})
+    assert config.explorer_endpoint() == "https://explorer.example.org"
 
 
 def test_the_compiler_app_takes_no_user_scope():
@@ -131,7 +131,7 @@ def test_the_compiler_app_takes_no_user_scope():
 
 def test_each_feature_app_grants_its_users_can_use():
     """APP-PER-FEATURE, APP-TO-APP-OBO — a user reached through another App is reached as themselves."""
-    for key in ("cql_databricks_ui", "cql_databricks_agent"):
+    for key in ("cql_databricks_explorer", "cql_databricks_agent"):
         perms = _BUNDLE["resources"]["apps"][key].get("permissions", [])
         assert {"level": "CAN_USE", "group_name": "${var.app_users_group}"} in perms, key
     assert "app_users_group" in (_REPO_ROOT / "scripts" / "deploy" / "deploy.sh").read_text()
@@ -139,11 +139,11 @@ def test_each_feature_app_grants_its_users_can_use():
 
 def test_feature_apps_find_each_other_by_name():
     """APP-PER-FEATURE — `valueFrom` an `app` resource is that App's NAME; config.py reads its URL."""
-    ui = {e["name"]: e for e in _APP_YAML["env"]}
+    explorer_env = {e["name"]: e for e in _APP_YAML["env"]}
     # EVALUATOR-REMOVE — no evaluator App to find: the Explorer serves its routes itself, in the Explorer App.
-    assert "CQL_EVALUATOR_APP" not in ui
-    assert "evaluator" not in _app_resources("cql_databricks_ui")
-    for key, path in (("cql_databricks_ui", "explorer/server/deploy/app.yaml"),
+    assert "CQL_EVALUATOR_APP" not in explorer_env
+    assert "evaluator" not in _app_resources("cql_databricks_explorer")
+    for key, path in (("cql_databricks_explorer", "explorer/server/deploy/app.yaml"),
                       ("cql_databricks_agent", "agent/server/deploy/app.yaml")):
         env = {e["name"]: e for e in yaml.safe_load((_REPO_ROOT / path).read_text())["env"]}
         assert env["CQL_COMPILER_APP"].get("valueFrom") == "compiler", path

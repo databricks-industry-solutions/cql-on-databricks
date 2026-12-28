@@ -1,4 +1,4 @@
-"""How the Explorer's FastAPI App runs under uvicorn (`APP-UI-HOST`).
+"""How the Explorer's FastAPI App runs under uvicorn (`APP-EXPLORER-HOST`).
 
 The logging config, the port and host a Databricks App expects, and reload in local dev only.
 """

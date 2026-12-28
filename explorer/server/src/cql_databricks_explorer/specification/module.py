@@ -1,7 +1,7 @@
-"""The Specification module's server (`APP-UI-CONTRACT`, `APP-UI-HOST`).
+"""The Specification module's server (`APP-MODULE-CONTRACT`, `APP-EXPLORER-HOST`).
 
 The App lists ``MODULE`` in ``app.py``. ``mount`` builds the Specification's routes from what the App shares. Its id is
-``explorer``, the first segment of its URLs, so every route sits under ``/api/explorer/`` (`APP-UI-URLS`) and runs as
+``explorer``, the first segment of its URLs, so every route sits under ``/api/explorer/`` (`APP-MODULE-URLS`) and runs as
 the signed-in user (`SEC-OBO`).
 """
 from __future__ import annotations
@@ -22,7 +22,7 @@ from .routes import (
     explorer as explorer_routes,
 )
 
-#: APP-UI-SCOPES — what the Specification's routes call with as the signed-in user.
+#: APP-EXPLORER-SCOPES — what the Specification's routes call with as the signed-in user.
 #:   sql — every warehouse statement: durable calculations, result reads, the data-source lookups and the knowledge
 #:         views.
 #:   ai-gateway — the Genie panel's calls to the Genie One MCP server (`APP-GENIE-PANEL`).

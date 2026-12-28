@@ -257,7 +257,7 @@ echo "==> client wheel version=$CQL_CLIENT_WHEEL_VERSION"
 echo "$keys" | grep -qx "cql_databricks_compiler" && "$here/scripts/deploy/stage-compiler.sh"
 # ONE staging call for the two Python Apps (the Explorer App, agent; APP-PER-FEATURE), so the placeholder substitution
 # runs once over every descriptor and cannot drift between them.
-for k in cql_databricks_ui cql_databricks_agent; do
+for k in cql_databricks_explorer cql_databricks_agent; do
   echo "$keys" | grep -qx "$k" || { echo "!!! $k is not in the bundle; stage-app.sh stages both"; exit 1; }
 done
 "$here/scripts/deploy/stage-app.sh"
@@ -282,7 +282,7 @@ echo "==> [5.5] create the Explorer run log tables, as the deployer (APP-RUN-LOG
 # MODIFY. FATAL on failure: a run log the App cannot write fails every write at ERROR, run after run. A sandbox keeps
 # no run log, so its schema stays empty (DEPLOY-SANDBOX).
 [ -n "$_warehouse_id" ] || { echo "!!! warehouse_id is not set — the run log tables and the first run need it"; exit 1; }
-_ui_app="$(jqpy "a=(d.get('resources') or {}).get('apps') or {};print((a.get('cql_databricks_ui') or {}).get('name') or '')")"
+_explorer_app="$(jqpy "a=(d.get('resources') or {}).get('apps') or {};print((a.get('cql_databricks_explorer') or {}).get('name') or '')")"
 if [ "$_audience" = "shared" ]; then (
   if [ -n "$profile_name" ]; then export DATABRICKS_CONFIG_PROFILE="$profile_name"; fi
   "$venv_py" "$here/scripts/deploy/provision-run-log.py" --catalog "$_explorer_catalog" --warehouse "$_warehouse_id" \
@@ -306,7 +306,7 @@ echo "==> [7.1] every App acts as the signed-in user (DEPLOY-APP-USER-AUTHORIZAT
 (
   if [ -n "$profile_name" ]; then export DATABRICKS_CONFIG_PROFILE="$profile_name"; fi
   "$venv_py" "$here/scripts/deploy/check_app_user_authorization.py" \
-    --app "$(jqpy "print(d['resources']['apps']['cql_databricks_ui']['name'])")" \
+    --app "$(jqpy "print(d['resources']['apps']['cql_databricks_explorer']['name'])")" \
     --app "$(jqpy "print(d['resources']['apps']['cql_databricks_agent']['name'])")"
 )
 
@@ -364,5 +364,5 @@ echo "==> [9] run one example measure, as you (DEPLOY-FIRST-RUN)"
   "$venv_py" "$here/scripts/deploy/first_run.py" --catalog "$_uc_catalog" \
     --warehouse "$_warehouse_id" \
     --compiler-app "$(jqpy "print(d['resources']['apps']['cql_databricks_compiler']['name'])")" \
-    --ui-app "$_ui_app"
+    --explorer-app "$_explorer_app"
 )

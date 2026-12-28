@@ -72,7 +72,7 @@ It takes about 15 minutes. It ends like this:
 ```text
 ==> HypertensionBPControl ran over the example patients in 12 s (DEPLOY-FIRST-RUN):
     Initial Population ..., Denominator ..., Denominator Exclusions ..., Numerator ...
-==> Open the welcome tour: https://<ui-app-url>/welcome
+==> Open the welcome tour: https://<explorer-app-url>/welcome
 ```
 
 Open that link. The welcome tour walks you through the product, and each step opens it at a real example.

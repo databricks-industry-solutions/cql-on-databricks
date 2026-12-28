@@ -41,9 +41,9 @@ print(' '.join(f'{a}-{v}.jar' for _,a,v in manifest.maven_jars()))"); do
   [ -f "$out/compiler-app/lib/$jar" ] || { echo "!!! $jar is not in the installDist output; bootstrap.py MAVEN_JARS and Gradle disagree"; exit 1; }
   mv "$out/compiler-app/lib/$jar" "$cache/$jar"
 done
-echo "==> [2/5] the Explorer App's web SPA, with every module (npm, APP-UI-HOST)"
+echo "==> [2/5] the Explorer App's web SPA, with every module (npm, APP-EXPLORER-HOST)"
 ( cd "$here" && npm ci --no-audit --no-fund --silent && npm run -s explorer:build )
-cp -R "$here/explorer/web/dist" "$out/ui-dist"
+cp -R "$here/explorer/web/dist" "$out/explorer-dist"
 
 echo "==> [3/5] the wheels: the client at $version, and the agent's packages"
 client_copy="$(mktemp -d)"

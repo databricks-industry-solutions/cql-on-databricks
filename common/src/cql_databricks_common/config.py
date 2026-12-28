@@ -15,10 +15,10 @@ def compiler_endpoint() -> str:
     return _feature_app_endpoint("CQL_COMPILER", "http://127.0.0.1:8080")
 
 
-def ui_endpoint() -> str:
-    """AGENT-EXPLORER-LINK — the Explorer App's base URL (`APP-UI-HOST`): see `_feature_app_endpoint`. Local dev defaults
+def explorer_endpoint() -> str:
+    """AGENT-EXPLORER-LINK — the Explorer App's base URL (`APP-EXPLORER-HOST`): see `_feature_app_endpoint`. Local dev defaults
     to the Explorer App on localhost:3000 (`scripts/run-app.sh`)."""
-    return _feature_app_endpoint("CQL_UI", "http://localhost:3000")
+    return _feature_app_endpoint("CQL_EXPLORER", "http://localhost:3000")
 
 
 def _feature_app_endpoint(prefix: str, local_default: str) -> str:
@@ -89,7 +89,7 @@ def databricks_serverless() -> bool:
 
 
 def spa_dist_dir() -> Path:
-    """APP-UI-HOST, DEC-SPA-OUTPUT — the one path the Explorer App serves the built web SPA from: `dist/` beside its
+    """APP-EXPLORER-HOST, DEC-SPA-OUTPUT — the one path the Explorer App serves the built web SPA from: `dist/` beside its
     packages. The build writes `explorer/web/dist`. The deploy copies the release's copy of it here
     (`scripts/deploy/stage-app.sh`), and `scripts/run-app.sh` copies the build here for a local run. Absent under
     `run-app.sh --dev`, where Vite serves the SPA: the App then serves the API only and logs it."""

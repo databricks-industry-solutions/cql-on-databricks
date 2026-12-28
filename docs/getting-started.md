@@ -23,7 +23,7 @@ Every Unity Catalog grant a sandbox makes goes to you, so nobody else gains acce
 | What | Where |
 |---|---|
 | The compiler App, which turns CQL into SQL and stores nothing | `cql-databricks-compiler` |
-| The Explorer App, which serves the Specification and the welcome tour | `cql-databricks-ui` |
+| The Explorer App, which serves the Specification and the welcome tour | `cql-databricks-explorer` |
 | The MCP App, which serves the agent's tools | `mcp-cql-databricks` |
 | The default environment, with ten example measures and 10,000 synthetic patients | Four schemas in your catalog (see Environments) |
 | A base environment for serverless notebooks, with the client installed | "CQL on Databricks" in a notebook's Environment pane |
@@ -75,7 +75,7 @@ Genie One answers questions about measure results through the agent's MCP tools:
 
 ### The Explorer, for Analysts, Measure Authors, and Clinical Reviewers
 
-The Explorer shows a measure as a readable document: each define with its author's prose, its CQL, and its dependencies, so a clinician can review the logic without reading code. Open the `cql-databricks-ui` App and go to `/explorer`. A measure opens in the default environment and starts computing on open, on the warehouse you pick, and its Analytics tab shows the rate, the open gaps, and where patients stop. It edits nothing. [explorer/README.md](../explorer/README.md) covers the rest.
+The Explorer shows a measure as a readable document: each define with its author's prose, its CQL, and its dependencies, so a clinician can review the logic without reading code. Open the `cql-databricks-explorer` App and go to `/explorer`. A measure opens in the default environment and starts computing on open, on the warehouse you pick, and its Analytics tab shows the rate, the open gaps, and where patients stop. It edits nothing. [explorer/README.md](../explorer/README.md) covers the rest.
 
 ### Notebooks and Jobs, for Data Scientists and Engineers
 

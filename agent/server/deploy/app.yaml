@@ -28,8 +28,8 @@ env:
 
   # AGENT-EXPLORER-LINK — the Explorer App, by NAME: save_library links to the Explorer it serves, and config.py
   # reads its URL from the Apps API.
-  - name: "CQL_UI_APP"
-    valueFrom: "ui"
+  - name: "CQL_EXPLORER_APP"
+    valueFrom: "explorer"
 
   # Deploy target label.
   - name: "CQL_APP_TARGET"

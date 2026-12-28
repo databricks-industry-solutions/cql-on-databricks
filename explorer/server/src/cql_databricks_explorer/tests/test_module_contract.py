@@ -1,4 +1,4 @@
-"""APP-UI-HOST, APP-UI-CONTRACT, APP-UI-URLS, APP-UI-SCOPES — the Explorer App mounts the modules `app.py` lists, each
+"""APP-EXPLORER-HOST, APP-MODULE-CONTRACT, APP-MODULE-URLS, APP-EXPLORER-SCOPES — the Explorer App mounts the modules `app.py` lists, each
 under its own prefix, and declares every scope they call with."""
 from __future__ import annotations
 
@@ -53,9 +53,9 @@ def test_a_bad_module_id_fails_before_anything_is_served(ids, error):
 
 
 def test_the_app_declares_every_scope_its_modules_call_with():
-    """APP-UI-SCOPES — scopes belong to the App, so the bundle's list is the App's own and every module's, no more, no
+    """APP-EXPLORER-SCOPES — scopes belong to the App, so the bundle's list is the App's own and every module's, no more, no
     less."""
     bundle = yaml.safe_load((REPO / "databricks.yml").read_text())
-    declared = set(bundle["resources"]["apps"]["cql_databricks_ui"]["user_api_scopes"])
+    declared = set(bundle["resources"]["apps"]["cql_databricks_explorer"]["user_api_scopes"])
     assert declared == set(app_scopes(MODULES))
     assert HOST_SCOPES <= declared

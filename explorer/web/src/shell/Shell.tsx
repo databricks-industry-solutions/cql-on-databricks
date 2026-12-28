@@ -1,8 +1,8 @@
-// APP-UI-HOST, APP-UI-URLS — the Explorer's shell: it owns the URL's first segment, which names a module, and the chrome
+// APP-EXPLORER-HOST, APP-MODULE-URLS — the Explorer's shell: it owns the URL's first segment, which names a module, and the chrome
 // every module shares (the theme and the intro). The modules it renders are the ones it is given (`modules.ts`).
 //
 // `/` opens the intro the first time, and the home module after that. A path whose first segment names no module says
-// so and lists the modules; nothing else opens in its place. A module reaches another only by a URL (`APP-UI-LINKS`).
+// so and lists the modules; nothing else opens in its place. A module reaches another only by a URL (`APP-MODULE-LINKS`).
 //
 // EXPLORER-TOP-BAR — appearance has ONE owner and one store, and survives a switch between modules and a reload.
 
@@ -62,11 +62,11 @@ export function Shell({ modules, home, intro }: { modules: Module[]; home: strin
   return <Screen chrome={chrome} />;
 }
 
-/** APP-UI-URLS — a path that names no module fails in the page, saying what it named and which modules there are. */
+/** APP-MODULE-URLS — a path that names no module fails in the page, saying what it named and which modules there are. */
 function NoSuchModule({ id, modules, theme }: { id: string; modules: Module[]; theme: ThemeChoice }) {
   return (
     <div className="mw" data-mw-theme={themeAttr(theme)}>
-      <main className="mw-no-ui" role="alert">
+      <main className="mw-no-module" role="alert">
         <h1>No page at /{id}</h1>
         <p>This App serves:</p>
         <ul>{modules.map((m) => <li key={m.id}><a href={modulePath(m.id)}>{m.title}</a></li>)}</ul>

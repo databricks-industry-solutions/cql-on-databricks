@@ -11,7 +11,7 @@
 // say both of them at a glance and answer in one press.
 //
 // This component owns the parts every module shares (`Chrome`, from the Explorer's shell); each module's own zones
-// arrive as slots, so there is one bar in the codebase rather than one copy per module (`APP-UI-CONTRACT`).
+// arrive as slots, so there is one bar in the codebase rather than one copy per module (`APP-MODULE-CONTRACT`).
 //
 // Appearance stays THREE-state (System · Light · Dark) — the segmented control became a CYCLE on one
 // button. Three, not two, for the reason the segment had three: a two-state toggle cannot express
@@ -31,19 +31,19 @@ const THEME_FACE: Record<ThemeChoice, { Icon: typeof SunMoon; label: string; nex
   dark: { Icon: Moon, label: "Dark", next: "system" },
 };
 
-export function TopBar({ intro, theme, onThemeChange, crumb, context, uiTools }: Chrome & {
+export function TopBar({ intro, theme, onThemeChange, crumb, context, moduleTools }: Chrome & {
   /** The left zone — the Open button and the breadcrumb (APP-HOME). */
   crumb?: ReactNode;
   /** The centre zone: execution context (Data Source · the compute pill). */
   context?: ReactNode;
-  /** The UI's own bar controls, BEFORE the app-toggle cluster: the Explorer's view tools (the CQL
+  /** The module's own bar controls, BEFORE the app-toggle cluster: the Explorer's view tools (the CQL
    *  toggle, APP-LOGIC-VIEW, then fold and Export PDF) and the Genie panel's button (APP-GENIE-PANEL).
    *
    *  A separate slot rather than more children of `.mw-bar-tools`, because that cluster's whole claim
    *  is that it holds the controls about the APP and nothing else (design-system section 6). These
    *  controls are about the measure, so they sit outside the cluster and leave the claim true; the
    *  tighter gap inside `.mw-bar-tools` is what still reads the three as one group. */
-  uiTools?: ReactNode;
+  moduleTools?: ReactNode;
 }) {
   const face = THEME_FACE[theme];
   return (
@@ -53,7 +53,7 @@ export function TopBar({ intro, theme, onThemeChange, crumb, context, uiTools }:
       <div className="mw-bz-center">{context}</div>
 
       <div className="mw-bz-right">
-        {uiTools}
+        {moduleTools}
         {/* Two toggles of the APP's own state — the only things in the bar that are not about the
             measure, which is why they are alone at its end. Grouped at a tighter gap than the zone's own
             so they read as one cluster. */}

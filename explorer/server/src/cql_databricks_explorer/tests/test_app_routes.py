@@ -1,4 +1,4 @@
-"""The Explorer App's HTTP surface, pinned route by route (`APP-UI-HOST`, `APP-UI-URLS`, `APP-URL-ROUTING`).
+"""The Explorer App's HTTP surface, pinned route by route (`APP-EXPLORER-HOST`, `APP-MODULE-URLS`, `APP-URL-ROUTING`).
 
 **This gate exists because `app.py` had none.** No test in this repository imported it: 41 route
 handlers and 1,836 lines were reachable only by running the deployed App, so every claim that a
@@ -103,7 +103,7 @@ EXPECTED: dict[tuple[str, str], str] = {
 @contextlib.contextmanager
 def _app(spa_dist):
     """`create_app()`, serving the SPA from ``spa_dist``. Always set: `scripts/run-app.sh` copies a real build to
-    `config.spa_dist_dir()`, so the real path holds one or not depending on what ran before (APP-UI-HOST)."""
+    `config.spa_dist_dir()`, so the real path holds one or not depending on what ran before (APP-EXPLORER-HOST)."""
     import cql_databricks_explorer.app as app_module
 
     with mock.patch.object(app_module.config, "spa_dist_dir", return_value=spa_dist):

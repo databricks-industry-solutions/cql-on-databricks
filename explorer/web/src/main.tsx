@@ -1,4 +1,4 @@
-// APP-UI-HOST — the Explorer's web SPA: every module, one router, the chrome they share.
+// APP-EXPLORER-HOST — the Explorer's web SPA: every module, one router, the chrome they share.
 // APP-URL-ROUTING — BrowserRouter enables URL-driven navigation so refresh preserves state.
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
