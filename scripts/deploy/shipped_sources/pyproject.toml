@@ -37,5 +37,6 @@ include = ["shipped_sources*"]
 
 # RUNTIME DATA. `population.py` reads `resource-schemas.json` for its `resource` DDL — a committed copy of the
 # compiler's resource schemas (CONTENT-IMPORTER-FHIR-SCHEMAS), refreshed by `./gradlew updateResourceSchemas`.
+# `relational.py` reads the relational model generated from it (DEPLOY-RELATIONAL-ENVIRONMENT).
 [tool.setuptools.package-data]
-shipped_sources = ["*.json"]
+shipped_sources = ["*.json", "relational/*.json", "relational/views/*.sql"]

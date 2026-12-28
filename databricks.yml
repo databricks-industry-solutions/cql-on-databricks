@@ -541,13 +541,53 @@ resources:
         - principal: ${var.environment_readers}
           privileges: [USE_SCHEMA, CREATE_TABLE]
 
+    # DEPLOY-RELATIONAL-ENVIRONMENT — the relational environment's schemas: the default environment's four after
+    # `relational_`, with the same comments and grants, and the model's tables, which readers read too, since the one
+    # copy also serves analytics. scripts/deploy/provision-examples.py fills and tags them after the default
+    # environment. The maintenance principal's MANAGE on the draft schema is made there, as for the default one.
+    relational_environment_tables:
+      catalog_name: ${var.uc_catalog}
+      name: ${var.schema_prefix}relational_tables
+      comment: "The relational model's tables: the FHIR data, every element in exactly one column"
+      grants:
+        - principal: ${var.environment_readers}
+          privileges: [USE_SCHEMA, SELECT]
+    relational_environment_data:
+      catalog_name: ${var.uc_catalog}
+      name: ${var.schema_prefix}relational_data
+      comment: "Data: one view per FHIR type, rebuilt from relational_tables, holding resource and patient_id (BIND-CONTRACT), and change_log"
+      grants:
+        - principal: ${var.environment_readers}
+          privileges: [USE_SCHEMA, SELECT]
+    relational_environment_knowledge:
+      catalog_name: ${var.uc_catalog}
+      name: ${var.schema_prefix}relational_knowledge
+      comment: "Knowledge: the library, measure and valueset tables"
+      grants:
+        - principal: ${var.environment_readers}
+          privileges: [USE_SCHEMA, SELECT]
+    relational_environment_results:
+      catalog_name: ${var.uc_catalog}
+      name: ${var.schema_prefix}relational_results
+      comment: "Published results, written by their publishers"
+      grants:
+        - principal: ${var.environment_readers}
+          privileges: [USE_SCHEMA, SELECT]
+    relational_environment_draft_results:
+      catalog_name: ${var.uc_catalog}
+      name: ${var.schema_prefix}relational_draft_results
+      comment: "Each user's own results, one table per result, owned by its writer"
+      grants:
+        - principal: ${var.environment_readers}
+          privileges: [USE_SCHEMA, CREATE_TABLE]
+
   jobs:
 
     # --- RUN-CLIENT-MAINTENANCE: the daily expiry of draft results. It drops completed result tables older than the
-    # retention period, found by their UC tags, in the default environment's draft schema
-    # (cql_databricks.result.maintenance, RUN-CLIENT-DRAFT-RESULTS). It runs as the deployment's dedicated
+    # retention period, found by their UC tags, in the draft schemas of the default and relational environments
+    # (cql_databricks.result.maintenance, RUN-CLIENT-DRAFT-RESULTS, DEPLOY-RELATIONAL-ENVIRONMENT). It runs as the deployment's dedicated
     # maintenance principal, which deploy.sh creates before this Job is deployed
-    # (scripts/deploy/grant-maintenance-access.sh) and grants MANAGE on the draft schema once it exists
+    # (scripts/deploy/grant-maintenance-access.sh) and grants MANAGE on each draft schema once it exists
     # (DEPLOY-DEFAULT-ENVIRONMENT). The schedule deploys PAUSED: unpause it once one run has been checked on the
     # workspace, because MANAGE exposing every user's tables to the principal is not yet verified.
     cql_databricks_maintenance:
@@ -580,6 +620,8 @@ resources:
             parameters:
               - --draft-schema
               - ${var.uc_catalog}.${var.schema_prefix}draft_results
+              - --draft-schema
+              - ${var.uc_catalog}.${var.schema_prefix}relational_draft_results
               - --warehouse
               - ${var.warehouse_id}
               - --retention-days

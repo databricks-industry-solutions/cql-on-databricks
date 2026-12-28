@@ -205,6 +205,36 @@ def test_the_bundle_makes_the_default_environments_schemas_and_their_grants():
         grants=[{"principal": users, "privileges": ["READ_VOLUME"]}]) for schema in ("data", "knowledge")}
 
 
+def test_the_bundle_makes_the_relational_environments_schemas_and_their_grants():
+    """DEPLOY-RELATIONAL-ENVIRONMENT, DEPLOY-SANDBOX — the default environment's four schemas again after `relational_`,
+    with the same comments (the data schema's says it holds views) and grants, and the model's tables, which readers
+    read too. No App principal is granted, and provision-examples.py builds and tags them after the default one."""
+    import yaml
+    from shipped_sources.environment import SCHEMAS
+    from shipped_sources.relational import RELATIONAL_PREFIX, TABLES
+
+    schemas = yaml.safe_load((_ROOT / "databricks.yml").read_text())["resources"]["schemas"]
+    env = {r["name"]: r for key, r in schemas.items() if key.startswith("relational_environment_")}
+    p = "${var.schema_prefix}" + RELATIONAL_PREFIX
+    assert set(env) == {p + n for n in [*SCHEMAS, TABLES]}
+    assert all(r["catalog_name"] == "${var.uc_catalog}" for r in env.values())
+    assert all(env[p + n]["comment"] == c for n, c in SCHEMAS.items() if n != "data")
+    assert "one view per FHIR type" in env[p + "data"]["comment"]
+    users = "${var.environment_readers}"
+    grants = {n: {g["principal"]: g["privileges"] for g in r.get("grants", [])} for n, r in env.items()}
+    assert grants == {
+        p + TABLES: {users: ["USE_SCHEMA", "SELECT"]},
+        p + "data": {users: ["USE_SCHEMA", "SELECT"]},
+        p + "knowledge": {users: ["USE_SCHEMA", "SELECT"]},
+        p + "results": {users: ["USE_SCHEMA", "SELECT"]},
+        p + "draft_results": {users: ["USE_SCHEMA", "CREATE_TABLE"]}}
+    assert "service_principal_client_id" not in str(env)
+    provision = (_ROOT / "scripts" / "deploy" / "provision-examples.py").read_text()
+    assert "default=False, prefix=rel_prefix" in provision
+    assert "maintenance_grant(catalog, maintenance_principal, rel_prefix)" in provision
+    assert provision.index("default=True") < provision.index("default=False")
+
+
 def test_the_default_environment_and_its_maintenance_grant_ship_together():
     """DEPLOY-DEFAULT-ENVIRONMENT, RUN-CLIENT-MAINTENANCE, RUN-CLIENT-DRAFT-RESULTS — the deploy builds the default
     environment in uc_catalog and grants it; there is no results catalog and no per-user schema."""

@@ -23,7 +23,7 @@ To share a sandbox later, set `audience: shared` and the group settings below, a
 
 In the workspace:
 
-- **Catalog:** A Unity Catalog catalog for the product, `uc_catalog`. The deploy creates the `runtime` and `explorer` schemas, the default environment's schemas and a Volume in it, and grants the Apps and users on it. The deployer must own the catalog or hold `MANAGE` on it.
+- **Catalog:** A Unity Catalog catalog for the product, `uc_catalog`. The deploy creates the `runtime` and `explorer` schemas, the schemas of the default and relational environments, and a Volume in it, and grants the Apps and users on it. The deployer must own the catalog or hold `MANAGE` on it.
 - **Warehouse:** A serverless SQL warehouse.
 - **Workspace settings:** Databricks Apps, user authorization for Apps, so the Apps act as the signed-in user (without it the Apps start, and every data request fails), and Unity Gateway. Set `enable_databricks_apps`, `enable_apps_user_authorization` and `enable_unity_gateway` to `true`, and the deploy turns them on, as a workspace admin (`DEPLOY-WORKSPACE-SETTINGS`). Each defaults to `false`, which leaves the setting as it is.
 - **Admin rights:** Workspace admin rights for the first deploy, which creates a maintenance service principal.
@@ -91,11 +91,14 @@ A shared deploy leaves `sandbox_name` and `schema_prefix` empty and stops if eit
 
 The deploy builds the default environment in `uc_catalog` and loads its content itself. The example measures, their libraries and value sets go into the environment's `knowledge` tables, and the synthetic small population goes into its `data` tables (`DEPLOY-DEFAULT-ENVIRONMENT`, `CONTENT-EXAMPLE-PRELOAD`). Nothing needs importing first. The population is about 1,000 patients per example measure, a data source named `synthetic-population-small`. To import other measures, ask Genie Code or Genie One. The deploy publishes the agent's `import-quality-measures` skill for that (`CONTENT-IMPORT-SKILL`).
 
+Then the deploy builds a second environment from the default one's data, `synthetic-population-small-relational`, which is never the default (`DEPLOY-RELATIONAL-ENVIRONMENT`). It stores the same patients as a relational model in `relational_tables`, publishes views in `relational_data` that rebuild FHIR from those tables, loads the same example measures into `relational_knowledge`, and fails the deploy if any view differs from the data table it came from. [relational-environment.md](relational-environment.md) explains the model.
+
 The deploy's own loader lives in `scripts/deploy/shipped_sources`, which the deploy runs and never ships to the Volume (`DEPLOY-SHIPPED-SOURCES`):
 
 - **Example content:** `knowledge_tables.py` is the only writer of an environment's `knowledge` tables. It writes the example measures only after the client's import check, `cql_databricks.data_bindings.measure_import.check_import`, accepts them (`CONTENT-IMPORT-MEASURES`). Users import measures into a folder of their own with the client's `import_measures`, through the `import-quality-measures` skill (`CONTENT-IMPORT-SKILL`). Nothing they run writes `knowledge` (`DEC-NO-CONTENT-PUBLISHING`).
 - **Populations:** `population.py` loads a FHIR bulk-data population as a data source. The small population comes from `examples/data`. The large population is generated outside this repository and landed by hand in schemas prefixed `large_` (`DATA-SYNTH-LARGE`), and `sources.py` names both. Their store tables hold `patient_id` and `resource`, a typed `STRUCT` from `resource-schemas.json` (`CONTENT-IMPORTER-FHIR-SCHEMAS`, `BIND-CONTRACT`). The `retrieve_<type>_data` tables load by overwrite.
 - **Change log:** `change_data_log.py` is the example change log that ships with the sources (`DATA-CHANGE-LOG`).
+- **Relational model:** `relational.py` builds the relational environment from the generated model in `relational/` (`DEPLOY-RELATIONAL-ENVIRONMENT`).
 
 The repository ships no official measure content and no list of measures. Everything in `examples/` is written for this repository. The measure tables and how they load are in the [data-bindings README](../compiler/client/src/cql_databricks/data_bindings/README.md#importing-measures).
 
@@ -107,11 +110,11 @@ An environment is the schemas and tables tagged with its name, each with a role 
 scripts/deploy/deploy.sh -t default       # the target in databricks.local.yml; -p <profile> overrides its profile
 ```
 
-The same script deploys both kinds. The sandbox installer runs these steps for you, and `deploy.sh` deploys a sandbox directly from a `databricks.local.yml` that already holds the sandbox's settings. It runs from any directory and stops on an unknown argument. In order, it adds the `admins`, creates, or reuses the maintenance service principal (`RUN-CLIENT-MAINTENANCE`), builds and stages each App, deploys the bundle, uploads the artifacts and publishes the base environment, grants the Apps their access, creates the run log, publishes the example notebooks and the skills (`DEPLOY-AGENT-SKILLS`), registers the agent under Unity Gateway (`DEPLOY-AGENT-REGISTRATION`), starts the Apps, makes the environment tags governed, and fills the default environment. Each step is a script under `scripts/deploy/`.
+The same script deploys both kinds. The sandbox installer runs these steps for you, and `deploy.sh` deploys a sandbox directly from a `databricks.local.yml` that already holds the sandbox's settings. It runs from any directory and stops on an unknown argument. In order, it adds the `admins`, creates, or reuses the maintenance service principal (`RUN-CLIENT-MAINTENANCE`), builds and stages each App, deploys the bundle, uploads the artifacts and publishes the base environment, grants the Apps their access, creates the run log, publishes the example notebooks and the skills (`DEPLOY-AGENT-SKILLS`), registers the agent under Unity Gateway (`DEPLOY-AGENT-REGISTRATION`), starts the Apps, makes the environment tags governed, and fills the default environment and then the relational one. Each step is a script under `scripts/deploy/`.
 
 Before anything is built, the preflight checks, reading only, that the deploy can succeed: Databricks Apps and user authorization for Apps are on, the warehouse is a serverless one you can use and not `REALTIME`, and the catalog has no `cql_databricks_environment` tag other than the earlier layout this deploy removes (`DEPLOY-PREFLIGHT`).
 
-A sandbox skips the project-admin step, the maintenance principal, the run log grants, the Unity Catalog skills and agent registration, the tag policies, and the two grants at the end of the default environment's step (`DEPLOY-SANDBOX`).
+A sandbox skips the project-admin step, the maintenance principal, the run log grants, the Unity Catalog skills and agent registration, the tag policies, and the grants at the end of the environments' step (`DEPLOY-SANDBOX`).
 
 After the Apps start, the deploy checks that each App acts as the signed-in user (`DEPLOY-APP-USER-AUTHORIZATION`). It ends by running the example measure `HypertensionBPControl` as you, and prints its counts, the time it took and the link to the welcome tour in the Explorer App (`DEPLOY-FIRST-RUN`, `APP-WELCOME`).
 
@@ -226,7 +229,7 @@ No App uses a database. Data sources, content, and results are Unity Catalog tab
 
 ### Users
 
-The Apps act as the signed-in user, so users need their own grants. The deploy grants `app_users_group` `CAN_USE` on the Apps and, in the default environment, `USE CATALOG`, `SELECT` on `data`, `knowledge`, and `results`, `READ VOLUME` on the `files` volumes of `data` and `knowledge`, and `USE SCHEMA` and `CREATE TABLE` on `draft_results` (`DEPLOY-DEFAULT-ENVIRONMENT`). No user gets `SELECT` on `draft_results`: each reads only the tables they own (`RUN-CLIENT-DRAFT-RESULTS`). Grant the same group:
+The Apps act as the signed-in user, so users need their own grants. The deploy grants `app_users_group` `CAN_USE` on the Apps and, in the default environment, `USE CATALOG`, `SELECT` on `data`, `knowledge`, and `results`, `READ VOLUME` on the `files` volumes of `data` and `knowledge`, and `USE SCHEMA` and `CREATE TABLE` on `draft_results` (`DEPLOY-DEFAULT-ENVIRONMENT`). The relational environment's schemas get the same schema grants, and `SELECT` on `relational_tables` as well. It has no `files` volumes (`DEPLOY-RELATIONAL-ENVIRONMENT`). No user gets `SELECT` on a draft schema: each reads only the tables they own (`RUN-CLIENT-DRAFT-RESULTS`). Grant the same group:
 
 | On | Grant | Why |
 |---|---|---|
