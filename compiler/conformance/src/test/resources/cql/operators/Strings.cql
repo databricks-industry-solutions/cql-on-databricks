@@ -4,7 +4,7 @@ library Strings version '1.0.0'
 // computed by another expression. The Java CQF reference decides each operator's null and edge behaviour: case
 // sensitivity, Upper and Lower outside ASCII, a combining mark, and characters outside the Basic Multilingual
 // Plane. Length of a computed null is left out: the reference raises an error for it, which a fixture cannot
-// declare (language-semantics.md section 13). Substring and PositionOf index by UTF-16 code units, as Length counts.
+// declare (transforms.md, String Operators). Substring and PositionOf index by UTF-16 code units, as Length counts.
 // Substring is null when its start is outside the string, and a null length reads to the end. Two differences from
 // the reference are declared in the Corpus. A Substring that splits a character outside the Basic Multilingual
 // Plane is null, where the reference returns half of it. A length that wraps the reference's 32-bit end reads to

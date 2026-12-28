@@ -1,6 +1,6 @@
 library AggregateFold version '1.0.0'
 
-// compiler/docs/compiler-internals.md (LANG-QUERY-AGGREGATE): `aggregate R starting <init>: <body>`
+// compiler/docs/transforms.md (LANG-QUERY-AGGREGATE): `aggregate R starting <init>: <body>`
 // is a LEFT FOLD across the ordered elements, lowered to Spark's `aggregate` higher-order function
 // (a scalar result, no Relation realization).
 

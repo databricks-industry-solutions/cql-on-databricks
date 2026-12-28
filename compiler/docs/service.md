@@ -30,9 +30,31 @@ Paths are lowercase kebab-case (`BUILD-URL-KEBAB`).
 
 The caller resolves the CQL include closure and sends it in `knowledge` (`BUILD-COMPILE-LINK`). The service links what it is given and does no library lookup. `LibraryLinker` flattens the root and its dependencies into one library, and it drops what no root needs. A missing dependency fails the compile.
 
-A retired request key is refused with a 400 that names it: `sources`, `dataSource`, `libraries` (`BIND-CALL-SITE`), and `runtime`. A retired override key is refused the same way, an unknown override key is ignored, and a known override whose value does not parse is refused with a 400 that names the key and the value (`SVC-PROTOCOL`, `CORE-NO-SILENT-MISLOWER`). [configuration.md](configuration.md) lists the override keys, live and retired. The App checks its own settings at start, and a `PORT` or `CQL_COMPILER_THREADS` that is not an integer stops it.
+A retired request key is refused with a 400 that includes the key: `sources`, `dataSource`, `libraries` (`BIND-CALL-SITE`), and `runtime`. The keys inside `overrides` follow their own rules ([Configuration](#configuration)). The App checks its own settings at start, and a `PORT` or `CQL_COMPILER_THREADS` that is not an integer stops it.
 
-`data` and `terminology` bind each retrieve and value-set call site ([data-contract.md](data-contract.md)). The Python client builds the request in `CompileRequest.to_json` (`compiler/client/src/cql_databricks/compiler/providers.py`).
+`data` and `terminology` bind each retrieve and value-set call site ([Call Sites and Binding](internals.md#call-sites-and-binding)). The Python client builds the request in `CompileRequest.to_json` (`compiler/client/src/cql_databricks/compiler/providers.py`).
+
+## Configuration
+
+The compiler reads its settings from one immutable `Config` (`compiler/core/src/main/scala/com/databricks/cql/env/Config.scala`, `TECH-CONFIG`). A request supplies the keys in `overrides`, a map of dotted names to strings. `Config.resolve` applies each override over its default, and the result is frozen into the compile's `Env`. An unknown key is ignored. A retired key (`lower.project_fuse`, `lower.retrieve_views`, `lowering`, `materialize.retrieves`, `materialize.retrieve_min_reuse`, `optimize.conditional_union`, and `optimize.conditional_union_max_depth`) is refused with a 400 that includes the key, and a known key whose value does not parse is refused with a 400 that includes the key and the value (`SVC-PROTOCOL`, `CORE-NO-SILENT-MISLOWER`).
+
+### Keys
+
+| Key | Default | Effect |
+|---|---|---|
+| `evaluation.offset` | `+00:00` | The offset for a date-time with no offset, written `+hh:mm` or `-hh:mm`, at most `14:00` (`LANG-EVALUATION-OFFSET`). |
+| `optimize.retrieve_pushdown` | `true` | Moves value-set, date, and Period predicates onto the retrieve (`ARCH-PUSHDOWN`). `false` runs the query as written. |
+| `verifiers.enabled` | `true` | Runs the verifier checkpoints between stages (`CONF-VERIFIER`). |
+| `emit.object_prefix` | empty | Prefixes the session object names, with each character outside letters, digits, and underscores replaced by `_` (`EMIT-SQL-OBJECT-PREFIX`). Set it when one session lowers more than one library, since two libraries that define the same name would otherwise overwrite each other's views. |
+| `materialize.mode` | `costly` | `costly` stores measure populations and defines that prune rows. `all` stores every define. `none` stores none. `selective` is an alias for `costly`. The reasons are in [Barrier Reasons](internals.md#barrier-reasons) (`DATA-MATERIALIZE-POLICY`). |
+| `materialize.as` | `temp_table` | Where a barrier (a stored define) goes. `temp_table` is a session temporary table, which only Databricks has. `table` is a table in `materialize.schema`, which works on any Spark (`DATA-MATERIALIZE-STORAGE`). |
+| `materialize.schema` | empty | The `schema` or `catalog.schema` that `table` barriers are created in. Required with `table`, and limited to plain identifiers. |
+
+Six more keys are parsed and written into the recorded settings, but no lowering reads them: `lower.cte_defs`, `lower.grain_first`, `debug.dump_dir`, `materialize.cost_threshold`, `materialize.skip_unfiltered_retrieves`, and `terminology.adapter`. A bare unfiltered retrieve stays a view under `costly` whatever `materialize.skip_unfiltered_retrieves` is set to, because the barrier decision classifies it as `passthru` (`DATA-SKIP-UNFILTERED`). The value sets a run uses come from the request's `terminology` field (`DATA-TERMINOLOGY-ADAPTER`).
+
+Two settings are not override keys. The request's top-level `boundaries` field sets an explicit set of barriers, and without it the barrier decision chooses them (`BUILD-COMPILE-SERVICE`). `optimizations` is always the full set of five optimizations, and no key turns one off (`ARCH-OPTIMIZATION-OPTIONAL`).
+
+`Config.recordedView` writes every resolved value into the output, so a result can be traced to the settings that produced it (`TECH-DETERMINISM`).
 
 ## Properties
 
@@ -81,7 +103,7 @@ The define's emitted SQL, its recipe name, and whether it is materialized are th
 
 ### String Literals
 
-Spark reads backslash escapes inside a SQL string literal, and it reads `'it''s'` as two adjacent literals, `'it'` and `'s'`, which join into `its`. So a string goes into SQL as one literal, with each backslash written `\\` and each quote written `\'` (`SqlExpr.quote` in the compiler, `relation.literal` in the client, `EMIT-SQL-LITERAL`). A CQL string arrives unescaped from the translator, so `'kg\'m'` in CQL is the four characters `kg'm`, and it reaches SQL as `'kg\'m'`. The fixture `QuotedLiteral` covers each CQL escape, and a code, a display, a parameter, and a tuple element name.
+Spark reads backslash escapes inside a SQL string literal, and it reads `'it''s'` as two adjacent literals, `'it'` and `'s'`, which join into `its`. So a string goes into SQL as one literal, with each backslash written `\\` and each quote written `\'` (`SqlExpr.quote` in the compiler, `relation.literal` in the client, `EMIT-SQL-LITERAL`). A CQL string arrives unescaped from the translator, so `'kg\'m'` in CQL is the 4 characters `kg'm`, and it reaches SQL as `'kg\'m'`. The fixture `QuotedLiteral` covers each CQL escape, and a code, a display, a parameter, and a tuple element name.
 
 ### Durable Identity
 
@@ -89,7 +111,7 @@ With `durable: true`, each recipe has a `durable` object with five fields: `form
 
 - **Fingerprint:** The fingerprint is a SHA-256 over the format, the recipe's query, the typed values of the parameters in the define's dependency closure, the `[read, fingerprint]` pairs of its upstream recipes, the identities of the bound data and terminology resolvers, and the shape of each retrieved type.
 - **Excluded Inputs:** The destination, the caller, and the compiler version are not part of it (`DEC-RESULT-IDENTITY`).
-- **Bindings:** A durable compile that retrieves data needs a `data` binding for each retrieve call site, and each bound relation needs an identity (`BIND-CALL-SITE`, `CLIENT-RESOLVER-IDENTITY`). A retrieve that the request does not bind fails and names its site, because the result would have no source address.
+- **Bindings:** A durable compile that retrieves data needs a `data` binding for each retrieve call site, and each bound relation needs an identity (`BIND-CALL-SITE`, `CLIENT-RESOLVER-IDENTITY`). A retrieve that the request does not bind fails with its site in the error, because the result would have no source address.
 - **Reusable:** `reusable` is false for a define that uses `Now`, `Today`, `TimeOfDay`, or `Random`, and for every define that reads one.
 
 `valueSets` lists every value set that the recipe's define, or a define it reads, uses. The client completes each fingerprint with the digests of those value sets' codes, upstream recipes first, because the compiler reads no catalog (`PIPE-DURABLE-IDENTITY`). A view that changes its shape gives a new fingerprint, and one that keeps its shape and changes its rows keeps it (`DATA-MODEL-SUBSET`).
@@ -98,13 +120,13 @@ The client reads each sibling through an outer common table expression over its 
 
 ## Session Requirements
 
-The client's `exec()` runs the compiled statements only on a session with ANSI mode on (`EMIT-SQL-ANSI-MODE`). It reads `spark.sql.ansi.enabled` before the first statement, and it refuses with an error that names the setting when the value is not `true`. Without ANSI mode, Spark turns an integer overflow or a failed cast into a wrong value with no error. Spark 4 and Databricks turn ANSI mode on by default. A pipeline's recipes run on the pipeline's own session, which the client does not check.
+The client's `exec()` runs the compiled statements only on a session with ANSI mode on (`EMIT-SQL-ANSI-MODE`). It reads `spark.sql.ansi.enabled` before the first statement, and it refuses with an error that includes the setting when the value is not `true`. Without ANSI mode, Spark turns an integer overflow or a failed cast into a wrong value with no error. Spark 4 and Databricks turn ANSI mode on by default. A pipeline's recipes run on the pipeline's own session, which the client does not check.
 
 ## Clients
 
 The Python client reaches the service through a `CompileProvider`, and `RemoteProvider` is the one that speaks HTTP. The client picks the endpoint from explicit arguments, Spark conf, or the environment, or it discovers the App in a notebook. See the [client README](../client/README.md) and [calculation-architecture.md](../client/docs/calculation-architecture.md).
 
-The client and the service tolerate added and omitted optional fields in both directions. The Python surface is append-only (`BUILD-CLIENT-COMPAT`). A compile result without the per-define shapes that the client reads (`EMIT-SQL-VALUE-COLUMN`) is refused, and the error names the upgrade. The App and the client are upgraded together.
+The client and the service tolerate added and omitted optional fields in both directions. The Python surface is append-only (`BUILD-CLIENT-COMPAT`). A compile result without the per-define shapes that the client reads (`EMIT-SQL-VALUE-COLUMN`) is refused, and the error gives the upgrade. The App and the client are upgraded together.
 
 ## Notebook Authoring
 

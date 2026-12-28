@@ -9,7 +9,7 @@ import org.junit.runner.RunWith
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatestplus.junit.JUnitRunner
 
-/** Offline-compile gate (`TYPE-OFFLINE-COMPILE`, `compiler/docs/data-contract.md`): typing +
+/** Offline-compile gate (`TYPE-OFFLINE-COMPILE`, `compiler/docs/internals.md`): typing +
   * `Optimize` + `RelationalLowering.lower` perform ZERO Spark round-trips. With the SQL back end this is
   * STRUCTURAL, not merely observed: the SQL emitter is Spark-free (it constructs no `Column`/`DataFrame`,
   * touches no `SparkSession`), so lowering CANNOT reach a server — it emits text from the static FHIR

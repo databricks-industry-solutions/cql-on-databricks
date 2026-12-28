@@ -5,7 +5,7 @@ import org.apache.spark.sql.types._
 
 import java.util.concurrent.ConcurrentHashMap
 
-/** The RAW physical Spark schema of a FHIR resource (`DATA-SCHEMA-CONTRACT`, `compiler/docs/data-contract.md`
+/** The RAW physical Spark schema of a FHIR resource (`DATA-SCHEMA-CONTRACT`, `docs/data-contract.md`
   * section 4): [[FhirShape]] rendered as Spark types. FHIR primitives are their JSON scalar types — temporal
   * and code values as strings, which the engine converts at use; integers as long and decimals as double,
   * cast to `decimal` at use. It is DISTINCT from the CQL canonical `Encoding` of a converted value, and it

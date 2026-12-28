@@ -15,7 +15,7 @@ The table below lists the product's features, what each one does, and its compon
 | [Explorer](../explorer/README.md) | Everything people open in a browser, served by one App, with one module per visualization: the Specification, which shows a library as a document and runs it without editing it, and the welcome tour | `server`, `web`, `packages/cql-grammar` |
 | [Installer](../installer/README.md) | Installs a sandbox from a Databricks notebook, as the notebook's user | none |
 
-The Apps reach the compiler only through its public interface: the client and the HTTP API. Customers' notebooks and Jobs use the same interface, and a customer's pinned client can meet a newer compiler App, so the HTTP API only grows (`SVC-PROTOCOL`). [compiler-service.md](../compiler/docs/compiler-service.md#endpoints) lists its endpoints.
+The Apps reach the compiler only through its public interface: the client and the HTTP API. Customers' notebooks and Jobs use the same interface, and a customer's pinned client can meet a newer compiler App, so the HTTP API only grows (`SVC-PROTOCOL`). [service.md](../compiler/docs/service.md#endpoints) lists its endpoints.
 
 ```mermaid
 flowchart TD
@@ -49,7 +49,7 @@ An arrow means "depends on." The Explorer App lists its modules in code, once in
 2. Each feature exposes one public package, and other features import only that.
 3. Each shared definition has one owner. The membership predicate, the results address, and the fingerprint each have one implementation.
 4. A feature reads another feature's data through its interface, never by querying its tables.
-5. Two contracts that customers implement are versioned on purpose: the [data contract](../compiler/docs/data-contract.md#the-contract) (the per-type views that return a `resource` struct) and the [change log](../compiler/docs/data-contract.md#environments-and-change-logs) (`DATA-CONTRACT`).
+5. Two contracts that customers implement are versioned on purpose: the [data contract](data-contract.md#the-contract) (the per-type views that return a `resource` struct) and the [change log](data-contract.md#in-an-environment) (`DATA-CONTRACT`).
 6. Packages stay shallow, with no circular imports.
 
 Two crossings are known. The agent reads result tables through the client's reader (`agent/server/src/cql_databricks/agent/server/wiring.py`), and the Explorer's and the agent's servers import [`cql_databricks_common`](../common/README.md).
@@ -65,7 +65,7 @@ results = materialize(measure, "Numerator", spark=spark, results=environments.dr
 
 1. **Find the Environment:** While `connect()` resolves the compiler App's endpoint, the client reads the environments in the background, as the caller, from the Unity Catalog tag tables (`CLIENT-DISCOVERY-PARALLEL`). [Environments](#environments) below covers the tags and roles. With no environment given, the run uses the default one, and `EnvironmentResolver` returns one resolver for each of its roles (`CLIENT-ENVIRONMENT-RESOLVER`).
 2. **Read the Library:** The knowledge resolver reads `HypertensionBPControl` from the environment's `library` table, and the client core [resolves its includes](../compiler/client/src/cql_databricks/data_bindings/README.md#reading-knowledge) (`CLIENT-KNOWLEDGE-RESOLVER`).
-3. **Compile:** The client sends the library sources and the relation for each retrieve's call site to the compiler service's [`/compile-pipeline`](../compiler/docs/compiler-service.md#pipeline-plans). The compiler translates the CQL to ELM, lowers it to Spark SQL, and returns one definition per define (and per materialized retrieve), each with its fingerprint and whether it may be reused (`RUN-CLIENT-RESULT-IDENTITY`). It never calls a resolver or reads a catalog (`BIND-CALL-SITE`), so it sees CQL and table names, never rows.
+3. **Compile:** The client sends the library sources and the relation for each retrieve's call site to the compiler service's [`/compile-pipeline`](../compiler/docs/service.md#pipeline-plans). The compiler translates the CQL to ELM, lowers it to Spark SQL, and returns one definition per define (and per materialized retrieve), each with its fingerprint and whether it may be reused (`RUN-CLIENT-RESULT-IDENTITY`). It never calls a resolver or reads a catalog (`BIND-CALL-SITE`), so it sees CQL and table names, never rows.
 4. **Look Up Kept Results:** The client folds a digest of each value set's codes into the [fingerprints](../compiler/client/docs/calculation-architecture.md#fingerprints-and-reuse) (`CLIENT-RESOLVER-IDENTITY`). Then it asks the draft store for the closure of `Numerator`, which looks first in the caller's own draft results and then in the environment's official results, one statement each (`RUN-CLIENT-RESULT-OWNERSHIP`).
 5. **Run What's Missing:** Each define that neither layer holds runs on the caller's session, as the caller, as soon as the defines it reads are done, up to 4 at once by default (`RUN-CLIENT-PARALLEL-DEFINES`).
 6. **Keep the Results:** Each define is written to a [Delta table](../compiler/client/docs/calculation-architecture.md#tables-and-tags) in the draft schema, named for its library, define, fingerprint, and writer (`RUN-CLIENT-TABLE-NAMES`). The table is tagged pending before the write and complete after it succeeds (`RUN-CLIENT-CATALOG-CHECKPOINTS`).
@@ -78,13 +78,13 @@ Each section below covers what one feature owns and how the other features reach
 
 ### Compiler
 
-The compiler ([`compiler/`](../compiler/README.md)) turns CQL into Spark SQL, by way of ELM and a typed IR, and it owns [CQL semantics](../compiler/docs/language-semantics.md) along the way. [Compiler Internals](../compiler/docs/compiler-internals.md) follows one define through the compiler's stages. The compiler also owns the [data contract](../compiler/docs/data-contract.md), which defines what each per-type data view must return (`DATA-CONTRACT`), and the optional change log.
+The compiler ([`compiler/`](../compiler/README.md)) turns CQL into Spark SQL, by way of ELM and a typed IR, and it owns [CQL semantics](../compiler/docs/transforms.md) along the way. [Compiler Internals](../compiler/docs/internals.md) follows one library from its inputs to its SQL. The compiler also owns the [data contract](data-contract.md), which defines what each per-type data view must return (`DATA-CONTRACT`), and the optional change log.
 
 The [conformance suite](../compiler/docs/conformance.md#the-gates) and `cqf`, the reference engine that conformance checks against, complete the feature.
 
-The compiler service holds no state and schedules nothing. Results belong to the client, never to the service. `core` takes [no Databricks dependency](../compiler/docs/compiler-internals.md#environment-and-purity) (`ARCH-PURITY`), and `./gradlew checkNeutrality` fails the build if one appears.
+The compiler service holds no state and schedules nothing. Results belong to the client, never to the service. `core` takes [no Databricks dependency](../compiler/docs/internals.md#purity-and-determinism) (`ARCH-PURITY`), and `./gradlew checkNeutrality` fails the build if one appears.
 
-Other features reach the compiler through the client or its HTTP endpoints: `GET /health`, `GET /capabilities`, `POST /translate`, `POST /compile-sql`, `POST /compile-pipeline`, `POST /describe`, `POST /resource-schema`, and `POST /merge-cql`. [compiler-service.md](../compiler/docs/compiler-service.md) documents each one.
+Other features reach the compiler through the client or its HTTP endpoints: `GET /health`, `GET /capabilities`, `POST /translate`, `POST /compile-sql`, `POST /compile-pipeline`, `POST /describe`, `POST /resource-schema`, and `POST /merge-cql`. [service.md](../compiler/docs/service.md) documents each one.
 
 #### The Client
 
@@ -248,7 +248,7 @@ The compiler service stores nothing, and the Apps keep only in-memory caches, of
 
 | State | Where it lives | Who writes it |
 |---|---|---|
-| FHIR data | The environment's data schema: one table or view per FHIR type that meets the [data contract](../compiler/docs/data-contract.md), and an optional `change_log` | The implementer |
+| FHIR data | The environment's data schema: one table or view per FHIR type that meets the [data contract](data-contract.md), and an optional `change_log` | The implementer |
 | Libraries, measures, and value sets | The environment's knowledge schema: `library`, `measure`, and `valueset` | The deploy for the default environment, and otherwise whoever the implementer grants |
 | Official results | The environment's official schema (`results` in the default environment) | Whoever the implementer grants, usually a scheduled Job |
 | Draft results | The environment's draft schema (`draft_results` in the default environment) | Each user, as themselves |
@@ -264,7 +264,7 @@ An environment is the set of schemas and tables tagged with its name, each with 
 
 Each member's contents follow a [fixed layout](../compiler/client/src/cql_databricks/data_bindings/README.md#environment-layout), and nothing checks it at run time (`DATA-ENVIRONMENT-LAYOUT`). A data schema holds one table or view per FHIR type, named in lower case, and may add `change_log` (`DATA-CHANGE-LOG-PERIODS`). A knowledge schema holds `library`, `measure`, and `valueset(valueset_id, system, code, version)`, one row per code, where `version` is the FHIR `ValueSet.version`. Terminology is knowledge, so the two share their readers and writers. A schema may also hold a `files` volume with the same content as files: `fhir/<Type>.ndjson`, `valuesets/<name>.json`, and `libraries/<Library>.cql`. Readers get `SELECT` on the data, knowledge, and official schemas, and `READ VOLUME` on the `files` volumes. A view's readers need no grant on the tables beneath it.
 
-A run binds each role to its relations by name. When an environment's data is one schema, the run binds `<catalog>.<schema>.<type>` by rule in one compiler call (`BIND-PUBLISHED-VIEW`, see [Reshaping and Publishing](../compiler/docs/data-contract.md#reshaping-and-publishing)). The draft schema holds only results ([Why Draft Results Share One Schema](decisions/environments.md#why-draft-results-share-one-schema)), because one schema holds at most 10,000 tables and every kept result is a table. In a shared deploy, every user may create tables in the draft schema, but none of them can make a table into data, knowledge, or an official result (`RUN-CLIENT-DRAFT-RESULTS`).
+A run binds each role to its relations by name. When an environment's data is one schema, the run binds `<catalog>.<schema>.<type>` by rule in one compiler call (`BIND-PUBLISHED-VIEW`, see [Reshaping and Publishing](data-contract.md#reshaping-and-publishing)). The draft schema holds only results ([Why Draft Results Share One Schema](decisions/environments.md#why-draft-results-share-one-schema)), because one schema holds at most 10,000 tables and every kept result is a table. In a shared deploy, every user may create tables in the draft schema, but none of them can make a table into data, knowledge, or an official result (`RUN-CLIENT-DRAFT-RESULTS`).
 
 ### Library Addresses
 
@@ -294,10 +294,10 @@ The [run log](../explorer/docs/run-log.md) records who ran what and holds no CQL
 
 Customers build notebooks, Jobs, resolvers, and data views on a few of these boundaries, so each one changes only in the ways listed here. The Compatibility section of [CONTRIBUTING.md](../CONTRIBUTING.md#compatibility) sets what a breaking change costs and what it needs.
 
-- **[Data Contract](../compiler/docs/data-contract.md#the-contract):** Each per-type view returns a `resource` struct and may add the optional root columns `patient_id`, `min_date`, and `max_date` (`DATA-CONTRACT`). It takes new optional snake-case root columns only.
+- **[Data Contract](data-contract.md#the-contract):** Each per-type view returns a `resource` struct and may add the optional root columns `patient_id`, `min_date`, and `max_date` (`DATA-CONTRACT`). It takes new optional snake-case root columns only.
 - **[Environment Tags](getting-started.md#environments):** The three keys, the four role values, and the table names take new roles and new table names only.
 - **[Client Interfaces](../compiler/client/README.md#compatibility):** The resolver, provider, and plugin interfaces, and the `cql_databricks.libraries` and `cql_databricks.engines` entry-point groups, gain a method only with a concrete default and a parameter only as a keyword with a default. Exported names and exception classes keep their names and bases.
-- **[Compiler HTTP API](../compiler/docs/compiler-service.md#endpoints):** The paths, the request and response keys, and the status codes only grow (`SVC-PROTOCOL`), because a customer's pinned wheel meets a newer App.
+- **[Compiler HTTP API](../compiler/docs/service.md#endpoints):** The paths, the request and response keys, and the status codes only grow (`SVC-PROTOCOL`), because a customer's pinned wheel meets a newer App.
 - **Tables:** Result tables change only by a format bump. Knowledge, terminology, and run log tables take new columns only.
 - **Names:** MCP tool names, skill names, App names, the Job name, and the maintenance principal's name never change.
 

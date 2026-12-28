@@ -2,7 +2,7 @@ package com.databricks.cql.rules
 
 import com.databricks.cql.ir._
 
-/** Date-range retrieve pushdown (ARCH-PUSHDOWN, `compiler/docs/compiler-internals.md` — "Time → literal
+/** Date-range retrieve pushdown (ARCH-PUSHDOWN, `compiler/docs/internals.md` — "Time → literal
   * range → file pruning"): fold a date-range `where` conjunct into its retrieve source, rewriting
   * `[X] C where C.<dateProperty> during MeasurementPeriod` into a retrieve carrying the
   * `dateProperty`/`dateRange` scan filter. The lowering applies it at the scan so Delta data

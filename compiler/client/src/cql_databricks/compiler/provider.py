@@ -80,7 +80,7 @@ def make_provider(conf: Mapping[str, str]):
     App registry, then constructs the engine's generic ``OAuth2TokenExchange`` (RFC 8693) from the
     workspace OIDC endpoint + the App's OAuth client id (audience) + the ambient identity token. The
     exchange itself is standard OIDC and lives in the OSS client; only these Databricks-specific INPUTS
-    are supplied here (`compiler-service.md` section 6.5)."""
+    are supplied here (`service.md` section 6.5)."""
     # Imported from the OSS client (a runtime dependency); the exchange logic is NOT reimplemented here.
     from cql_databricks.compiler import RemoteProvider
 

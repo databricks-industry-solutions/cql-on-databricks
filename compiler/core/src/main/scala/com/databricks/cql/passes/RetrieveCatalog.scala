@@ -14,7 +14,7 @@ import com.databricks.cql.sema.FhirModel
   *     ([[Catalog.valueSets]] — the emitted SQL reads `WHERE valueset_id = '<id>'`,
   *     `SqlEvalEnv.valueSetMount` / `DATA-ENVIRONMENT-LAYOUT`)
   *   - for resource type T, which column is filtered against which set — so a customer table can be
-  *     pre-filtered, or a ConceptMap PREIMAGE computed (`BIND-CONCEPTMAP-PREIMAGE`, `compiler/docs/data-contract.md`
+  *     pre-filtered, or a ConceptMap PREIMAGE computed (`BIND-CONCEPTMAP-PREIMAGE`, `docs/data-contract.md`
   *     section 6.3) instead of translating every row.
   *
   * Pure IR → metadata (no Spark, no session), and computed from the SAME linked + pruned + OPTIMIZED

@@ -169,9 +169,9 @@ A CQL engine usually evaluates one patient at a time, whereas this compiler tran
 
 To learn more, start with [environments](docs/getting-started.md#environments), which decide where every evaluation finds its inputs, then read the guide for each major component:
 
-- **Data Mapping:** [data-contract.md](compiler/docs/data-contract.md) shows how to map your own tables to FHIR with a view per type, and defines the contract those views meet.
+- **Data Mapping:** [data-contract.md](docs/data-contract.md) shows how to map your own tables to FHIR with a view per type, and defines the contract those views meet.
 - **Client:** [compiler/client/README.md](compiler/client/README.md) covers `cql-databricks`, the Python package that helps run and manage the CQL execution and results.
-- **Compiler:** [compiler/README.md](compiler/README.md) describes the compiler and its compile service. [From CQL to SQL](compiler/docs/cql-to-sql-guide.md) follows one worked example through each step that turns CQL into Spark SQL, and [compiler-internals.md](compiler/docs/compiler-internals.md) lists every rule by stage.
+- **Compiler:** [compiler/README.md](compiler/README.md) describes the compiler and its compile service. [Compiler Internals](compiler/docs/internals.md) follows one worked example from its inputs to the Spark SQL, and [transforms.md](compiler/docs/transforms.md) gives what each CQL construct means and the SQL it becomes.
 - **Explorer:** [explorer/README.md](explorer/README.md) covers the App that visualizes a measure for clinical review, allows you to run it against your SQL warehouse, and analyze the results.
 - **Genie Integration:** [agent/README.md](agent/README.md) describes the MCP tools and skills that let Genie One answer questions from the results and run CQL. [The Agent in Genie One](docs/deploy.md#the-agent-in-genie-one) shows how the deploy connects it for each user.
 

@@ -20,7 +20,7 @@ Out of scope:
 - **CQL Parsing:** Writing a CQL parser. The compiler uses the cqframework `cql-to-elm` translator in process (`TECH-ELM-INPUT`).
 - **Other Backends:** Other SQL dialects and execution backends.
 - **Other Models:** QDM and other data models. The compiler can take them, but only FHIR R4 is implemented.
-- **Result Formats:** Building `MeasureReport` or QRDA output. The compiler emits each result in the CQL data model, traceable to the CQL define that produced it (`DATA-EXPORT`, [data-contract.md](docs/data-contract.md)).
+- **Result Formats:** Building `MeasureReport` or QRDA output. The compiler emits each result in the CQL data model, traceable to the CQL define that produced it (`DATA-EXPORT`, [What a Result Looks Like](docs/internals.md#what-a-result-looks-like)).
 
 ## Verification
 
@@ -50,7 +50,7 @@ Inside `core`, `sema` holds the CQL semantics and the FHIR model, `plan` holds t
 
 `compiler/core` takes no Databricks dependency (`ARCH-PURITY`). `./gradlew checkNeutrality` fails the build if a Databricks SDK, Databricks Connect, Databricks JDBC, or Unity Catalog artifact resolves into it.
 
-The compiler returns a pipeline plan from `/compile-pipeline`, and the caller runs it in its own execution model ([compiler-service.md](docs/compiler-service.md)). The client's `cql_databricks.result` package is one such caller.
+The compiler returns a pipeline plan from `/compile-pipeline`, and the caller runs it in its own execution model ([service.md](docs/service.md)). The client's `cql_databricks.result` package is one such caller.
 
 ## Build and Test
 
@@ -85,36 +85,12 @@ Test reports are at `<project>/build/reports/tests/test/index.html`. API documen
 
 ## Documentation
 
-### Using the Compiler
-
 | File | Read It For |
 |---|---|
-| [data-contract.md](docs/data-contract.md) | What the bound tables must look like, and how the compiler binds them |
-| [compiler-service.md](docs/compiler-service.md) | The HTTP endpoints, the hosts, and pipeline plans |
-| [configuration.md](docs/configuration.md) | Every configuration key, its default, and its effect |
-| [client/docs/calculation-architecture.md](client/docs/calculation-architecture.md) | How a run decides what to reuse and keep |
-
-### How It Works
-
-Read these in order. The guide shows the SQL for one library, and the pages after it explain the stages, the algebra, and the semantics behind that SQL.
-
-| File | Read It For |
-|---|---|
-| [cql-to-sql-guide.md](docs/cql-to-sql-guide.md) | One CQL library, traced to the SQL it produces |
-| [compiler-internals.md](docs/compiler-internals.md) | How one define becomes SQL, stage by stage |
-| [relational-algebra.md](docs/relational-algebra.md) | The algebra the plan uses, the CQL constructs that need its extensions, and the Spark SQL features that implement them |
-| [language-semantics.md](docs/language-semantics.md) | What each CQL construct means in this engine |
-
-### Changing the Compiler
-
-| File | Read It For |
-|---|---|
+| [internals.md](docs/internals.md) | How a library, its data, and its value sets reach the compiler, and how the stages and the plan turn them into SQL |
+| [transforms.md](docs/transforms.md) | What each CQL construct means, the SQL it becomes, and why that SQL takes its form |
+| [service.md](docs/service.md) | The HTTP endpoints, the hosts, the configuration keys, and pipeline plans |
 | [conformance.md](docs/conformance.md) | The test gates, what each checks, and how to run them |
-
-### Reference
-
-| File | Read It For |
-|---|---|
 | [glossary.md](docs/glossary.md) | Terms used in the compiler documentation |
 | [requirements.md](docs/requirements.md) | The compiler's requirement IDs |
 

@@ -1,4 +1,4 @@
-# Databricks App descriptor — CQL on Databricks Compiler Service (SVC-COMPILE-ENDPOINT, compiler/docs/compiler-service.md).
+# Databricks App descriptor — CQL on Databricks Compiler Service (SVC-COMPILE-ENDPOINT, compiler/docs/service.md).
 #
 # This App hosts the JVM compiler endpoint that BOTH the CQL on Databricks BFF (authoring) and deployed
 # runtime-compiled cql() SDP pipelines call (SVC-APP-TOPOLOGY). It is the ONLY cql-on-databricks-dependent

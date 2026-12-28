@@ -12,7 +12,7 @@ Tests that run SQL need a Spark Connect server at `sc://localhost:15002`. Start 
 
 `connectServer` stops whatever listens on its port before it starts.
 
-Without a server, the plan-executing tests cancel rather than fail, so the rest of the suite runs offline. `checkAll` doesn't start the server either, so start it first or the differential specs cancel. To make a missing server fail the run, pass `-Dcqldatabricks.requireConnect=true`. `-Dcqldatabricks.sparkRemote=<url>` points the suite at another Spark Connect endpoint.
+Without a server, the plan-executing tests cancel rather than fail, so the rest of the suite runs offline. `checkAll` doesn't start the server either, so start it first or the differential suites cancel. To make a missing server fail the run, pass `-Dcqldatabricks.requireConnect=true`. `-Dcqldatabricks.sparkRemote=<url>` points the suite at another Spark Connect endpoint.
 
 When two checkouts or sessions share a machine, give each its own port, on both commands (`CONF-CONNECT-PORT`):
 
@@ -46,9 +46,9 @@ The structure census (`CONF-GATE-STRUCTURE`) lowers every corpus fixture and mea
 
 The growth gate (`CONF-GATE-GROWTH`) lowers and runs generated CQL families of size N, for N = 1, 2, 4, 8, 16, and 32. The families are a let chain, lets read several times under a `where` and under a `with`, a nested correlated `First`, a list function called N times, a choice read N times, tuples holding lists N deep, and queries over one value nested N deep. A family stops at the first N that reaches the analyzer bound (25 iterations), the statement limit, or the run limit, and that N is its result. With `-Dcqldatabricks.growthGate=true`, a family that stops fails. The gate writes `build/growth-report.txt`, where statements or bytes that grow more than 2.5 times when N doubles appear as a report line. A family reads back only values that Spark Connect can return, so `nested-lists` writes its tuple inside the define that reads it.
 
-On a Databricks SQL warehouse, the warehouse-plan gate (`CONF-GATE-WAREHOUSE-PLAN`) checks the let-chain fixture (`LetChainDepth`, a chain of twelve lets). Each statement the relational lowering emits for it must plan within one minute, and no statement may run past the five-minute limit. The gate also plans a plain-SQL chain 8, 10, and 12 levels deep, stores each, and plans a `GROUP BY` over each stored chain. The warehouse, its catalog, and the CLI profile are those that `databricks.local.yml` names.
+On a Databricks SQL warehouse, the warehouse-plan gate (`CONF-GATE-WAREHOUSE-PLAN`) checks the let-chain fixture (`LetChainDepth`, a chain of 12 lets). Each statement the relational lowering emits for it must plan within 1 minute, and no statement may run past the 5-minute limit. The gate also plans a plain-SQL chain 8, 10, and 12 levels deep, stores each, and plans a `GROUP BY` over each stored chain. The warehouse, its catalog, and the CLI profile are those that `databricks.local.yml` names.
 
-The reference evaluates every subject that a run gives it. A subject that it can't evaluate fails the run, and the error names the subject, so a fixture can't pass while checking fewer patients than it claims (`CONF-REF-EVERY-SUBJECT`).
+The reference evaluates every subject that a run gives it. A subject that it can't evaluate fails the run, and the error includes the subject, so a fixture can't pass while checking fewer patients than it claims (`CONF-REF-EVERY-SUBJECT`).
 
 ## Failures and Refusals
 
@@ -68,13 +68,13 @@ A pattern that a compiler fix depends on is a fixture, not a measure. Fixtures s
 
 The reference is the oracle. A difference from it is allowed only when it is declared with a reason. A fixture declares it in `Differential.Case.deviations`, and a measure declares it in its `answer-key.json` (`CONF-REF-DEVIATION`). A fixture's declaration is a `Differential.ValueFor(define, subject, reason)`, which accepts a different value for one define and one subject only, so the same define's difference on another subject still fails. A declaration that no longer fires fails the gate, so a deviation can't outlive the behavior it describes.
 
-For example, string equivalence treats a tab as a space, as the CQL specification says, and CQF 4.8.0 does not ([language-semantics.md](language-semantics.md), section 1). The fixture declares that one value.
+For example, string equivalence treats a tab as a space, as the CQL specification says, and CQF 4.8.0 does not ([Equality and Equivalence](transforms.md#equality-and-equivalence)). The fixture declares that one value.
 
 ## Time Limits
 
-Each statement may run for at most `-Dcqldatabricks.maxStatementMs`, which defaults to 10,000 ms. A statement over the limit fails the run and names the statement (`CONF-PERF-STATEMENT-LIMIT`). A statement that plans or runs far more than its rows need is the usual cause.
+Each statement may run for at most `-Dcqldatabricks.maxStatementMs`, which defaults to 10,000 ms. A statement over the limit fails the run, and the error includes the statement (`CONF-PERF-STATEMENT-LIMIT`). A statement that plans or runs far more than its rows need is the usual cause.
 
-No statement and no run takes longer than five minutes (`CONF-RUN-TIME-LIMIT`). `RunTimeLimit.bounded` enforces that limit. When five minutes pass, it interrupts every operation of the Connect session and fails with what ran, how long it ran, and the cancellation it received. The Spark optimizer and planner don't check for interrupts, so a limit hit also marks the session unusable, and every later statement on it fails at once (`RunTimeLimit.Unusable`). Start a fresh server before the next spec. A server whose optimizer spins may ignore `SIGTERM`, and then it needs `SIGKILL`. The CI job has its own timeout, which `.github/workflows/ci.yml` sets.
+No statement and no run takes longer than 5 minutes (`CONF-RUN-TIME-LIMIT`). `RunTimeLimit.bounded` enforces that limit. When 5 minutes pass, it interrupts every operation of the Connect session and fails with what ran, how long it ran, and the cancellation it received. The Spark optimizer and planner don't check for interrupts, so a limit hit also marks the session unusable, and every later statement on it fails at once (`RunTimeLimit.Unusable`). Start a fresh server before the next test suite. A server whose optimizer spins may ignore `SIGTERM`, and then it needs `SIGKILL`. The CI job has its own timeout, which `.github/workflows/ci.yml` sets.
 
 A limit hit is a result, not a retry. Record the shape and the size where the run stopped, and find the cause. Never raise the limit to get a pass. `-Dcqldatabricks.runTimeLimitMs` may only lower it. Each run first checks that the Connect server answers (`CONF-RUN-TIME-LIMIT`).
 
@@ -82,4 +82,4 @@ Each differential run removes the tables and views it creates once it has collec
 
 ## Golden Snapshots
 
-The golden snapshots check the structure of a plan, not the emitted SQL (`CONF-GOLDEN-PLAN`). The golden files are in `src/test/resources/golden/<fixture>/`, and they hold IR trees. `-Dcqldatabricks.blessPlans=true` writes a new artifact to the dump directory, never to `src/`. Review the artifact and move it into the golden directory by hand.
+The golden snapshots check the structure of a plan, not the emitted SQL (`CONF-GOLDEN-PLAN`). The golden files are in `src/test/resources/golden/<fixture>/`, and they hold IR trees. `-Dcqldatabricks.blessPlans=true` writes a new artifact to the dump directory, never to `src/`. The dump directory is where the conformance tests write their per-fixture artifacts, set by the `-Dcqldatabricks.dumpDir` system property and `build/dump` by default (`DEBUG-PLAN-DUMP`). Review the artifact and move it into the golden directory by hand.

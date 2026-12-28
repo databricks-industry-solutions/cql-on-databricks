@@ -121,7 +121,7 @@ An object with no role isn't part of the environment, so a table a user creates 
 
 ## Bring Your Own Data
 
-A CQL library names the data model it expects (FHIR, for every measure here), so data reaches the engine as tables or views in FHIR shape. Each returns the FHIR resource as one struct column, `resource`, and optionally a patient key and date bounds, and it needs to map only what the measures read. [data-contract.md](../compiler/docs/data-contract.md) defines the contract, the README's [OMOP example](../README.md#run-cql-over-your-own-data) shows one view, and `06_mapping_your_data` maps a small source and checks the mapping against plain SQL.
+A CQL library names the data model it expects (FHIR, for every measure here), so data reaches the engine as tables or views in FHIR shape. Each returns the FHIR resource as one struct column, `resource`, and optionally a patient key and date bounds, and it needs to map only what the measures read. [data-contract.md](data-contract.md) defines the contract, the README's [OMOP example](../README.md#run-cql-over-your-own-data) shows one view, and `06_mapping_your_data` maps a small source and checks the mapping against plain SQL.
 
 ### Resolvers
 
@@ -155,5 +155,5 @@ Custom resolvers work from notebooks and Jobs only. The Explorer, Genie One, and
 
 - **Deploy for an Organization:** [deploy.md](deploy.md) covers the settings, the grants, connecting Genie One, redeploying, and uninstalling.
 - **Use the Client in Depth:** [compiler/client/README.md](../compiler/client/README.md) and [calculation-architecture.md](../compiler/client/docs/calculation-architecture.md).
-- **Understand the Compiler:** [compiler/README.md](../compiler/README.md) and [From CQL to SQL](../compiler/docs/cql-to-sql-guide.md).
+- **Understand the Compiler:** [compiler/README.md](../compiler/README.md) and [Compiler Internals](../compiler/docs/internals.md).
 - **Contribute:** [CONTRIBUTING.md](../CONTRIBUTING.md) sets up a working copy and lists the rules every change follows.

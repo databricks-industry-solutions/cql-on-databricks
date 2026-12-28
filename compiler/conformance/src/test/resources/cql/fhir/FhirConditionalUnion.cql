@@ -1,6 +1,6 @@
 library FhirConditionalUnion version '1.0.0'
 
-// ARCH-COND-UNION (compiler/docs/compiler-internals.md): a LIST-valued
+// ARCH-COND-UNION (compiler/docs/transforms.md): a LIST-valued
 // `if`/`case` whose branches are all relation-valued AND the SAME element type lowers to a UNION of
 // the branches, with cqlTrue(condition) / its negation pushed into each branch as a per-subject gate.
 // Every branch stays Relation-encoded, so the conditional contributes NO collect_list/posexplode to

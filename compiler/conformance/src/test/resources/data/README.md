@@ -4,7 +4,7 @@ This directory holds the ground truth for whether a measure computes the right p
 
 ## Provenance
 
-Every file here is written for this repository: the patients, the value-set expansions, and the expected results. None is taken from published measure content. The patients follow the data contract that the retrieve path reads ([data-contract.md](../../../../../docs/data-contract.md)).
+Every file here is written for this repository: the patients, the value-set expansions, and the expected results. None is taken from published measure content. The patients follow the data contract that the retrieve path reads ([data-contract.md](../../../../../../docs/data-contract.md)).
 
 `measures/` holds one directory per measure, named for its library. The measure gates find them there (`CONF-MEASURE-DISCOVERY`), as [conformance.md](../../../../../docs/conformance.md) describes.
 

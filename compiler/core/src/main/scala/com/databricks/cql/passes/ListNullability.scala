@@ -9,7 +9,7 @@ import com.databricks.cql.ir._
   * state on the IR: [[isNullableList]] folds a node bottom-up on demand, resolving an in-library
   * `ExpressionRef` through its define body, so it survives Normalize rewrites for free.
   *
-  * It is the FIRST gate of the nullity sidecar (`compiler/docs/language-semantics.md` gate 1): a define
+  * It is the FIRST gate of the nullity sidecar (`compiler/docs/transforms.md`, Null and Empty Lists): a define
   * whose body is provably non-null (a retrieve, a `union`, a `Query` with a return, `ToList`, a list
   * literal — all yield empty-or-more per LANG-LIST, never null) emits NO `(__subject_id, __is_null)`
   * sidecar at all. Only a body that can be null — a `NullExpr`/null literal, an `if`/`case` with a
@@ -17,7 +17,7 @@ import com.databricks.cql.ir._
   * `Coalesce`, or an unresolved/cross-library reference (conservatively nullable so a real null is
   * never rendered as empty) — is tracked.
   *
-  * Phase 0 (`compiler/docs/language-semantics.md`) ships this attribute INERT: it is computed and threaded
+  * Phase 0 (`compiler/docs/transforms.md`) ships this attribute INERT: it is computed and threaded
   * into [[com.databricks.cql.lower.EvalEnv]] but nothing consumes it until the sidecar
   * production lands. (PROC-CITE-REQ) */
 object ListNullability {

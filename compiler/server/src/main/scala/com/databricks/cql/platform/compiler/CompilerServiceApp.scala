@@ -14,7 +14,7 @@ import java.nio.charset.StandardCharsets
 import java.util.concurrent.Executors
 
 /** The CQL Compiler Service — the accelerator's PLATFORM HOST over the engine's compile service
-  * (`SVC-COMPILE-ENDPOINT` / `SVC-API-HOST`, `compiler/docs/compiler-service.md`).
+  * (`SVC-COMPILE-ENDPOINT` / `SVC-API-HOST`, `compiler/docs/service.md`).
   *
   * One JVM endpoint serving the engine's compile ops over HTTPS-shaped REST/JSON (`SVC-PROTOCOL`),
   * reconciled to the engine's **SQL-script backend** (`EXEC-SQL-BACKEND`):

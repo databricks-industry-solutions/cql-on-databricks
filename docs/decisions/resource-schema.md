@@ -1,6 +1,6 @@
 # The Resource Schema
 
-This record says why the `resource` struct is typed. The requirements are `DATA-MODEL-STATIC-STRUCT`, `DATA-MODEL-SCHEMA`, and `DATA-MODEL-CUTS` in the [compiler registry](../../compiler/docs/requirements.md). How the schema is built is in [data-contract.md](../../compiler/docs/data-contract.md). The stock shape is the one the reshape and the store write. The compiler doesn't bound CQL by it. A view may return any subset of FHIR R4, and the compile checks paths against the shape the view returns (`DATA-MODEL-SUBSET`, see [implementer-owned data shapes](data-shapes.md)).
+This record says why the `resource` struct is typed. The requirements are `DATA-MODEL-STATIC-STRUCT`, `DATA-MODEL-SCHEMA`, and `DATA-MODEL-CUTS` in the [compiler registry](../../compiler/docs/requirements.md). How the schema is built is in [The Model behind the Types](../../compiler/docs/internals.md#the-model-behind-the-types). The stock shape is the one the reshape and the store write. The compiler doesn't bound CQL by it. A view may return any subset of FHIR R4, and the compile checks paths against the shape the view returns (`DATA-MODEL-SUBSET`, see [implementer-owned data shapes](data-shapes.md)).
 
 ## Problem
 

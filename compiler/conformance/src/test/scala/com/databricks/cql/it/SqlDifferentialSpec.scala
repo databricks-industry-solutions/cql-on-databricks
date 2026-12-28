@@ -10,7 +10,7 @@ import org.scalatestplus.junit.JUnitRunner
   * `CONF-GROUND-TRUTH`).
   *
   * The SQL emitter is the SOLE execution substrate (two-layer eval,
-  * `compiler/docs/compiler-internals.md`), so this suite runs by default (no flag). Skips the whole suite when no Spark
+  * `compiler/docs/internals.md`), so this suite runs by default (no flag). Skips the whole suite when no Spark
   * Connect server is reachable. */
 @RunWith(classOf[JUnitRunner])
 final class SqlDifferentialSpec extends AnyFunSuite {
