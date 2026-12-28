@@ -1,14 +1,14 @@
 # CQL to SQL Transforms
 
-This page is the reference for each CQL construct the compiler handles: what the construct means, where the compiler's answer differs from the CQF reference engine, the Spark SQL it becomes, and why that SQL takes its form. [Compiler Internals](internals.md) explains the plan these forms come from and the ideas that run through all of them.
+This page is the reference for each CQL construct the compiler handles: what the construct means, where the compiler's answer differs from the CQF reference engine, the Spark SQL it becomes, and why that SQL takes its form. [Compiler Design](design.md) explains the plan these forms come from and the ideas that run through all of them.
 
-Mistakes with nulls, dates, and units give wrong rates without any error. The authority is the CQL Reference (the operator definitions), not the CQL Author's Guide. The compiler applies CQL semantics through its own lowering rules, never straight onto Spark operators, because Spark's defaults differ from CQL on nulls, dates, and units. [Why the Plan Extends the Algebra](internals.md#why-the-plan-extends-the-algebra) explains the algebra those rules are written in. Requirement IDs (`LANG-*`) sit beside the rules they name. The registry is [requirements.md](requirements.md). Where the compiler's answer differs from the reference, the difference is declared on its fixture with a reason (`CONF-REF-DEVIATION`).
+Mistakes with nulls, dates, and units give wrong rates without any error. The authority is the CQL Reference (the operator definitions), not the CQL Author's Guide. The compiler applies CQL semantics through its own lowering rules, never straight onto Spark operators, because Spark's defaults differ from CQL on nulls, dates, and units. [A Superset of Relational Algebra](design.md#a-superset-of-relational-algebra) explains the algebra those rules are written in. Requirement IDs (`LANG-*`) sit beside the rules they name. The registry is [requirements.md](requirements.md). Where the compiler's answer differs from the reference, the difference is declared on its fixture with a reason (`CONF-REF-DEVIATION`).
 
 Each entry starts with the rule. Then it gives the CQL, the plan node, the SQL, and why the SQL takes that form. An entry with no SQL of its own says so.
 
 ## Reading the SQL
 
-Every snippet is the SQL that the conformance harness wrote for the fixture the entry names, cut down to the part that shows the transform. Each cut is marked `...`, and the harness's schema prefix is removed. The harness stores each define as a table, where the product's default is a temporary view or a temporary table ([Defines as Views or Tables](internals.md#defines-as-views-or-tables)). A fixture of literals, such as `Conditionals`, has no context, so its base view has one row with the subject `'*'`.
+Every snippet is the SQL that the conformance harness wrote for the fixture the entry names, cut down to the part that shows the transform. Each cut is marked `...`, and the harness's schema prefix is removed. The harness stores each define as a table, where the product's default is a temporary view or a temporary table ([Defines as Views or Tables](design.md#defines-as-views-or-tables)). A fixture of literals, such as `Conditionals`, has no context, so its base view has one row with the subject `'*'`.
 
 To see a fixture's whole script, start a Spark Connect server ([conformance.md](conformance.md#spark-connect-server)) and run its differential with a dump folder. The script is then in `<dir>/<Fixture>/<Fixture>.sql`:
 
@@ -57,11 +57,13 @@ CREATE OR REPLACE TEMP VIEW __frame_base AS
 SELECT '*' AS __subject_id FROM (SELECT 1) AS __one;
 ```
 
-**Why:** Every statement starts from the base view and joins on `__subject_id`, so the context only decides what the base view's rows are. A `Patient` context reads one row per patient from the bound Patient relation. A context with no per-subject grouping is one row with the subject `'*'`, so the same statements compute one answer for the whole population.
+**Why:** Every statement starts from the base view and joins on `__subject_id`, so the context only decides what the base view's rows are. A `Patient` context reads one row per patient from the bound Patient relation and exposes the resource as the column `Patient`, so a define can read `Patient.birthDate`. A context with no per-subject grouping is one row with the subject `'*'`, so the same statements compute one answer for the whole population. A define that gives one value per subject left-joins what it reads to the base view, so a subject with no data still has a row and gets the define's empty answer.
+
+The bound relation returns only `resource` and the optional root columns, never a `__*` column (`DATA-SYSTEM-COLUMNS`), so the script computes `__subject_id` itself ([The Subject Key](../../docs/data-contract.md#the-subject-key)). Here it comes from `resource.id`, because the Patient relation has no `patient_id` column.
 
 ### Runtime Conditions
 
-CQL defines runtime results for conditions such as a `singleton from` over many elements, an invalid unit conversion, or a division by zero (`LANG-RUNTIME-COND`). These depend on the row, and the result is the one the specification defines, often null. They become per-row results and never a job failure, so one patient's data can't fail a population run. A compile-time failure, by contrast, fails the whole measure ([Checks between Stages](internals.md#checks-between-stages)).
+CQL defines runtime results for conditions such as a `singleton from` over many elements, an invalid unit conversion, or a division by zero (`LANG-RUNTIME-COND`). These depend on the row, and the result is the one the specification defines, often null. They become per-row results and never a job failure, so one patient's data can't fail a population run. A compile-time failure, by contrast, fails the whole measure ([Stages](design.md#stages)).
 
 **CQL:** `2.0 / 3.0` (fixture `DecimalDivision`), and `({ 1, 2, 3 })[5]` (fixture `ListReductionsOverArrays`). **Plan:** A scalar expression.
 
@@ -127,7 +129,7 @@ CROSS JOIN (
 WHERE arrays_overlap(arrays_zip(__resource.code.coding.system, __resource.code.coding.code), __vsc.__codes)
 ```
 
-**Why:** A FHIR Condition holds its codes as `code.coding`, an array of structs inside the resource. Flattening it would make one row per coding and a join for every path a measure reads, so the test reads the codings in place: `arrays_zip` pairs each coding's system and code, and `arrays_overlap` keeps the resource when any pair is in the expansion. That works like a semi-join against the expansion, without a row per coding ([A Resource Is a Tree](internals.md#a-resource-is-a-tree)). The expansion is collected once per statement. The layers are the terminology relations in precedence order, and the first layer that holds the value set wins, so an overlay replaces a value set rather than merging it (`CLIENT-RESOLVER-OVERLAY`). The same aggregate checks the rows, so the version rules hold on every compute and for every relation, with no extra statement.
+**Why:** A FHIR Condition holds its codes as `code.coding`, an array of structs inside the resource. Flattening it would make one row per coding and a join for every path a measure reads, so the test reads the codings in place: `arrays_zip` pairs each coding's system and code, and `arrays_overlap` keeps the resource when any pair is in the expansion. That works like a semi-join against the expansion, without a row per coding ([A Superset of Relational Algebra](design.md#a-superset-of-relational-algebra)). The expansion is collected once per statement. The layers are the terminology relations in precedence order, and the first layer that holds the value set wins, so an overlay replaces a value set rather than merging it (`CLIENT-RESOLVER-OVERLAY`). The same aggregate checks the rows, so the version rules hold on every compute and for every relation, with no extra statement.
 
 ### Date Filter
 
@@ -198,7 +200,7 @@ CQL booleans are `true`, `false`, or `null` (`LANG-3VL`). CQL's three-valued log
 (NOT CAST(NULL AS BOOLEAN) OR true) AS __val       -- true
 ```
 
-**Why:** CQL's `and`, `or`, and `not` follow the same three-valued tables as SQL's, so they map directly, and `implies` is `not A or B`. Where CQL and SQL place the unknowns differently, the lowering writes the CQL rule itself: the truth test is `x <=> true` ([List-Valued If](#list-valued-if)), and membership treats a null as matching a null ([Membership](#membership)). [Three-Valued Logic Differs from SQL's](internals.md#three-valued-logic-differs-from-sqls) explains where the two languages differ.
+**Why:** CQL's `and`, `or`, and `not` follow the same three-valued tables as SQL's, so they map directly, and `implies` is `not A or B`. Where CQL and SQL place the unknowns differently, the lowering writes the CQL rule itself: the truth test is `x <=> true` ([List-Valued If](#list-valued-if)), and membership treats a null as matching a null ([Membership](#membership)). [A Superset of Relational Algebra](design.md#a-superset-of-relational-algebra) explains where the two languages differ.
 
 ### Equality and Equivalence
 
@@ -241,7 +243,7 @@ CASE WHEN __c0 IS NULL THEN false                                          -- a 
 ON ((__l.__subject_id = __r.__subject_id) AND (__l.__val <=> __r.__val))   -- except
 ```
 
-**Why:** In CQL, `null in { null }` is true. In SQL, `NULL IN (NULL)` is null ([Three-Valued Logic Differs from SQL's](internals.md#three-valued-logic-differs-from-sqls)). The lowering writes membership, `distinct`, `except`, and `intersect` with null-safe equality (`<=>`), and `in` over an array checks for a null element directly by comparing the list's size with and without its nulls.
+**Why:** In CQL, `null in { null }` is true. In SQL, `NULL IN (NULL)` is null ([A Superset of Relational Algebra](design.md#a-superset-of-relational-algebra)). The lowering writes membership, `distinct`, `except`, and `intersect` with null-safe equality (`<=>`), and `in` over an array checks for a null element directly by comparing the list's size with and without its nulls.
 
 ## Queries
 
@@ -325,7 +327,7 @@ SELECT * FROM __q_4aa4e5a4 AS __i LEFT OUTER JOIN (
 4. The `exists` groups by the subject and `__k_E`, which gives one answer per visit.
 5. The answer joins back to the visits on the subject and the ordinal.
 
-`with` is an `exists` per row, and `without` is a `not exists`. The correlated relation is keyed only by the enclosing rows it reads. The common table expression `__q_4aa4e5a4` holds the visit input, so both sides read it from one written statement. [Lifting a Per-Patient Program](internals.md#lifting-a-per-patient-program) explains the technique.
+`with` is an `exists` per row, and `without` is a `not exists`. The correlated relation is keyed only by the enclosing rows it reads. The common table expression `__q_4aa4e5a4` holds the visit input, so both sides read it from one written statement. [Lifting a Per-Patient Program](design.md#lifting-a-per-patient-program) explains the technique.
 
 ### Multiple Sources
 
@@ -364,7 +366,7 @@ SELECT __subject_id,
 FROM (...)
 ```
 
-**Why:** A sort rewrites `__ordinal` rather than reordering rows, since the rows have no order of their own ([Lists Have Order and Duplicates](internals.md#lists-have-order-and-duplicates)). The input ordinal breaks ties, so equal keys keep their input order and the same input gives the same numbering.
+**Why:** A sort rewrites `__ordinal` rather than reordering rows, since the rows have no order of their own ([A Superset of Relational Algebra](design.md#a-superset-of-relational-algebra)). The input ordinal breaks ties, so equal keys keep their input order and the same input gives the same numbering.
 
 ### Let, Functions, and Parameters
 
@@ -374,13 +376,13 @@ CQL doesn't allow recursive functions. Bounded recursion uses `aggregate` (CQL D
 
 **CQL:** A `let`, a function call, or a parameter reference. **Plan:** None of its own.
 
-**Why:** Normalize inlines each of them before the planner runs, so the SQL shows only the inlined expression ([A Define through the Stages](internals.md#a-define-through-the-stages)). Each inlined body's binders take names that the calling define does not use, so a body that binds `E` and is called with the caller's `E` reads the caller's row, as CQL scoping requires ([Binder Names](internals.md#binder-names)).
+**Why:** Normalize inlines each of them before the planner runs, so the SQL shows only the inlined expression ([Normalize](design.md#normalize)). Each inlined body's binders take names that the calling define does not use, so a body that binds `E` and is called with the caller's `E` reads the caller's row, as CQL scoping requires ([Normalize](design.md#normalize)).
 
 ## Lists
 
 ### Null and Empty Lists
 
-CQL lists are ordered and allow duplicates (`LANG-LIST`). The default encoding is a relation with one row per element. Spark has no row order across a shuffle, so every relation-encoded list has an `__ordinal` column, which every operator that makes or reads a list keeps. Some constructs force the array encoding. The encoding is tracked, and it is converted at boundaries with `explode` and `collect_list` ([How Values Are Held](internals.md#how-values-are-held)).
+CQL lists are ordered and allow duplicates (`LANG-LIST`). The default encoding is a relation with one row per element. Spark has no row order across a shuffle, so every relation-encoded list has an `__ordinal` column, which every operator that makes or reads a list keeps. Some constructs force the array encoding. The encoding is tracked, and it is converted at boundaries with `explode` and `collect_list` ([How Values Are Held](design.md#how-values-are-held)).
 
 A relation-encoded list shows two different CQL values the same way, with no rows for the subject. An empty list has the subject with no elements. A null list means the define is null for that subject. A retrieve never yields a null list, only an empty one (`LANG-LIST-NULL`). A list can still be null, for example from `if C then [Encounter] else null`, and a few operators care about the difference.
 
@@ -414,7 +416,7 @@ FROM (SELECT __subject_id, (coalesce(__r0, false) <=> true) AS __c0 ...)  -- the
 SELECT __subject_id, __d_MaybeStatuses IS NULL AS __val FROM __frame_base AS __b LEFT OUTER JOIN (...)
 ```
 
-**Why:** As rows, a null list and an empty list look the same, with no rows for the subject. The define's condition decides null for each subject without reading the rows: when the condition is false the value is null, and otherwise it is the rows, or an empty list when there are none ([An Empty Group Has No Row](internals.md#an-empty-group-has-no-row)).
+**Why:** As rows, a null list and an empty list look the same, with no rows for the subject. The define's condition decides null for each subject without reading the rows: when the condition is false the value is null, and otherwise it is the rows, or an empty list when there are none.
 
 ### Set Operations
 
@@ -439,41 +441,76 @@ FROM (SELECT __subject_id, 0 AS __branch, __ordinal, CAST(__val AS INT) AS __val
 
 ## Conditionals
 
+A conditional, `if C then A else B`, has a condition `C`, a `then` expression `A`, and an `else` expression `B`. It gives `A` when `C` is true and `B` otherwise (CQL Reference, Conditional Operators). A `case` makes the same choice over several conditions: it gives the `then` of the first `when` whose condition is true, and the `else` when none is.
+
+The compiler lowers a conditional by giving each branch a test for when that branch is taken. In `if C then A else B`, the `then` branch is taken when `C` is true, and the `else` branch when `C` isn't true. In a `case`, a `when` is taken when its condition is true and no earlier condition is, and the `else` is taken when no condition is true.
+
+The compiler doesn't evaluate a conditional one subject at a time. It writes the condition, the `then` expression, and the `else` expression as three SQL expressions, and each one computes its result for the whole population at once, grouped by the context's subject (`__subject_id`). Take `if "HasCondition" then [Encounter] E where E.status = 'finished' else [Encounter] E where E.status = 'planned'`:
+
+- **Condition:** One row per subject, with the condition's value. Here it's the `HasCondition` define, a boolean for every patient.
+- **Then:** The `then` expression's result for every subject, whatever that subject's condition is. Here it's every patient's finished encounters.
+- **Else:** The `else` expression's result for every subject. Here it's every patient's planned encounters.
+
+Each branch then joins to the condition on `__subject_id` and keeps its rows only for the subjects that take it: the `then` keeps a patient's finished encounters where `HasCondition` is true, and the `else` keeps a patient's planned encounters where it isn't. For any one patient, exactly one of those two tests holds, so the patient keeps one branch's rows and loses the other's. Appending what the two branches kept gives every patient the result of the branch they take, with no patient in both and none in neither. A `case` follows the same pattern, with a condition and a result for each `when`, plus the `else`, and each keeps its rows where its own test holds.
+
+When each branch gives one value per subject, the three results are values in one row per subject, and a `CASE` picks among them ([Scalar If and Case](#scalar-if-and-case)). When a branch gives a list, its result is many rows per subject, and the conditional filters and appends the rows ([List-Valued If](#list-valued-if)).
+
+**Note:** A branch is taken only when its condition is true, and a null condition isn't true, so a null condition takes the `else` branch, as false does (`LANG-3VL`). `if null then 1 else 2` is 2. The test the lowering writes for a condition `C` is `C <=> true`, CQL's truth test, which is false rather than null when `C` is null. A plain `WHERE C` would drop a subject whose `C` is null from the `then` branch, and `WHERE NOT C` would drop it from the `else` branch as well, so the subject would get neither. With `C <=> true`, a null condition makes the `else` test true, and the partition still holds.
+
 ### Scalar If and Case
 
-A conditional treats a null condition as not true and takes the `else` branch (`LANG-3VL`). A `case` takes the first branch whose condition is true.
+A conditional whose branches are single values gives one value per subject.
 
-**CQL:** `if null then 1 else 2`, and `case when 1 = 2 then 'a' when 2 = 2 then 'b' else 'c' end` (fixture `Conditionals`). **Plan:** A scalar `CASE`.
+**CQL:** `case when 1 = 2 then 'a' when 2 = 2 then 'b' else 'c' end`, and `if null then 1 else 2` (fixture `Conditionals`). **Plan:** A scalar `CASE`.
 
 ```sql
-SELECT __subject_id, CASE WHEN CAST(NULL AS BOOLEAN) THEN 1 ELSE 2 END AS __val FROM __frame_base AS __b
-
 SELECT __subject_id, CASE WHEN (1 = 2) THEN 'a' WHEN (2 = 2) THEN 'b' ELSE 'c' END AS __val FROM __frame_base AS __b
+
+SELECT __subject_id, CASE WHEN CAST(NULL AS BOOLEAN) THEN 1 ELSE 2 END AS __val FROM __frame_base AS __b
 ```
 
-**Why:** SQL's `CASE WHEN` also skips a branch whose condition is null, so a scalar conditional maps onto it directly, one value per subject (`ARCH-COND-UNION`).
+**Why:** SQL's `CASE WHEN` tests its conditions in order and takes the first one that is true, which is the branch test above. It also treats a null condition as not true, so a scalar conditional maps onto it directly, with no `<=> true` of its own. The second statement shows the null condition taking the `else`.
 
 ### List-Valued If
 
-A conditional whose branches are lists gives one branch's list per subject, with the same null-condition rule as a scalar conditional.
+A conditional whose branches are lists gives each subject the list of the branch it takes.
 
-**CQL:** `if "HasCondition" then [Encounter] E where E.status = 'finished' else [Encounter] E where E.status = 'planned'` (fixture `FhirConditionalUnion`). **Plan:** `Concat` of two filtered branches.
+**CQL:** `define "HasCondition": exists [Condition]`, and `if "HasCondition" then [Encounter] E where E.status = 'finished' else [Encounter] E where E.status = 'planned'` (fixture `FhirConditionalUnion`). **Plan:** `Concat` of two filtered branches.
 
 ```sql
+-- the condition: one row per patient
+CREATE TABLE HasCondition AS
+SELECT __subject_id, coalesce(__r0, false) AS __val
+FROM __frame_base AS __b LEFT OUTER JOIN (
+  SELECT __subject_id, (count(__val) > 0) AS __r0 FROM (<the Condition scan>) AS __i GROUP BY __subject_id
+) AS __rj0 USING (__subject_id);
+
+-- the conditional: each branch joined to the condition, filtered by its test, and appended
+CREATE TABLE EncountersByCondition AS
 SELECT __subject_id,
        row_number() OVER (PARTITION BY __subject_id ORDER BY __branch ASC, __ordinal ASC) AS __ordinal, __val
 FROM (
   SELECT __subject_id, 0 AS __branch, __ordinal, __val
-  FROM (... (__d_HasCondition <=> true) AS __pred ...  -- the finished encounters, joined to HasCondition
+  FROM (SELECT ..., __c0 AS __pred
+        FROM (SELECT ..., (__d_HasCondition <=> true) AS __c0
+              FROM (<every patient's finished encounters>) AS __i LEFT OUTER JOIN (
+                SELECT __subject_id, __val AS __d_HasCondition FROM HasCondition
+              ) AS __j_HasCondition USING (__subject_id)) AS __l1
        ) AS __kp LATERAL VIEW explode(array(__pred)) __k AS __keep WHERE __keep
   UNION ALL
   SELECT __subject_id, 1 AS __branch, __ordinal, __val
-  FROM (... NOT (__d_HasCondition <=> true) AS __pred ...  -- the planned encounters
+  FROM (SELECT ..., NOT __c0 AS __pred
+        FROM (SELECT ..., (__d_HasCondition <=> true) AS __c0
+              FROM (<every patient's planned encounters>) AS __i LEFT OUTER JOIN (
+                SELECT __subject_id, __val AS __d_HasCondition FROM HasCondition
+              ) AS __j_HasCondition USING (__subject_id)) AS __l1
        ) AS __kp LATERAL VIEW explode(array(__pred)) __k AS __keep WHERE __keep
-) ...
+) AS __c;
 ```
 
-**Why:** A `CASE` picks one value per row, but here each branch is a list of rows. The lowering filters each branch by its condition and unions them, so each subject keeps the rows of the branch it takes (`ARCH-COND-UNION`). The `then` branch tests `x <=> true`, which is CQL's truth test, and the `else` branch tests its negation, which covers both `false` and null. Each subject takes exactly one branch, and a null condition takes the `else`.
+**Why:** A `CASE` picks one value per row, but here each branch is many rows. The three parts are separate relations over the whole population. `HasCondition` gives one boolean per patient, and each arm of the `UNION ALL` starts from every patient's encounters with the branch's status. Each arm left-joins the condition on `__subject_id`, computes the branch's test as `__c0`, and keeps a row through the same filter that a `where` uses ([Where](#where)): the `then` arm where `__c0` is true, and the `else` arm where `NOT __c0` is (`ARCH-COND-UNION`). A patient with a condition keeps only their finished encounters, and a patient without one keeps only their planned encounters, so the `UNION ALL` needs no deduplication. A patient whose branch has no rows gets an empty list.
+
+The condition is its own statement here because `HasCondition` is a define, so both arms read the stored value. An inline condition, such as `exists [Observation]` in the same fixture, is written as a subquery in each arm. A `case` over lists has one arm for each `when` and one for the `else`, each with its own test. The rows are numbered by branch, then by input order, which for any one patient is the order of the branch they take.
 
 ### Choice Types
 
@@ -506,7 +543,7 @@ CASE WHEN NOT __val.onsetDateTime IS NULL THEN ...
      ...
 ```
 
-**Why:** A FHIR choice element, such as `value[x]`, has one slot per member type. `is T` tests the slot that holds a `T`, and `as T` reads it. For example, `O.value as Quantity` reads `valueQuantity`, and an Observation with a string value gives null. A choice as typed slots is the same shape FHIR stores for `value[x]`, so a FHIR choice element needs no conversion, and `is T` costs one null check on the slot for `T` ([The Stock Shape](../../docs/data-contract.md#the-stock-shape)). Only the slots the bound relation returns are tested ([Shapes](internals.md#shapes)). A choice the plan builds also has a `__choice` tag that records which member it holds.
+**Why:** A FHIR choice element, such as `value[x]`, has one slot per member type. `is T` tests the slot that holds a `T`, and `as T` reads it. For example, `O.value as Quantity` reads `valueQuantity`, and an Observation with a string value gives null. A choice as typed slots is the same shape FHIR stores for `value[x]`, so a FHIR choice element needs no conversion, and `is T` costs one null check on the slot for `T` ([The Stock Shape](../../docs/data-contract.md#the-stock-shape)). Only the slots the bound relation returns are tested ([Data](design.md#data)). A choice the plan builds also has a `__choice` tag that records which member it holds.
 
 ## Aggregation
 
@@ -542,7 +579,7 @@ FROM __frame_base AS __b LEFT OUTER JOIN (
 ) AS __rj0 USING (__subject_id)
 ```
 
-**Why:** A reduction turns a relation into one value per subject. `exists`, `Count`, `First`, `Last`, `Sum`, `Max`, and `in` are reductions. The SQL groups the relation's rows by subject and joins the result back to the base view. A subject with no rows is missing from the grouped side, so the left join gives it a null. The `coalesce` then supplies the answer for an empty list: `false` for `exists` and `0` for `Count`. `Max` over no rows is null, as CQL specifies, so a `Max` has no `coalesce`. [An Empty Group Has No Row](internals.md#an-empty-group-has-no-row) explains why a plain grouping isn't enough.
+**Why:** A reduction turns a relation into one value per subject. `exists`, `Count`, `First`, `Last`, `Sum`, `Max`, and `in` are reductions. The SQL groups the relation's rows by subject and joins the result back to the base view. A subject with no rows is missing from the grouped side, so the left join gives it a null. The `coalesce` then supplies the answer for an empty list: `false` for `exists` and `0` for `Count`. `Max` over no rows is null, as CQL specifies, so a `Max` has no `coalesce`. [A Superset of Relational Algebra](design.md#a-superset-of-relational-algebra) explains why a plain grouping isn't enough.
 
 ### First and Last
 
@@ -619,7 +656,7 @@ WITH RECURSIVE
 SELECT __subject_id, __n AS __ordinal, named_struct('v', __acc) AS __val FROM __fold_d5ee10c2 WHERE (__n > 0) LIMIT ALL
 ```
 
-**Why:** The aggregates that grouping offers give the same answer in any row order, which lets the engine split a group across workers. A CQL `aggregate` clause is a left fold instead: each step reads the running value and the next element, in order ([A Fold Is Not an Aggregate](internals.md#a-fold-is-not-an-aggregate)). A running sum of numbers is the exception, since addition gives the same total in any grouping, so it lowers as a `sum`, and it is null when an element is null, because `R + null` is null. Any other step can be any CQL expression, such as a medication rollout that moves each supply interval to start after the one before it ends. That needs iteration, which relational algebra lacks, so the fold is a recursive common table expression with one level per element. Its input is a fold cut that numbers each subject's elements from 1 (`DistinctFold_fold_d5ee10c2`, which also drops the duplicate `1` for `aggregate distinct`), so each step joins to element `__n + 1`. `MAX RECURSION LEVEL 2147483647` and `LIMIT ALL` let the recursion run as many levels, and return as many rows, as the longest list needs. The final value is the last step's, read with `max_by`.
+**Why:** The aggregates that grouping offers give the same answer in any row order, which lets the engine split a group across workers. A CQL `aggregate` clause is a left fold instead: each step reads the running value and the next element, in order ([A Superset of Relational Algebra](design.md#a-superset-of-relational-algebra)). A running sum of numbers is the exception, since addition gives the same total in any grouping, so it lowers as a `sum`, and it is null when an element is null, because `R + null` is null. Any other step can be any CQL expression, such as a medication rollout that moves each supply interval to start after the one before it ends. That needs iteration, which relational algebra lacks, so the fold is a recursive common table expression with one level per element. Its input is a fold cut that numbers each subject's elements from 1 (`DistinctFold_fold_d5ee10c2`, which also drops the duplicate `1` for `aggregate distinct`), so each step joins to element `__n + 1`. `MAX RECURSION LEVEL 2147483647` and `LIMIT ALL` let the recursion run as many levels, and return as many rows, as the longest list needs. The final value is the last step's, read with `max_by`.
 
 ### Folds inside a Row
 
@@ -638,11 +675,9 @@ CASE WHEN (count(__val) = 0) THEN CAST(NULL AS INT)
                     CAST(1 AS INT), (__acc, __x) -> CAST((__acc * __x) AS INT)) END
 ```
 
-**Why:** These are the only two places the SQL writes a lambda (`EMIT-SQL-RELATIONAL`). `@2012` and `@2012-05-01` have no order between them, so Dates and DateTimes whose precision can differ have no total order, and SQL's `max` assumes one ([A Fold Is Not an Aggregate](internals.md#a-fold-is-not-an-aggregate)). Spark has no product aggregate, so `Product` is the same fold with multiplication, with each null counted as 1. Each fold reads the subject's values in order from a sorted `collect_list` ([Nest and Unnest](#nest-and-unnest)).
+**Why:** These are the only two places the SQL writes a lambda (`EMIT-SQL-RELATIONAL`). `@2012` and `@2012-05-01` have no order between them, so Dates and DateTimes whose precision can differ have no total order, and SQL's `max` assumes one. Spark has no product aggregate, so `Product` is the same fold with multiplication, with each null counted as 1. Each fold reads the subject's values in order from a sorted `collect_list` ([Nest and Unnest](#nest-and-unnest)).
 
-## Nesting
-
-### Nest and Unnest
+## Nest and Unnest
 
 A list keeps its order and its duplicates in either form, as rows or as an array, so turning one form into the other never changes a CQL value. `flatten` joins the lists of a list in order, and a null inner list adds nothing.
 
@@ -660,7 +695,7 @@ SELECT __subject_id, sort_array(collect_list(named_struct('o', __ordinal, 'v', _
 FROM (...) GROUP BY __subject_id
 ```
 
-**Why:** A list is rows by default, because filters, projections, set operations, and aggregates are native on rows (`DATA-LIST-ENCODING`). It becomes an array only where it must: a struct field, a nested list, an operator that takes the whole list as one argument, or a list literal ([How Values Are Held](internals.md#how-values-are-held)). `posexplode` turns an array into rows and keeps each element's position, which orders the new rows after the row they came from. `collect_list` turns rows back into an array, but it doesn't guarantee an order, so the lowering collects `(ordinal, value)` structs and sorts them, since Spark orders structs field by field, and keeps the values. An empty subject gets `array()` from the outer join's `coalesce`.
+**Why:** A list is rows by default, because filters, projections, set operations, and aggregates are native on rows (`DATA-LIST-ENCODING`). It becomes an array only where it must: a struct field, a nested list, an operator that takes the whole list as one argument, or a list literal ([How Values Are Held](design.md#how-values-are-held)). `posexplode` turns an array into rows and keeps each element's position, which orders the new rows after the row they came from. `collect_list` turns rows back into an array, but it doesn't guarantee an order, so the lowering collects `(ordinal, value)` structs and sorts them, since Spark orders structs field by field, and keeps the values. An empty subject gets `array()` from the outer join's `coalesce`.
 
 ## Dates and Times
 
@@ -846,7 +881,7 @@ FROM (
 GROUP BY __subject_id, __unk, __isl
 ```
 
-**Why:** An interval starts a new merged interval when its start falls after the successor of the latest end among the intervals that start before it. Comparing each interval with every earlier one would grow with the square of a subject's intervals, so the lowering solves it as gaps and islands in one ordered pass ([Merging Intervals in One Ordered Pass](internals.md#merging-intervals-in-one-ordered-pass)):
+**Why:** An interval starts a new merged interval when its start falls after the successor of the latest end among the intervals that start before it. Comparing each interval with every earlier one would grow with the square of a subject's intervals, so the lowering solves it as gaps and islands in one ordered pass ([A Superset of Relational Algebra](design.md#a-superset-of-relational-algebra)):
 
 1. A running `max` of the ends, ordered by start, gives the latest end so far (`__run`).
 2. `lag` reads that running end at the row before (`__prev`).
@@ -897,7 +932,7 @@ named_struct('value', CAST(((<36 'h'>.value * CAST(3600000 AS DECIMAL(38,8))) / 
  / CAST(86400000 AS DECIMAL(38,8))) AS __c1
 ```
 
-**Why:** When both units are known at compile time, the factor is a constant from the UCUM table. A FHIR quantity's unit is in the data, so the factor is a map lookup per row, and `try_element_at` gives null for a unit the map doesn't list, which makes the conversion null rather than wrong. Calendar durations such as `30 days` are not UCUM units, so a row whose unit is a calendar word converts to null here, as the reference does. A FHIR `Age` builds its duration from its unit per row with `make_interval` instead ([What the SQL Calls](internals.md#what-the-sql-calls)).
+**Why:** When both units are known at compile time, the factor is a constant from the UCUM table. A FHIR quantity's unit is in the data, so the factor is a map lookup per row, and `try_element_at` gives null for a unit the map doesn't list, which makes the conversion null rather than wrong. Calendar durations such as `30 days` are not UCUM units, so a row whose unit is a calendar word converts to null here, as the reference does. A FHIR `Age` builds its duration from its unit per row with `make_interval` instead ([What the SQL Calls](design.md#what-the-sql-calls)).
 
 ## Strings
 
@@ -925,7 +960,7 @@ CASE WHEN (((__c2 IS NULL OR __c1 IS NULL) OR (__c2 < 0)) OR (__c2 >= __c1)) THE
 ...  encode('Hello', 'UTF-16BE') AS __c0, CAST(NULL AS INT) AS __c2
 ```
 
-**Why:** Spark's string functions count characters, but CQL counts UTF-16 code units, so the lowering encodes the string as UTF-16 and works on its bytes, 2 per code unit. A start that lands on a low surrogate (bytes `DC` to `DF`) would cut a character in half, so the result is null there. The SQL calls no regular expression function, except Spark's `split` for a CQL `Split` read as a list ([What the SQL Calls](internals.md#what-the-sql-calls), `EMIT-SQL-NO-REGEX`).
+**Why:** Spark's string functions count characters, but CQL counts UTF-16 code units, so the lowering encodes the string as UTF-16 and works on its bytes, 2 per code unit. A start that lands on a low surrogate (bytes `DC` to `DF`) would cut a character in half, so the result is null there. The SQL calls no regular expression function, except Spark's `split` for a CQL `Split` read as a list ([What the SQL Calls](design.md#what-the-sql-calls), `EMIT-SQL-NO-REGEX`).
 
 ## Storage
 
@@ -941,4 +976,4 @@ SELECT __subject_id, row_number() OVER (PARTITION BY __subject_id ORDER BY __ord
 FROM (...) AS __i;
 ```
 
-**Why:** A stored statement lets its readers scan stored rows rather than analyze its query again at each read. The planner cuts only where a reproduction failed a hard limit without the cut, and the materialize policy stores the defines worth keeping. The kinds of cut, and the reasons for each, are in [Cuts](internals.md#cuts).
+**Why:** A stored statement lets its readers scan stored rows rather than analyze its query again at each read. The planner cuts only where a reproduction failed a hard limit without the cut, and the materialize policy stores the defines worth keeping. The kinds of cut, and the reasons for each, are in [Cuts](design.md#cuts).

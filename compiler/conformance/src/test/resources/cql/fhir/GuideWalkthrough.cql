@@ -1,6 +1,6 @@
 library GuideWalkthrough version '1.0.0'
 
-// The worked example of `compiler/docs/internals.md`. Each define shows one step of the transform: a retrieve
+// Each define shows one step of the transform: a retrieve
 // by value set, an `exists` over a define, a `where` over an interval, a `Count`, a `let`, an aggregate, a `with`, a
 // `sort` and `First`, a choice read as a Quantity, and a define that reads two others.
 //

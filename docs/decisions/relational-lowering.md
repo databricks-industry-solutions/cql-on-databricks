@@ -1,6 +1,6 @@
 # Relational Lowering
 
-This record says why the compiler lowers CQL to relations instead of arrays. The requirements are in the [compiler registry](../../compiler/docs/requirements.md), and the design of the compiler stages is in [Compiler Internals](../../compiler/docs/internals.md). The decision ID is `DEC-RELATIONAL-LOWERING`.
+This record says why the compiler lowers CQL to relations instead of arrays. The requirements are in the [compiler registry](../../compiler/docs/requirements.md), and the design of the compiler stages is in [Compiler Design](../../compiler/docs/design.md). The decision ID is `DEC-RELATIONAL-LOWERING`.
 
 ## Why Not Arrays
 

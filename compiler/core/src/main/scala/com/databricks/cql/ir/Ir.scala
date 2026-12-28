@@ -1,7 +1,7 @@
 package com.databricks.cql.ir
 
 /** The engine's intermediate representation: a sealed ADT mirroring the normalized
-  * ELM kernel (ARCH-IR, `compiler/docs/internals.md`).
+  * ELM kernel (ARCH-IR, `compiler/docs/design.md`).
   *
   * Why a sealed ADT and not raw ELM JSON: pattern matching, exhaustiveness checking
   * (the Scala compiler forces every kernel node to be handled or explicitly rejected —
@@ -878,7 +878,7 @@ final case class Retrieve(dataType: String,
                           datePointConverter: Option[String] = None,
                           /** A COARSE, non-lossy scan PRE-FILTER for a Period-property temporal `where`
                             * (`[X] C where C.<period> during <literal interval>`), set by the
-                            * `PeriodRangePushdown` rule (ARCH-PUSHDOWN, `compiler/docs/internals.md`
+                            * `PeriodRangePushdown` rule (ARCH-PUSHDOWN, `compiler/docs/design.md`
                             * step 6). `(periodPath, lowInclusive, highExclusive)` is a half-open YEAR
                             * window on the RAW ISO strings — `C.<period>.end >= lowInclusive AND
                             * C.<period>.start < highExclusive` — applied at the scan so Delta/Parquet

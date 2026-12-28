@@ -78,11 +78,11 @@ Each section below covers what one feature owns and how the other features reach
 
 ### Compiler
 
-The compiler ([`compiler/`](../compiler/README.md)) turns CQL into Spark SQL, by way of ELM and a typed IR, and it owns [CQL semantics](../compiler/docs/transforms.md) along the way. [Compiler Internals](../compiler/docs/internals.md) follows one library from its inputs to its SQL. The compiler also owns the [data contract](data-contract.md), which defines what each per-type data view must return (`DATA-CONTRACT`), and the optional change log.
+The compiler ([`compiler/`](../compiler/README.md)) turns CQL into Spark SQL, by way of ELM and a typed IR, and it owns [CQL semantics](../compiler/docs/transforms.md) along the way. [Compiler Design](../compiler/docs/design.md) follows one library from its inputs to its SQL. The compiler also owns the [data contract](data-contract.md), which defines what each per-type data view must return (`DATA-CONTRACT`), and the optional change log.
 
 The [conformance suite](../compiler/docs/conformance.md#the-gates) and `cqf`, the reference engine that conformance checks against, complete the feature.
 
-The compiler service holds no state and schedules nothing. Results belong to the client, never to the service. `core` takes [no Databricks dependency](../compiler/docs/internals.md#purity-and-determinism) (`ARCH-PURITY`), and `./gradlew checkNeutrality` fails the build if one appears.
+The compiler service holds no state and schedules nothing. Results belong to the client, never to the service. `core` takes [no Databricks dependency](../compiler/docs/design.md#purity-and-determinism) (`ARCH-PURITY`), and `./gradlew checkNeutrality` fails the build if one appears.
 
 Other features reach the compiler through the client or its HTTP endpoints: `GET /health`, `GET /capabilities`, `POST /translate`, `POST /compile-sql`, `POST /compile-pipeline`, `POST /describe`, `POST /resource-schema`, and `POST /merge-cql`. [service.md](../compiler/docs/service.md) documents each one.
 

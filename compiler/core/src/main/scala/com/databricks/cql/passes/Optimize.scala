@@ -4,7 +4,7 @@ import com.databricks.cql.env.Config
 import com.databricks.cql.ir.Library
 import com.databricks.cql.rules.{Batch, DateRangePushdown, PeriodRangePushdown, Rule, RuleExecutor, Strategy, TerminologyPushdown}
 
-/** The Optimize pass (ARCH-PIPELINE, ARCH-PUSHDOWN, `compiler/docs/internals.md`): the
+/** The Optimize pass (ARCH-PIPELINE, ARCH-PUSHDOWN, `compiler/docs/design.md`): the
   * domain-specific retrieve-pushdown optimizer, a kernel→kernel rewrite that runs between
   * Normalize and Lower — the `Optimize` slot in the documented pipeline.
   *

@@ -11,7 +11,7 @@ import java.io.File
   * ADD-ONCE — a measure is scale-testable the moment it lands in [[Corpus.scaleMeasures]], with no new code
   * (folds in the former single-measure scale specs).
   *
-  * WHY THE SQL PATH: the SQL emitter is the primary EXECUTION substrate (`compiler/docs/internals.md`
+  * WHY THE SQL PATH: the SQL emitter is the primary EXECUTION substrate (`compiler/docs/design.md`
   * and 11.1); it is the path that runs the full corpus and scales. So the scale harness lowers via
   * [[SqlDifferential.runThroughput]] (SQL script -> mount -> execute -> force-materialize via `count(*)`,
   * NO Java CQF reference and NO per-subject diff — correctness is vetted on the base deck by

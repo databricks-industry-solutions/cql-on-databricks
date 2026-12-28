@@ -1,6 +1,6 @@
 # Vendored FHIR R4 XSD Schema Set
 
-These XSDs are a **committed build input** (`BUILD-FHIR-CODEGEN`). The `generateFhirModel` Gradle task parses them at build time to emit the static FHIR element model that the engine types and lowers against. The build host has no network access, so the schemas are vendored here rather than downloaded at build time. Codegen never fetches. It only reads these files. The model's design is in [The Model behind the Types](../../../docs/internals.md#the-model-behind-the-types) (`TYPE-FHIR-MODEL`).
+These XSDs are a **committed build input** (`BUILD-FHIR-CODEGEN`). The `generateFhirModel` Gradle task parses them at build time to emit the static FHIR element model that the engine types and lowers against. The build host has no network access, so the schemas are vendored here rather than downloaded at build time. Codegen never fetches. It only reads these files. The model's design is in [Compiler Design](../../../docs/design.md#data) (`TYPE-FHIR-MODEL`).
 
 ## Provenance (Pinned)
 

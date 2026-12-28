@@ -9,7 +9,7 @@ import org.w3c.dom.{Element => DomElement, Node, NodeList}
 import scala.collection.mutable
 
 /** Build-time generator of the static FHIR R4 element model (`BUILD-FHIR-CODEGEN`,
-  * `compiler/docs/internals.md`). Parses the vendored FHIR R4 XSDs and emits a deterministic,
+  * `compiler/docs/design.md`). Parses the vendored FHIR R4 XSDs and emits a deterministic,
   * dependency-free Scala DATA model (`sema.generated.FhirR4Model`) of resources/datatypes/
   * primitives with their elements, cardinality, and `value[x]` choice membership.
   *

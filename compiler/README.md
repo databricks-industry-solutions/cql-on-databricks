@@ -20,7 +20,7 @@ Out of scope:
 - **CQL Parsing:** Writing a CQL parser. The compiler uses the cqframework `cql-to-elm` translator in process (`TECH-ELM-INPUT`).
 - **Other Backends:** Other SQL dialects and execution backends.
 - **Other Models:** QDM and other data models. The compiler can take them, but only FHIR R4 is implemented.
-- **Result Formats:** Building `MeasureReport` or QRDA output. The compiler emits each result in the CQL data model, traceable to the CQL define that produced it (`DATA-EXPORT`, [What a Result Looks Like](docs/internals.md#what-a-result-looks-like)).
+- **Result Formats:** Building `MeasureReport` or QRDA output. The compiler emits each result in the CQL data model, traceable to the CQL define that produced it (`DATA-EXPORT`, [What a Result Looks Like](docs/design.md#what-a-result-looks-like)).
 
 ## Verification
 
@@ -87,7 +87,7 @@ Test reports are at `<project>/build/reports/tests/test/index.html`. API documen
 
 | File | Read It For |
 |---|---|
-| [internals.md](docs/internals.md) | How a library, its data, and its value sets reach the compiler, and how the stages and the plan turn them into SQL |
+| [design.md](docs/design.md) | The compiler's goals and principles, how its inputs reach it, and how its stages turn them into SQL |
 | [transforms.md](docs/transforms.md) | What each CQL construct means, the SQL it becomes, and why that SQL takes its form |
 | [service.md](docs/service.md) | The HTTP endpoints, the hosts, the configuration keys, and pipeline plans |
 | [conformance.md](docs/conformance.md) | The test gates, what each checks, and how to run them |

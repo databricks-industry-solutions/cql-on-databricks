@@ -1,6 +1,6 @@
 # Data Contract
 
-This page says what tables and views must look like for CQL to run over them. The contract is SQL that the data owner writes. It needs no JVM code and no change to the compiler. Requirement IDs (`BIND-*`, `DATA-*`) sit beside the rules they name. [Compiler Internals](../compiler/docs/internals.md#data) describes what the compiler does with these relations once a run binds them.
+This page says what tables and views must look like for CQL to run over them. The contract is SQL that the data owner writes. It needs no JVM code and no change to the compiler. Requirement IDs (`BIND-*`, `DATA-*`) sit beside the rules they name. [Compiler Design](../compiler/docs/design.md#data) describes what the compiler does with these relations once a run binds them.
 
 ## The Contract
 

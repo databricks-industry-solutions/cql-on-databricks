@@ -1,6 +1,6 @@
 library ConceptResolution version '1.0.0'
 
-// compiler/docs/internals.md (LANG-TERMINOLOGY): a NORMALIZE-stage transform. CQL terminology
+// compiler/docs/design.md (LANG-TERMINOLOGY): a NORMALIZE-stage transform. CQL terminology
 // promotions resolve to LITERAL ConceptValue kernel nodes in Normalize (ConceptResolver), so no runtime
 // terminology service is consulted at lowering. A standalone `concept` reference (ConceptRef) folds to
 // a literal `ConceptValue` carrying its `(system, code)` pairs; after Normalize the library carries

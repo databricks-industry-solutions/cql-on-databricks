@@ -32,7 +32,7 @@ The caller resolves the CQL include closure and sends it in `knowledge` (`BUILD-
 
 A retired request key is refused with a 400 that includes the key: `sources`, `dataSource`, `libraries` (`BIND-CALL-SITE`), and `runtime`. The keys inside `overrides` follow their own rules ([Configuration](#configuration)). The App checks its own settings at start, and a `PORT` or `CQL_COMPILER_THREADS` that is not an integer stops it.
 
-`data` and `terminology` bind each retrieve and value-set call site ([Call Sites and Binding](internals.md#call-sites-and-binding)). The Python client builds the request in `CompileRequest.to_json` (`compiler/client/src/cql_databricks/compiler/providers.py`).
+`data` and `terminology` bind each retrieve and value-set call site ([Data](design.md#data)). The Python client builds the request in `CompileRequest.to_json` (`compiler/client/src/cql_databricks/compiler/providers.py`).
 
 ## Configuration
 
@@ -46,7 +46,7 @@ The compiler reads its settings from one immutable `Config` (`compiler/core/src/
 | `optimize.retrieve_pushdown` | `true` | Moves value-set, date, and Period predicates onto the retrieve (`ARCH-PUSHDOWN`). `false` runs the query as written. |
 | `verifiers.enabled` | `true` | Runs the verifier checkpoints between stages (`CONF-VERIFIER`). |
 | `emit.object_prefix` | empty | Prefixes the session object names, with each character outside letters, digits, and underscores replaced by `_` (`EMIT-SQL-OBJECT-PREFIX`). Set it when one session lowers more than one library, since two libraries that define the same name would otherwise overwrite each other's views. |
-| `materialize.mode` | `costly` | `costly` stores measure populations and defines that prune rows. `all` stores every define. `none` stores none. `selective` is an alias for `costly`. The reasons are in [Barrier Reasons](internals.md#barrier-reasons) (`DATA-MATERIALIZE-POLICY`). |
+| `materialize.mode` | `costly` | `costly` stores measure populations and defines that prune rows. `all` stores every define. `none` stores none. `selective` is an alias for `costly`. The reasons are in [Barrier Reasons](design.md#barrier-reasons) (`DATA-MATERIALIZE-POLICY`). |
 | `materialize.as` | `temp_table` | Where a barrier (a stored define) goes. `temp_table` is a session temporary table, which only Databricks has. `table` is a table in `materialize.schema`, which works on any Spark (`DATA-MATERIALIZE-STORAGE`). |
 | `materialize.schema` | empty | The `schema` or `catalog.schema` that `table` barriers are created in. Required with `table`, and limited to plain identifiers. |
 

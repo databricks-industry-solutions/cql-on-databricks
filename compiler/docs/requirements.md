@@ -61,134 +61,134 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 
 | id | statement | source |
 |----|-----------|--------|
-| `ARCH-COMPILER` | Multi-stage compiler over a typed IR, not an interpreter. | `internals.md` |
-| `ARCH-EXECUTE-NOT-TRANSPILE` | Engine compiles CQL to IR and emits Spark SQL as execution transport (not a multi-dialect transpiler). | `internals.md` |
-| `ARCH-SET-EVAL` | Each `ExpressionDef` is evaluated once across the whole subject set, keyed by `__subject_id`. | `internals.md` |
-| `ARCH-GRAIN` | Every define has a grain: `Scalar` (one row/subject) or `Relation` (natural resource grain). | `internals.md` |
+| `ARCH-COMPILER` | Multi-stage compiler over a typed IR, not an interpreter. | `design.md` |
+| `ARCH-EXECUTE-NOT-TRANSPILE` | Engine compiles CQL to IR and emits Spark SQL as execution transport (not a multi-dialect transpiler). | `design.md` |
+| `ARCH-SET-EVAL` | Each `ExpressionDef` is evaluated once across the whole subject set, keyed by `__subject_id`. | `design.md` |
+| `ARCH-GRAIN` | Every define has a grain: `Scalar` (one row/subject) or `Relation` (natural resource grain). | `design.md` |
 | `ARCH-LIST-NULL-SIDECAR` | A list define's nullity is a narrow per-subject companion `(__subject_id, __is_null)`, read lazily only by observing consumers. | `transforms.md` |
 | `ARCH-RELATION-REDUCE` | Whole-list reductions realized at relation/subject grain, not by forcing an `Array` box. | `transforms.md` |
-| `ARCH-SCAN-SHARE` | The lowering builds the per-subject context frame once and writes a retrieve's scan in each statement that reads it. Sharing its scans is an optimization, built only with a measured need (`ARCH-OPTIMIZATION-OPTIONAL`). | `internals.md` |
-| `ARCH-HOIST` | Logical CSE: a sub-expression reused across the plan is materialized once as a named column and referenced. | `internals.md` |
-| `ARCH-CTE-DEF` | Define-once/reference-many at relation grain: every define lowers as a named CTE-def/temp view. | `internals.md` |
-| `DATA-RETRIEVE-NO-BARRIER` | A retrieve mount is a logical non-barrier view, whatever `materialize.mode` is. | `internals.md` |
-| `DATA-RETRIEVE-SHARE-BARRIER` | A heavily-reused retrieve (consumer count ≥ 4) is promoted to `localCheckpoint` barrier. | `internals.md` |
-| `ARCH-NO-RUNTIME-SCHEMA` | Lowering derives schemas analytically from the static model. Never blocks on a Spark `.schema` round-trip mid plan-build. | `internals.md` |
-| `ARCH-RESOURCE-HANDLE` | A resource in list/union/Choice position is a demand-set handle (identity + referenced fields). Body rehydrated by late per-type join. | `internals.md` |
-| `ARCH-RETRIEVE-PROJECT` | `passes.RetrieveDemand` finds, per resource type, the top-level fields the library navigates, or marks a whole resource as demanded when it escapes the analysis. A bound relation's `resource` is read as it is, so Catalyst prunes each scan to the paths the plan reads. | `internals.md` |
-| `ARCH-PIPELINE` | Stage pipeline: Load → Resolve → Normalize → Optimize → Lower. Types are an attribute, not a stage (`ARCH-TYPE-ATTR`), and Lower orders the defines (Schedule) before it plans them. | `internals.md` |
-| `ARCH-PLAN-DAG` | The lowering builds a logical plan of the normalized library, then writes SQL from the finished plan. Planning is a pure function of the library: it emits nothing, plans each IR node once, so a node read twice is one plan node, and plans no define it does not lower. Plan nodes are immutable values, so two equal nodes are one node. A define that names another define of rows has that define's rows, so its readers read them. | `internals.md` |
-| `ARCH-STMT-CUT` | The lowering cuts a statement where the plan changes key a second time, and never by size or node count. Each cut is a stored statement named by its define, its kind, and the hash of its SQL, so equal cuts have equal SQL. | `internals.md` |
-| `ARCH-FEASIBILITY-REPRO` | A rule enters the base lowering for feasibility only with a reproduction, a fixture or a growth family, that fails a hard limit without it. It is the simplest general rule that clears the limit with margin. The hard limits are the run and plan time limit (`CONF-RUN-TIME-LIMIT`), Spark's analyzer bound, the statement text a warehouse accepts and a warehouse planning time that grows with depth (`CONF-GATE-WAREHOUSE-PLAN`). | `internals.md` |
-| `ARCH-OPTIMIZATION-OPTIONAL` | A relational lowering rule that only makes a plan smaller or faster is an optimization: an optional rewrite in the optimization list (`Config.optimizations`), with an ID, its measured need, its trigger, its gain, and the condition under which it is dropped. The plan is correct without it. A run applies every one, and no configuration key turns one off. The base lowering writes each construct one plain way. | `internals.md` |
-| `ARCH-OPT-ARRAY-REDUCTION` | Optimization: an `exists`, `Count` or `First` over an array a row holds is an array function of it, with no rows to unnest, group and join back. Without it the reduction reads the array's rows. | `internals.md` |
-| `ARCH-OPT-LIFT-READ-BINDERS` | Optimization: a nested reduction's lift keeps only the enclosing binders it reads or that decide its input's ordinals, and keeps each row once. Without it the lift keeps every enclosing binder. | `internals.md` |
-| `ARCH-OPT-EQUAL-CUTS` | Optimization: equal cuts in one library are one statement, read by every define that needs it. A cut's binder columns are named by their content in every run, so equal relations under other binder names are equal. Without it each cut is its own statement, named by its define, kind, hash, and number. | `internals.md` |
-| `ARCH-OPT-EQUAL-DEFINES` | Optimization: a define whose SQL equals an earlier define's reads that define, a cut whose SQL equals a stored define's reads that define, and a stored define whose SQL equals a cut's reads the cut. Without it each computes its own rows. | `internals.md` |
-| `ARCH-OPT-SHARED-FIELD` | Optimization: a field of a computed value two readers share is one column, so the computation is written once. Without it each reader writes the field. | `internals.md` |
-| `ARCH-RESOLVED-NAMES` | After Normalize, every query binder has a name unique within its define, so a name identifies its binder, and equal queries take equal names. | `internals.md` |
-| `ARCH-SCHEDULE-ACYCLIC` | Schedule, the step of Lower that orders the defines, follows only intra-library reference edges, the exact set `DefineGraph.assertAcyclic` checks. | `internals.md` |
-| `ARCH-TYPE-ATTR` | Resolved types are a recomputable synthesized attribute over the `CqlType` lattice. A later stage adds typing rules for names only it knows (a query alias, a `let`, a boxed list) that apply at every node of the typed expression, and a query inside that expression that binds a name shadows them. | `internals.md` |
-| `ARCH-TYPE-DIRECTED-LOWER` | Load keeps each expression's translator result type beside its fields, and `TypeAgreementSpec` fails when the IR's typer disagrees with that type at any node of the corpus. | `internals.md` |
-| `ARCH-IR` | ADT + transform combinators + fixpoint rule batches. Reject GoF Visitor and Rete engines. | `internals.md` |
-| `ARCH-ENV` | Immutable Environment threads inherited attributes down. | `internals.md` |
-| `ARCH-PURITY` | Node lowering is pure `(node, Env) => lowered result`. No Spark actions mid-build. | `internals.md` |
-| `ARCH-CONDITIONAL` | `if`/`case` lower to UNION ALL of filtered branches. CASE is an optimizer specialization. | `internals.md` |
+| `ARCH-SCAN-SHARE` | The lowering builds the per-subject context frame once and writes a retrieve's scan in each statement that reads it. Sharing its scans is an optimization, built only with a measured need (`ARCH-OPTIMIZATION-OPTIONAL`). | `design.md` |
+| `ARCH-HOIST` | Logical CSE: a sub-expression reused across the plan is materialized once as a named column and referenced. | `design.md` |
+| `ARCH-CTE-DEF` | Define-once/reference-many at relation grain: every define lowers as a named CTE-def/temp view. | `design.md` |
+| `DATA-RETRIEVE-NO-BARRIER` | A retrieve mount is a logical non-barrier view, whatever `materialize.mode` is. | `design.md` |
+| `DATA-RETRIEVE-SHARE-BARRIER` | A heavily-reused retrieve (consumer count ≥ 4) is promoted to `localCheckpoint` barrier. | `design.md` |
+| `ARCH-NO-RUNTIME-SCHEMA` | Lowering derives schemas analytically from the static model. Never blocks on a Spark `.schema` round-trip mid plan-build. | `design.md` |
+| `ARCH-RESOURCE-HANDLE` | A resource in list/union/Choice position is a demand-set handle (identity + referenced fields). Body rehydrated by late per-type join. | `design.md` |
+| `ARCH-RETRIEVE-PROJECT` | `passes.RetrieveDemand` finds, per resource type, the top-level fields the library navigates, or marks a whole resource as demanded when it escapes the analysis. A bound relation's `resource` is read as it is, so Catalyst prunes each scan to the paths the plan reads. | `design.md` |
+| `ARCH-PIPELINE` | Stage pipeline: Load → Resolve → Normalize → Optimize → Lower. Types are an attribute, not a stage (`ARCH-TYPE-ATTR`), and Lower orders the defines (Schedule) before it plans them. | `design.md` |
+| `ARCH-PLAN-DAG` | The lowering builds a logical plan of the normalized library, then writes SQL from the finished plan. Planning is a pure function of the library: it emits nothing, plans each IR node once, so a node read twice is one plan node, and plans no define it does not lower. Plan nodes are immutable values, so two equal nodes are one node. A define that names another define of rows has that define's rows, so its readers read them. | `design.md` |
+| `ARCH-STMT-CUT` | The lowering cuts a statement where the plan changes key a second time, and never by size or node count. Each cut is a stored statement named by its define, its kind, and the hash of its SQL, so equal cuts have equal SQL. | `design.md` |
+| `ARCH-FEASIBILITY-REPRO` | A rule enters the base lowering for feasibility only with a reproduction, a fixture or a growth family, that fails a hard limit without it. It is the simplest general rule that clears the limit with margin. The hard limits are the run and plan time limit (`CONF-RUN-TIME-LIMIT`), Spark's analyzer bound, the statement text a warehouse accepts and a warehouse planning time that grows with depth (`CONF-GATE-WAREHOUSE-PLAN`). | `design.md` |
+| `ARCH-OPTIMIZATION-OPTIONAL` | A relational lowering rule that only makes a plan smaller or faster is an optimization: an optional rewrite in the optimization list (`Config.optimizations`), with an ID, its measured need, its trigger, its gain, and the condition under which it is dropped. The plan is correct without it. A run applies every one, and no configuration key turns one off. The base lowering writes each construct one plain way. | `design.md` |
+| `ARCH-OPT-ARRAY-REDUCTION` | Optimization: an `exists`, `Count` or `First` over an array a row holds is an array function of it, with no rows to unnest, group and join back. Without it the reduction reads the array's rows. | `design.md` |
+| `ARCH-OPT-LIFT-READ-BINDERS` | Optimization: a nested reduction's lift keeps only the enclosing binders it reads or that decide its input's ordinals, and keeps each row once. Without it the lift keeps every enclosing binder. | `design.md` |
+| `ARCH-OPT-EQUAL-CUTS` | Optimization: equal cuts in one library are one statement, read by every define that needs it. A cut's binder columns are named by their content in every run, so equal relations under other binder names are equal. Without it each cut is its own statement, named by its define, kind, hash, and number. | `design.md` |
+| `ARCH-OPT-EQUAL-DEFINES` | Optimization: a define whose SQL equals an earlier define's reads that define, a cut whose SQL equals a stored define's reads that define, and a stored define whose SQL equals a cut's reads the cut. Without it each computes its own rows. | `design.md` |
+| `ARCH-OPT-SHARED-FIELD` | Optimization: a field of a computed value two readers share is one column, so the computation is written once. Without it each reader writes the field. | `design.md` |
+| `ARCH-RESOLVED-NAMES` | After Normalize, every query binder has a name unique within its define, so a name identifies its binder, and equal queries take equal names. | `design.md` |
+| `ARCH-SCHEDULE-ACYCLIC` | Schedule, the step of Lower that orders the defines, follows only intra-library reference edges, the exact set `DefineGraph.assertAcyclic` checks. | `design.md` |
+| `ARCH-TYPE-ATTR` | Resolved types are a recomputable synthesized attribute over the `CqlType` lattice. A later stage adds typing rules for names only it knows (a query alias, a `let`, a boxed list) that apply at every node of the typed expression, and a query inside that expression that binds a name shadows them. | `design.md` |
+| `ARCH-TYPE-DIRECTED-LOWER` | Load keeps each expression's translator result type beside its fields, and `TypeAgreementSpec` fails when the IR's typer disagrees with that type at any node of the corpus. | `design.md` |
+| `ARCH-IR` | ADT + transform combinators + fixpoint rule batches. Reject GoF Visitor and Rete engines. | `design.md` |
+| `ARCH-ENV` | Immutable Environment threads inherited attributes down. | `design.md` |
+| `ARCH-PURITY` | Node lowering is pure `(node, Env) => lowered result`. No Spark actions mid-build. | `design.md` |
+| `ARCH-CONDITIONAL` | `if`/`case` lower to UNION ALL of filtered branches. CASE is an optimizer specialization. | `design.md` |
 | `ARCH-COND-UNION` | Relation-valued realization of conditional: push condition into each branch's `where` and UNION. | `transforms.md` |
-| `ARCH-PUSHDOWN` | Domain-specific retrieve-pushdown optimizer at the kernel level. | `internals.md` |
-| `ARCH-ROBUSTNESS` | Robustness pillars: total coverage, small kernel, versioned semantics, verifiers, error model, determinism. | `internals.md` |
-| `ARCH-HAZARDS` | Design against rule non-termination, Catalyst plan blowup, and pervasive 3VL threading. | `internals.md` |
-| `ARCH-SEAMS` | The compiler extends at five points: a data model, a terminology source, an optimization rule, an operator, and a backend (Spark only). | `internals.md` |
-| `ARCH-DATAMODEL-TRAIT` | Lift FHIR-specific singletons onto a `DataModel` trait. FHIR as implementation #1, serving binding layer and native using statements. | `internals.md` |
+| `ARCH-PUSHDOWN` | Domain-specific retrieve-pushdown optimizer at the kernel level. | `design.md` |
+| `ARCH-ROBUSTNESS` | Robustness pillars: total coverage, small kernel, versioned semantics, verifiers, error model, determinism. | `design.md` |
+| `ARCH-HAZARDS` | Design against rule non-termination, Catalyst plan blowup, and pervasive 3VL threading. | `design.md` |
+| `ARCH-SEAMS` | The compiler extends at five points: a data model, a terminology source, an optimization rule, an operator, and a backend (Spark only). | `design.md` |
+| `ARCH-DATAMODEL-TRAIT` | Lift FHIR-specific singletons onto a `DataModel` trait. FHIR as implementation #1, serving binding layer and native using statements. | `design.md` |
 
 ## EXEC: Execution Substrate, Spark SQL
 
 | id | statement | source |
 |----|-----------|--------|
-| `EXEC-SQL-BACKEND` | Execution substrate is the engine-emitted Spark SQL script (one statement per define and per cut), which calls no user-defined function (`EMIT-SQL-RELATIONAL`). | `internals.md` |
-| `EXEC-MATERIALIZE-FILTER` | A define materializes iff it is a measure population or its body prunes rows anywhere (retrieve with scan filter or query with where/with/without). | `internals.md` |
-| `EMIT-SQL-CUT-RECIPE` | On the pipeline cut (`compilePipeline`, durable or not), each statement the lowering cuts (`ARCH-STMT-CUT`) is its own recipe of kind `cut`, named by its define's dataset name, its kind and its hash, and listed before the first define recipe that may read it. A reader's recipe reads it as a declared read and never folds it into its own query. A cut of a volatile define is not reusable. | `internals.md` |
-| `EMIT-SQL-CORRELATED-JOIN` | A query or reduction that reads a row of an enclosing query is a relation keyed by the enclosing rows it depends on, each by its ordinal. It is joined to those rows on the subject, filtered, and grouped back to one value per enclosing row, which joins to the enclosing query on the subject and that row's ordinal. It is never a correlated subquery or a lambda. | `internals.md` |
-| `EMIT-SQL-RELATIONAL` | The lowering calls no user-defined function and writes no lambda or higher-order function, except two folds over the values in order: the minimum or maximum of Dates or DateTimes, and Product. | `internals.md` |
-| `EMIT-SQL-NO-REGEX` | Under either lowering, the SQL that the compiler and the client write over data rows calls no regular expression function, except Spark's `split` for a CQL `Split` read as a list. The structure census checks this on every corpus entry (`CONF-GATE-STRUCTURE`). | `internals.md` |
-| `EXEC-CANON-TYPE` | Temporals/quantities/intervals normalized just above retrieve as structs of primitives (not a Spark UDT). A FHIR date or dateTime is typed from its text where it is read, and so is each element of a list of them (`Timing.event`). | `internals.md` |
-| `EXEC-DEMAND-TYPING` | Above-retrieve normalization is demand-typed to only fields a measure computes on. | `internals.md` |
-| `EXEC-PLAN-VISIBILITY` | SQL script is text: reviewable, auditable, no opaque proto, and no depth cap. | `internals.md` |
-| `EXEC-CQF-LEVERAGE` | CQF leveraged three ways: ELM front end, ground-truth oracle, evaluation lessons (parse-once types, per-JVM caches). | `internals.md` |
-| `EXEC-SQL-DECIMAL-STEP` | `Predecessor`, `Successor` and `HighBoundary` over `Decimal` apply CQL's 10^-8 step, and the boundary padding, in the 8th decimal place. Both operands are narrowed to `DECIMAL(28,8)` before the addition, so the sum keeps that digit. | `internals.md` |
+| `EXEC-SQL-BACKEND` | Execution substrate is the engine-emitted Spark SQL script (one statement per define and per cut), which calls no user-defined function (`EMIT-SQL-RELATIONAL`). | `design.md` |
+| `EXEC-MATERIALIZE-FILTER` | A define materializes iff it is a measure population or its body prunes rows anywhere (retrieve with scan filter or query with where/with/without). | `design.md` |
+| `EMIT-SQL-CUT-RECIPE` | On the pipeline cut (`compilePipeline`, durable or not), each statement the lowering cuts (`ARCH-STMT-CUT`) is its own recipe of kind `cut`, named by its define's dataset name, its kind and its hash, and listed before the first define recipe that may read it. A reader's recipe reads it as a declared read and never folds it into its own query. A cut of a volatile define is not reusable. | `design.md` |
+| `EMIT-SQL-CORRELATED-JOIN` | A query or reduction that reads a row of an enclosing query is a relation keyed by the enclosing rows it depends on, each by its ordinal. It is joined to those rows on the subject, filtered, and grouped back to one value per enclosing row, which joins to the enclosing query on the subject and that row's ordinal. It is never a correlated subquery or a lambda. | `design.md` |
+| `EMIT-SQL-RELATIONAL` | The lowering calls no user-defined function and writes no lambda or higher-order function, except two folds over the values in order: the minimum or maximum of Dates or DateTimes, and Product. | `design.md` |
+| `EMIT-SQL-NO-REGEX` | Under either lowering, the SQL that the compiler and the client write over data rows calls no regular expression function, except Spark's `split` for a CQL `Split` read as a list. The structure census checks this on every corpus entry (`CONF-GATE-STRUCTURE`). | `design.md` |
+| `EXEC-CANON-TYPE` | Temporals/quantities/intervals normalized just above retrieve as structs of primitives (not a Spark UDT). A FHIR date or dateTime is typed from its text where it is read, and so is each element of a list of them (`Timing.event`). | `design.md` |
+| `EXEC-DEMAND-TYPING` | Above-retrieve normalization is demand-typed to only fields a measure computes on. | `design.md` |
+| `EXEC-PLAN-VISIBILITY` | SQL script is text: reviewable, auditable, no opaque proto, and no depth cap. | `design.md` |
+| `EXEC-CQF-LEVERAGE` | CQF leveraged three ways: ELM front end, ground-truth oracle, evaluation lessons (parse-once types, per-JVM caches). | `design.md` |
+| `EXEC-SQL-DECIMAL-STEP` | `Predecessor`, `Successor` and `HighBoundary` over `Decimal` apply CQL's 10^-8 step, and the boundary padding, in the 8th decimal place. Both operands are narrowed to `DECIMAL(28,8)` before the addition, so the sum keeps that digit. | `design.md` |
 
 ## EVAL: SQL Execution Layers
 
 | id | statement | source |
 |----|-----------|--------|
-| `EVAL-3VL-VIA-SQL` | Logical, nullological, and primitive equality/comparison lower to native Spark expressions. | `internals.md` |
-| `EVAL-UNION-DEFER` | Heterogeneous `union` pushes post-union operation into each arm and unions the homogeneous result. | `internals.md` |
-| `EVAL-RETRIEVE-RELATIONAL` | A `Retrieve` lowers to compiler-emitted relational subplan, never a runtime UDTF. | `internals.md` |
-| `EVAL-VS-PUSHDOWN` | Value-set membership is retrieve-level broadcast semi-join by default. | `internals.md` |
-| `EVAL-JOIN-PUSHDOWN` | `with`/`without` lower to SEMI/ANTI joins with 3VL `such that` on the `ON` clause. | `internals.md` |
+| `EVAL-3VL-VIA-SQL` | Logical, nullological, and primitive equality/comparison lower to native Spark expressions. | `design.md` |
+| `EVAL-UNION-DEFER` | Heterogeneous `union` pushes post-union operation into each arm and unions the homogeneous result. | `design.md` |
+| `EVAL-RETRIEVE-RELATIONAL` | A `Retrieve` lowers to compiler-emitted relational subplan, never a runtime UDTF. | `design.md` |
+| `EVAL-VS-PUSHDOWN` | Value-set membership is retrieve-level broadcast semi-join by default. | `design.md` |
+| `EVAL-JOIN-PUSHDOWN` | `with`/`without` lower to SEMI/ANTI joins with 3VL `such that` on the `ON` clause. | `design.md` |
 | `EVAL-COLLAPSE-ISLANDS` | `collapse` is gaps and islands over a window ordered by start. An interval starts an island when it starts after the successor of the latest end before it, or with `per 1 <unit>` after that end plus one unit, both points cut to the unit. An interval with an unknown (open null) bound stays as it is. Null intervals are dropped, and a null list gives null. | `transforms.md` |
-| `EVAL-STATUS-RELATIONAL` | QICore status/profile helpers inline to relational `status`-set predicates and profile filters. | `internals.md` |
+| `EVAL-STATUS-RELATIONAL` | QICore status/profile helpers inline to relational `status`-set predicates and profile filters. | `design.md` |
 
 ## DATA: Physical Data Model, Encoding, and I/O
 
 | id | statement | source |
 |----|-----------|--------|
-| `DATA-RETRIEVER` | Data access is an adapter returning model-conformant, context-keyed frames. | `internals.md` |
-| `DATA-CONTEXT-RESOURCE` | Subject-grouped context frame holds the context resource as a struct column. | `internals.md` |
+| `DATA-RETRIEVER` | Data access is an adapter returning model-conformant, context-keyed frames. | `design.md` |
+| `DATA-CONTEXT-RESOURCE` | Subject-grouped context frame holds the context resource as a struct column. | `design.md` |
 | `DATA-TERMINOLOGY-ADAPTER` | Terminology enters through TerminologyProvider adapter as broadcastable, version-pinned tables. | `../../docs/data-contract.md` |
-| `DATA-VALUE-TAXONOMY` | Every lowered value lives in one physical representation. Planner inserts conversions at boundaries. | `internals.md` |
-| `DATA-LIST-ENCODING` | Default `Relation` encoding. `Array` forced at specific boundaries. `__ordinal` mandatory end to end. | `internals.md` |
+| `DATA-VALUE-TAXONOMY` | Every lowered value lives in one physical representation. Planner inserts conversions at boundaries. | `design.md` |
+| `DATA-LIST-ENCODING` | Default `Relation` encoding. `Array` forced at specific boundaries. `__ordinal` mandatory end to end. | `design.md` |
 | `DATA-SUBJECT-KEY` | The engine reads each row's subject key as `__subject_id`, from the root `patient_id` when the relation returns one, and otherwise from FHIR's own fields on a patient-context type. A type with no patient context has a null subject key, and any `patient_id` its relation returns is not read. | `../../docs/data-contract.md` |
-| `DATA-VALUE-CARRIER` | A define's output column is `__val`: a scalar for a primitive, a struct for a tuple or resource, and an array for an array-encoded list. | `internals.md` |
-| `EMIT-SQL-VALUE-COLUMN` | Every define result holds its payload in `__val`. Scalar is `(__subject_id, __val)`, relation is `(__subject_id, __ordinal, __val)`. | `internals.md` |
-| `EMIT-SQL-OBJECT-PREFIX` | Emitted session object names may be namespaced by caller-supplied `objectPrefix` (prefixes materialized reads that are content-addressed). The client's `exec` on Spark sends a prefix of each run's own when the caller binds none, so a later run in the session never replaces the views or temporary tables an earlier frame reads. | `internals.md` |
-| `EMIT-SQL-DROP-REL-PREFIX` | CQL define names are unique within a library so scalar and relation defines never collide when sanitized to the same object name. | `internals.md` |
+| `DATA-VALUE-CARRIER` | A define's output column is `__val`: a scalar for a primitive, a struct for a tuple or resource, and an array for an array-encoded list. | `design.md` |
+| `EMIT-SQL-VALUE-COLUMN` | Every define result holds its payload in `__val`. Scalar is `(__subject_id, __val)`, relation is `(__subject_id, __ordinal, __val)`. | `design.md` |
+| `EMIT-SQL-OBJECT-PREFIX` | Emitted session object names may be namespaced by caller-supplied `objectPrefix` (prefixes materialized reads that are content-addressed). The client's `exec` on Spark sends a prefix of each run's own when the caller binds none, so a later run in the session never replaces the views or temporary tables an earlier frame reads. | `design.md` |
+| `EMIT-SQL-DROP-REL-PREFIX` | CQL define names are unique within a library so scalar and relation defines never collide when sanitized to the same object name. | `design.md` |
 | `DATA-SYSTEM-COLUMNS` | Reserve the `__*` namespace for the engine's own columns and fields. A data relation that returns one, at its root or at the top of `resource`, is refused (`BIND-CONTRACT`). | `../../docs/data-contract.md` |
-| `DATA-DEFINE-DF` | Every `ExpressionDef` produces a result whose schema is unmistakably its CQL type. | `internals.md` |
+| `DATA-DEFINE-DF` | Every `ExpressionDef` produces a result whose schema is unmistakably its CQL type. | `design.md` |
 | `DATA-MATERIALIZE` | Selective materialization in production. Full materialization as debug/audit mode. All configurable. | `service.md` |
 | `DATA-SKIP-UNFILTERED` | Skip materializing bare unfiltered-retrieve pass-through defines (default on). | `service.md` |
-| `DATA-MATERIALIZE-STORAGE` | A barrier stores its rows so a reader never re-analyzes its query: `materialize.as = temp_table` (default, Databricks) is a session temporary table. `table` is a table in `materialize.schema`, dropped first, which any Spark runs and which fails without the schema. References read the stored name. | `internals.md` |
-| `DATA-MATERIALIZE-POLICY` | Materialization is a single cost-driven policy `materialize.mode = all|costly|none` (default `costly`). | `internals.md` |
-| `DATA-EXPORT` | The engine outputs results in the CQL-declared data model. Report compilation is downstream. A resource value has no lineage field: its identity is its type and its own `id`. The type is the define's declared type, or, in a list of mixed types, the type the engine's handle for each element holds beside its `__choice` tag. | `internals.md` |
+| `DATA-MATERIALIZE-STORAGE` | A barrier stores its rows so a reader never re-analyzes its query: `materialize.as = temp_table` (default, Databricks) is a session temporary table. `table` is a table in `materialize.schema`, dropped first, which any Spark runs and which fails without the schema. References read the stored name. | `design.md` |
+| `DATA-MATERIALIZE-POLICY` | Materialization is a single cost-driven policy `materialize.mode = all|costly|none` (default `costly`). | `design.md` |
+| `DATA-EXPORT` | The engine outputs results in the CQL-declared data model. Report compilation is downstream. A resource value has no lineage field: its identity is its type and its own `id`. The type is the define's declared type, or, in a list of mixed types, the type the engine's handle for each element holds beside its `__choice` tag. | `design.md` |
 | `DATA-SCHEMA-CONTRACT` | Lowering reads schema from `Encoding(typeOf(node))`, never a live frame. | `../../docs/data-contract.md` |
-| `DATA-MODEL-SEAM` | External data models resolve through one generic interface. FHIR R4 is the first implementation. | `internals.md` |
-| `DATA-MODEL-STATIC-STRUCT` | A resource is a typed struct, `resource`, never a `VARIANT` or a JSON string, so a query reads only the struct fields it navigates. A heterogeneous choice rides the flat struct carrier (`EMIT-SQL-FLAT-CHOICE`). | `internals.md` |
+| `DATA-MODEL-SEAM` | External data models resolve through one generic interface. FHIR R4 is the first implementation. | `design.md` |
+| `DATA-MODEL-STATIC-STRUCT` | A resource is a typed struct, `resource`, never a `VARIANT` or a JSON string, so a query reads only the struct fields it navigates. A heterogeneous choice rides the flat struct carrier (`EMIT-SQL-FLAT-CHOICE`). | `design.md` |
 | `DATA-MODEL-SUBSET` | The compiler types CQL against a superset of FHIR R4, and each bound relation returns a subset of it, its shape, as the `resource` struct. The compile checks each shape when it reads the request, and a retrieved type with no shape fails the compile (`BIND-CONTRACT`). | `../../docs/data-contract.md` |
 | `DATA-MODEL-SCHEMA` | The stock shape, the subset of the superset (`DATA-MODEL-SUBSET`) the reshape and the deploy's population lander write and `/resource-schema` serves, is FHIR R4 JSON with fields left out, never moved or renamed, and no depth cap: primitives → scalars. `0..*` → array. `value[x]` → one typed slot per type. `extension` on resources only, one nested level, one slot per open value type. `modifierExtension` the nested shape on a resource, `url` only on a backbone. `contained` left out. | `../../docs/data-contract.md` |
 | `DATA-MODEL-CUTS` | In the stock shape (`DATA-MODEL-SCHEMA`) each type loop is cut at one committed edge, where the target type loses the field that closes the loop: `Identifier.assigner` (a Reference without `identifier`) and `Extension.extension`. Every other datatype has one stock shape. A loop not in the list fails building the stock shape, and the error includes the edge. The cuts are not compile rules. | `../../docs/data-contract.md` |
 | `DATA-PATH-IN-SCHEMA` | Navigating to an element that FHIR R4 defines but the bound shape leaves out fails the compile, and the error reports the path as not in this environment. | `../../docs/data-contract.md` |
-| `DATA-NO-EMPTY-STRUCT` | A complex type that keeps no fields is omitted, not emitted as field-less `STRUCT<>`. | `internals.md` |
+| `DATA-NO-EMPTY-STRUCT` | A complex type that keeps no fields is omitted, not emitted as field-less `STRUCT<>`. | `design.md` |
 
 ## TYPE: FHIR Result Typing and Static Schema
 
 | id | statement | source |
 |----|-----------|--------|
-| `TYPE-FHIR-MODEL` | FHIR result typing derives from static FHIR R4 element model. `typeOf` is precise at leaves, no `AnyType`. | `internals.md` |
-| `TYPE-OFFLINE-COMPILE` | Typing + lowering perform zero Spark round-trips. Heterogeneous `Choice` members reconstructed from static model. | `internals.md` |
-| `TYPE-VARIANT-SCHEMA-ON-READ` | `FhirSchema.rawResourceSchema` is the oracle for a resource's physical struct schema, and lowering reads that schema in place of a live frame (`DATA-SCHEMA-CONTRACT`). | `internals.md` |
+| `TYPE-FHIR-MODEL` | FHIR result typing derives from static FHIR R4 element model. `typeOf` is precise at leaves, no `AnyType`. | `design.md` |
+| `TYPE-OFFLINE-COMPILE` | Typing + lowering perform zero Spark round-trips. Heterogeneous `Choice` members reconstructed from static model. | `design.md` |
+| `TYPE-VARIANT-SCHEMA-ON-READ` | `FhirSchema.rawResourceSchema` is the oracle for a resource's physical struct schema, and lowering reads that schema in place of a live frame (`DATA-SCHEMA-CONTRACT`). | `design.md` |
 
 ## BUILD-FHIR: Build-Time Code Generation
 
 | id | statement | source |
 |----|-----------|--------|
-| `BUILD-FHIR-CODEGEN` | FHIR model code-generated at build time from vendored FHIR R4 XSDs (deterministic + incremental). | `internals.md` |
-| `BUILD-MODEL-EXTENSIONS` | Each supported CQL model's extension values (url and value type) are generated at build time from that model's model info, and an extension value is read from the `value[x]` slot for its type. | `internals.md` |
-| `BUILD-MODEL-VALUE-TYPES` | A model type the model info bases on System.DateTime (QI-Core `NotDoneRecorded`), System.Concept (QI-Core `DoNotPerformReason`) or System.String (QI-Core `ServiceRequestStatus`) is generated at build time, and a value of it is a DateTime, a Concept or a String, as the data holds it. | `internals.md` |
+| `BUILD-FHIR-CODEGEN` | FHIR model code-generated at build time from vendored FHIR R4 XSDs (deterministic + incremental). | `design.md` |
+| `BUILD-MODEL-EXTENSIONS` | Each supported CQL model's extension values (url and value type) are generated at build time from that model's model info, and an extension value is read from the `value[x]` slot for its type. | `design.md` |
+| `BUILD-MODEL-VALUE-TYPES` | A model type the model info bases on System.DateTime (QI-Core `NotDoneRecorded`), System.Concept (QI-Core `DoNotPerformReason`) or System.String (QI-Core `ServiceRequestStatus`) is generated at build time, and a value of it is a DateTime, a Concept or a String, as the data holds it. | `design.md` |
 
 ## TECH: Technology Choices
 
 | id | statement | source |
 |----|-----------|--------|
-| `TECH-SCALA` | Scala for engine core (Java fallback. Python only as user API). | `internals.md` |
+| `TECH-SCALA` | Scala for engine core (Java fallback. Python only as user API). | `design.md` |
 | `TECH-TOOLCHAIN` | Toolchain pinned to DBR 18 floor: Spark 4.1.2, Scala 2.13.16, JDK 17, Gradle. | `../README.md` |
-| `TECH-ELM-INPUT` | CQL is the public API. The compiler translates CQL to ELM in process. ELM is an internal interface, not a contract. | `internals.md` |
-| `TECH-REUSE` | Reuse CQL→ELM front end + tests. Reimplement runtime/operators. Integrate (don't build) expansion. | `internals.md` |
-| `TECH-SEMANTIC-LIB` | Standalone, versioned semantic library from native Spark expressions. | `internals.md` |
-| `TECH-LOWERING-TARGET` | Lower to Spark SQL script (text) emitted by engine, run via `spark.sql`. | `internals.md` |
-| `TECH-SPARK-MAP` | Defined mapping of engine needs to Spark mechanisms. | `internals.md` |
-| `TECH-DETERMINISM` | No reliance on hashmap order, wall clock, or unstable shuffles. Record engine/version/config with output. | `internals.md` |
+| `TECH-ELM-INPUT` | CQL is the public API. The compiler translates CQL to ELM in process. ELM is an internal interface, not a contract. | `design.md` |
+| `TECH-REUSE` | Reuse CQL→ELM front end + tests. Reimplement runtime/operators. Integrate (don't build) expansion. | `design.md` |
+| `TECH-SEMANTIC-LIB` | Standalone, versioned semantic library from native Spark expressions. | `design.md` |
+| `TECH-LOWERING-TARGET` | Lower to Spark SQL script (text) emitted by engine, run via `spark.sql`. | `design.md` |
+| `TECH-SPARK-MAP` | Defined mapping of engine needs to Spark mechanisms. | `design.md` |
+| `TECH-DETERMINISM` | No reliance on hashmap order, wall clock, or unstable shuffles. Record engine/version/config with output. | `design.md` |
 | `TECH-CONFIG` | Configuration is an immutable object supplied at environment level, frozen into `Env`. | `service.md` |
 | `DEBUG-PLAN-DUMP` | Debug-only switch (`-Dcqldatabricks.dumpDir`) dumps lowered library's optimized artifacts per fixture. | `conformance.md` |
-| `DEBUG-SQL-BARRIER` | Dump makes materialization barriers visible in assembled SQL and appends each barrier's defining subplan. | `internals.md` |
+| `DEBUG-SQL-BARRIER` | Dump makes materialization barriers visible in assembled SQL and appends each barrier's defining subplan. | `design.md` |
 
 ## CONF: Conformance and Testing
 
@@ -243,11 +243,11 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 | `BIND-PUBLISH` | `publish_data_source` writes one view per type in a `data` schema, and it returns a plan with the SQL and every check finding. `run()` refuses the plan when any finding is an ERROR. | `../../docs/data-contract.md` |
 | `BIND-PUSHDOWN` | Engine computes each retrieve's statically known predicates and parameters as its `RetrieveRequest` (`BIND-RETRIEVE-REQUEST`), for a resolver to choose a relation by. A relation takes no arguments: the compiled plan applies the filters above it, and Catalyst pushes them into the scans under a view. | `../../docs/data-contract.md` |
 | `BIND-CAPABILITY` | Pushdown is optimization not correctness. A resolver honors as much of the request as it can and the engine re-applies every filter. | `../../docs/data-contract.md` |
-| `BIND-TERMINOLOGY` | Value sets enter through `TerminologyProvider.expand` as pre-expanded, version-pinned tables. | `internals.md` |
-| `BIND-ESCAPE` | Hand-written JVM `DataProvider` remains a supported power-user escape hatch. | `internals.md` |
-| `BIND-DESCRIBE-RETRIEVES` | Compiler computes scan contract: per scan the owning define, resource type, profile constraint, code property, filter, date filter. | `internals.md` |
-| `BIND-CONCEPTMAP` | Local→standard terminology translation via FHIR `ConceptMap` table. | `internals.md` |
-| `BIND-CONCEPTMAP-PREIMAGE` | Predicate pushdown through ConceptMap: join value-set's standard codes to map's target, take source codes as scan filter. | `internals.md` |
+| `BIND-TERMINOLOGY` | Value sets enter through `TerminologyProvider.expand` as pre-expanded, version-pinned tables. | `design.md` |
+| `BIND-ESCAPE` | Hand-written JVM `DataProvider` remains a supported power-user escape hatch. | `design.md` |
+| `BIND-DESCRIBE-RETRIEVES` | Compiler computes scan contract: per scan the owning define, resource type, profile constraint, code property, filter, date filter. | `design.md` |
+| `BIND-CONCEPTMAP` | Local→standard terminology translation via FHIR `ConceptMap` table. | `design.md` |
+| `BIND-CONCEPTMAP-PREIMAGE` | Predicate pushdown through ConceptMap: join value-set's standard codes to map's target, take source codes as scan filter. | `design.md` |
 | `BIND-STD-SCOPE` | Standards reuse is scoped as follows. `ConceptMap` and `FHIRPath` are adopted, and `StructureMap` and SQL on FHIR `ViewDefinition` are deferred. | `../../docs/data-contract.md` |
 
 ## PIPE: Pipeline Plan Compile Surface
@@ -272,11 +272,11 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 | `EMIT-INTERCHANGE` | What crosses a boundary is CQL+ELM package, never compiled artifact (bound to sender's catalog). | `service.md` |
 | `EMIT-INSPECT` | A caller inspects a compile through `CqlQuery.elm()` and `CqlQuery.describe()`, and through the SQL that a compile returns, without a Spark session. | `service.md` |
 | `EMIT-DATA-CONTRACT` | Emit target binds to FHIR-in-Delta layout + valueset-as-table convention. | `service.md` |
-| `EMIT-SQL-FLAT-CHOICE` | Heterogeneous-union alias's discriminated struct flattened to top-level demand-pruned slots. | `internals.md` |
-| `EMIT-DESCRIBE-ENCODING` | `describe` publishes the heterogeneous-choice encoding and the demand for each resource. | `internals.md` |
+| `EMIT-SQL-FLAT-CHOICE` | Heterogeneous-union alias's discriminated struct flattened to top-level demand-pruned slots. | `design.md` |
+| `EMIT-DESCRIBE-ENCODING` | `describe` publishes the heterogeneous-choice encoding and the demand for each resource. | `design.md` |
 | `EMIT-DESCRIBE-RETRIEVE-TYPES` | `describe` lists every resource type the library retrieves, sorted, including a retrieve that navigates no field and the context's own retrieve. Empty for data-free CQL. A caller binds exactly the data a run needs (`CLIENT-DATA-RESOLVER`). `describe` also lists every call site with its id and context (`BIND-CALL-SITE`). | `service.md` |
 | `EMIT-ROOT-INDEPENDENT` | A define's emitted SQL, recipe name, and materialization are the same whichever library is the root, so a library that includes another reuses the included library's stored results. The pipeline compile names each define by its owning library and version. | `service.md` |
-| `EMIT-SQL-RETRIEVE-DEMAND-BOUND` | A retrieve's scanned resource is bounded by its demand, not by the resource's width. | `internals.md` |
+| `EMIT-SQL-RETRIEVE-DEMAND-BOUND` | A retrieve's scanned resource is bounded by its demand, not by the resource's width. | `design.md` |
 
 ## BUILD: CQL Builder, Modules, Client, and Compile Service
 

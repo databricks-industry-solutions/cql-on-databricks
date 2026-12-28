@@ -7,7 +7,7 @@ import com.databricks.cql.lower.Encoding
 import com.databricks.cql.sema.{FhirModel, Ucum}
 import com.databricks.cql.sema.generated.ModelValueTypes
 
-/** The Type/Encoding step (ARCH-TYPE-ATTR, ARCH-PIPELINE, `compiler/docs/internals.md`): the
+/** The Type/Encoding step (ARCH-TYPE-ATTR, ARCH-PIPELINE, `compiler/docs/design.md`): the
   * result type and physical encoding of every kernel node.
   *
   * It is a RECOMPUTABLE synthesized attribute, not state stored on the IR. `typeOf` derives

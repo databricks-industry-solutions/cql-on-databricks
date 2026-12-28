@@ -155,5 +155,5 @@ Custom resolvers work from notebooks and Jobs only. The Explorer, Genie One, and
 
 - **Deploy for an Organization:** [deploy.md](deploy.md) covers the settings, the grants, connecting Genie One, redeploying, and uninstalling.
 - **Use the Client in Depth:** [compiler/client/README.md](../compiler/client/README.md) and [calculation-architecture.md](../compiler/client/docs/calculation-architecture.md).
-- **Understand the Compiler:** [compiler/README.md](../compiler/README.md) and [Compiler Internals](../compiler/docs/internals.md).
+- **Understand the Compiler:** [compiler/README.md](../compiler/README.md) and [Compiler Design](../compiler/docs/design.md).
 - **Contribute:** [CONTRIBUTING.md](../CONTRIBUTING.md) sets up a working copy and lists the rules every change follows.

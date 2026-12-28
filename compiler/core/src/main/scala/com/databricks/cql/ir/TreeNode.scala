@@ -2,7 +2,7 @@ package com.databricks.cql.ir
 
 import scala.collection.mutable
 
-/** Catalyst-style immutable tree base (ARCH-IR, `compiler/docs/internals.md`).
+/** Catalyst-style immutable tree base (ARCH-IR, `compiler/docs/design.md`).
   *
   * Provides structural recursion (`transformUp`/`transformDown`) so a rewrite rule
   * writes only the cases it matches and the framework passes everything else through
