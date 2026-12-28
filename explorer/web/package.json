@@ -10,7 +10,7 @@
     "url": "git+https://github.com/databricks-industry-solutions/cql-on-databricks.git"
   },
   "type": "module",
-  "description": "APP-UI-HOST \u2014 the Explorer's web SPA: the shell, the kit and every module (src/specification, src/welcome), in one build the Explorer App serves. Its routes are cql_databricks_explorer (../server).",
+  "description": "APP-EXPLORER-HOST \u2014 the Explorer's web SPA: the shell, the kit and every module (src/specification, src/welcome), in one build the Explorer App serves. Its routes are cql_databricks_explorer (../server).",
   "engines": {
     "node": ">=22"
   },

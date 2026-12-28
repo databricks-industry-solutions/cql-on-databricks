@@ -1,4 +1,4 @@
-# The Explorer App — runtime deps (APP-UI-HOST, SVC-APP-TOPOLOGY).
+# The Explorer App — runtime deps (APP-EXPLORER-HOST, SVC-APP-TOPOLOGY).
 # MUST stay in lockstep with `[project] dependencies` of the distributions this App runs — these are two
 # declarations of one dependency set, and a drift between them crashes the deployed App with
 # `ModuleNotFoundError`. `test_deploy_requirements.py` compares them.

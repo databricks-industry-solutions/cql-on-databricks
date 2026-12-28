@@ -1,4 +1,4 @@
-"""PERF-CACHE-REVISION, APP-UI-CONTRACT — which of the Explorer's GETs a browser may cache (`caching.py`).
+"""PERF-CACHE-REVISION, APP-MODULE-CONTRACT — which of the Explorer's GETs a browser may cache (`caching.py`).
 
 The Explorer App's stamp asks each module (`Mount.cacheable`); this is the Explorer's answer.
 """

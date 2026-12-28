@@ -1,4 +1,4 @@
-// APP-UI-HOST — the Explorer's web SPA: one build of the shell and every module (`src/shell/modules.ts`).
+// APP-EXPLORER-HOST — the Explorer's web SPA: one build of the shell and every module (`src/shell/modules.ts`).
 //
 // The SPA calls the Explorer App's backend over HTTP (`../server`); in dev, /api is proxied to it.
 
@@ -22,7 +22,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     globals: true,
-    // One test setup for every module (APP-UI-CONTRACT): jest-dom, a cold data cache per test, the jsdom gaps.
+    // One test setup for every module (APP-MODULE-CONTRACT): jest-dom, a cold data cache per test, the jsdom gaps.
     setupFiles: ["./src/kit/test/setup.ts"],
     include: ["src/**/*.test.tsx"],
   },

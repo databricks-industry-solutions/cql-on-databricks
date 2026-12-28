@@ -108,14 +108,14 @@ def save_library(cql: str, base: str, *, corpus: CorpusSource, translate: Transl
     return out
 
 
-def explorer_link(ui_url: str, location: str, name: str, version: str, define: str | None = None) -> str:
+def explorer_link(explorer_url: str, location: str, name: str, version: str, define: str | None = None) -> str:
     """AGENT-EXPLORER-LINK — the Explorer URL that opens ``name@version`` at ``location`` in the Specification
     view (`APP-EXPLORER-URL`). It names no environment: the agent's tools run in the default one
     (`AGENT-DEFAULT-ENVIRONMENT`), which a link without ``env`` opens."""
     query = {"at": location, "open": f"{name}@{version}"}
     if define:
         query["crit"] = define
-    return f"{ui_url.rstrip('/')}/explorer/define?{urlencode(query, quote_via=quote, safe=':/@')}"
+    return f"{explorer_url.rstrip('/')}/explorer/define?{urlencode(query, quote_via=quote, safe=':/@')}"
 
 
 def _sibling(canonical: str, name: str) -> str:

@@ -6,7 +6,7 @@ the Explorer's run log (`APP-RUN-LOG`). The laptop deploy (``grant-app-access.sh
 (`DEPLOY-WORKSPACE-INSTALLER`) run this one step. Granting needs the catalog's owner or `MANAGE`.
 
     DATABRICKS_CONFIG_PROFILE=<profile> python scripts/deploy/app_grants.py --catalog <c> --explorer-catalog <v> \\
-        --audience sandbox|shared --ui-app <name> --agent-app <name>
+        --audience sandbox|shared --explorer-app <name> --agent-app <name>
 """
 from __future__ import annotations
 
@@ -14,18 +14,18 @@ import argparse
 import sys
 
 
-def changes(*, catalog: str, explorer_catalog: str, audience: str, ui_app: str, agent_app: str,
+def changes(*, catalog: str, explorer_catalog: str, audience: str, explorer_app: str, agent_app: str,
             principal_of) -> list[tuple[str, str, list[str], list[str]]]:
     """Each grant change, ``(catalog, principal, add, remove)``, in order. ``principal_of`` names an App's principal."""
     if audience not in ("sandbox", "shared"):
         raise ValueError(f"audience must be sandbox or shared, not {audience!r}")
     out = []
-    for app in (ui_app, agent_app):
+    for app in (explorer_app, agent_app):
         principal = principal_of(app)
         if not principal:
             raise ValueError(f"{app} has no service principal yet; deploy it first")
         out.append((catalog, principal, ["USE_CATALOG"], []))
-        if audience == "shared" and app == ui_app and explorer_catalog != catalog:
+        if audience == "shared" and app == explorer_app and explorer_catalog != catalog:
             out.append((explorer_catalog, principal, ["USE_CATALOG"], []))
         out.append((catalog, principal, [], ["USE_SCHEMA", "SELECT"]))
     return out
@@ -57,13 +57,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--catalog", required=True)
     parser.add_argument("--explorer-catalog", required=True)
     parser.add_argument("--audience", required=True)
-    parser.add_argument("--ui-app", required=True)
+    parser.add_argument("--explorer-app", required=True)
     parser.add_argument("--agent-app", required=True)
     args = parser.parse_args(argv)
     from databricks.sdk import WorkspaceClient
     try:
         run(WorkspaceClient(), catalog=args.catalog, explorer_catalog=args.explorer_catalog, audience=args.audience,
-            ui_app=args.ui_app, agent_app=args.agent_app)
+            explorer_app=args.explorer_app, agent_app=args.agent_app)
     except (ValueError, RuntimeError) as error:
         print(f"!!! {error}", file=sys.stderr)
         return 1

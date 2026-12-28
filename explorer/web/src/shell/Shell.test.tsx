@@ -1,4 +1,4 @@
-// APP-UI-HOST, APP-UI-URLS, APP-WELCOME (PROC-TDD) — the Explorer's shell: the URL's first segment names a module, `/`
+// APP-EXPLORER-HOST, APP-MODULE-URLS, APP-WELCOME (PROC-TDD) — the Explorer's shell: the URL's first segment names a module, `/`
 // opens the intro once and the home module after, the bar's intro button toggles the intro, and a path that names no
 // module says so.
 //
@@ -52,7 +52,7 @@ function renderShell(path = "/", intro: string | null = "welcome") {
     <MemoryRouter initialEntries={[path]}><Shell modules={MODULES} home="reader" intro={intro} /></MemoryRouter>);
 }
 
-describe("the shell's routes (APP-UI-URLS)", () => {
+describe("the shell's routes (APP-MODULE-URLS)", () => {
   beforeEach(() => { store.set(INTRO_SEEN_KEY, "1"); });
 
   it("renders the module the first segment names, for any path under it", () => {

@@ -119,7 +119,7 @@ function pickDefault(defs: Definition[]): string {
 }
 
 /** APP-EXPLORER-URL — `mode`, the execution mode a link opens in (`static` or `deck`), as the welcome tour's links
- *  name it (`APP-UI-LINKS`). Read once, when the Explorer opens; after that the reader's own choice holds. */
+ *  name it (`APP-MODULE-LINKS`). Read once, when the Explorer opens; after that the reader's own choice holds. */
 function modeFromUrl(): ExecMode | null {
   const v = new URLSearchParams(window.location.search).get("mode");
   return v === "static" || v === "deck" ? v : null;
@@ -1051,9 +1051,9 @@ export function MeasureWorkspace({ chrome }: {
         {/* EXPLORER-TOP-BAR — ONE bar, three zones. The left zone is the Open button and the breadcrumb
             (APP-HOME, APP-OPEN-PALETTE). The CENTRE is the same on both tabs: the Specification | Analytics switch, then
             the execution context, so a tab press moves nothing in it (APP-STABLE-LAYOUT). The right zone holds the
-            UI's own tools (`uiTools`), then the app's own toggles, which the kit supplies. */}
+            module's own tools (`moduleTools`), then the app's own toggles, which the kit supplies. */}
         <TopBar {...chrome}
-          uiTools={definition && !showOpenPage && (<>
+          moduleTools={definition && !showOpenPage && (<>
             {/* APP-LOGIC-VIEW, SPEC-CQL-FOLD-ALL, SPEC-EXPORT-PDF — the Specification tab's own tools, first in the
                 right zone. They show on the Specification tab only. The zone is right-aligned, so hiding them on
                 Analytics moves neither Genie, the app toggles, nor anything in the centre. */}

@@ -45,5 +45,5 @@ def test_every_app_payload_is_uploaded_prepared_and_staged():
 
 
 def test_the_explorer_app_payload_is_the_explorers_server():
-    """APP-UI-HOST — the Explorer App, `cql_databricks_ui`, deploys from the Explorer's server."""
-    assert _payloads()["cql_databricks_ui"] == "explorer/server/build/app"
+    """APP-EXPLORER-HOST — the Explorer App, `cql_databricks_explorer`, deploys from the Explorer's server."""
+    assert _payloads()["cql_databricks_explorer"] == "explorer/server/build/app"

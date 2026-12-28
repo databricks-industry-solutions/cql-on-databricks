@@ -2,7 +2,7 @@
 # Run CQL on Databricks locally — its three Apps (SVC-APP-TOPOLOGY, APP-PER-FEATURE):
 #   1. CQL Compiler Service  (JVM, :8080)    — translates CQL to ELM/SQL
 #   2. agent MCP server      (Python, :3002) — the agent's tools at /mcp
-#   3. the Explorer App      (Python, :3000) — serves the web SPA, every module and /api (APP-UI-HOST)
+#   3. the Explorer App      (Python, :3000) — serves the web SPA, every module and /api (APP-EXPLORER-HOST)
 #   4. Vite dev server       (:5173)         — HMR + proxy to :3000 (dev mode only, --dev flag)
 # The evaluator's point App is not started: nothing here calls it (`./gradlew :evaluator:service:run` runs it).
 #
@@ -67,8 +67,8 @@ if ! $dev && [ ! -f "$shell/dist/index.html" ]; then
   exit 1
 fi
 
-# APP-UI-HOST, DEC-SPA-OUTPUT — the Explorer App serves the SPA from one path, config.spa_dist_dir(): `dist/` beside
-# its packages. The deploy copies the release's ui-dist there (scripts/deploy/stage-app.sh). A local run copies the
+# APP-EXPLORER-HOST, DEC-SPA-OUTPUT — the Explorer App serves the SPA from one path, config.spa_dist_dir(): `dist/` beside
+# its packages. The deploy copies the release's explorer-dist there (scripts/deploy/stage-app.sh). A local run copies the
 # web build there the same way. `--dev` copies nothing: Vite serves the SPA.
 if ! $dev; then
   spa_dist="$("$venv_py" -c 'from cql_databricks_common.config import spa_dist_dir; print(spa_dist_dir())')"

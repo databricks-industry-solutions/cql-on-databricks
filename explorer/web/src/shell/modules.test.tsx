@@ -1,4 +1,4 @@
-// APP-UI-HOST, APP-UI-LINKS, DEPLOY-FIRST-RUN — the shell's list of modules, and the walls between the modules.
+// APP-EXPLORER-HOST, APP-MODULE-LINKS, DEPLOY-FIRST-RUN — the shell's list of modules, and the walls between the modules.
 //
 // The modules share one package, so nothing but this test keeps one module from importing another: a module imports
 // only its own files and the kit, and reaches another module by a URL. The kit imports no module and not the shell.
@@ -27,7 +27,7 @@ function importedAreas(file: string): string[] {
 const AREAS = readdirSync("src").filter((name) => statSync(join("src", name)).isDirectory());
 const MODULE_AREAS = AREAS.filter((a) => a !== "kit" && a !== "shell");
 
-describe("the shell's modules (APP-UI-HOST)", () => {
+describe("the shell's modules (APP-EXPLORER-HOST)", () => {
   it("lists every module folder, each once, and opens listed ones on its own", () => {
     const ids = modules.map((m) => m.id);
     expect(new Set(ids).size).toBe(ids.length);
@@ -46,7 +46,7 @@ describe("the shell's modules (APP-UI-HOST)", () => {
   });
 });
 
-describe("a module reaches another only by a URL (APP-UI-LINKS)", () => {
+describe("a module reaches another only by a URL (APP-MODULE-LINKS)", () => {
   for (const area of MODULE_AREAS) {
     it(`${area} imports only its own files and the kit`, () => {
       for (const file of sources(join("src", area))) {

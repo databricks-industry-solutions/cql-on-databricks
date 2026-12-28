@@ -20,7 +20,7 @@ python3.12 -m venv "$venv"
   -e "$here/agent/service[test]" -e "$here/agent/skills" -e "$here/agent/server[test]" \
   -e "$here/scripts/deploy/shipped_sources[dev]" "databricks-connect~=17.3"
 
-echo "==> npm install (every npm workspace: the Explorer's web package and its CQL grammar, APP-UI-HOST)"
+echo "==> npm install (every npm workspace: the Explorer's web package and its CQL grammar, APP-EXPLORER-HOST)"
 ( cd "$here" && npm install --no-audit --no-fund )
 
 echo "==> setup done — now: scripts/run-app.sh --dev   (or scripts/test.sh)"

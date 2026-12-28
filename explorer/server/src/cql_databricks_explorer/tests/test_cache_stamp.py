@@ -20,7 +20,7 @@ from cql_databricks_explorer.cache_stamp import CACHE_CONTROL, REVISION_HEADER, 
 
 
 def _libraries(path: str, query: str = "") -> bool:
-    """A module's allowlist, as `Mount.cacheable` gives one (`APP-UI-CONTRACT`): here, the library reads."""
+    """A module's allowlist, as `Mount.cacheable` gives one (`APP-MODULE-CONTRACT`): here, the library reads."""
     return path.startswith("/api/libraries/")
 
 
@@ -182,7 +182,7 @@ def test_if_none_match_is_read_as_a_list():
 # ── The allowlist ─────────────────────────────────────────────────────────────────────────────────
 
 def test_the_stamp_asks_the_mounted_modules_which_gets_are_cacheable(wired):
-    """APP-UI-CONTRACT — the host names no cacheable path itself: a GET outside every module's allowlist is revalidated
+    """APP-MODULE-CONTRACT — the host names no cacheable path itself: a GET outside every module's allowlist is revalidated
     by a round trip and carries no ETag."""
     app, _, calls = wired
     res = call(app, "GET", "/api/health")

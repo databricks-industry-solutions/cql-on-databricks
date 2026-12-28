@@ -1,4 +1,4 @@
-"""The Explorer's server (`APP-UI-HOST`): the one Databricks App that serves every module of the Explorer.
+"""The Explorer's server (`APP-EXPLORER-HOST`): the one Databricks App that serves every module of the Explorer.
 
 ``contract.py`` says what a module provides, and ``app.py`` lists the modules with routes and builds the App from them.
 Each module with routes is a subpackage (``specification/``), and the welcome tour has no routes.

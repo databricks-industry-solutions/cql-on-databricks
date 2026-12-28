@@ -1,4 +1,4 @@
-// APP-WELCOME, APP-UI-CONTRACT — the welcome tour, a module of the Explorer. The shell lists it as the intro, so `/`
+// APP-WELCOME, APP-MODULE-CONTRACT — the welcome tour, a module of the Explorer. The shell lists it as the intro, so `/`
 // opens it on first run and the bar's welcome button toggles it.
 import type { Module, ScreenProps } from "../kit/contract.ts";
 import { themeAttr } from "../kit/theme.ts";

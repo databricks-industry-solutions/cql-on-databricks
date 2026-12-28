@@ -73,7 +73,7 @@ if [ "$mode" = "unit" ] || [ "$mode" = "all" ]; then
   fi
 
   # ---------------------------------------------------------------------------- 3. app frontend (tsc + vitest)
-  # Every npm workspace (APP-UI-HOST): the Explorer's web package and its CQL grammar.
+  # Every npm workspace (APP-EXPLORER-HOST): the Explorer's web package and its CQL grammar.
   if [ -d "$here/node_modules" ]; then
     run "frontend typecheck" "$here" npm run typecheck
     run "frontend vitest" "$here" npm run test

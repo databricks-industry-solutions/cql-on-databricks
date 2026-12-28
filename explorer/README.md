@@ -1,6 +1,6 @@
 # Explorer
 
-The Explorer is everything people open in a browser. One Databricks App, `cql-databricks-ui` (the Explorer App), serves it, and each visualization is a module with its own paths (`APP-UI-HOST`). One App means one URL, one sign-in consent, and one `CAN_USE` grant for every module.
+The Explorer is everything people open in a browser. One Databricks App, `cql-databricks-explorer` (the Explorer App), serves it, and each visualization is a module with its own paths (`APP-EXPLORER-HOST`). One App means one URL, one sign-in consent, and one `CAN_USE` grant for every module.
 
 | Module | Path | What It Shows |
 |---|---|---|
@@ -9,11 +9,11 @@ The Explorer is everything people open in a browser. One Databricks App, `cql-da
 
 ## How the App Serves Modules
 
-A module's id is the first segment of its paths and the prefix of its routes: `/<id>/...` and `/api/<id>/...` (`APP-UI-URLS`). The App itself serves `/`, the built assets, and the routes every module shares: `/api/health`, `/api/workspace-host`, `/api/environments`, `/api/cache/...`, and `/api/debug/...`.
+A module's id is the first segment of its paths and the prefix of its routes: `/<id>/...` and `/api/<id>/...` (`APP-MODULE-URLS`). The App itself serves `/`, the built assets, and the routes every module shares: `/api/health`, `/api/workspace-host`, `/api/environments`, `/api/cache/...`, and `/api/debug/...`.
 
-A module's web side is a folder under `explorer/web/src/`. Its `index.tsx` exports one `MODULE` value, typed by `Module` in `explorer/web/src/kit/contract.ts`, with the module's id, its title, and the screen the shell renders. A module with routes also has a server side, a subpackage of `cql_databricks_explorer`. Its `module.py` exposes a `MODULE` value, typed by `Module` in `explorer/server/src/cql_databricks_explorer/contract.py`, with the same id, the user API scopes its routes call with, and a `mount` that builds its routers from what the App shares (`APP-UI-CONTRACT`). The App requests the union of every module's scopes (`APP-UI-SCOPES`).
+A module's web side is a folder under `explorer/web/src/`. Its `index.tsx` exports one `MODULE` value, typed by `Module` in `explorer/web/src/kit/contract.ts`, with the module's id, its title, and the screen the shell renders. A module with routes also has a server side, a subpackage of `cql_databricks_explorer`. Its `module.py` exposes a `MODULE` value, typed by `Module` in `explorer/server/src/cql_databricks_explorer/contract.py`, with the same id, the user API scopes its routes call with, and a `mount` that builds its routers from what the App shares (`APP-MODULE-CONTRACT`). The App requests the union of every module's scopes (`APP-EXPLORER-SCOPES`).
 
-The shell hands every module's screen the chrome all modules share: the reader's appearance and the intro's toggle. The kit holds what the shell and two or more modules use: the contract, the top bar, the theme, the icons, the design tokens (`theme.css`, `chrome.css`), and the data cache. A module imports only its own files and the kit, and reaches another module only by URL. `explorer/web/src/shell/modules.test.tsx` fails on an import that crosses into another module (`APP-UI-LINKS`). The compiler and the agent's MCP server are separate Apps.
+The shell hands every module's screen the chrome all modules share: the reader's appearance and the intro's toggle. The kit holds what the shell and two or more modules use: the contract, the top bar, the theme, the icons, the design tokens (`theme.css`, `chrome.css`), and the data cache. A module imports only its own files and the kit, and reaches another module only by URL. `explorer/web/src/shell/modules.test.tsx` fails on an import that crosses into another module (`APP-MODULE-LINKS`). The compiler and the agent's MCP server are separate Apps.
 
 ## The Specification
 
@@ -37,7 +37,7 @@ The URL sets the view and every selection, so a link reopens the same screen, an
 
 1. Make a folder under `explorer/web/src/` with an `index.tsx` that exports a `MODULE` value, and list it in `explorer/web/src/shell/modules.ts`.
 2. If the module has routes, make a subpackage of `cql_databricks_explorer` with a `module.py` that exposes a `MODULE` value with the same id, and list it in `MODULES` in `explorer/server/src/cql_databricks_explorer/app.py`. Its routes go under `/api/<id>/`.
-3. Add its scopes to the App's `user_api_scopes` in `databricks.yml`. The contract test fails until they match (`APP-UI-SCOPES`).
+3. Add its scopes to the App's `user_api_scopes` in `databricks.yml`. The contract test fails until they match (`APP-EXPLORER-SCOPES`).
 
 Styles follow the [design system](docs/design-system.md).
 

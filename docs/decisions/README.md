@@ -21,6 +21,7 @@ Code and docs cite these IDs. This index lists each settled decision with one li
 | `DEC-ENGINE-SESSION-OPTIONS` | Engine options are session settings, set once up front, so each call is `cql(...)`. | Index only |
 | `DEC-ENVIRONMENT` | Every run is in one environment, which is the objects tagged with its name, each with a role. A client given nothing runs in the default environment. | [environments.md](environments.md), `CLIENT-ENVIRONMENT` |
 | `DEC-EVALUATOR-APP-REHOME` | The Python evaluator App's work moved into the client and the Explorer server, run as the signed-in user. | `RESULT-INTO-CLIENT` |
+| `DEC-EXPLORER-HOST` | Every visualization that people open in a browser is a module of one feature, the Explorer, which one App, the Explorer App, serves. | `APP-EXPLORER-HOST` |
 | `DEC-FEATURE-ORDER` | Feature order, lowest first: compiler (with the client), agent, and explorer. | Index only |
 | `DEC-GENIE-VIEW-ORIGIN` | Genie One's view runs in a sandboxed frame on the Explorer App's own origin, not on a second origin. | [genie-panel.md](genie-panel.md) |
 | `DEC-KNOWLEDGE-LAYOUT-HOME` | The client owns and checks the knowledge and terminology layouts. The deploy's shipped sources write them. | Index only |
@@ -41,13 +42,12 @@ Code and docs cite these IDs. This index lists each settled decision with one li
 | `DEC-RUN-LOG-SCOPE` | The run log records Refresh and Automatic runs, including failures, with the measurement period. | [run-log.md](../../explorer/docs/run-log.md) |
 | `DEC-RUN-LOG-SHAPE` | The run log is two tables, `explorer.runs` and `explorer.run_steps`, so a run that fails early still has a row. | [run-log.md](../../explorer/docs/run-log.md) |
 | `DEC-SAME-ANSWER` | One compiled artifact per library version serves every strategy, and conformance runs each supported strategy. | Index only |
-| `DEC-SPA-OUTPUT` | The Explorer App serves one SPA, the shell with every module, built into `explorer/web/dist` and shipped in the release as `ui-dist`. | Index only |
+| `DEC-SPA-OUTPUT` | The Explorer App serves one SPA, the shell with every module, built into `explorer/web/dist` and shipped in the release as `explorer-dist`. | Index only |
 | `DEC-SPEC-SPLIT` | The Specification document model belongs to the Explorer, and measure repository metadata belongs to Data Bindings. | Index only |
 | `DEC-SPECIFICATION-SCOPE` | Content holds Library and Measure resources only. Specification overlays stay with the Explorer. | Index only |
 | `DEC-STATELESS-SERVICES` | The compiler service is stateless. Shared calling code lives in the Python client and runs as the caller. | Index only |
 | `DEC-TERMINOLOGY-UC-TAG` | The terminology table is found by the `cql_databricks_terminology` tag, and value sets arrive already expanded. | Index only |
 | `DEC-TOOLCHAIN-VS-EXECUTION` | The compiler is the toolchain that turns CQL into SQL, and the client runs that SQL as the caller. | Index only |
-| `DEC-UI-HOST` | Every visualization that people open in a browser is a module of one feature, the Explorer, which one App, the Explorer App, serves. | `APP-UI-HOST` |
 | `DEC-UNCERTAIN-INTEGER` | A duration, difference, or age less precise than its unit keeps its uncertainty interval inside an expression. No result column changes type. | `LANG-INTERVAL-UNCERTAINTY` |
 | `DEPLOY-OWNS-PRINCIPALS` | The deploy creates the service principals that Jobs run as, before `bundle deploy`. The client holds no deploy code. | Index only |
 | `DERIVATIONS-TO-LIBRARY` | The explain, flow, strata, and metrics derivations live in the client (`cql_databricks.result.insights`). | Index only |

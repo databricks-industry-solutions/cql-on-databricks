@@ -1,4 +1,4 @@
-"""PERF-CACHE-REVISION — which of the Explorer's GETs a browser may cache (`Mount.cacheable`, `APP-UI-CONTRACT`).
+"""PERF-CACHE-REVISION — which of the Explorer's GETs a browser may cache (`Mount.cacheable`, `APP-MODULE-CONTRACT`).
 
 An ALLOWLIST, and the direction is the whole point. Under a denylist a route added without a thought about caching would
 be served with an ETag, and the failure mode of getting that wrong is a live status endpoint pinned at an answer that was

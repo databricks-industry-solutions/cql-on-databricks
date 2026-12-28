@@ -41,7 +41,7 @@ flowchart TD
   CLIENT --> LAKE
 ```
 
-An arrow means "depends on." The Explorer App lists its modules in code, once in its server and once in its web shell (`APP-UI-HOST`). A module depends on the kit and the contract, never on another module (`APP-UI-LINKS`).
+An arrow means "depends on." The Explorer App lists its modules in code, once in its server and once in its web shell (`APP-EXPLORER-HOST`). A module depends on the kit and the contract, never on another module (`APP-MODULE-LINKS`).
 
 ### Dependency Rules
 
@@ -161,11 +161,11 @@ The write rules for drafts and experiments are in the agent's [Write Rules](../a
 
 ### Explorer
 
-The Explorer ([`explorer/`](../explorer/README.md)) is everything people open in a browser, served by one Databricks App, the Explorer App (`APP-UI-HOST`). Each visualization is a module of it: the Specification, the welcome tour, and any visualization added later.
+The Explorer ([`explorer/`](../explorer/README.md)) is everything people open in a browser, served by one Databricks App, the Explorer App (`APP-EXPLORER-HOST`). Each visualization is a module of it: the Specification, the welcome tour, and any visualization added later.
 
-Around the modules, the Explorer owns what they share: the module contract (`APP-UI-CONTRACT`), the URL layout (`APP-UI-URLS`), the App's user API scopes (`APP-UI-SCOPES`), the routes every module uses (health, the workspace host, the environments, and the cache revision), and the web shell and its intro. It also owns the kit (the top bar, the theme, the icons, the [design tokens](../explorer/docs/design-system.md), and the data cache). The App lists its modules in code, once in its server and once in its web shell, so [adding a module](../explorer/README.md#add-a-module) touches only those lists. A module imports only its own files and the kit.
+Around the modules, the Explorer owns what they share: the module contract (`APP-MODULE-CONTRACT`), the URL layout (`APP-MODULE-URLS`), the App's user API scopes (`APP-EXPLORER-SCOPES`), the routes every module uses (health, the workspace host, the environments, and the cache revision), and the web shell and its intro. It also owns the kit (the top bar, the theme, the icons, the [design tokens](../explorer/docs/design-system.md), and the data cache). The App lists its modules in code, once in its server and once in its web shell, so [adding a module](../explorer/README.md#add-a-module) touches only those lists. A module imports only its own files and the kit.
 
-A module's paths and routes include its id (`/explorer/...`, `/api/explorer/...`), and one module reaches another only by a URL (`APP-UI-LINKS`).
+A module's paths and routes include its id (`/explorer/...`, `/api/explorer/...`), and one module reaches another only by a URL (`APP-MODULE-LINKS`).
 
 #### Specification
 
@@ -173,7 +173,7 @@ The Specification module is served at `/explorer`. It owns the [Specification do
 
 #### Welcome Tour
 
-The welcome tour ([welcome.md](../explorer/docs/welcome.md)) is a quick tour of the product and the Explorer's intro (`APP-WELCOME`). It's served at `/welcome`, and the deploy prints its link when it finishes (`DEPLOY-FIRST-RUN`). The tour walks a new user through the product one short step at a time (what CQL is, quality management, open medical models, agents, and how it works), and each step ends at a real place to try next: the example measure in the Specification or a published [example notebook](../examples/README.md). It owns no routes and reaches the Specification only by URL (`APP-UI-LINKS`).
+The welcome tour ([welcome.md](../explorer/docs/welcome.md)) is a quick tour of the product and the Explorer's intro (`APP-WELCOME`). It's served at `/welcome`, and the deploy prints its link when it finishes (`DEPLOY-FIRST-RUN`). The tour walks a new user through the product one short step at a time (what CQL is, quality management, open medical models, agents, and how it works), and each step ends at a real place to try next: the example measure in the Specification or a published [example notebook](../examples/README.md). It owns no routes and reaches the Specification only by URL (`APP-MODULE-LINKS`).
 
 ### Installer
 
@@ -192,7 +192,7 @@ flowchart LR
     GCODE["Genie Code"]
   end
   subgraph APPS["Databricks Apps"]
-    UIAPP["cql-databricks-ui"]
+    EXPLORERAPP["cql-databricks-explorer"]
     MCPAPP["mcp-cql-databricks"]
     COMPAPP["cql-databricks-compiler"]
   end
@@ -206,17 +206,17 @@ flowchart LR
     UCSKILLS["Unity Catalog skills"]
   end
 
-  BROWSER --> UIAPP
-  UIAPP -->|Genie panel| GENIE
+  BROWSER --> EXPLORERAPP
+  EXPLORERAPP -->|Genie panel| GENIE
   GENIE --> GATEWAY --> MCPAPP
   GENIE --> UCSKILLS
   GCODE --> WSKILLS
   NB --> BASEENV --> RUNTIME
   NB --> COMPAPP
-  UIAPP --> COMPAPP
+  EXPLORERAPP --> COMPAPP
   MCPAPP --> COMPAPP
   NB --> COMPUTE
-  UIAPP -->|as the user| COMPUTE
+  EXPLORERAPP -->|as the user| COMPUTE
   MCPAPP -->|as the user| COMPUTE
   COMPUTE --> RUNTIME
   COMPUTE --> ENVS
@@ -227,7 +227,7 @@ Each App hosts one feature (`SVC-APP-TOPOLOGY`):
 | App | Hosts |
 |---|---|
 | `cql-databricks-compiler` | The compiler service, which turns CQL into SQL and stores nothing |
-| `cql-databricks-ui` | The Explorer App, which serves every module of the Explorer: the Specification and the welcome tour |
+| `cql-databricks-explorer` | The Explorer App, which serves every module of the Explorer: the Specification and the welcome tour |
 | `mcp-cql-databricks` | The agent's MCP server |
 
 The rest of the deploy connects these Apps to the workspace:
@@ -313,7 +313,7 @@ Each level of the code has its own place in the directory tree:
 | Component | A build unit inside a feature, named by its role | one level down, only when a feature has more than one |
 | File | A file or package | as the language dictates |
 
-In the Explorer, a module is one visualization: a folder in its `web` component and, when it has routes, a subpackage of its `server` component, under one name (`APP-UI-CONTRACT`).
+In the Explorer, a module is one visualization: a folder in its `web` component and, when it has routes, a subpackage of its `server` component, under one name (`APP-MODULE-CONTRACT`).
 
 Each component plays a role under its feature. Roles such as `service` and `server` live inside a feature, never at the top level, because nobody uses a server apart from the feature it hosts. A feature ships as whatever fits it (an App, a Job, or a library). A component gets its own directory only when its feature has more than one, and it's named by its role after its feature: `compiler/service`, never `service/compiler`.
 

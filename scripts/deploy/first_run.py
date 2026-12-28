@@ -10,7 +10,7 @@ does: a local profile's token is not one the notebook path's token exchange acce
 which fails the deploy.
 
     DATABRICKS_CONFIG_PROFILE=<profile> python scripts/deploy/first_run.py --catalog <uc_catalog> \\
-        --warehouse <id> --compiler-app <name> --ui-app <name>
+        --warehouse <id> --compiler-app <name> --explorer-app <name>
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ MEASURE = "HypertensionBPControl"
 PERIOD = ("2026-01-01", "2026-12-31")
 #: The populations the deploy prints, in the order a reader expects them.
 POPULATIONS = ("Initial Population", "Denominator", "Denominator Exclusions", "Numerator")
-#: APP-WELCOME, APP-UI-URLS — the welcome tour's path in the Explorer App, which an install links to.
+#: APP-WELCOME, APP-MODULE-URLS — the welcome tour's path in the Explorer App, which an install links to.
 WELCOME_PATH = "/welcome"
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples" / "measures"
@@ -101,7 +101,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--catalog", required=True, help="uc_catalog, which holds the default environment")
     parser.add_argument("--warehouse", required=True)
     parser.add_argument("--compiler-app", required=True)
-    parser.add_argument("--ui-app", required=True)
+    parser.add_argument("--explorer-app", required=True)
     args = parser.parse_args(argv)
 
     from databricks.sdk import WorkspaceClient
@@ -111,7 +111,7 @@ def main(argv: list[str] | None = None) -> int:
                                   compiler_app=args.compiler_app)
     for line in summary(counts, seconds):
         print(line)
-    url = welcome_url(workspace.apps.get(args.ui_app).url or "")
+    url = welcome_url(workspace.apps.get(args.explorer_app).url or "")
     print(f"==> Open the welcome tour: {url}")
     return 0
 

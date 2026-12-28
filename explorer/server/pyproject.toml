@@ -1,6 +1,6 @@
-# The Explorer's server (APP-UI-HOST): the one Databricks App, cql-databricks-ui, that serves every module of the
+# The Explorer's server (APP-EXPLORER-HOST): the one Databricks App, cql-databricks-explorer, that serves every module of the
 # Explorer. It serves the built web SPA (dist/), the routes every module shares, and each module's routes under
-# /api/<id>/ (APP-UI-URLS).
+# /api/<id>/ (APP-MODULE-URLS).
 #
 # Shared server infrastructure (config, the workspace client, the compiler's HTTP client) comes from
 # `cql-databricks-common` (COMMON-LIBRARY, `DEC-COMMON-HOME`).

@@ -186,7 +186,7 @@ class ResolveLibrariesTest(unittest.TestCase):
 
     def test_an_app_is_no_longer_asked(self):
         with self.assertRaisesRegex(TypeError, "no longer calls an App"):
-            resolve_libraries("library X version '1'", spark=_KnowledgeSpark([]), bff_app_name="cql-databricks-ui")
+            resolve_libraries("library X version '1'", spark=_KnowledgeSpark([]), bff_app_name="cql-databricks-explorer")
 
 
 if __name__ == "__main__":

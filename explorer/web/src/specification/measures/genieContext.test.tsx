@@ -12,7 +12,7 @@ const OPEN = {
   define: "Numerator",
   periodStart: "2026-01-01",
   periodEnd: "2026-12-31",
-  link: "https://ui.example/explorer/define?env=uat&open=HypertensionBPControl@1.0.0&crit=Numerator",
+  link: "https://explorer.example/explorer/define?env=uat&open=HypertensionBPControl@1.0.0&crit=Numerator",
 };
 
 describe("the context block", () => {
