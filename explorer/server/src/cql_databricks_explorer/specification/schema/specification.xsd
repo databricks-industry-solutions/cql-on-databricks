@@ -25,7 +25,7 @@
   carries it — `@intent` → Overview/Intent/Statement, `@guidance` → Rule/Guidance — and each declares
   that tag in `sourceTag`. The static instances CQL on Databricks ships today and the ELM-derived instances it
   will generate later therefore produce the SAME document, because they populate the same elements
-  from the same named tags. The vocabulary is explorer/docs/narrative-tags.md.
+  from the same named tags. The vocabulary is explorer/docs/design.md#narrative-tags.
 
   TWO SOURCES OF AUTHORED PROSE (SPEC-MEASURE-METADATA). A CQL annotation tag is one; a field of the
   measure's published FHIR `Measure` resource is the other. Both are `authored` — a named organisation
@@ -1085,7 +1085,7 @@
         A CQL annotation tag name: "a valid, unquoted identifier" per the CQL specification. The tag
         set is deliberately OPEN — APP-NARRATIVE-TAGS reads standard and custom tags alike — so
         this constrains the lexical form and not the vocabulary. The vocabulary CQL on Databricks gives meaning
-        to is enumerated in explorer/docs/narrative-tags.md; an unrecognised tag is carried, never guessed at.
+        to is enumerated in explorer/docs/design.md#narrative-tags; an unrecognised tag is carried, never guessed at.
       </xs:documentation>
     </xs:annotation>
     <xs:restriction base="xs:string">

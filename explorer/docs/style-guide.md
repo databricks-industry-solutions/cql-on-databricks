@@ -1,6 +1,6 @@
-# Design System
+# Explorer Style Guide
 
-This page sets the UI's tokens, type scale, and component rules (`APP-DESIGN-SYSTEM`, `APP-STYLE-GUIDE`). Token values live in `explorer/web/src/kit/theme.css`, which holds the Databricks palette and the semantic set. The `--t*` aliases, the resets, and the top bar that every module shares live in `explorer/web/src/kit/chrome.css`. The Specification's components live in `explorer/web/src/specification/measures/measures.css`. It names colors by token, so it always matches the CSS, and gives sizes in pixels. [screens.md](screens.md) describes how the screen behaves, and this page covers only how it looks.
+This page sets the UI's tokens, type scale, and component rules (`APP-DESIGN-SYSTEM`, `APP-STYLE-GUIDE`). Token values live in `explorer/web/src/kit/theme.css`, which holds the Databricks palette and the semantic set. The `--t*` aliases, the resets, and the top bar that every module shares live in `explorer/web/src/kit/chrome.css`. The Specification's components live in `explorer/web/src/specification/measures/measures.css`. It names colors by token, so it always matches the CSS, and gives sizes in pixels. This page covers only how the UI looks, not how the screen behaves.
 
 ## Type
 
@@ -114,13 +114,13 @@ Links use the accent color, are underlined on hover, and are for navigation. A l
 ### Tabs
 
 - **Pane Tabs:** A tab is a button in the strip, styled as meta text. The active tab has an accent underline only, at constant weight, so switching doesn't reflow.
-- **View Switch:** Specification and Analytics are one segmented control, first in the top bar's center zone. It's 30px high, with the bar's outline and radius, sans `control` text at one weight, and the active segment in the accent wash. It has the same size and place on both tabs, and it takes no height from the canvas (`APP-PANE-TABS`).
+- **View Switch:** The Specification and Analytics switch is 30px high, with the bar's outline and radius, sans `control` text at one weight, and the active segment in the accent wash. It has the same size and place on both tabs, and it takes no height from the canvas (`APP-PANE-TABS`). For what the switch does, see [Top Bar](design.md#top-bar).
 
 ### Top Bar
 
-- **Execution Control:** A play button (Refresh), then the status label and a caret, as one segmented control. The status label is a fixed 150px wide, so a new status never moves the bar.
+- **Execution Control:** The status label is a fixed 150px wide, so a new status never moves the bar. For what the control holds, see [Environment and Compute](design.md#environment-and-compute).
 - **Parameter Dropdowns:** The trigger shows the current value, and the popover lists the options (`APP-EXEC-PARAMS`).
-- **Specification Tools:** The CQL toggle, Expand all CQL, and Export PDF are icon buttons in the right zone. Expand all CQL is pressed while every block is expanded (`SPEC-CQL-FOLD-ALL`).
+- **Specification Tools:** The CQL toggle, Expand all CQL, and Export PDF are icon buttons. Expand all CQL is pressed while every block is expanded (`SPEC-CQL-FOLD-ALL`).
 
 ### Waits
 

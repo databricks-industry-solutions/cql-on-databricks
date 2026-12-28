@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 # The narration triple every element carries, in render order. Named for the CQL annotation tags
-# they align to (explorer/docs/narrative-tags.md) — the element name, the tag name and the rendered heading
+# they align to (explorer/docs/design.md#narrative-tags) — the element name, the tag name and the rendered heading
 # are one word by construction.
 TRIPLE = ("description", "rationale", "guidance")
 

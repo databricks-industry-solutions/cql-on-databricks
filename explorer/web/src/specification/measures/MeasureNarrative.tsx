@@ -297,7 +297,7 @@ export function MeasureNarrative({ definition, metrics, funnel, live, selected, 
           the toolbar's Explain control carries the toggle. */}
 
       {/* ── Summary — what the measure IS and what it PRODUCED, the two things a reader wants first.
-             (SPEC-NARRATIVE-TAGS, explorer/docs/narrative-tags.md for the root-tag alignment.)
+             (SPEC-NARRATIVE-TAGS, explorer/docs/design.md#narrative-tags for the root-tag alignment.)
 
              THE EYEBROW IS "SUMMARY" AND THE CARD IS "OVERVIEW". The word `overview` names this prose
              everywhere it is modelled — `doc.overview`, `OverviewHeading`, `#mw-sec-overview` — and it means
@@ -633,7 +633,7 @@ export function MeasureNarrative({ definition, metrics, funnel, live, selected, 
              NO HARDCODED FALLBACK (`SPEC-NO-UI-PROSE`). The product's copy about the page does not render when
              `@howToRead` is absent: copy about the page is narration of a measure as far as the reader can tell,
              and fallback copy goes stale exactly where it claims authority. The field has a real home,
-             `@howToRead` at root level and `Overview/HowToRead` in the XSD (`explorer/docs/narrative-tags.md`).
+             `@howToRead` at root level and `Overview/HowToRead` in the XSD (`explorer/docs/design.md#narrative-tags`).
              The section renders when the field does, or when the scoring block below has something to state;
              with neither, it is absent rather than empty. */}
       {(overview?.howToRead || scoringMethodology(overlay?.scoring ?? null, populations.map((p) => p.name))) && (
@@ -1878,7 +1878,7 @@ function useCitations() {
  *
  *  Include and Exclude are two lists, never one paragraph alternating between them, because two
  *  blocks show a reader there are two decisions (the include and exclude convention of published measure
- *  specifications, explorer/docs/narrative-tags.md section 6). A table is the most checkable device there is: six rows can be diffed against the ELM
+ *  specifications, explorer/docs/design.md#narrative-tags). A table is the most checkable device there is: six rows can be diffed against the ELM
  *  literal and fail loudly when a seventh is added, where the same claim as a sentence can be checked
  *  against nothing. `checkAgainst` states what the rows must match so that diff can be written. */
 function Devices({ blocks, cite, metrics = null, reads }: {

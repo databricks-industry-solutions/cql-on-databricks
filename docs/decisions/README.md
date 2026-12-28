@@ -37,10 +37,10 @@ Code and docs cite these IDs. This index lists each settled decision with one li
 | `DEC-RESOURCE-VARIANT` | `resource` stays a typed struct, not a `VARIANT`: FHIR R4 JSON with some fields left out and loops cut. | [resource-schema.md](resource-schema.md), `DATA-MODEL-STATIC-STRUCT`, `DATA-MODEL-CUTS` |
 | `DEC-RESULT-IDENTITY` | A result is identified by what it computes: its SQL, its parameter values, the defines it reads, the data and terminology it binds, and the codes of its value sets. | `RUN-CLIENT-RESULT-IDENTITY` |
 | `DEC-RESULT-SCOPE` | A run finds results in two layers: the caller's own results, owner only, and then the environment's official results. | `RUN-CLIENT-RESULT-OWNERSHIP`, [environments.md](environments.md) |
-| `DEC-RUN-LOG-FAILURE` | The run log is written in the background and never delays a run. A failed write is logged at ERROR with the run ID. | [run-log.md](../../explorer/docs/run-log.md) |
-| `DEC-RUN-LOG-LOCATION` | The run log lives in a deploy-created `explorer` schema in the `explorer_catalog` bundle variable. | [run-log.md](../../explorer/docs/run-log.md) |
-| `DEC-RUN-LOG-SCOPE` | The run log records Refresh and Automatic runs, including failures, with the measurement period. | [run-log.md](../../explorer/docs/run-log.md) |
-| `DEC-RUN-LOG-SHAPE` | The run log is two tables, `explorer.runs` and `explorer.run_steps`, so a run that fails early still has a row. | [run-log.md](../../explorer/docs/run-log.md) |
+| `DEC-RUN-LOG-FAILURE` | The run log is written in the background and never delays a run. A failed write is logged at ERROR with the run ID. | [design.md](../../explorer/docs/design.md#the-run-log) |
+| `DEC-RUN-LOG-LOCATION` | The run log lives in a deploy-created `explorer` schema in the `explorer_catalog` bundle variable. | [design.md](../../explorer/docs/design.md#the-run-log) |
+| `DEC-RUN-LOG-SCOPE` | The run log records Refresh and Automatic runs, including failures, with the measurement period. | [design.md](../../explorer/docs/design.md#the-run-log) |
+| `DEC-RUN-LOG-SHAPE` | The run log is two tables, `explorer.runs` and `explorer.run_steps`, so a run that fails early still has a row. | [design.md](../../explorer/docs/design.md#the-run-log) |
 | `DEC-SAME-ANSWER` | One compiled artifact per library version serves every strategy, and conformance runs each supported strategy. | Index only |
 | `DEC-SPA-OUTPUT` | The Explorer App serves one SPA, the shell with every module, built into `explorer/web/dist` and shipped in the release as `explorer-dist`. | Index only |
 | `DEC-SPEC-SPLIT` | The Specification document model belongs to the Explorer, and measure repository metadata belongs to Data Bindings. | Index only |
