@@ -29,14 +29,20 @@ Terms used in the compiler docs. These entries explain the terms, and [requireme
 ## Compiler
 
 - **IR:** The intermediate representation, a sealed ADT that mirrors ELM.
-- **Pass:** A step of the pipeline: Load (ELM to IR), Resolve (checks for cycles), Normalize and Optimize (rewrite the IR), and Lower (IR to SQL).
+- **Kernel:** The IR node cases that the compiler models. Load turns an ELM node outside the kernel into an unknown node, and the `OnlyKernelNodes` check fails the compile on it before Resolve.
+- **Stage:** A compiler stage, one step of the compiler pipeline and not a Spark stage: Load (ELM to IR), Resolve (checks for cycles), Normalize and Optimize (rewrite the IR), and Lower (IR to SQL).
 - **Lowering:** Generating Spark SQL from the IR. The compiler's one lowering, the relational lowering, plans each define as a relational plan and writes that plan as SQL, with no UDF.
 - **Emitted SQL:** The output script, with a temporary view, a temporary table, or a table for each define.
 - **Grain:** The natural shape of a result. A scalar is one row per subject. A list of resources is one row per element, keyed by `__subject_id` and `__ordinal`.
 - **Subject:** The entity being measured, keyed by `__subject_id`.
+- **Call Site:** One retrieve in a compiled library, identified by an id and its context (the library it is written in and its define). A data resolver answers it with a relation.
+- **Data Resolver:** The client object that chooses the data a run reads (`CLIENT-DATA-RESOLVER`). It serves every type by one rule or answers each call site with a relation, and the client sends its answers in the compile request. The compiler never calls a resolver (`BIND-CALL-SITE`).
 - **Base View:** The per-subject relation that every define starts from. It is named `__frame_base`.
 - **Define Graph:** The dependency graph of defines. The compiler sorts it to order the statements.
 - **Relation, Scalar, and Reduction:** The three kinds of plan value. A relation is rows of a list, a scalar is one value per subject, and a reduction turns a relation into a scalar.
+- **Binder:** A name that a query binds: a source alias, a `let`, a related source, or an `aggregate` accumulator. Normalize gives each binder a name unique within its define.
+- **Frame:** The values that one statement computes per row of one input, either the base view or a relation's rows. Its computed columns stack in levels, and a depth cut stores the levels below before the stack gets too deep for Spark's analyzer.
+- **Lift:** The rows that a correlated relation joins to: one row for each enclosing query row, with its subject, the ordinals of its binders, and their values. It turns a correlated reduction into a join and a `GROUP BY`.
 - **Cut:** A part of a define that the planner stores as a statement of its own, so that the rest of the define reads it by name.
 - **Materialization Barrier:** A define stored as a temporary table or a table, so its readers scan stored rows instead of planning its query again (`DATA-MATERIALIZE-STORAGE`).
 - **Pushdown:** Moving a filter onto the scan, so that rows are pruned early.

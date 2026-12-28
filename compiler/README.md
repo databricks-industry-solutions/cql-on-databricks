@@ -96,13 +96,13 @@ Test reports are at `<project>/build/reports/tests/test/index.html`. API documen
 
 ### How It Works
 
-Read these in order. The guide shows the SQL for one library, and the pages after it explain the passes, the algebra, and the semantics behind that SQL.
+Read these in order. The guide shows the SQL for one library, and the pages after it explain the stages, the algebra, and the semantics behind that SQL.
 
 | File | Read It For |
 |---|---|
 | [cql-to-sql-guide.md](docs/cql-to-sql-guide.md) | One CQL library, traced to the SQL it produces |
-| [compiler-internals.md](docs/compiler-internals.md) | How one define becomes SQL, pass by pass |
-| [relational-algebra.md](docs/relational-algebra.md) | The algebra the plan uses, where plain relational algebra falls short, and the Spark SQL features it can't describe |
+| [compiler-internals.md](docs/compiler-internals.md) | How one define becomes SQL, stage by stage |
+| [relational-algebra.md](docs/relational-algebra.md) | The algebra the plan uses, the CQL constructs that need its extensions, and the Spark SQL features that implement them |
 | [language-semantics.md](docs/language-semantics.md) | What each CQL construct means in this engine |
 
 ### Changing the Compiler

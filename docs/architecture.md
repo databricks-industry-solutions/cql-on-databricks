@@ -78,7 +78,7 @@ Each section below covers what one feature owns and how the other features reach
 
 ### Compiler
 
-The compiler ([`compiler/`](../compiler/README.md)) turns CQL into Spark SQL, by way of ELM and a typed IR, and it owns [CQL semantics](../compiler/docs/language-semantics.md) along the way. [Compiler Internals](../compiler/docs/compiler-internals.md) follows one define through those passes. The compiler also owns the [data contract](../compiler/docs/data-contract.md), which defines what each per-type data view must return (`DATA-CONTRACT`), and the optional change log.
+The compiler ([`compiler/`](../compiler/README.md)) turns CQL into Spark SQL, by way of ELM and a typed IR, and it owns [CQL semantics](../compiler/docs/language-semantics.md) along the way. [Compiler Internals](../compiler/docs/compiler-internals.md) follows one define through the compiler's stages. The compiler also owns the [data contract](../compiler/docs/data-contract.md), which defines what each per-type data view must return (`DATA-CONTRACT`), and the optional change log.
 
 The [conformance suite](../compiler/docs/conformance.md#the-gates) and `cqf`, the reference engine that conformance checks against, complete the feature.
 

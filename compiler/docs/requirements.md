@@ -61,7 +61,7 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 
 | id | statement | source |
 |----|-----------|--------|
-| `ARCH-COMPILER` | Multi-pass compiler over a typed IR, not an interpreter. | `compiler-internals.md` |
+| `ARCH-COMPILER` | Multi-stage compiler over a typed IR, not an interpreter. | `compiler-internals.md` |
 | `ARCH-EXECUTE-NOT-TRANSPILE` | Engine compiles CQL to IR and emits Spark SQL as execution transport (not a multi-dialect transpiler). | `compiler-internals.md` |
 | `ARCH-SET-EVAL` | Each `ExpressionDef` is evaluated once across the whole subject set, keyed by `__subject_id`. | `compiler-internals.md` |
 | `ARCH-GRAIN` | Every define has a grain: `Scalar` (one row/subject) or `Relation` (natural resource grain). | `compiler-internals.md` |
@@ -75,7 +75,7 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 | `ARCH-NO-RUNTIME-SCHEMA` | Lowering derives schemas analytically from the static model. Never blocks on a Spark `.schema` round-trip mid plan-build. | `compiler-internals.md` |
 | `ARCH-RESOURCE-HANDLE` | A resource in list/union/Choice position is a demand-set handle (identity + referenced fields). Body rehydrated by late per-type join. | `data-contract.md` |
 | `ARCH-RETRIEVE-PROJECT` | `passes.RetrieveDemand` finds, per resource type, the top-level fields the library navigates, or marks a whole resource as demanded when it escapes the analysis. A bound relation's `resource` is read as it is, so Catalyst prunes each scan to the paths the plan reads. | `data-contract.md` |
-| `ARCH-PIPELINE` | Pass pipeline: Load → Resolve → Type/Encoding → Normalize → Optimize → Lower → Schedule. | `compiler-internals.md` |
+| `ARCH-PIPELINE` | Stage pipeline: Load → Resolve → Normalize → Optimize → Lower. Types are an attribute, not a stage (`ARCH-TYPE-ATTR`), and Lower orders the defines (Schedule) before it plans them. | `compiler-internals.md` |
 | `ARCH-PLAN-DAG` | The lowering builds a logical plan of the normalized library, then writes SQL from the finished plan. Planning is a pure function of the library: it emits nothing, plans each IR node once, so a node read twice is one plan node, and plans no define it does not lower. Plan nodes are immutable values, so two equal nodes are one node. A define that names another define of rows has that define's rows, so its readers read them. | `compiler-internals.md` |
 | `ARCH-STMT-CUT` | The lowering cuts a statement where the plan changes key a second time, and never by size or node count. Each cut is a stored statement named by its define, its kind, and the hash of its SQL, so equal cuts have equal SQL. | `compiler-internals.md` |
 | `ARCH-FEASIBILITY-REPRO` | A rule enters the base lowering for feasibility only with a reproduction, a fixture or a growth family, that fails a hard limit without it. It is the simplest general rule that clears the limit with margin. The hard limits are the run and plan time limit (`CONF-RUN-TIME-LIMIT`), Spark's analyzer bound, the statement text a warehouse accepts and a warehouse planning time that grows with depth (`CONF-GATE-WAREHOUSE-PLAN`). | `compiler-internals.md` |
@@ -86,7 +86,7 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 | `ARCH-OPT-EQUAL-DEFINES` | Optimization: a define whose SQL equals an earlier define's reads that define, a cut whose SQL equals a stored define's reads that define, and a stored define whose SQL equals a cut's reads the cut. Without it each computes its own rows. | `compiler-internals.md` |
 | `ARCH-OPT-SHARED-FIELD` | Optimization: a field of a computed value two readers share is one column, so the computation is written once. Without it each reader writes the field. | `compiler-internals.md` |
 | `ARCH-RESOLVED-NAMES` | After Normalize, every query binder has a name unique within its define, so a name identifies its binder, and equal queries take equal names. | `compiler-internals.md` |
-| `ARCH-SCHEDULE-ACYCLIC` | The Schedule pass follows only intra-library reference edges, the exact set `DefineGraph.assertAcyclic` checks. | `compiler-internals.md` |
+| `ARCH-SCHEDULE-ACYCLIC` | Schedule, the step of Lower that orders the defines, follows only intra-library reference edges, the exact set `DefineGraph.assertAcyclic` checks. | `compiler-internals.md` |
 | `ARCH-TYPE-ATTR` | Resolved types are a recomputable synthesized attribute over the `CqlType` lattice. A later stage adds typing rules for names only it knows (a query alias, a `let`, a boxed list) that apply at every node of the typed expression, and a query inside that expression that binds a name shadows them. | `compiler-internals.md` |
 | `ARCH-TYPE-DIRECTED-LOWER` | Load keeps each expression's translator result type beside its fields, and `TypeAgreementSpec` fails when the IR's typer disagrees with that type at any node of the corpus. | `compiler-internals.md` |
 | `ARCH-IR` | ADT + transform combinators + fixpoint rule batches. Reject GoF Visitor and Rete engines. | `compiler-internals.md` |
@@ -211,7 +211,7 @@ The compiler's requirements, including its client (`cql-databricks`). Requiremen
 | `CONF-REF-ANSWER-KEY` | Spark-free gate scoring Java CQF reference against each measure's hand-written `answer-key.json` (per patient, per population), the same key `CONF-GATE-SCOREKEY` reads. A mismatch fails rather than cancels. | `conformance.md` |
 | `CONF-MEASURE-DISCOVERY` | The measure gates discover the corpus measures. None is listed in code. A measure is a directory `data/measures/<library>/` holding one `<Type>.ndjson` per resource type and an `answer-key.json` that names the library, its version, its measurement period and its populations (population define to population code), and may list the measure's declared deviations (`CONF-REF-DEVIATION`). The include closure comes from the translated ELM. Adding or removing a measure changes no spec. | `conformance.md` |
 | `CONF-REF-PROFILE` | Reference retrieve provider honors a retrieve's PROFILE against `meta.profile`. | `conformance.md` |
-| `CONF-VERIFIER` | Verifier passes assert post-conditions between compiler stages in test/debug builds. The check that no unmodeled ELM reaches Normalize runs after Load in every build. | `conformance.md` |
+| `CONF-VERIFIER` | Verifier checks assert post-conditions between compiler stages in test/debug builds. The check that no unmodeled ELM reaches Normalize runs after Load in every build. | `conformance.md` |
 | `CONF-TEST-CONVENTIONS` | Conventions for writing tests. | `conformance.md` |
 | `CONF-TEST-LAYERS` | Tests tiered by Spark dependency: L1 semantic / L2 plan-shape / L3 result-equivalence / L4 scale. | `conformance.md` |
 | `CONF-CONNECT-PORT` | One build property sets the local Spark Connect server's port and the tests' default endpoint, so two checkouts or sessions on one machine run separate servers that never stop each other. | `conformance.md` |

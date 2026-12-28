@@ -2,7 +2,7 @@
 
 This page states the CQL semantics that the compiler must keep. Mistakes with nulls, dates, and units give wrong rates without any error. The authority is the CQL Reference (the operator definitions), not the CQL Author's Guide.
 
-The compiler applies CQL semantics through its own lowering rules, never straight onto Spark operators, because Spark's defaults differ from CQL on nulls, dates, and units. [relational-algebra.md](relational-algebra.md) explains the algebra those rules are written in, and why relational algebra alone can't express CQL. Requirement IDs (`LANG-*`) sit beside the rules they name. The registry is [requirements.md](requirements.md).
+The compiler applies CQL semantics through its own lowering rules, never straight onto Spark operators, because Spark's defaults differ from CQL on nulls, dates, and units. [relational-algebra.md](relational-algebra.md) explains the algebra those rules are written in and how it extends relational algebra. Requirement IDs (`LANG-*`) sit beside the rules they name. The registry is [requirements.md](requirements.md).
 
 ## 1. Three-Valued Logic
 
@@ -108,7 +108,7 @@ A date or time known only to some precision stands for every instant in that spa
 - **Years:** A count in years is always one value, since every date and time is at least year-precise, so an age in years needs no uncertainty interval.
 - **Smaller Units:** An age in months, weeks, days, hours, minutes, or seconds is the duration in that unit between the birth date and the date given (CalculateAgeAt). A birth date known to the year gives an age in months that is an uncertainty interval. A birth date with no time gives an age in hours that is one value.
 
-The `UncertaintyResolver` pass (Normalize) turns each such node into its two ends. Lowering then computes the ends from the operands' precision at run time.
+The `UncertaintyResolver` rule in Normalize turns each such node into its two ends. Lowering then computes the ends from the operands' precision at run time.
 
 ### Components and Literals
 

@@ -1,6 +1,6 @@
 # From CQL to SQL: A Worked Example
 
-This guide follows one CQL library through the relational lowering and shows the Spark SQL it produces. The example is the conformance fixture `GuideWalkthrough`, and the differential checks each define against the CQF reference engine on the shared synthetic FHIR deck (`data/fhir/`). [compiler-internals.md](compiler-internals.md) describes the passes, and [language-semantics.md](language-semantics.md) describes what each construct means.
+This guide follows one CQL library through the relational lowering and shows the Spark SQL it produces. The example is the conformance fixture `GuideWalkthrough`, and the differential checks each define against the CQF reference engine on the shared synthetic FHIR deck (`data/fhir/`). [compiler-internals.md](compiler-internals.md) describes the stages, and [language-semantics.md](language-semantics.md) describes what each construct means.
 
 ## The Example
 
@@ -162,7 +162,7 @@ A FHIR choice element, such as `value[x]`, has one slot per member type. `is T` 
 
 ## What the Compiler Refuses
 
-The planner refuses a construct it does not plan. The compile fails at the first refused define, and the error names the define and the construct (`CORE-NO-SILENT-MISLOWER`). [Checks Between Passes](compiler-internals.md#checks-between-passes) describes the checks that run after each pass.
+The planner refuses a construct it does not plan. The compile fails at the first refused define, and the error names the define and the construct (`CORE-NO-SILENT-MISLOWER`). [Checks Between Stages](compiler-internals.md#checks-between-stages) describes the checks that run after each pass.
 
 ## Names in the SQL
 

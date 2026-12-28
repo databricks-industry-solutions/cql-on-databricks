@@ -8,7 +8,7 @@ The compiler reads its settings from one immutable `Config` (`core/src/main/scal
 |---|---|---|
 | `evaluation.offset` | `+00:00` | The offset for a date-time with no offset, written `+hh:mm` or `-hh:mm`, at most `14:00` (`LANG-EVALUATION-OFFSET`). |
 | `optimize.retrieve_pushdown` | `true` | Moves value-set, date, and Period predicates onto the retrieve (`ARCH-PUSHDOWN`). `false` runs the query as written. |
-| `verifiers.enabled` | `true` | Runs the verifier checkpoints between passes (`CONF-VERIFIER`). |
+| `verifiers.enabled` | `true` | Runs the verifier checkpoints between stages (`CONF-VERIFIER`). |
 | `emit.object_prefix` | empty | Prefixes the session object names, with each character outside letters, digits, and underscores replaced by `_` (`EMIT-SQL-OBJECT-PREFIX`). Set it when one session lowers more than one library, since two libraries that define the same name would otherwise overwrite each other's views. |
 | `materialize.mode` | `costly` | `costly` stores measure populations and defines that prune rows. `all` stores every define. `none` stores none. `selective` is an older name for `costly`. The reasons are in [barrier reasons](#barrier-reasons) (`DATA-MATERIALIZE-POLICY`). |
 | `materialize.as` | `temp_table` | Where a barrier (a stored define) goes. `temp_table` is a session temporary table, which only Databricks has. `table` is a table in `materialize.schema`, which any Spark runs (`DATA-MATERIALIZE-STORAGE`). |

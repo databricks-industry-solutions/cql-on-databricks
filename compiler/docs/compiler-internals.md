@@ -1,8 +1,8 @@
 # Compiler Internals
 
-The compiler takes CQL input and produces Spark SQL output. The output script has one statement per define, plus a statement for each [cut](#cuts) the planner makes inside a define. This page follows a define through the passes that produce its statement. [The CQL to SQL guide](cql-to-sql-guide.md) shows the SQL for one library, and [language-semantics.md](language-semantics.md) explains what each CQL construct means.
+The compiler takes CQL input and produces Spark SQL output. The output script has one statement per define, plus a statement for each [cut](#cuts) the planner makes inside a define. This page follows a define through the stages that produce its statement. [The CQL to SQL guide](cql-to-sql-guide.md) shows the SQL for one library, and [language-semantics.md](language-semantics.md) explains what each CQL construct means.
 
-The compiler reuses the cqframework translator and its ELM model, so CQL is the input, and ELM is a build artifact that is never committed. What the compiler replaces is operator execution, which it writes as set-at-a-time SQL. It reads value-set expansions from a table and never expands a value set itself (`DATA-TERMINOLOGY-ADAPTER`). The Java CQF engine supplies the ground truth for the tests.
+The compiler reuses the cqframework translator and its model of ELM (Expression Logical Model, the machine-readable form of CQL), so CQL is the input, and ELM is a build artifact that is never committed. What the compiler replaces is operator execution, which it writes as set-at-a-time SQL. It reads value-set expansions from a table and never expands a value set itself (`DATA-TERMINOLOGY-ADAPTER`). The Java CQF engine supplies the ground truth for the tests.
 
 ## Every Subject at Once
 
@@ -10,11 +10,40 @@ Each define is evaluated across every subject at once (`ARCH-SET-EVAL`). A subje
 
 Each define keeps its natural grain (`ARCH-GRAIN`). A scalar is one value per subject. A list of resources is one row per element, keyed by subject ID and ordinal (the element's position in its subject's list), instead of one array per subject. A consumer at the same grain then filters and projects the rows rather than joining and exploding them. The data contract gives the physical columns for the subject ID, the ordinal, and each define's value under [Physical Values](data-contract.md#physical-values).
 
-## The Passes
+## The Stages
 
-The pipeline runs Load, Resolve, Normalize, Optimize, and Lower, in that order (`passes/Pipeline.scala`). Only Load (ELM to IR) and Lower (IR to SQL) change the representation. Resolve checks the IR, and Normalize and Optimize rewrite it. The IR is a sealed ADT that mirrors the ELM node set (`ir/Ir.scala`). A rule names only the cases it rewrites, and each batch of rules runs to a fixpoint under an iteration cap (`rules.RuleExecutor`). Each node's type is an attribute computed on demand (`TypeEncoding.typeOf`), so a rewrite can't leave it stale (`ARCH-TYPE-ATTR`).
+The pipeline runs five compiler stages, Load, Resolve, Normalize, Optimize, and Lower, in that order (`passes/Pipeline.scala`). Only Load (ELM to IR) and Lower (IR to SQL) change the representation. Resolve checks the IR, and Normalize and Optimize rewrite it. A rule names only the cases it rewrites, and each batch of rules runs to a fixpoint under an iteration cap (`rules.RuleExecutor`). Each node's type is an attribute computed on demand (`TypeEncoding.typeOf`), so a rewrite can't leave it stale (`ARCH-TYPE-ATTR`).
 
-The two Service steps run in the compile service, between Load and Resolve.
+In the diagram, each box is a form the library takes, and each arrow is a transition, made by the stages that turn one form into the next.
+
+```mermaid
+flowchart LR
+  ELM["ELM"] -->|Load| IR["IR"]
+  IR -->|"Resolve, Normalize, Optimize"| NORMALIZED["Normalized IR"]
+  NORMALIZED -->|Plan| PLAN["Logical plan"]
+  PLAN -->|Emit| SQL["Spark SQL"]
+```
+
+The boxes are the forms:
+
+- **ELM:** The Expression Logical Model, the machine-readable form of CQL that the HL7 CQL specification defines. The cqframework translator writes it as JSON, and it is the compiler's input.
+- **IR:** The intermediate representation, the compiler's own tree of the library. It is a sealed ADT that mirrors the ELM node set (`ir/Ir.scala`), and each node keeps the type the translator gave it.
+- **Normalized IR:** The IR after Resolve, Normalize, and Optimize. It means what the IR meant, with function calls inlined, parameters substituted, codes and concepts resolved, binders given unique names, and predicates pushed onto the retrieves they narrow.
+- **Logical Plan:** Each define as values, relations, and reductions over subjects, with each IR node planned once (`ARCH-PLAN-DAG`). [relational-algebra.md](relational-algebra.md) explains the algebra it uses.
+- **Spark SQL:** The script the caller runs, with its metadata. It has the base view, then one statement for each cut and each define, and each statement comes after the statements it reads.
+
+The arrows are the transitions:
+
+- **Load:** Lifts the ELM into the IR and keeps the translator's type on each expression.
+- **Resolve:** A check first rejects any ELM node the IR doesn't model, in every build. Resolve then rejects reference cycles among defines and functions.
+- **Normalize:** Rewrites the IR without changing its meaning. It inlines function calls, substitutes parameters, resolves codes and concepts, and gives each query binder a unique name. When verifiers are on, checks after Normalize confirm that every node is well typed and every binder name is unique.
+- **Optimize:** Moves value-set, date, and Period predicates onto the retrieves they narrow, so a retrieve reads fewer rows. A pushed predicate keeps a superset of the rows, and the precise filter still runs later.
+- **Plan:** The first half of Lower. It checks each path the CQL reads against the shape of the bound data, orders the defines so each follows the defines it reads, and plans each IR node once as a value, a relation, or a reduction. A construct the planner doesn't plan fails the compile.
+- **Emit:** The second half of Lower. It writes the SQL from the finished plan: the base view, the cuts each define needs, and each define as a view or a stored relation, as the materialization policy chooses.
+
+Two steps fall outside the diagram. Before Load, the cqframework `cql-to-elm` translator turns the CQL into ELM, in process (`TECH-ELM-INPUT`), and CQL with translation errors fails there. Between Load and Resolve, the compile service turns each measure observation that targets a function into a define of that name, then merges the library's dependencies into one library and drops what no target reads.
+
+The table lists the rules in each stage.
 
 | Stage | Requirement | What It Does |
 |---|---|---|
@@ -54,7 +83,7 @@ A pushdown only has to keep a superset of the rows. The precise filters stay dow
 
 Two properties hold at every stage. A node that several paths reach is handled once (`ARCH-IR`), so the compile is linear in the graph even when the tree it stands for is exponentially larger. A construct the compiler cannot plan fails the compile and names its define (`CORE-NO-SILENT-MISLOWER`).
 
-## A Define Through the Passes
+## A Define Through the Stages
 
 Take a library with a function `Double(n)` that returns `n * 2`, a parameter `Threshold` with default `3`, and a define `Score` that equals `Double(2) + Threshold`. Load lifts `Score` into an `Add` node whose operands are a `FunctionRef` and a `ParameterRef`. Normalize inlines the call, so the first operand becomes `Multiply(2, 2)`. It then replaces the parameter reference with its default, so `Score` becomes `Add(Multiply(2, 2), 3)`. Lower sees only arithmetic. It writes `Score` as one column of one statement over the base view, one value per subject.
 
@@ -66,7 +95,7 @@ Normalize gives every query binder a name unique within its define. A binder is 
 
 ## The Relational Lowering
 
-The compiler has one lowering, the relational lowering. It lowers each define through a logical plan (`ARCH-PLAN-DAG`). [relational-algebra.md](relational-algebra.md) explains which algebra that plan uses and why relational algebra alone can't express CQL.
+The compiler has one lowering, the relational lowering. It lowers each define through a logical plan (`ARCH-PLAN-DAG`). [relational-algebra.md](relational-algebra.md) explains which algebra that plan uses and how it extends relational algebra.
 
 The relational structure of a define, such as `FROM`, `JOIN`, `WHERE`, `GROUP BY`, and `EXISTS`, does the data access, and the CQL scalar semantics do the calculations: three-valued logic, precision-aware temporals, intervals, and quantities. Calculation results flow back into the relational operators, so pushdown still works over them.
 
@@ -106,11 +135,11 @@ Apart from those rules, the base lowering writes each construct one plain way, a
 
 The compiler's SQL calls no user-defined function. It writes a lambda in two places only, each a fold over the values in list order: the minimum or maximum of Dates or DateTimes whose precision can differ, and `Product` (`EMIT-SQL-RELATIONAL`). Every other list operation is a join, an aggregate, a window, a generator, or a native array function, except an aggregate clause that is not a running sum, which is a recursive common table expression. Its statement sets `MAX RECURSION LEVEL 2147483647` and `LIMIT ALL`, so neither the recursion level nor the row limit stops a run (`LANG-QUERY-AGGREGATE`). A FHIR `Age` stores its unit in the data, so the unit is a column rather than a compile-time constant. The lowering maps that unit to a calendar unit per row with a `CASE` (`plan/QuantityForms.scala`) and builds the duration with `make_interval` (`plan/TemporalForms.scala`).
 
-## Checks Between Passes
+## Checks Between Stages
 
-The verifiers check each stage's output, so a pass bug surfaces at the pass that caused it (`CONF-VERIFIER`). `OnlyKernelNodes` runs after Load in every build, so no unmodeled ELM node reaches Normalize, and `DefineGraph.assertAcyclic` runs in Resolve. When `verifiers.enabled` is `true`, the default, `WellFormedLibrary` also runs after Load, and `WellTyped` and `ResolvedNames` run after Normalize. Lower fails with `UnsupportedNode` on any node it does not plan.
+The verifiers check each stage's output, so a bug surfaces at the stage that caused it (`CONF-VERIFIER`). `OnlyKernelNodes` runs after Load in every build, so no unmodeled ELM node reaches Normalize, and `DefineGraph.assertAcyclic` runs in Resolve. When `verifiers.enabled` is `true`, the default, `WellFormedLibrary` also runs after Load, and `WellTyped` and `ResolvedNames` run after Normalize. Lower fails with `UnsupportedNode` on any node it does not plan.
 
-Load keeps each expression's translator result type (the ELM `resultTypeSpecifier`, else its `resultTypeName`) beside its fields. A rebuild keeps that type, and a node that a pass builds has none. `TypeAgreementSpec` compares the IR's typer with the translator's type at every node of the corpus, after it reads a FHIR primitive as its value's type and a choice of equal members as that member. A position where either side is `Any`, or where the translator names a FHIR type outside the compiler's model, is not compared. Any other difference fails the test (`ARCH-TYPE-DIRECTED-LOWER`).
+Load keeps each expression's translator result type (the ELM `resultTypeSpecifier`, else its `resultTypeName`) beside its fields. A rebuild keeps that type, and a node that a stage builds has none. `TypeAgreementSpec` compares the IR's typer with the translator's type at every node of the corpus, after it reads a FHIR primitive as its value's type and a choice of equal members as that member. A position where either side is `Any`, or where the translator names a FHIR type outside the compiler's model, is not compared. Any other difference fails the test (`ARCH-TYPE-DIRECTED-LOWER`).
 
 ## Environment and Purity
 
