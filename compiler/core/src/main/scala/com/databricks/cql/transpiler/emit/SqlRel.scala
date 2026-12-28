@@ -14,10 +14,10 @@ object SqlRel {
     * define-once / reference-many is realized — no subtree inlining. */
   final case class TableRef(name: String) extends SqlRel
 
-  /** A single synthetic row with no columns (`SELECT 1`) — the FROM atom for an UNGROUPED-context base
+  /** A single row with no columns (`SELECT 1`) — the FROM atom for an UNGROUPED-context base
     * relation (Unfiltered/Population), where the whole library is the degenerate one-subject case of the
     * set-at-a-time frame (ARCH-SET-EVAL). A base `SELECT '*' AS __subject_id FROM (SELECT 1)` seeds the
-    * one synthetic subject key without reading any data. */
+    * one population-wide subject key without reading any data. */
   case object OneRow extends SqlRel
 
   /** A `SELECT`. Absent clauses are `None`/empty. `distinct` emits `SELECT DISTINCT`. */

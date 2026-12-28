@@ -19,7 +19,7 @@ object SystemColumns {
     * evaluation (ARCH-SET-EVAL). */
   val SubjectId    = "__subject_id"
 
-  /** The single synthetic `__subject_id` value for an ungrouped context
+  /** The one population-wide `__subject_id` value for an ungrouped context
     * (Unfiltered/Population — LANG-CONTEXT). An Unfiltered library is just the degenerate
     * one-subject case of the set-at-a-time frame (ARCH-SET-EVAL), so one base frame and one
     * lowering path serve every context (PROC-DRY) instead of a separate scalar path. */

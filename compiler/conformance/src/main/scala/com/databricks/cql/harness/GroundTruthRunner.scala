@@ -30,7 +30,7 @@ import scala.jdk.CollectionConverters._
   *
   * ONE evaluation entry for every context (PROC-DRY): `evaluate` returns the uniform
   * `subjectKey -> (defineName -> value)` shape — a subject-grouped context evaluates per
-  * subject id; an ungrouped context evaluates once under the synthetic key
+  * subject id; an ungrouped context evaluates once under the population-wide key
   * (`SystemColumns.UnfilteredSubject`), the degenerate one-subject case.
   *
   * GAP: this replaces the spec's named JS stack (`cql-execution` +

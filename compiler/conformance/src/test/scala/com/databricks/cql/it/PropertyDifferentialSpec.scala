@@ -67,7 +67,7 @@ final class PropertyDifferentialSpec extends AnyFunSuite {
     // EXEC-SQL-BACKEND / two-layer eval S1: run the property differential on the PRIMARY back end — the
     // SQL emitter — so the combinatorial 3VL/interval/quantity/temporal families are gated on the same
     // substrate the corpus gate uses ([[SqlDifferentialSpec]]). The generated defines are System-typed
-    // in Unfiltered context (no FHIR data to mount), so the single synthetic subject '*' carries them.
+    // in Unfiltered context (no FHIR data to mount), so the one population-wide subject '*' holds them.
     val ours = SqlDifferential.runGenerated(spark, lib, Context.Unfiltered)
       .getOrElse(SystemColumns.UnfilteredSubject, Map.empty[String, ujson.Value])
     assert(ours.nonEmpty, s"[$libName] produced no defines")

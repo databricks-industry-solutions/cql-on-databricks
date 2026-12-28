@@ -252,7 +252,7 @@ class SqlBindingSpec extends AnyFunSuite {
     assert(err.getMessage.contains("needs terminology"), err.getMessage)
   }
 
-  test("an ungrouped (Unfiltered) context seeds a single synthetic-subject base, no data read") {
+  test("an ungrouped (Unfiltered) context seeds a single population-wide subject base, no data read") {
     val lib = Library("Test", None, Nil, Nil, Nil, Nil, Nil, Nil, Nil,
       contexts = Seq(ContextDef("Unfiltered")),
       statements = Seq(ExpressionDef("X", Some("Unfiltered"), lit("Integer", "1"))))

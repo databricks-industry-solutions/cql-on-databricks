@@ -1,14 +1,14 @@
 # Compiler Internals
 
-The compiler takes one CQL library and writes one Spark SQL script. The script has one statement per define, plus a statement for each cut the planner makes inside a define. This page follows a define through the passes that produce its statement. [The CQL to SQL guide](cql-to-sql-guide.md) shows the SQL for one library, and [language-semantics.md](language-semantics.md) says what each CQL construct means.
+The compiler takes CQL input and produces Spark SQL output. The output script has one statement per define, plus a statement for each [cut](#cuts) the planner makes inside a define. This page follows a define through the passes that produce its statement. [The CQL to SQL guide](cql-to-sql-guide.md) shows the SQL for one library, and [language-semantics.md](language-semantics.md) explains what each CQL construct means.
 
 The compiler reuses the cqframework translator and its ELM model, so CQL is the input, and ELM is a build artifact that is never committed. What the compiler replaces is operator execution, which it writes as set-at-a-time SQL. It reads value-set expansions from a table and never expands a value set itself (`DATA-TERMINOLOGY-ADAPTER`). The Java CQF engine supplies the ground truth for the tests.
 
 ## Every Subject at Once
 
-Each define is evaluated across every subject at once (`ARCH-SET-EVAL`). A subject is a row of the context resource, keyed by `__subject_id`. `Patient` takes the key from the root `patient_id` when the bound relation returns one, and from the resource id otherwise. `Population` and `Unfiltered` have no per-subject grouping, so the whole population becomes one synthetic subject. A `Practitioner` context compiles, but the data contract gives a Practitioner row a null subject key, so the context doesn't group by practitioner. The compiler walks the define graph once and lowers each define over all subjects, never walking the ELM tree once per patient.
+Each define is evaluated across every subject at once (`ARCH-SET-EVAL`). A subject is a row of the context resource, identified by its subject ID. Each retrieve reads the relation that the compile request binds to it: a table, a view, a volume folder, or a DataFrame ([Relations and the Retrieve Request](data-contract.md#relations-and-the-retrieve-request)). In the `Patient` context, the subject ID is the patient's ID, which comes from that relation as [The Contract](data-contract.md#the-contract) describes. `Population` and `Unfiltered` have no per-subject grouping, so the whole population is evaluated as one subject. A `Practitioner` context compiles, but the data contract gives a Practitioner row no subject ID, so the context doesn't group by practitioner. The compiler walks the define graph once and lowers each define over all subjects, never walking the ELM tree once per patient.
 
-Each define keeps its natural grain (`ARCH-GRAIN`). A scalar is one value per subject. A list of resources is one row per element, keyed by `__subject_id` and `__ordinal`, instead of one array per subject. A consumer at the same grain then filters and projects the rows rather than joining and exploding them.
+Each define keeps its natural grain (`ARCH-GRAIN`). A scalar is one value per subject. A list of resources is one row per element, keyed by subject ID and ordinal (the element's position in its subject's list), instead of one array per subject. A consumer at the same grain then filters and projects the rows rather than joining and exploding them. The data contract gives the physical columns for the subject ID, the ordinal, and each define's value under [Physical Values](data-contract.md#physical-values).
 
 ## The Passes
 
@@ -70,9 +70,9 @@ The compiler has one lowering, the relational lowering. It lowers each define th
 
 The relational structure of a define, such as `FROM`, `JOIN`, `WHERE`, `GROUP BY`, and `EXISTS`, does the data access, and the CQL scalar semantics do the calculations: three-valued logic, precision-aware temporals, intervals, and quantities. Calculation results flow back into the relational operators, so pushdown still works over them.
 
-The plan has three kinds of value. A scalar is one value per subject. A relation (`Rel`) is rows of `(__subject_id, __ordinal, __val)`, the form a list takes while the compiler computes over it. A reduction (`Reduce`), such as `exists`, `Count`, `First`, or `in`, turns a relation into a scalar. Each plan node is an immutable value, so two equal nodes are one node. A value that several statements read is written once.
+The plan has three kinds of value. A scalar is one value per subject. A relation (`Rel`) is rows that each hold a subject ID, an ordinal, and a value, the form a list takes while the compiler computes over it. A reduction (`Reduce`), such as `exists`, `Count`, `First`, or `in`, turns a relation into a scalar. Each plan node is an immutable value, so two equal nodes are one node. A value that several statements read is written once.
 
-`plan/PlanEmit.scala` writes the SQL from the finished plan. The base view comes first, and then each define is a view with its value in `__val`. A statement computes its values over one input, either the base view or a relation's rows. It joins flat on the subject to each define value and each reduction that it reads. A reduction groups its relation by subject and joins the result back to the base view. A subject with no rows gets the reduction's empty answer.
+`plan/PlanEmit.scala` writes the SQL from the finished plan. The base view comes first, and then each define is a view that holds its value. A statement computes its values over one input, either the base view or a relation's rows. It joins flat on the subject to each define value and each reduction that it reads. A reduction groups its relation by subject and joins the result back to the base view. A subject with no rows gets the reduction's empty answer.
 
 A correlated relation, one that reads an enclosing query's row, is planned per row of that query. The enclosing row's ordinal and value travel as key columns, so the reduction becomes a join and a `GROUP BY`. No correlated subquery and no lambda appear in the SQL (`EMIT-SQL-CORRELATED-JOIN`).
 
@@ -80,13 +80,13 @@ A correlated relation, one that reads an enclosing query's row, is planned per r
 
 A cut stores part of a define as a statement of its own, which the rest of the define reads by name (`ARCH-STMT-CUT`). The planner cuts where the plan changes key a second time, and never by size or node count. Each cut is named by the define that first reads it, its kind, and the hash of its SQL, and it holds the common table expressions it reads, so it stands alone. The planner makes five kinds, and each exists because a reproduction failed a hard limit without it:
 
-- **Reduction Cuts (`_red_`):** A correlated reduction inside a frame that an enclosing row already keys. Its column is named `__red`. Without the cut, each nested reduction re-reads its enclosing input, and the analyzer depth grows with every level.
-- **Input Cuts (`_in_`):** The frame input that a cut reads as a common table expression. Without the cut, the input is written in two statements and computed twice.
-- **Let-Chain Cuts (`_let_`):** Two or more levels in a row that each read a column below more than once, under a `GROUP BY`, a `DISTINCT`, or a per-subject collect. A SQL warehouse that plans the aggregate over the inlined chain copies each level once per read, and its planning time grows with the depth (`CONF-GATE-WAREHOUSE-PLAN`).
-- **Depth Cuts (`_deep_`):** A frame whose next level would take its relation past 16 analyzer iterations. Spark analyzes N nested levels in about N + 3 iterations, and the bound is 25. The depth estimate weighs 1 per nested `SELECT`, 2 per `explode` or `posexplode`, and 3 per other generator (`CONF-GATE-GROWTH`).
-- **Fold Cuts (`_fold_`):** The input of an aggregate clause's recursive fold, with its rows numbered from 1 in order. Each step of the recursion reads it, so it is stored once.
+- **Reduction Cuts:** A correlated reduction inside a frame that an enclosing row already keys. Without the cut, each nested reduction re-reads its enclosing input, and the analyzer depth grows with every level.
+- **Input Cuts:** The frame input that a cut reads as a common table expression. Without the cut, the input is written in two statements and computed twice.
+- **Let-Chain Cuts:** Two or more levels in a row that each read a column below more than once, under a `GROUP BY`, a `DISTINCT`, or a per-subject collect. A SQL warehouse that plans the aggregate over the inlined chain copies each level once per read, and its planning time grows with the depth (`CONF-GATE-WAREHOUSE-PLAN`).
+- **Depth Cuts:** A frame whose next level would take its relation past 16 analyzer iterations. Spark analyzes N nested levels in about N + 3 iterations, and the bound is 25. The depth estimate weighs 1 per nested `SELECT`, 2 per `explode` or `posexplode`, and 3 per other generator (`CONF-GATE-GROWTH`).
+- **Fold Cuts:** The input of an aggregate clause's recursive fold, with its rows numbered from 1 in order. Each step of the recursion reads it, so it is stored once.
 
-A cut costs a stored statement, and the reader then scans stored rows rather than re-analyzing the query. Two details keep Spark from undoing a cut. A filter projects its predicate as a column, `__pred`, and reads it through a generator (`LATERAL VIEW explode(array(__pred))`), so Spark does not push the filter down through the projections that make the values it reads. Inside one statement, a `return` over a `where` of the same binder is one frame, so a value that both read is one column. No optimizer hint or barrier stands in for a cut.
+A cut costs a stored statement, and the reader then scans stored rows rather than re-analyzing the query. Two details keep Spark from undoing a cut. A filter projects its predicate as a column and reads it back through a generator, so Spark does not push the filter down through the projections that make the values it reads. Inside one statement, a `return` over a `where` of the same binder is one frame, so a value that both read is one column. No optimizer hint or barrier stands in for a cut.
 
 ### Feasibility and Optimization
 
@@ -118,7 +118,7 @@ State flows down the tree as an immutable `Env` (`env/Env.scala`, `ARCH-ENV`), w
 
 Lowering performs no Spark action, no I/O, and no shared mutation (`ARCH-PURITY`). Schema comes from types and the static FHIR R4 model, never from a running session (`ARCH-NO-RUNTIME-SCHEMA`). The compiler needs no `SparkSession`, so its output can be read and reviewed before it runs. The build enforces the boundary: `./gradlew checkNeutrality` fails if a Databricks artifact reaches `compiler/core`.
 
-Hash-map order, the wall clock, and shuffle order never affect the output. Lists keep their order through `__ordinal`, so the same ELM, data, and compiler version give the same script (`TECH-DETERMINISM`).
+Hash-map order, the wall clock, and shuffle order never affect the output. Lists keep their order through their ordinals, so the same ELM, data, and compiler version give the same script (`TECH-DETERMINISM`).
 
 ## Known Trade-Offs
 

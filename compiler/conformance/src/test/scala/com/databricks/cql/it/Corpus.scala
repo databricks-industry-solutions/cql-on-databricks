@@ -77,7 +77,7 @@ object Corpus {
     }.toMap
   }
 
-  /** A scalar/Unfiltered fixture: no data, no terminology, a single synthetic subject. */
+  /** A scalar/Unfiltered fixture: no data, no terminology, one population-wide subject. */
   private def scalar(library: String, label: String,
                      deviations: Seq[Differential.Deviation] = Nil): Entry =
     Entry(label, () => Differential.Case(library, Context.Unfiltered, deviations = deviations,
