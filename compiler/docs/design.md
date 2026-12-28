@@ -2,16 +2,61 @@
 
 The compiler turns CQL input into a Spark SQL output that evaluates every define for every subject at once. This guide walks through that process: how the library, the data, and the terminology reach the compiler, what the compiler does with each, and how the plan it builds becomes SQL. The compiler reuses the cqframework translator and its ELM (Expression Logical Model, the machine-readable form of CQL), so CQL is the input, and ELM is a build artifact (never committed). What the compiler implements is operator execution, using a superset of [relational algebra](#a-superset-of-relational-algebra), which it writes as set-at-a-time SQL.
 
-## Goals and Non-Goals
+## Design Principles
 
-The design serves six goals:
+### Reference Conformance
 
-- **Results That Match the Reference:** Every answer matches the CQL Reference, and the Java CQF engine provides the ground truth for all conformance tests ([Conformance Tests](conformance.md)).
-- **Every Subject at Once:** One script evaluates each define for every subject ([Every Subject at Once](#every-subject-at-once)).
-- **SQL is the Target:** The SQL stays in relational operators that the engine can reorder and push down, with no user-defined function ([A Superset of Relational Algebra](#a-superset-of-relational-algebra)).
-- **Fail Loudly:** A construct the compiler can't plan fails the compile instead of giving a wrong answer ([Properties of Every Stage](#properties-of-every-stage)).
-- **Pure & Stateless Compilation:** A compile reads no session, catalog, or resolver, so its output can be reviewed before it runs ([Purity and Determinism](#purity-and-determinism)).
-- **Deterministic Output:** The same ELM, data, and compiler version give the same script ([Purity and Determinism](#purity-and-determinism)).
+Every result must match the CQL Reference, and the Java CQF engine is the oracle. The conformance suite runs each fixture and measure through both the compiler and the CQF engine and compares their answers ([Conformance Tests](conformance.md)). A difference is allowed only when it is declared with a reason, by the fixture or by the measure's answer key (`CONF-REF-DEVIATION`).
+
+### What, Not How
+
+The compiler treats the ELM as a logical definition of each define, and it may implement that definition however it chooses, as long as every result matches the reference ([Reference Conformance](#reference-conformance)). It turns the ELM into a typed IR and compiles that, and it never interprets the ELM tree (`ARCH-COMPILER`). It reuses the cqframework translator to parse and type the CQL, and it implements every operator itself (`TECH-REUSE`, `TECH-ELM-INPUT`).
+
+The compiler uses that freedom to evaluate each define across every subject at once (`ARCH-SET-EVAL`). A subject is a row of the context resource, and in the `Patient` context its ID is the patient's ID. A context is a grouping key. `context Patient` becomes a join on `__subject_id` in every query the compiler writes, and `Unfiltered` and `Population` use the same lowering with one subject, `'*'` ([Contexts](transforms.md#contexts)). A conditional is also computed for every subject in one pass ([Scalar If and Case](transforms.md#scalar-if-and-case)).
+
+### Any Storage, One Model
+
+The compiler is deliberately unopinionated about how an implementer stores data in the lake. A retrieve can read a Delta table, a view over data kept in another model, a volume folder of FHIR files, or a DataFrame (`BIND-RELATION`). What the compiler requires is the shape where the data enters the engine. The library's `using`, such as `using FHIR version '4.0.1'`, fixes what every path in the CQL means, so each row's `resource` struct must follow that model ([Implementer-Owned Data Shapes](../../docs/decisions/data-shapes.md)). The data owner writes the mapping to that shape as SQL, in a view, a pipeline, or a Job, and the compiler adds no mapping language of its own. A view may fill any subset of the model, and the compile checks each path against what the view returns (`DATA-MODEL-SUBSET`, [Data Contract](../../docs/data-contract.md)).
+
+### One Table per Define
+
+The CQL translator gives every define a result type, its ELM `resultTypeSpecifier`, and the compiler keeps it on the define (`ARCH-TYPE-DIRECTED-LOWER`). Each define's result is stored as one table or view of that type (`ARCH-CTE-DEF`, `DATA-DEFINE-DF`). Every such table or view has the same columns: the subject in `__subject_id` and the value in `__val` (`EMIT-SQL-VALUE-COLUMN`). A list of resources, such as `[Encounter]` or a query over it, adds `__ordinal` for its order. The result type decides the rest, at the define's natural grain (`ARCH-GRAIN`). A Boolean population is one row per patient, and a tuple or a resource is a struct in `__val`. A list of encounters is one row per encounter, not one array per patient, so a consumer at the same grain filters rows instead of exploding an array. The shape is therefore known from the CQL before anyone opens the table ([What a Result Looks Like](#what-a-result-looks-like)).
+
+### Fault Isolation
+
+One SQL query computes a define for every patient, so an error raised for one patient would fail the run for all of them. A CQL runtime condition becomes a result on that patient's row instead ([Runtime Conditions](transforms.md#runtime-conditions), `LANG-RUNTIME-COND`). Division by zero gives null, as CQL defines it. Where the reference engine raises an error, for a `singleton from` over several elements or a `Message` with severity `Error`, the compiler returns null with a flag and declares it as a deviation from the reference ([Relational Lowering](../../docs/decisions/relational-lowering.md)). A construct the compiler can't plan is the opposite case: it fails the whole compile instead of giving a wrong answer, with its define in the error (`CORE-NO-SILENT-MISLOWER`).
+
+### Feasibility and Optimization
+
+Every rule of the lowering (the translation from the IR to SQL) exists for one of three reasons: it makes the answer match the CQL Reference, it keeps the plan inside a hard limit, or it makes the plan smaller or faster. The hard limits are the run and plan time limit (`CONF-RUN-TIME-LIMIT`), Spark's analyzer bound, the statement size a warehouse accepts, and a warehouse planning time that grows with depth. A rule for a hard limit enters the base lowering only with a reproduction that fails the limit without it (`ARCH-FEASIBILITY-REPRO`). A rule that only makes the plan smaller or faster is an optimization. The plan is correct without it, and a test shows that it changes no answer (`ARCH-OPTIMIZATION-OPTIONAL`, [Optimizations](#optimizations)). Apart from those rules, the base lowering writes each construct one plain way, as a person would write it in SQL, with common table expressions, joins, and `GROUP BY`.
+
+### Purity and Determinism
+
+State flows down the tree as an immutable `Env` (`env/Env.scala`, `ARCH-ENV`), which holds the scope chain, the context, the parameter bindings, and the `Config` (`TECH-CONFIG`). The `Config` is resolved once from the request's overrides ([Keys](service.md#keys)), so nothing reads mutable session state.
+
+Lowering performs no Spark action, no I/O, and no shared mutation (`ARCH-PURITY`). Schema comes from types and the static FHIR R4 model, never from a running session (`ARCH-NO-RUNTIME-SCHEMA`). The compiler needs no `SparkSession`. The build enforces the boundary: `./gradlew checkNeutrality` fails if a Databricks artifact reaches `compiler/core`.
+
+Hash-map order, the wall clock, and shuffle order never affect the output. Lists keep their order through their ordinals, so the same ELM, data, and compiler version give the same script (`TECH-DETERMINISM`).
+
+The script is plain text that a person can read and review before it runs (`EXEC-PLAN-VISIBILITY`), and `describe()` returns the graph of defines with nothing about Spark in it. The text isn't a contract, though. The public surface is the API, `describe()`, and the results, and the emitted SQL can change between versions ([Compatibility](../../CONTRIBUTING.md#compatibility)).
+
+### A Superset of Relational Algebra
+
+Spark optimizes a query by rearranging its relational operators: it reorders joins, pushes filters down to the scans, and runs the work in parallel. It can't look inside a user-defined function, so the compiler writes each define in relational algebra and calls no user-defined function ([Relational Lowering](../../docs/decisions/relational-lowering.md)).
+
+Relational algebra alone can't compute CQL. Its relations are unordered sets, it can't count, it has no null, its values are flat, and it can't repeat a step as many times as the data needs. The compiler's logical plan (`plan/Plan.scala`, `ARCH-PLAN-DAG`) adds each of these, using only native Spark SQL features:
+
+- **Order and Duplicates:** A CQL list is ordered and keeps duplicates (`LANG-LIST`), but Spark keeps no row order across a shuffle. A relation in the plan is therefore a bag of rows, each with an `__ordinal` that orders one subject's rows (`DATA-LIST-ENCODING`). Window functions such as `row_number` and `lag` read that order.
+- **Counting and Empty Groups:** Grouping computes `Count`, `exists`, `First`, and the aggregate functions. Grouping drops a subject that has no rows, but `Count` must answer 0 for it (the count bug). To keep that subject, each reduction joins back to the base view (one row per subject) with a left outer join and fills in the empty answer with `coalesce`.
+- **Three-Valued Logic:** CQL places its unknowns differently from SQL. `null in { null }` is true, and `@2012 < @2012-05-01` is null (`LANG-3VL`). The lowering writes these rules itself, with null-safe equality (`<=>`) and each date's precision held as data.
+- **Nested Values:** A FHIR resource is a tree. The plan keeps it as one struct and unnests an array only where a computation iterates. A value-set test reads the codings in place, like a semi-join, and needs no table per repeating element.
+- **Iteration:** A CQL `aggregate` clause is a left fold: each step reads the running value and the next element in order, and a step can be any expression. The algebra has no such loop, so a fold lowers to a recursive common table expression (`LANG-QUERY-AGGREGATE`).
+
+Other operators fit the algebra but cost too much in it. In the algebra, `Max` is an anti-join on `<` (the value with no larger value beside it), `First` is the row with no smaller ordinal, and merging intervals compares each interval with every earlier one. Each of these grows with the square of a subject's rows. Spark's `max`, `min_by`, and window functions read the rows once, and the lowering uses them instead. `collapse` runs as gaps and islands in one ordered pass (`EVAL-COLLAPSE-ISLANDS`).
+
+The algebra describes how rows flow, not what a scalar function computes. What `timestampadd` gives at the end of a month, or how a UCUM factor scales milligrams to grams, is decided inside the function, and a wrong rule there changes a result without an error. [CQL to SQL Transforms](transforms.md) gives each operator's meaning, and the differential against the reference engine checks it ([Conformance Tests](conformance.md)).
+
+## Out of Scope
 
 The compiler does none of this work:
 
@@ -21,54 +66,6 @@ The compiler does none of this work:
 - **Running the SQL:** The client runs the script on a SQL warehouse or on Spark ([Running the Script](#running-the-script)).
 - **Other Targets:** The compiler lowers only to Spark SQL (`ARCH-EXECUTE-NOT-TRANSPILE`).
 - **Reports:** Building a `MeasureReport` or a QRDA file from the results is outside the compiler ([What a Result Looks Like](#what-a-result-looks-like)).
-
-## Design Principles
-
-### Every Subject at Once
-
-Each define is evaluated across every subject at once (`ARCH-SET-EVAL`). A subject is a row of the context resource, identified by its subject ID. In the `Patient` context, the subject ID is the patient's ID. `Population` and `Unfiltered` have no per-subject grouping, so the whole population is evaluated as one subject ([Contexts](transforms.md#contexts)). The compiler walks the define graph once and lowers each define over all subjects, never walking the ELM tree once per patient.
-
-Each define also keeps its natural grain (`ARCH-GRAIN`). A scalar is one value per subject. A list of resources is one row per element, keyed by subject ID and ordinal (the element's position in its subject's list), instead of one array per subject. A consumer at the same grain then filters and projects the rows rather than joining and exploding them.
-
-### Properties of Every Stage
-
-Two properties hold at every stage. A node that several paths reach is handled once (`ARCH-IR`), so the compile is linear in the graph even when the tree it stands for is exponentially larger. A construct the compiler cannot plan fails the compile with its define in the error (`CORE-NO-SILENT-MISLOWER`).
-
-### Purity and Determinism
-
-State flows down the tree as an immutable `Env` (`env/Env.scala`, `ARCH-ENV`), which holds the scope chain, the context, the parameter bindings, and the `Config` (`TECH-CONFIG`). The `Config` is resolved once from the request's overrides, so nothing reads mutable session state. The keys are in [Keys](service.md#keys).
-
-Lowering performs no Spark action, no I/O, and no shared mutation (`ARCH-PURITY`). Schema comes from types and the static FHIR R4 model, never from a running session (`ARCH-NO-RUNTIME-SCHEMA`). The compiler needs no `SparkSession`, so its output can be read and reviewed before it runs. The build enforces the boundary: `./gradlew checkNeutrality` fails if a Databricks artifact reaches `compiler/core`.
-
-Hash-map order, the wall clock, and shuffle order never affect the output. Lists keep their order through their ordinals, so the same ELM, data, and compiler version give the same script (`TECH-DETERMINISM`).
-
-### Feasibility and Optimization
-
-Every rule of the relational lowering exists for one of three reasons: it makes the answer match the CQL Reference, it keeps the plan inside a hard limit, or it makes the plan smaller or faster. The hard limits are the run and plan time limit (`CONF-RUN-TIME-LIMIT`), Spark's analyzer bound, the statement size a warehouse accepts, and a warehouse planning time that grows with depth. A rule for a hard limit enters the base lowering only with a reproduction that fails the limit without it (`ARCH-FEASIBILITY-REPRO`). A rule that only makes the plan smaller or faster is an optimization, and the plan is correct without it. `Config.Optimization` lists the five, and every run applies all of them (`ARCH-OPTIMIZATION-OPTIONAL`):
-
-- **Array Reductions (`ARCH-OPT-ARRAY-REDUCTION`):** An `exists`, `Count`, `First`, `Last`, index, `singleton from`, or `in` of a plain value over an array the row holds becomes an array function, with no rows to unnest, group, and join back.
-- **Read Binders Only (`ARCH-OPT-LIFT-READ-BINDERS`):** A nested reduction's lift keeps only the enclosing binders it reads or that decide its input's ordinals.
-- **Equal Cuts (`ARCH-OPT-EQUAL-CUTS`):** Two cuts with equal SQL are one statement.
-- **Equal Defines (`ARCH-OPT-EQUAL-DEFINES`):** A define or cut equal to an earlier stored relation reads that relation.
-- **Shared Fields (`ARCH-OPT-SHARED-FIELD`):** A field of a computed value that two readers share is one column.
-
-`NoOptimizationsDifferentialSpec` runs the differential with the list empty, which shows that no optimization changes an answer (`CONF-GATE-NO-OPTIMIZATIONS`). Apart from those rules, the base lowering writes each construct one plain way, as a person would write it in SQL, with common table expressions, joins, and `GROUP BY`.
-
-### A Superset of Relational Algebra
-
-Spark optimizes a query by rearranging its relational operators: it reorders joins, pushes filters down to the scans, and runs the work in parallel. It can't look inside a user-defined function, so the compiler writes each define in relational algebra and calls no user-defined function ([Relational Lowering](../../docs/decisions/relational-lowering.md)).
-
-Relational algebra alone can't compute CQL. Its relations are unordered sets, it can't count, it has no null, its values are flat, and it can't repeat a step as many times as the data needs. The plan (`plan/Plan.scala`, `ARCH-PLAN-DAG`) adds each of these, using only native Spark SQL features:
-
-- **Order and Duplicates:** A CQL list is ordered and keeps duplicates (`LANG-LIST`), but Spark keeps no row order across a shuffle. A relation in the plan is therefore a bag of rows, each with an `__ordinal` that orders one subject's rows (`DATA-LIST-ENCODING`). Window functions such as `row_number` and `lag` read that order.
-- **Counting and Empty Groups:** Grouping computes `Count`, `exists`, `First`, and the aggregate functions. Grouping drops a subject that has no rows, but `Count` must answer 0 for it (the count bug). To keep that subject, each reduction joins back to the base view with a left outer join and fills in the empty answer with `coalesce`.
-- **Three-Valued Logic:** CQL places its unknowns differently from SQL. `null in { null }` is true, and `@2012 < @2012-05-01` is null (`LANG-3VL`). The lowering writes these rules itself, with null-safe equality (`<=>`) and each date's precision held as data.
-- **Nested Values:** A FHIR resource is a tree. The plan keeps it as one struct and unnests an array only where a computation iterates. A value-set test reads the codings in place, like a semi-join, and needs no table per repeating element.
-- **Iteration:** A CQL `aggregate` clause is a left fold: each step reads the running value and the next element in order, and a step can be any expression. The algebra has no such loop, so a fold lowers to a recursive common table expression (`LANG-QUERY-AGGREGATE`).
-
-Other operators fit the algebra but cost too much in it. In the algebra, `Max` is an anti-join on `<` (the value with no larger value beside it), `First` is the row with no smaller ordinal, and merging intervals compares each interval with every earlier one. Each of these grows with the square of a subject's rows. Spark's `max`, `min_by`, and window functions read the rows once, and the lowering uses them instead. `collapse` runs as gaps and islands in one ordered pass (`EVAL-COLLAPSE-ISLANDS`).
-
-The algebra describes how rows flow, not what a scalar function computes. What `timestampadd` gives at the end of a month, or how a UCUM factor scales milligrams to grams, is decided inside the function, and a wrong rule there changes a result without an error. [CQL to SQL Transforms](transforms.md) gives each operator's meaning, and the differential against the reference engine checks it ([Conformance Tests](conformance.md)).
 
 ## Input and Output
 
@@ -147,6 +144,8 @@ What comes out is a script and its metadata. The script has a [base view](transf
 The pipeline runs five compiler stages, Load, Resolve, Normalize, Optimize, and Lower, in that order (`passes/Pipeline.scala`). Only Load (ELM to IR) and Lower (IR to SQL) change the representation. Resolve checks the IR, and Normalize and Optimize rewrite it. A rule names only the cases it rewrites, and each batch of rules runs to a fixpoint under an iteration cap (`rules.RuleExecutor`). Each node's type is an attribute computed on demand (`TypeEncoding.typeOf`), so a rewrite can't leave it stale (`ARCH-TYPE-ATTR`).
 
 The verifiers check each stage's output, so a bug surfaces at the stage that caused it (`CONF-VERIFIER`). `OnlyKernelNodes` and the cycle check always run, and the others run when `verifiers.enabled` is `true`, the default.
+
+A node that several paths reach is handled once (`ARCH-IR`), so the compile is linear in the graph even when the tree it stands for is exponentially larger.
 
 In the diagram, each box is a form the library takes, and each arrow is a transition, made by the stages that turn one form into the next.
 
@@ -272,6 +271,18 @@ A cut stores part of a define as a statement of its own, which the rest of the d
 - **Fold Cuts:** The input of an aggregate clause's recursive fold, with its rows numbered from 1 in order. Each step of the recursion reads it, so it is stored once.
 
 A cut costs a stored statement, and the reader then scans stored rows rather than re-analyzing the query. Two details keep Spark from undoing a cut. A filter projects its predicate as a column and reads it back through a generator, so Spark does not push the filter down through the projections that make the values it reads ([Where](transforms.md#where)). Inside one statement, a `return` over a `where` of the same binder is one frame, so a value that both read is one column. No optimizer hint or barrier stands in for a cut.
+
+#### Optimizations
+
+`Config.Optimization` lists five optimizations, and every run applies all of them (`ARCH-OPTIMIZATION-OPTIONAL`):
+
+- **Array Reductions (`ARCH-OPT-ARRAY-REDUCTION`):** An `exists`, `Count`, `First`, `Last`, index, `singleton from`, or `in` of a plain value over an array the row holds becomes an array function, with no rows to unnest, group, and join back.
+- **Read Binders Only (`ARCH-OPT-LIFT-READ-BINDERS`):** A nested reduction's lift keeps only the enclosing binders it reads or that decide its input's ordinals.
+- **Equal Cuts (`ARCH-OPT-EQUAL-CUTS`):** Two cuts with equal SQL are one statement.
+- **Equal Defines (`ARCH-OPT-EQUAL-DEFINES`):** A define or cut equal to an earlier stored relation reads that relation.
+- **Shared Fields (`ARCH-OPT-SHARED-FIELD`):** A field of a computed value that two readers share is one column.
+
+`NoOptimizationsDifferentialSpec` runs the differential with the list empty, which shows that no optimization changes an answer (`CONF-GATE-NO-OPTIMIZATIONS`).
 
 ### Emit
 
