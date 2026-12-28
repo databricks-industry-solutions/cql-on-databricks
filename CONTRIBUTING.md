@@ -80,7 +80,7 @@ The compiler's toolchain and build commands are in [compiler/README.md](compiler
 - **Types:** `interface` for props, and `type` for unions and aliases.
 - **File Names:** PascalCase for component files (`AgentPane.tsx`), and kebab-case for others (`run-client.ts`).
 - **Imports:** Write the `.ts` or `.tsx` extension in every import.
-- **Styling:** Plain CSS with the design tokens as custom properties ([design system](explorer/docs/design-system.md)). No CSS-in-JS or CSS modules. Inline `style=` only for dynamic values.
+- **Styling:** Plain CSS with the design tokens as custom properties ([style guide](explorer/docs/style-guide.md)). No CSS-in-JS or CSS modules. Inline `style=` only for dynamic values.
 - **Wire Types:** `wire.ts` mirrors the backend's Pydantic models by hand.
 - **Tests:** vitest and Testing Library, with no snapshot tests. Query by role, text, or label, and cite the requirement in the `describe` name.
 

@@ -2,7 +2,7 @@
 
 An author writes the Specification's prose as annotation tags in the `.cql` source (`SPEC-NARRATIVE-TAGS`).
 A tag's text is markdown in the app's one dialect (`explorer/web/src/specification/markdown.tsx`) plus `#` references to the
-library's own declarations. `explorer/docs/narrative-tags.md` defines the notation. This module reads it.
+library's own declarations. `explorer/docs/design.md#narrative-tags` defines the notation. This module reads it.
 
 ONE PARSER, ON THE SERVER. The translate route builds every library's narrative here and sends it with the
 ELM it came from (`APP-SPEC-MODEL`). The client renders the segments and blocks and never parses a tag.
@@ -460,7 +460,7 @@ class _Parser:
                 self.report(f"by= applies to a histogram only, on #{name}")
             return MetricReference(library=library, define=name, grain=grain, rendering=rendering)
         if chart not in BUILT_CHARTS:
-            self.report(f"the {chart} chart is unsupported (explorer/docs/narrative-tags.md)")
+            self.report(f"the {chart} chart is unsupported (explorer/docs/design.md#narrative-tags)")
             return fallback
         if rendering != "count":
             self.report(f"a chart takes no share parameter, on #{name}")

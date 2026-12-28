@@ -39,7 +39,7 @@ from typing import Any
 
 from cql_databricks_explorer.specification.document.model import Citation, Intent, NarratedText, Overview, SpecificationOverlay
 
-#: `Measure` field -> the `sourceTag` naming the slot its prose occupies (explorer/docs/narrative-tags.md).
+#: `Measure` field -> the `sourceTag` naming the slot its prose occupies (explorer/docs/design.md#narrative-tags).
 #: Recorded even though the prose did not come from a CQL tag: the tag names the SLOT, which is what
 #: makes a resource-authored field and a CQL-authored one comparable.
 DESCRIPTION = ("description", "description")

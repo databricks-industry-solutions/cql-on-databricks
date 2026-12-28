@@ -111,7 +111,7 @@ export function DefineNav({ selected, spec, retrieves = [], applyNavFilters, has
         <div className="mw-nav-nested">
           {/* One row per Overview heading, in the document's own order. Intent and Scope appear only
               when the measure actually carries them — the caller decides that from the overlay, so a
-              nav row can never scroll nowhere (SPEC-NARRATIVE-TAGS, explorer/docs/narrative-tags.md). */}
+              nav row can never scroll nowhere (SPEC-NARRATIVE-TAGS, explorer/docs/design.md#narrative-tags). */}
           {OVERVIEW_SECTIONS.filter((s) => s.always || overviewSections?.[s.key]).map(({ id, label }) => (
             <button key={id} className="mw-node" onClick={() => onAnchor(id)}>
               <span className="lab">{label}</span>

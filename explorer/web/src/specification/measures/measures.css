@@ -2458,7 +2458,7 @@
 .mw-idx-data { font-size: 12.5px; color: var(--tink-2); }
 .mw-idx-data.retrieve { font-family: var(--f-mono); font-size: 11.5px; }
 
-/* SPEC-NARRATIVE-DEVICES — the forms a narrated answer takes (explorer/docs/narrative-tags.md).
+/* SPEC-NARRATIVE-DEVICES — the forms a narrated answer takes (explorer/docs/design.md#narrative-tags).
    Include and Exclude are two lists rather than one paragraph alternating between them: two blocks
    show a reader there are two decisions. The marker carries the polarity, so the words do not have
    to — `good` for what counts, `crit` for what removes. */

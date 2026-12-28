@@ -508,7 +508,7 @@ describe("Specification overlay join", () => {
   });
 
   it("lets a CQL tag beat the overlay FIELD BY FIELD, not element by element", () => {
-    // The precedence rule of explorer/docs/narrative-tags.md A define with an authored description
+    // The precedence rule of explorer/docs/design.md#narrative-tags A define with an authored description
     // and no authored guidance must show BOTH — each labelled with its own provenance — rather than
     // the overlay being suppressed wholesale or overwriting what the author wrote.
     const doc = withOverlay(overlay({
