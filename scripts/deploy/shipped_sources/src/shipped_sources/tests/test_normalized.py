@@ -104,8 +104,6 @@ def test_every_element_of_every_bound_type_has_exactly_one_home():
 
 def test_there_is_one_view_per_bound_type_and_one_build_per_table():
     assert normalized.view_types() == sorted(RESOURCE_TYPES)
-    # The base tables share the data schema with the views, so no table may take a view's name.
-    assert all(t.startswith("base_") for t in normalized.model())
     assert set(normalized.build_queries()) == set(normalized.model())
     assert all(queries for queries in normalized.build_queries().values())
 
@@ -114,19 +112,22 @@ def test_a_patient_context_type_keeps_its_patient_id_and_another_has_none():
     """BIND-CONTRACT — patient_id is stored where the data holds one, and a view of a type with no patient context
     gives a null one."""
     model = normalized.model()
-    assert "patient_id" in model["base_observation"]["columns"]
-    assert "patient_id" not in model["base_medication"]["columns"]
+    assert "patient_id" in model["observation"]["columns"]
+    assert "patient_id" not in model["medication"]["columns"]
     assert normalized.view_query("Medication").startswith("SELECT CAST(NULL AS STRING) AS patient_id, resource FROM (")
 
 
-def test_the_tables_are_replaced_with_their_columns_then_filled_from_the_data_tables():
+def test_the_tables_are_replaced_in_the_model_schema_then_filled_from_the_data_tables():
+    """DEPLOY-NORMALIZED-ENVIRONMENT — the tables are in the untagged model schema, never the data schema, whose every
+    table is read as the FHIR type it is named for."""
     statements = normalized.table_statements("c", "pat_")
     assert len(statements) == 2 * len(normalized.model())
-    create, insert = [s for s in statements if "`c`.`pat_normalized_data`.`base_coding`" in s.split(" (")[0]]
-    assert create.startswith("CREATE OR REPLACE TABLE `c`.`pat_normalized_data`.`base_coding` (`resource_type` STRING, "
+    assert not [s for s in statements if "`pat_normalized_data`" in s]
+    create, insert = [s for s in statements if "`c`.`pat_normalized_model`.`coding`" in s.split(" (")[0]]
+    assert create.startswith("CREATE OR REPLACE TABLE `c`.`pat_normalized_model`.`coding` (`resource_type` STRING, "
                              "`resource_id` STRING, `path` STRING, `element_key` STRING, `parent_key` STRING, "
                              "`position` INT, ")
-    assert insert.startswith("INSERT INTO `c`.`pat_normalized_data`.`base_coding` (`resource_type`, `resource_id`, ")
+    assert insert.startswith("INSERT INTO `c`.`pat_normalized_model`.`coding` (`resource_type`, `resource_id`, ")
     assert "FROM `c`.`pat_nested_data`.`observation` s" in insert and "${" not in insert
 
 
@@ -135,7 +136,7 @@ def test_each_view_is_named_as_the_default_environment_names_its_table():
     views = normalized.view_statements("c", "pat_")
     assert len(views) == len(RESOURCE_TYPES)
     observation, = [v for v in views if v.startswith("CREATE OR REPLACE VIEW `c`.`pat_normalized_data`.`observation` AS ")]
-    assert "FROM `c`.`pat_normalized_data`.base_observation r" in observation and "${" not in observation
+    assert "FROM `c`.`pat_normalized_model`.observation r" in observation and "${" not in observation
 
 
 def test_the_round_trip_compares_both_ways_and_keeps_duplicates():

@@ -209,23 +209,26 @@ def test_the_bundle_makes_the_default_environments_schemas_and_their_grants():
 
 def test_the_bundle_makes_the_normalized_environments_schemas_and_their_grants():
     """DEPLOY-NORMALIZED-ENVIRONMENT, DEPLOY-SANDBOX — the nested environment's four schemas again after `normalized_`,
-    with the same comments (the data schema's says it holds views over base tables) and grants. No App principal is
-    granted, and provision-examples.py builds and tags them after the nested one."""
+    with the same comments (the data schema's says it holds views over the model schema's tables) and grants, and the
+    model schema, which readers read. No App principal is granted, and provision-examples.py builds and tags them after
+    the nested one."""
     import yaml
     from shipped_sources.environment import SCHEMAS
+    from shipped_sources.normalized import MODEL_SCHEMA
     from shipped_sources.sources import NORMALIZED_PREFIX
 
     schemas = yaml.safe_load((_ROOT / "databricks.yml").read_text())["resources"]["schemas"]
     env = {r["name"]: r for key, r in schemas.items() if key.startswith("normalized_environment_")}
     p = "${var.schema_prefix}" + NORMALIZED_PREFIX
-    assert set(env) == {p + n for n in SCHEMAS}
+    assert set(env) == {p + n for n in (*SCHEMAS, MODEL_SCHEMA)}
     assert all(r["catalog_name"] == "${var.uc_catalog}" for r in env.values())
     assert all(env[p + n]["comment"] == c for n, c in SCHEMAS.items() if n != "data")
-    assert "one view per FHIR type" in env[p + "data"]["comment"] and "base_" in env[p + "data"]["comment"]
+    assert "one view per FHIR type" in env[p + "data"]["comment"] and NORMALIZED_PREFIX + MODEL_SCHEMA in env[p + "data"]["comment"]
     users = "${var.environment_readers}"
     grants = {n: {g["principal"]: g["privileges"] for g in r.get("grants", [])} for n, r in env.items()}
     assert grants == {
         p + "data": {users: ["USE_SCHEMA", "SELECT"]},
+        p + MODEL_SCHEMA: {users: ["USE_SCHEMA", "SELECT"]},
         p + "knowledge": {users: ["USE_SCHEMA", "SELECT"]},
         p + "results": {users: ["USE_SCHEMA", "SELECT"]},
         p + "draft_results": {users: ["USE_SCHEMA", "CREATE_TABLE"]}}

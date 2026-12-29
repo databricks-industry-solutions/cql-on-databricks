@@ -2,8 +2,8 @@
 
 Two, both over the example patients and measures: **Synthetic Population Nested** (``DATA-SYNTH-EXAMPLE``), the default
 environment, which stores each FHIR resource nested, as one row per resource in a table per type; and **Synthetic
-Population Normalized** (``DEPLOY-NORMALIZED-ENVIRONMENT``), which stores the same patients as normalized base tables
-and gives the engine views over them. The deploy builds both in ``uc_catalog``. An environment's name is the value of
+Population Normalized** (``DEPLOY-NORMALIZED-ENVIRONMENT``), which stores the same patients as normalized tables in a
+schema of its own and gives the engine views over them. The deploy builds both in ``uc_catalog``. An environment's name is the value of
 its schemas' ``cql_databricks_environment`` tag (`CLIENT-ENVIRONMENT`), and each environment's schemas are its four
 roles' schemas after its prefix (`DATA-ENVIRONMENT-LAYOUT`): ``nested_data``, ``normalized_data``, and so on. A sandbox
 puts its own name before both (`DEPLOY-SANDBOX`).
@@ -12,7 +12,7 @@ from __future__ import annotations
 
 NESTED_ENVIRONMENT = "synthetic-population-nested"
 
-#: DEPLOY-NORMALIZED-ENVIRONMENT — the example patients, stored as normalized base tables.
+#: DEPLOY-NORMALIZED-ENVIRONMENT — the example patients, stored as normalized tables.
 NORMALIZED_ENVIRONMENT = "synthetic-population-normalized"
 
 #: DATA-ENVIRONMENT-LAYOUT — what each environment's schemas start with, after a sandbox's own prefix.

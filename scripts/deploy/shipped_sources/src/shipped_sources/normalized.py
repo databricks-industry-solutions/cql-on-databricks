@@ -1,5 +1,6 @@
 """DEPLOY-NORMALIZED-ENVIRONMENT — the normalized environment: the nested environment's FHIR data stored as normalized
-base tables, and given back to the engine as views that rebuild the data contract (`BIND-CONTRACT`).
+tables in the model schema, and given back to the engine as views in the data schema that rebuild the data contract
+(`BIND-CONTRACT`).
 
 The model is generated from the ``resource`` struct of each bound type (``resource-schemas.json``,
 ``population.RESOURCE_TYPES``) by six rules:
@@ -15,9 +16,9 @@ The model is generated from the ``resource`` struct of each bound type (``resour
 - **VALUE:** a value is stored as the struct holds it.
 
 So every element of the struct has exactly one place in the model, and the views give back every row exactly, which
-the deploy checks. Every table is named ``base_<name>``, the SQL standard's name for a stored table, because the tables
-and the views share the environment's data schema: the views are named for their types (``patient``), as the engine
-reads them, and the data schema holds the data and its model, as the nested environment's does. The generated files
+the deploy checks. The tables are in a schema of their own, ``normalized_model``, which carries no environment tag, so
+no environment reads a table as data: every table in a data schema is read as the FHIR type it is named for
+(`DATA-ENVIRONMENT-LAYOUT`), and the tables keep the model's own names (``patient``, ``coding``). The generated files
 are in ``normalized/`` beside this module, and are not edited by hand:
 
 - ``model.json``: each table, its kind (``resource``, ``child`` or ``shared``), its key columns, the struct paths
@@ -75,8 +76,17 @@ def view_query(fhir_type: str) -> str:
     return (_DIR / "views" / f"{fhir_type}.sql").read_text().strip()
 
 
+#: DEPLOY-NORMALIZED-ENVIRONMENT — the schema of the normalized tables, after the environment's prefix.
+MODEL_SCHEMA = "model"
+
+
 def _schema(catalog: str, prefix: str) -> str:
     return quote(catalog, schema_name(DATA, prefix))
+
+
+def model_schema(catalog: str, prefix: str = "") -> str:
+    """DEPLOY-NORMALIZED-ENVIRONMENT — the normalized tables' schema, after the deploy's ``prefix`` (`DEPLOY-SANDBOX`)."""
+    return quote(catalog, prefix + NORMALIZED_PREFIX + MODEL_SCHEMA)
 
 
 def _columns(table: str) -> list[tuple[str, str]]:
@@ -85,10 +95,10 @@ def _columns(table: str) -> list[tuple[str, str]]:
 
 
 def table_statements(catalog: str, prefix: str = "") -> list[str]:
-    """The statements that build every base table in the normalized data schema from the nested environment's data
-    tables, both named after the deploy's ``prefix`` (`DEPLOY-SANDBOX`): each table replaced with its declared
-    columns, then filled by one insert. Running them again gives the same tables."""
-    data, tables = _schema(catalog, prefix + NESTED_PREFIX), _schema(catalog, prefix + NORMALIZED_PREFIX)
+    """The statements that build every table in the model schema from the nested environment's data tables, both
+    named after the deploy's ``prefix`` (`DEPLOY-SANDBOX`): each table replaced with its declared columns, then filled
+    by one insert. Running them again gives the same tables."""
+    data, tables = _schema(catalog, prefix + NESTED_PREFIX), model_schema(catalog, prefix)
     statements = []
     for table, queries in sorted(build_queries().items()):
         columns = _columns(table)
@@ -106,8 +116,9 @@ def view_name(catalog: str, fhir_type: str, prefix: str = "") -> str:
 
 
 def view_statements(catalog: str, prefix: str = "") -> list[str]:
-    """BIND-CONTRACT — one view per type, rebuilding its ``(patient_id, resource)`` rows from the base tables."""
-    tables = _schema(catalog, prefix + NORMALIZED_PREFIX)
+    """BIND-CONTRACT — one view per type, rebuilding its ``(patient_id, resource)`` rows from the model schema's
+    tables."""
+    tables = model_schema(catalog, prefix)
     return [f"CREATE OR REPLACE VIEW {view_name(catalog, t, prefix)} AS {view_query(t).replace(_TABLES, tables)}"
             for t in view_types()]
 
@@ -145,13 +156,13 @@ def check_round_trip(spark, catalog: str, prefix: str = "") -> dict[str, int]:
 
 def load(spark, *, catalog: str, prefix: str, knowledge: Callable[[str], dict[str, int]]) -> dict[str, int]:
     """DEPLOY-NORMALIZED-ENVIRONMENT — write the normalized environment from the nested environment, both named after
-    the deploy's ``prefix``: the base tables, the views, the round-trip check, the change log, then ``knowledge`` (the
+    the deploy's ``prefix``: the model schema's tables, the views, the round-trip check, the change log, then ``knowledge`` (the
     example measures' import, given the environment's prefix). Returns the counts: each type's rows and each
     knowledge table's."""
     for statement in table_statements(catalog, prefix) + view_statements(catalog, prefix):
         spark.sql(statement)
     counts = check_round_trip(spark, catalog, prefix)
-    log.info("rebuilt %d types from %d base tables, every row the same", len(counts), len(build_queries()))
+    log.info("rebuilt %d types from %d normalized tables, every row the same", len(counts), len(build_queries()))
     spark.sql(change_log_statement(catalog, prefix + NORMALIZED_PREFIX))
     spark.sql(change_log_all_statement(catalog, prefix + NORMALIZED_PREFIX))
     counts.update(knowledge(prefix + NORMALIZED_PREFIX))

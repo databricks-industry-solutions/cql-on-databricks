@@ -1,6 +1,6 @@
 # Normalized Environment: Tables by Resource Type
 
-One entity-relationship diagram per FHIR type of the normalized environment's base tables ([normalized-environment.md](normalized-environment.md)). Each diagram shows the type's resource table and every table its lists reach, with keys only. A child row joins the row it belongs to on `resource_id`, and on `parent_key` equal to that row's `element_key` (or on `resource_id` equal to `id` when it belongs to the resource row). A shared table also filters on `resource_type` and `path`. Each link's label lists up to three of the list paths it holds. `model.json` in `scripts/deploy/shipped_sources/src/shipped_sources/normalized/` lists every column.
+One entity-relationship diagram per FHIR type of the normalized environment's tables in `normalized_model` ([normalized-environment.md](normalized-environment.md)). Each diagram shows the type's resource table and every table its lists reach, with keys only. A child row joins the row it belongs to on `resource_id`, and on `parent_key` equal to that row's `element_key` (or on `resource_id` equal to `id` when it belongs to the resource row). A shared table also filters on `resource_type` and `path`. Each link's label lists up to three of the list paths it holds. `model.json` in `scripts/deploy/shipped_sources/src/shipped_sources/normalized/` lists every column.
 
 The model has 84 tables: 16 resource tables, 14 shared tables, and 54 tables of their own for lists of backbone elements.
 
@@ -10,38 +10,38 @@ The model has 84 tables: 16 resource tables, 14 shared tables, and 54 tables of 
 
 ```mermaid
 erDiagram
-    base_adverse_event ||--o{ base_adverse_event_suspect_entity : "suspectEntity"
-    base_adverse_event ||--o{ base_codeable_concept : "category"
-    base_adverse_event ||--o{ base_coding : "meta.security, meta.tag, identifier.type.coding, … (11)"
-    base_adverse_event ||--o{ base_extension : "extension, modifierExtension"
-    base_adverse_event ||--o{ base_primitive : "meta.profile"
-    base_adverse_event ||--o{ base_reference : "resultingCondition, contributor, subjectMedicalHistory, … (5)"
-    base_adverse_event_suspect_entity ||--o{ base_adverse_event_suspect_entity_causality : "suspectEntity.causality"
-    base_adverse_event_suspect_entity ||--o{ base_coding : "suspectEntity.instance.identifier.type.coding"
-    base_adverse_event_suspect_entity ||--o{ base_extension : "suspectEntity.modifierExtension"
-    base_adverse_event_suspect_entity_causality ||--o{ base_coding : "suspectEntity.causality.assessment.coding, suspectEntity.causality.author.identifier.type.coding, suspectEntity.causality.method.coding"
-    base_adverse_event_suspect_entity_causality ||--o{ base_extension : "suspectEntity.causality.modifierExtension"
-    base_codeable_concept ||--o{ base_coding : "category.coding"
-    base_extension ||--o{ base_coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
-    base_extension ||--o{ base_extension : "extension.extension"
-    base_reference ||--o{ base_coding : "resultingCondition.identifier.type.coding, contributor.identifier.type.coding, subjectMedicalHistory.identifier.type.coding, … (5)"
-    base_adverse_event {
+    adverse_event ||--o{ adverse_event_suspect_entity : "suspectEntity"
+    adverse_event ||--o{ codeable_concept : "category"
+    adverse_event ||--o{ coding : "meta.security, meta.tag, identifier.type.coding, … (11)"
+    adverse_event ||--o{ extension : "extension, modifierExtension"
+    adverse_event ||--o{ primitive : "meta.profile"
+    adverse_event ||--o{ reference : "resultingCondition, contributor, subjectMedicalHistory, … (5)"
+    adverse_event_suspect_entity ||--o{ adverse_event_suspect_entity_causality : "suspectEntity.causality"
+    adverse_event_suspect_entity ||--o{ coding : "suspectEntity.instance.identifier.type.coding"
+    adverse_event_suspect_entity ||--o{ extension : "suspectEntity.modifierExtension"
+    adverse_event_suspect_entity_causality ||--o{ coding : "suspectEntity.causality.assessment.coding, suspectEntity.causality.author.identifier.type.coding, suspectEntity.causality.method.coding"
+    adverse_event_suspect_entity_causality ||--o{ extension : "suspectEntity.causality.modifierExtension"
+    codeable_concept ||--o{ coding : "category.coding"
+    extension ||--o{ coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
+    extension ||--o{ extension : "extension.extension"
+    reference ||--o{ coding : "resultingCondition.identifier.type.coding, contributor.identifier.type.coding, subjectMedicalHistory.identifier.type.coding, … (5)"
+    adverse_event {
         string id PK
         string patient_id FK
     }
-    base_adverse_event_suspect_entity {
+    adverse_event_suspect_entity {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_adverse_event_suspect_entity_causality {
+    adverse_event_suspect_entity_causality {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_codeable_concept {
+    codeable_concept {
         string resource_type PK
         string resource_id PK
         string path
@@ -49,7 +49,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_coding {
+    coding {
         string resource_type PK
         string resource_id PK
         string path
@@ -57,7 +57,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_extension {
+    extension {
         string resource_type PK
         string resource_id PK
         string path
@@ -65,7 +65,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_primitive {
+    primitive {
         string resource_type PK
         string resource_id PK
         string path
@@ -73,7 +73,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_reference {
+    reference {
         string resource_type PK
         string resource_id PK
         string path
@@ -89,112 +89,112 @@ erDiagram
 
 ```mermaid
 erDiagram
-    base_claim ||--o{ base_claim_care_team : "careTeam"
-    base_claim ||--o{ base_claim_diagnosis : "diagnosis"
-    base_claim ||--o{ base_claim_insurance : "insurance"
-    base_claim ||--o{ base_claim_item : "item"
-    base_claim ||--o{ base_claim_procedure : "procedure"
-    base_claim ||--o{ base_claim_related : "related"
-    base_claim ||--o{ base_claim_supporting_info : "supportingInfo"
-    base_claim ||--o{ base_coding : "meta.security, meta.tag, type.coding, … (18)"
-    base_claim ||--o{ base_extension : "extension, modifierExtension, payee.modifierExtension, … (4)"
-    base_claim ||--o{ base_identifier : "identifier"
-    base_claim ||--o{ base_primitive : "meta.profile, accident.locationAddress.line"
-    base_claim_care_team ||--o{ base_coding : "careTeam.provider.identifier.type.coding, careTeam.role.coding, careTeam.qualification.coding"
-    base_claim_care_team ||--o{ base_extension : "careTeam.modifierExtension"
-    base_claim_diagnosis ||--o{ base_codeable_concept : "diagnosis.type"
-    base_claim_diagnosis ||--o{ base_coding : "diagnosis.diagnosisCodeableConcept.coding, diagnosis.diagnosisReference.identifier.type.coding, diagnosis.onAdmission.coding, … (4)"
-    base_claim_diagnosis ||--o{ base_extension : "diagnosis.modifierExtension"
-    base_claim_insurance ||--o{ base_coding : "insurance.identifier.type.coding, insurance.coverage.identifier.type.coding, insurance.claimResponse.identifier.type.coding"
-    base_claim_insurance ||--o{ base_extension : "insurance.modifierExtension"
-    base_claim_insurance ||--o{ base_primitive : "insurance.preAuthRef"
-    base_claim_item ||--o{ base_claim_item_detail : "item.detail"
-    base_claim_item ||--o{ base_codeable_concept : "item.modifier, item.programCode, item.subSite"
-    base_claim_item ||--o{ base_coding : "item.revenue.coding, item.category.coding, item.productOrService.coding, … (6)"
-    base_claim_item ||--o{ base_extension : "item.modifierExtension"
-    base_claim_item ||--o{ base_primitive : "item.careTeamSequence, item.diagnosisSequence, item.procedureSequence, … (5)"
-    base_claim_item ||--o{ base_reference : "item.udi, item.encounter"
-    base_claim_item_detail ||--o{ base_claim_item_detail_sub_detail : "item.detail.subDetail"
-    base_claim_item_detail ||--o{ base_codeable_concept : "item.detail.modifier, item.detail.programCode"
-    base_claim_item_detail ||--o{ base_coding : "item.detail.revenue.coding, item.detail.category.coding, item.detail.productOrService.coding"
-    base_claim_item_detail ||--o{ base_extension : "item.detail.modifierExtension"
-    base_claim_item_detail ||--o{ base_reference : "item.detail.udi"
-    base_claim_item_detail_sub_detail ||--o{ base_codeable_concept : "item.detail.subDetail.modifier, item.detail.subDetail.programCode"
-    base_claim_item_detail_sub_detail ||--o{ base_coding : "item.detail.subDetail.revenue.coding, item.detail.subDetail.category.coding, item.detail.subDetail.productOrService.coding"
-    base_claim_item_detail_sub_detail ||--o{ base_extension : "item.detail.subDetail.modifierExtension"
-    base_claim_item_detail_sub_detail ||--o{ base_reference : "item.detail.subDetail.udi"
-    base_claim_procedure ||--o{ base_codeable_concept : "procedure.type"
-    base_claim_procedure ||--o{ base_coding : "procedure.procedureCodeableConcept.coding, procedure.procedureReference.identifier.type.coding"
-    base_claim_procedure ||--o{ base_extension : "procedure.modifierExtension"
-    base_claim_procedure ||--o{ base_reference : "procedure.udi"
-    base_claim_related ||--o{ base_coding : "related.claim.identifier.type.coding, related.relationship.coding, related.reference.type.coding"
-    base_claim_related ||--o{ base_extension : "related.modifierExtension"
-    base_claim_supporting_info ||--o{ base_coding : "supportingInfo.category.coding, supportingInfo.code.coding, supportingInfo.valueReference.identifier.type.coding, … (4)"
-    base_claim_supporting_info ||--o{ base_extension : "supportingInfo.modifierExtension"
-    base_codeable_concept ||--o{ base_coding : "diagnosis.type.coding, procedure.type.coding, item.modifier.coding, … (9)"
-    base_extension ||--o{ base_coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
-    base_extension ||--o{ base_extension : "extension.extension"
-    base_identifier ||--o{ base_coding : "identifier.type.coding"
-    base_reference ||--o{ base_coding : "procedure.udi.identifier.type.coding, item.udi.identifier.type.coding, item.encounter.identifier.type.coding, … (5)"
-    base_claim {
+    claim ||--o{ claim_care_team : "careTeam"
+    claim ||--o{ claim_diagnosis : "diagnosis"
+    claim ||--o{ claim_insurance : "insurance"
+    claim ||--o{ claim_item : "item"
+    claim ||--o{ claim_procedure : "procedure"
+    claim ||--o{ claim_related : "related"
+    claim ||--o{ claim_supporting_info : "supportingInfo"
+    claim ||--o{ coding : "meta.security, meta.tag, type.coding, … (18)"
+    claim ||--o{ extension : "extension, modifierExtension, payee.modifierExtension, … (4)"
+    claim ||--o{ identifier : "identifier"
+    claim ||--o{ primitive : "meta.profile, accident.locationAddress.line"
+    claim_care_team ||--o{ coding : "careTeam.provider.identifier.type.coding, careTeam.role.coding, careTeam.qualification.coding"
+    claim_care_team ||--o{ extension : "careTeam.modifierExtension"
+    claim_diagnosis ||--o{ codeable_concept : "diagnosis.type"
+    claim_diagnosis ||--o{ coding : "diagnosis.diagnosisCodeableConcept.coding, diagnosis.diagnosisReference.identifier.type.coding, diagnosis.onAdmission.coding, … (4)"
+    claim_diagnosis ||--o{ extension : "diagnosis.modifierExtension"
+    claim_insurance ||--o{ coding : "insurance.identifier.type.coding, insurance.coverage.identifier.type.coding, insurance.claimResponse.identifier.type.coding"
+    claim_insurance ||--o{ extension : "insurance.modifierExtension"
+    claim_insurance ||--o{ primitive : "insurance.preAuthRef"
+    claim_item ||--o{ claim_item_detail : "item.detail"
+    claim_item ||--o{ codeable_concept : "item.modifier, item.programCode, item.subSite"
+    claim_item ||--o{ coding : "item.revenue.coding, item.category.coding, item.productOrService.coding, … (6)"
+    claim_item ||--o{ extension : "item.modifierExtension"
+    claim_item ||--o{ primitive : "item.careTeamSequence, item.diagnosisSequence, item.procedureSequence, … (5)"
+    claim_item ||--o{ reference : "item.udi, item.encounter"
+    claim_item_detail ||--o{ claim_item_detail_sub_detail : "item.detail.subDetail"
+    claim_item_detail ||--o{ codeable_concept : "item.detail.modifier, item.detail.programCode"
+    claim_item_detail ||--o{ coding : "item.detail.revenue.coding, item.detail.category.coding, item.detail.productOrService.coding"
+    claim_item_detail ||--o{ extension : "item.detail.modifierExtension"
+    claim_item_detail ||--o{ reference : "item.detail.udi"
+    claim_item_detail_sub_detail ||--o{ codeable_concept : "item.detail.subDetail.modifier, item.detail.subDetail.programCode"
+    claim_item_detail_sub_detail ||--o{ coding : "item.detail.subDetail.revenue.coding, item.detail.subDetail.category.coding, item.detail.subDetail.productOrService.coding"
+    claim_item_detail_sub_detail ||--o{ extension : "item.detail.subDetail.modifierExtension"
+    claim_item_detail_sub_detail ||--o{ reference : "item.detail.subDetail.udi"
+    claim_procedure ||--o{ codeable_concept : "procedure.type"
+    claim_procedure ||--o{ coding : "procedure.procedureCodeableConcept.coding, procedure.procedureReference.identifier.type.coding"
+    claim_procedure ||--o{ extension : "procedure.modifierExtension"
+    claim_procedure ||--o{ reference : "procedure.udi"
+    claim_related ||--o{ coding : "related.claim.identifier.type.coding, related.relationship.coding, related.reference.type.coding"
+    claim_related ||--o{ extension : "related.modifierExtension"
+    claim_supporting_info ||--o{ coding : "supportingInfo.category.coding, supportingInfo.code.coding, supportingInfo.valueReference.identifier.type.coding, … (4)"
+    claim_supporting_info ||--o{ extension : "supportingInfo.modifierExtension"
+    codeable_concept ||--o{ coding : "diagnosis.type.coding, procedure.type.coding, item.modifier.coding, … (9)"
+    extension ||--o{ coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
+    extension ||--o{ extension : "extension.extension"
+    identifier ||--o{ coding : "identifier.type.coding"
+    reference ||--o{ coding : "procedure.udi.identifier.type.coding, item.udi.identifier.type.coding, item.encounter.identifier.type.coding, … (5)"
+    claim {
         string id PK
         string patient_id FK
     }
-    base_claim_care_team {
+    claim_care_team {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_claim_diagnosis {
+    claim_diagnosis {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_claim_insurance {
+    claim_insurance {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_claim_item {
+    claim_item {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_claim_item_detail {
+    claim_item_detail {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_claim_item_detail_sub_detail {
+    claim_item_detail_sub_detail {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_claim_procedure {
+    claim_procedure {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_claim_related {
+    claim_related {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_claim_supporting_info {
+    claim_supporting_info {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_codeable_concept {
+    codeable_concept {
         string resource_type PK
         string resource_id PK
         string path
@@ -202,7 +202,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_coding {
+    coding {
         string resource_type PK
         string resource_id PK
         string path
@@ -210,7 +210,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_extension {
+    extension {
         string resource_type PK
         string resource_id PK
         string path
@@ -218,7 +218,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_identifier {
+    identifier {
         string resource_type PK
         string resource_id PK
         string path
@@ -226,7 +226,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_primitive {
+    primitive {
         string resource_type PK
         string resource_id PK
         string path
@@ -234,7 +234,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_reference {
+    reference {
         string resource_type PK
         string resource_id PK
         string path
@@ -250,23 +250,23 @@ erDiagram
 
 ```mermaid
 erDiagram
-    base_annotation ||--o{ base_coding : "note.authorReference.identifier.type.coding"
-    base_codeable_concept ||--o{ base_coding : "category.coding, medium.coding, reasonCode.coding"
-    base_communication ||--o{ base_annotation : "note"
-    base_communication ||--o{ base_codeable_concept : "category, medium, reasonCode"
-    base_communication ||--o{ base_coding : "meta.security, meta.tag, statusReason.coding, … (7)"
-    base_communication ||--o{ base_communication_payload : "payload"
-    base_communication ||--o{ base_extension : "extension, modifierExtension"
-    base_communication ||--o{ base_identifier : "identifier"
-    base_communication ||--o{ base_primitive : "meta.profile, instantiatesCanonical, instantiatesUri"
-    base_communication ||--o{ base_reference : "basedOn, partOf, inResponseTo, … (6)"
-    base_communication_payload ||--o{ base_coding : "payload.contentReference.identifier.type.coding"
-    base_communication_payload ||--o{ base_extension : "payload.modifierExtension"
-    base_extension ||--o{ base_coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
-    base_extension ||--o{ base_extension : "extension.extension"
-    base_identifier ||--o{ base_coding : "identifier.type.coding"
-    base_reference ||--o{ base_coding : "basedOn.identifier.type.coding, partOf.identifier.type.coding, inResponseTo.identifier.type.coding, … (6)"
-    base_annotation {
+    annotation ||--o{ coding : "note.authorReference.identifier.type.coding"
+    codeable_concept ||--o{ coding : "category.coding, medium.coding, reasonCode.coding"
+    communication ||--o{ annotation : "note"
+    communication ||--o{ codeable_concept : "category, medium, reasonCode"
+    communication ||--o{ coding : "meta.security, meta.tag, statusReason.coding, … (7)"
+    communication ||--o{ communication_payload : "payload"
+    communication ||--o{ extension : "extension, modifierExtension"
+    communication ||--o{ identifier : "identifier"
+    communication ||--o{ primitive : "meta.profile, instantiatesCanonical, instantiatesUri"
+    communication ||--o{ reference : "basedOn, partOf, inResponseTo, … (6)"
+    communication_payload ||--o{ coding : "payload.contentReference.identifier.type.coding"
+    communication_payload ||--o{ extension : "payload.modifierExtension"
+    extension ||--o{ coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
+    extension ||--o{ extension : "extension.extension"
+    identifier ||--o{ coding : "identifier.type.coding"
+    reference ||--o{ coding : "basedOn.identifier.type.coding, partOf.identifier.type.coding, inResponseTo.identifier.type.coding, … (6)"
+    annotation {
         string resource_type PK
         string resource_id PK
         string path
@@ -274,7 +274,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_codeable_concept {
+    codeable_concept {
         string resource_type PK
         string resource_id PK
         string path
@@ -282,7 +282,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_coding {
+    coding {
         string resource_type PK
         string resource_id PK
         string path
@@ -290,17 +290,17 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_communication {
+    communication {
         string id PK
         string patient_id FK
     }
-    base_communication_payload {
+    communication_payload {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_extension {
+    extension {
         string resource_type PK
         string resource_id PK
         string path
@@ -308,7 +308,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_identifier {
+    identifier {
         string resource_type PK
         string resource_id PK
         string path
@@ -316,7 +316,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_primitive {
+    primitive {
         string resource_type PK
         string resource_id PK
         string path
@@ -324,7 +324,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_reference {
+    reference {
         string resource_type PK
         string resource_id PK
         string path
@@ -340,27 +340,27 @@ erDiagram
 
 ```mermaid
 erDiagram
-    base_annotation ||--o{ base_coding : "note.authorReference.identifier.type.coding"
-    base_codeable_concept ||--o{ base_coding : "category.coding, bodySite.coding, evidence.code.coding"
-    base_condition ||--o{ base_annotation : "note"
-    base_condition ||--o{ base_codeable_concept : "category, bodySite"
-    base_condition ||--o{ base_coding : "meta.security, meta.tag, clinicalStatus.coding, … (10)"
-    base_condition ||--o{ base_condition_evidence : "evidence"
-    base_condition ||--o{ base_condition_stage : "stage"
-    base_condition ||--o{ base_extension : "extension, modifierExtension"
-    base_condition ||--o{ base_identifier : "identifier"
-    base_condition ||--o{ base_primitive : "meta.profile"
-    base_condition_evidence ||--o{ base_codeable_concept : "evidence.code"
-    base_condition_evidence ||--o{ base_extension : "evidence.modifierExtension"
-    base_condition_evidence ||--o{ base_reference : "evidence.detail"
-    base_condition_stage ||--o{ base_coding : "stage.summary.coding, stage.type.coding"
-    base_condition_stage ||--o{ base_extension : "stage.modifierExtension"
-    base_condition_stage ||--o{ base_reference : "stage.assessment"
-    base_extension ||--o{ base_coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
-    base_extension ||--o{ base_extension : "extension.extension"
-    base_identifier ||--o{ base_coding : "identifier.type.coding"
-    base_reference ||--o{ base_coding : "stage.assessment.identifier.type.coding, evidence.detail.identifier.type.coding"
-    base_annotation {
+    annotation ||--o{ coding : "note.authorReference.identifier.type.coding"
+    codeable_concept ||--o{ coding : "category.coding, bodySite.coding, evidence.code.coding"
+    condition ||--o{ annotation : "note"
+    condition ||--o{ codeable_concept : "category, bodySite"
+    condition ||--o{ coding : "meta.security, meta.tag, clinicalStatus.coding, … (10)"
+    condition ||--o{ condition_evidence : "evidence"
+    condition ||--o{ condition_stage : "stage"
+    condition ||--o{ extension : "extension, modifierExtension"
+    condition ||--o{ identifier : "identifier"
+    condition ||--o{ primitive : "meta.profile"
+    condition_evidence ||--o{ codeable_concept : "evidence.code"
+    condition_evidence ||--o{ extension : "evidence.modifierExtension"
+    condition_evidence ||--o{ reference : "evidence.detail"
+    condition_stage ||--o{ coding : "stage.summary.coding, stage.type.coding"
+    condition_stage ||--o{ extension : "stage.modifierExtension"
+    condition_stage ||--o{ reference : "stage.assessment"
+    extension ||--o{ coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
+    extension ||--o{ extension : "extension.extension"
+    identifier ||--o{ coding : "identifier.type.coding"
+    reference ||--o{ coding : "stage.assessment.identifier.type.coding, evidence.detail.identifier.type.coding"
+    annotation {
         string resource_type PK
         string resource_id PK
         string path
@@ -368,7 +368,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_codeable_concept {
+    codeable_concept {
         string resource_type PK
         string resource_id PK
         string path
@@ -376,7 +376,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_coding {
+    coding {
         string resource_type PK
         string resource_id PK
         string path
@@ -384,23 +384,23 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_condition {
+    condition {
         string id PK
         string patient_id FK
     }
-    base_condition_evidence {
+    condition_evidence {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_condition_stage {
+    condition_stage {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_extension {
+    extension {
         string resource_type PK
         string resource_id PK
         string path
@@ -408,7 +408,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_identifier {
+    identifier {
         string resource_type PK
         string resource_id PK
         string path
@@ -416,7 +416,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_primitive {
+    primitive {
         string resource_type PK
         string resource_id PK
         string path
@@ -424,7 +424,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_reference {
+    reference {
         string resource_type PK
         string resource_id PK
         string path
@@ -440,25 +440,25 @@ erDiagram
 
 ```mermaid
 erDiagram
-    base_coverage ||--o{ base_coding : "meta.security, meta.tag, type.coding, … (7)"
-    base_coverage ||--o{ base_coverage_class : "class"
-    base_coverage ||--o{ base_coverage_cost_to_beneficiary : "costToBeneficiary"
-    base_coverage ||--o{ base_extension : "extension, modifierExtension"
-    base_coverage ||--o{ base_identifier : "identifier"
-    base_coverage ||--o{ base_primitive : "meta.profile"
-    base_coverage ||--o{ base_reference : "payor, contract"
-    base_coverage_class ||--o{ base_coding : "class.type.coding"
-    base_coverage_class ||--o{ base_extension : "class.modifierExtension"
-    base_coverage_cost_to_beneficiary ||--o{ base_coding : "costToBeneficiary.type.coding"
-    base_coverage_cost_to_beneficiary ||--o{ base_coverage_cost_to_beneficiary_exception : "costToBeneficiary.exception"
-    base_coverage_cost_to_beneficiary ||--o{ base_extension : "costToBeneficiary.modifierExtension"
-    base_coverage_cost_to_beneficiary_exception ||--o{ base_coding : "costToBeneficiary.exception.type.coding"
-    base_coverage_cost_to_beneficiary_exception ||--o{ base_extension : "costToBeneficiary.exception.modifierExtension"
-    base_extension ||--o{ base_coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
-    base_extension ||--o{ base_extension : "extension.extension"
-    base_identifier ||--o{ base_coding : "identifier.type.coding"
-    base_reference ||--o{ base_coding : "payor.identifier.type.coding, contract.identifier.type.coding"
-    base_coding {
+    coverage ||--o{ coding : "meta.security, meta.tag, type.coding, … (7)"
+    coverage ||--o{ coverage_class : "class"
+    coverage ||--o{ coverage_cost_to_beneficiary : "costToBeneficiary"
+    coverage ||--o{ extension : "extension, modifierExtension"
+    coverage ||--o{ identifier : "identifier"
+    coverage ||--o{ primitive : "meta.profile"
+    coverage ||--o{ reference : "payor, contract"
+    coverage_class ||--o{ coding : "class.type.coding"
+    coverage_class ||--o{ extension : "class.modifierExtension"
+    coverage_cost_to_beneficiary ||--o{ coding : "costToBeneficiary.type.coding"
+    coverage_cost_to_beneficiary ||--o{ coverage_cost_to_beneficiary_exception : "costToBeneficiary.exception"
+    coverage_cost_to_beneficiary ||--o{ extension : "costToBeneficiary.modifierExtension"
+    coverage_cost_to_beneficiary_exception ||--o{ coding : "costToBeneficiary.exception.type.coding"
+    coverage_cost_to_beneficiary_exception ||--o{ extension : "costToBeneficiary.exception.modifierExtension"
+    extension ||--o{ coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
+    extension ||--o{ extension : "extension.extension"
+    identifier ||--o{ coding : "identifier.type.coding"
+    reference ||--o{ coding : "payor.identifier.type.coding, contract.identifier.type.coding"
+    coding {
         string resource_type PK
         string resource_id PK
         string path
@@ -466,29 +466,29 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_coverage {
+    coverage {
         string id PK
         string patient_id FK
     }
-    base_coverage_class {
+    coverage_class {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_coverage_cost_to_beneficiary {
+    coverage_cost_to_beneficiary {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_coverage_cost_to_beneficiary_exception {
+    coverage_cost_to_beneficiary_exception {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_extension {
+    extension {
         string resource_type PK
         string resource_id PK
         string path
@@ -496,7 +496,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_identifier {
+    identifier {
         string resource_type PK
         string resource_id PK
         string path
@@ -504,7 +504,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_primitive {
+    primitive {
         string resource_type PK
         string resource_id PK
         string path
@@ -512,7 +512,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_reference {
+    reference {
         string resource_type PK
         string resource_id PK
         string path
@@ -528,23 +528,23 @@ erDiagram
 
 ```mermaid
 erDiagram
-    base_annotation ||--o{ base_coding : "note.authorReference.identifier.type.coding"
-    base_codeable_concept ||--o{ base_coding : "reasonCode.coding"
-    base_device_request ||--o{ base_annotation : "note"
-    base_device_request ||--o{ base_codeable_concept : "reasonCode"
-    base_device_request ||--o{ base_coding : "meta.security, meta.tag, groupIdentifier.type.coding, … (11)"
-    base_device_request ||--o{ base_device_request_parameter : "parameter"
-    base_device_request ||--o{ base_extension : "extension, modifierExtension, occurrenceTiming.modifierExtension, … (4)"
-    base_device_request ||--o{ base_identifier : "identifier"
-    base_device_request ||--o{ base_primitive : "meta.profile, instantiatesCanonical, instantiatesUri, … (7)"
-    base_device_request ||--o{ base_reference : "basedOn, priorRequest, reasonReference, … (6)"
-    base_device_request_parameter ||--o{ base_coding : "parameter.code.coding, parameter.valueCodeableConcept.coding"
-    base_device_request_parameter ||--o{ base_extension : "parameter.modifierExtension"
-    base_extension ||--o{ base_coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
-    base_extension ||--o{ base_extension : "extension.extension"
-    base_identifier ||--o{ base_coding : "identifier.type.coding"
-    base_reference ||--o{ base_coding : "basedOn.identifier.type.coding, priorRequest.identifier.type.coding, reasonReference.identifier.type.coding, … (6)"
-    base_annotation {
+    annotation ||--o{ coding : "note.authorReference.identifier.type.coding"
+    codeable_concept ||--o{ coding : "reasonCode.coding"
+    device_request ||--o{ annotation : "note"
+    device_request ||--o{ codeable_concept : "reasonCode"
+    device_request ||--o{ coding : "meta.security, meta.tag, groupIdentifier.type.coding, … (11)"
+    device_request ||--o{ device_request_parameter : "parameter"
+    device_request ||--o{ extension : "extension, modifierExtension, occurrenceTiming.modifierExtension, … (4)"
+    device_request ||--o{ identifier : "identifier"
+    device_request ||--o{ primitive : "meta.profile, instantiatesCanonical, instantiatesUri, … (7)"
+    device_request ||--o{ reference : "basedOn, priorRequest, reasonReference, … (6)"
+    device_request_parameter ||--o{ coding : "parameter.code.coding, parameter.valueCodeableConcept.coding"
+    device_request_parameter ||--o{ extension : "parameter.modifierExtension"
+    extension ||--o{ coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
+    extension ||--o{ extension : "extension.extension"
+    identifier ||--o{ coding : "identifier.type.coding"
+    reference ||--o{ coding : "basedOn.identifier.type.coding, priorRequest.identifier.type.coding, reasonReference.identifier.type.coding, … (6)"
+    annotation {
         string resource_type PK
         string resource_id PK
         string path
@@ -552,7 +552,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_codeable_concept {
+    codeable_concept {
         string resource_type PK
         string resource_id PK
         string path
@@ -560,7 +560,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_coding {
+    coding {
         string resource_type PK
         string resource_id PK
         string path
@@ -568,17 +568,17 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_device_request {
+    device_request {
         string id PK
         string patient_id FK
     }
-    base_device_request_parameter {
+    device_request_parameter {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_extension {
+    extension {
         string resource_type PK
         string resource_id PK
         string path
@@ -586,7 +586,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_identifier {
+    identifier {
         string resource_type PK
         string resource_id PK
         string path
@@ -594,7 +594,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_primitive {
+    primitive {
         string resource_type PK
         string resource_id PK
         string path
@@ -602,7 +602,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_reference {
+    reference {
         string resource_type PK
         string resource_id PK
         string path
@@ -618,32 +618,32 @@ erDiagram
 
 ```mermaid
 erDiagram
-    base_codeable_concept ||--o{ base_coding : "type.coding, participant.type.coding, reasonCode.coding, … (6)"
-    base_encounter ||--o{ base_codeable_concept : "type, reasonCode, hospitalization.dietPreference, … (5)"
-    base_encounter ||--o{ base_coding : "meta.security, meta.tag, serviceType.coding, … (13)"
-    base_encounter ||--o{ base_encounter_class_history : "classHistory"
-    base_encounter ||--o{ base_encounter_diagnosis : "diagnosis"
-    base_encounter ||--o{ base_encounter_location : "location"
-    base_encounter ||--o{ base_encounter_participant : "participant"
-    base_encounter ||--o{ base_encounter_status_history : "statusHistory"
-    base_encounter ||--o{ base_extension : "extension, modifierExtension, hospitalization.modifierExtension"
-    base_encounter ||--o{ base_identifier : "identifier"
-    base_encounter ||--o{ base_primitive : "meta.profile"
-    base_encounter ||--o{ base_reference : "episodeOfCare, basedOn, appointment, … (5)"
-    base_encounter_class_history ||--o{ base_extension : "classHistory.modifierExtension"
-    base_encounter_diagnosis ||--o{ base_coding : "diagnosis.condition.identifier.type.coding, diagnosis.use.coding"
-    base_encounter_diagnosis ||--o{ base_extension : "diagnosis.modifierExtension"
-    base_encounter_location ||--o{ base_coding : "location.location.identifier.type.coding, location.physicalType.coding"
-    base_encounter_location ||--o{ base_extension : "location.modifierExtension"
-    base_encounter_participant ||--o{ base_codeable_concept : "participant.type"
-    base_encounter_participant ||--o{ base_coding : "participant.individual.identifier.type.coding"
-    base_encounter_participant ||--o{ base_extension : "participant.modifierExtension"
-    base_encounter_status_history ||--o{ base_extension : "statusHistory.modifierExtension"
-    base_extension ||--o{ base_coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
-    base_extension ||--o{ base_extension : "extension.extension"
-    base_identifier ||--o{ base_coding : "identifier.type.coding"
-    base_reference ||--o{ base_coding : "episodeOfCare.identifier.type.coding, basedOn.identifier.type.coding, appointment.identifier.type.coding, … (5)"
-    base_codeable_concept {
+    codeable_concept ||--o{ coding : "type.coding, participant.type.coding, reasonCode.coding, … (6)"
+    encounter ||--o{ codeable_concept : "type, reasonCode, hospitalization.dietPreference, … (5)"
+    encounter ||--o{ coding : "meta.security, meta.tag, serviceType.coding, … (13)"
+    encounter ||--o{ encounter_class_history : "classHistory"
+    encounter ||--o{ encounter_diagnosis : "diagnosis"
+    encounter ||--o{ encounter_location : "location"
+    encounter ||--o{ encounter_participant : "participant"
+    encounter ||--o{ encounter_status_history : "statusHistory"
+    encounter ||--o{ extension : "extension, modifierExtension, hospitalization.modifierExtension"
+    encounter ||--o{ identifier : "identifier"
+    encounter ||--o{ primitive : "meta.profile"
+    encounter ||--o{ reference : "episodeOfCare, basedOn, appointment, … (5)"
+    encounter_class_history ||--o{ extension : "classHistory.modifierExtension"
+    encounter_diagnosis ||--o{ coding : "diagnosis.condition.identifier.type.coding, diagnosis.use.coding"
+    encounter_diagnosis ||--o{ extension : "diagnosis.modifierExtension"
+    encounter_location ||--o{ coding : "location.location.identifier.type.coding, location.physicalType.coding"
+    encounter_location ||--o{ extension : "location.modifierExtension"
+    encounter_participant ||--o{ codeable_concept : "participant.type"
+    encounter_participant ||--o{ coding : "participant.individual.identifier.type.coding"
+    encounter_participant ||--o{ extension : "participant.modifierExtension"
+    encounter_status_history ||--o{ extension : "statusHistory.modifierExtension"
+    extension ||--o{ coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
+    extension ||--o{ extension : "extension.extension"
+    identifier ||--o{ coding : "identifier.type.coding"
+    reference ||--o{ coding : "episodeOfCare.identifier.type.coding, basedOn.identifier.type.coding, appointment.identifier.type.coding, … (5)"
+    codeable_concept {
         string resource_type PK
         string resource_id PK
         string path
@@ -651,7 +651,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_coding {
+    coding {
         string resource_type PK
         string resource_id PK
         string path
@@ -659,41 +659,41 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_encounter {
+    encounter {
         string id PK
         string patient_id FK
     }
-    base_encounter_class_history {
+    encounter_class_history {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_encounter_diagnosis {
+    encounter_diagnosis {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_encounter_location {
+    encounter_location {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_encounter_participant {
+    encounter_participant {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_encounter_status_history {
+    encounter_status_history {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_extension {
+    extension {
         string resource_type PK
         string resource_id PK
         string path
@@ -701,7 +701,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_identifier {
+    identifier {
         string resource_type PK
         string resource_id PK
         string path
@@ -709,7 +709,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_primitive {
+    primitive {
         string resource_type PK
         string resource_id PK
         string path
@@ -717,7 +717,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_reference {
+    reference {
         string resource_type PK
         string resource_id PK
         string path
@@ -733,32 +733,32 @@ erDiagram
 
 ```mermaid
 erDiagram
-    base_annotation ||--o{ base_coding : "note.authorReference.identifier.type.coding"
-    base_codeable_concept ||--o{ base_coding : "reasonCode.coding, subpotentReason.coding, programEligibility.coding, … (4)"
-    base_extension ||--o{ base_coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
-    base_extension ||--o{ base_extension : "extension.extension"
-    base_identifier ||--o{ base_coding : "identifier.type.coding"
-    base_immunization ||--o{ base_annotation : "note"
-    base_immunization ||--o{ base_codeable_concept : "reasonCode, subpotentReason, programEligibility"
-    base_immunization ||--o{ base_coding : "meta.security, meta.tag, statusReason.coding, … (12)"
-    base_immunization ||--o{ base_extension : "extension, modifierExtension"
-    base_immunization ||--o{ base_identifier : "identifier"
-    base_immunization ||--o{ base_immunization_education : "education"
-    base_immunization ||--o{ base_immunization_performer : "performer"
-    base_immunization ||--o{ base_immunization_protocol_applied : "protocolApplied"
-    base_immunization ||--o{ base_immunization_reaction : "reaction"
-    base_immunization ||--o{ base_primitive : "meta.profile"
-    base_immunization ||--o{ base_reference : "reasonReference"
-    base_immunization_education ||--o{ base_extension : "education.modifierExtension"
-    base_immunization_performer ||--o{ base_coding : "performer.function.coding, performer.actor.identifier.type.coding"
-    base_immunization_performer ||--o{ base_extension : "performer.modifierExtension"
-    base_immunization_protocol_applied ||--o{ base_codeable_concept : "protocolApplied.targetDisease"
-    base_immunization_protocol_applied ||--o{ base_coding : "protocolApplied.authority.identifier.type.coding"
-    base_immunization_protocol_applied ||--o{ base_extension : "protocolApplied.modifierExtension"
-    base_immunization_reaction ||--o{ base_coding : "reaction.detail.identifier.type.coding"
-    base_immunization_reaction ||--o{ base_extension : "reaction.modifierExtension"
-    base_reference ||--o{ base_coding : "reasonReference.identifier.type.coding"
-    base_annotation {
+    annotation ||--o{ coding : "note.authorReference.identifier.type.coding"
+    codeable_concept ||--o{ coding : "reasonCode.coding, subpotentReason.coding, programEligibility.coding, … (4)"
+    extension ||--o{ coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
+    extension ||--o{ extension : "extension.extension"
+    identifier ||--o{ coding : "identifier.type.coding"
+    immunization ||--o{ annotation : "note"
+    immunization ||--o{ codeable_concept : "reasonCode, subpotentReason, programEligibility"
+    immunization ||--o{ coding : "meta.security, meta.tag, statusReason.coding, … (12)"
+    immunization ||--o{ extension : "extension, modifierExtension"
+    immunization ||--o{ identifier : "identifier"
+    immunization ||--o{ immunization_education : "education"
+    immunization ||--o{ immunization_performer : "performer"
+    immunization ||--o{ immunization_protocol_applied : "protocolApplied"
+    immunization ||--o{ immunization_reaction : "reaction"
+    immunization ||--o{ primitive : "meta.profile"
+    immunization ||--o{ reference : "reasonReference"
+    immunization_education ||--o{ extension : "education.modifierExtension"
+    immunization_performer ||--o{ coding : "performer.function.coding, performer.actor.identifier.type.coding"
+    immunization_performer ||--o{ extension : "performer.modifierExtension"
+    immunization_protocol_applied ||--o{ codeable_concept : "protocolApplied.targetDisease"
+    immunization_protocol_applied ||--o{ coding : "protocolApplied.authority.identifier.type.coding"
+    immunization_protocol_applied ||--o{ extension : "protocolApplied.modifierExtension"
+    immunization_reaction ||--o{ coding : "reaction.detail.identifier.type.coding"
+    immunization_reaction ||--o{ extension : "reaction.modifierExtension"
+    reference ||--o{ coding : "reasonReference.identifier.type.coding"
+    annotation {
         string resource_type PK
         string resource_id PK
         string path
@@ -766,7 +766,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_codeable_concept {
+    codeable_concept {
         string resource_type PK
         string resource_id PK
         string path
@@ -774,7 +774,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_coding {
+    coding {
         string resource_type PK
         string resource_id PK
         string path
@@ -782,7 +782,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_extension {
+    extension {
         string resource_type PK
         string resource_id PK
         string path
@@ -790,7 +790,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_identifier {
+    identifier {
         string resource_type PK
         string resource_id PK
         string path
@@ -798,35 +798,35 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_immunization {
+    immunization {
         string id PK
         string patient_id FK
     }
-    base_immunization_education {
+    immunization_education {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_immunization_performer {
+    immunization_performer {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_immunization_protocol_applied {
+    immunization_protocol_applied {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_immunization_reaction {
+    immunization_reaction {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_primitive {
+    primitive {
         string resource_type PK
         string resource_id PK
         string path
@@ -834,7 +834,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_reference {
+    reference {
         string resource_type PK
         string resource_id PK
         string path
@@ -850,17 +850,17 @@ erDiagram
 
 ```mermaid
 erDiagram
-    base_extension ||--o{ base_coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
-    base_extension ||--o{ base_extension : "extension.extension"
-    base_identifier ||--o{ base_coding : "identifier.type.coding"
-    base_medication ||--o{ base_coding : "meta.security, meta.tag, code.coding, … (5)"
-    base_medication ||--o{ base_extension : "extension, modifierExtension, batch.modifierExtension"
-    base_medication ||--o{ base_identifier : "identifier"
-    base_medication ||--o{ base_medication_ingredient : "ingredient"
-    base_medication ||--o{ base_primitive : "meta.profile"
-    base_medication_ingredient ||--o{ base_coding : "ingredient.itemCodeableConcept.coding, ingredient.itemReference.identifier.type.coding"
-    base_medication_ingredient ||--o{ base_extension : "ingredient.modifierExtension"
-    base_coding {
+    extension ||--o{ coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
+    extension ||--o{ extension : "extension.extension"
+    identifier ||--o{ coding : "identifier.type.coding"
+    medication ||--o{ coding : "meta.security, meta.tag, code.coding, … (5)"
+    medication ||--o{ extension : "extension, modifierExtension, batch.modifierExtension"
+    medication ||--o{ identifier : "identifier"
+    medication ||--o{ medication_ingredient : "ingredient"
+    medication ||--o{ primitive : "meta.profile"
+    medication_ingredient ||--o{ coding : "ingredient.itemCodeableConcept.coding, ingredient.itemReference.identifier.type.coding"
+    medication_ingredient ||--o{ extension : "ingredient.modifierExtension"
+    coding {
         string resource_type PK
         string resource_id PK
         string path
@@ -868,7 +868,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_extension {
+    extension {
         string resource_type PK
         string resource_id PK
         string path
@@ -876,7 +876,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_identifier {
+    identifier {
         string resource_type PK
         string resource_id PK
         string path
@@ -884,16 +884,16 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_medication {
+    medication {
         string id PK
     }
-    base_medication_ingredient {
+    medication_ingredient {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_primitive {
+    primitive {
         string resource_type PK
         string resource_id PK
         string path
@@ -909,23 +909,23 @@ erDiagram
 
 ```mermaid
 erDiagram
-    base_annotation ||--o{ base_coding : "note.authorReference.identifier.type.coding"
-    base_codeable_concept ||--o{ base_coding : "statusReason.coding, reasonCode.coding"
-    base_extension ||--o{ base_coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
-    base_extension ||--o{ base_extension : "extension.extension"
-    base_identifier ||--o{ base_coding : "identifier.type.coding"
-    base_medication_administration ||--o{ base_annotation : "note"
-    base_medication_administration ||--o{ base_codeable_concept : "statusReason, reasonCode"
-    base_medication_administration ||--o{ base_coding : "meta.security, meta.tag, category.coding, … (11)"
-    base_medication_administration ||--o{ base_extension : "extension, modifierExtension, dosage.modifierExtension"
-    base_medication_administration ||--o{ base_identifier : "identifier"
-    base_medication_administration ||--o{ base_medication_administration_performer : "performer"
-    base_medication_administration ||--o{ base_primitive : "meta.profile, instantiates"
-    base_medication_administration ||--o{ base_reference : "partOf, supportingInformation, reasonReference, … (5)"
-    base_medication_administration_performer ||--o{ base_coding : "performer.function.coding, performer.actor.identifier.type.coding"
-    base_medication_administration_performer ||--o{ base_extension : "performer.modifierExtension"
-    base_reference ||--o{ base_coding : "partOf.identifier.type.coding, supportingInformation.identifier.type.coding, reasonReference.identifier.type.coding, … (5)"
-    base_annotation {
+    annotation ||--o{ coding : "note.authorReference.identifier.type.coding"
+    codeable_concept ||--o{ coding : "statusReason.coding, reasonCode.coding"
+    extension ||--o{ coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
+    extension ||--o{ extension : "extension.extension"
+    identifier ||--o{ coding : "identifier.type.coding"
+    medication_administration ||--o{ annotation : "note"
+    medication_administration ||--o{ codeable_concept : "statusReason, reasonCode"
+    medication_administration ||--o{ coding : "meta.security, meta.tag, category.coding, … (11)"
+    medication_administration ||--o{ extension : "extension, modifierExtension, dosage.modifierExtension"
+    medication_administration ||--o{ identifier : "identifier"
+    medication_administration ||--o{ medication_administration_performer : "performer"
+    medication_administration ||--o{ primitive : "meta.profile, instantiates"
+    medication_administration ||--o{ reference : "partOf, supportingInformation, reasonReference, … (5)"
+    medication_administration_performer ||--o{ coding : "performer.function.coding, performer.actor.identifier.type.coding"
+    medication_administration_performer ||--o{ extension : "performer.modifierExtension"
+    reference ||--o{ coding : "partOf.identifier.type.coding, supportingInformation.identifier.type.coding, reasonReference.identifier.type.coding, … (5)"
+    annotation {
         string resource_type PK
         string resource_id PK
         string path
@@ -933,7 +933,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_codeable_concept {
+    codeable_concept {
         string resource_type PK
         string resource_id PK
         string path
@@ -941,7 +941,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_coding {
+    coding {
         string resource_type PK
         string resource_id PK
         string path
@@ -949,7 +949,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_extension {
+    extension {
         string resource_type PK
         string resource_id PK
         string path
@@ -957,7 +957,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_identifier {
+    identifier {
         string resource_type PK
         string resource_id PK
         string path
@@ -965,17 +965,17 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_medication_administration {
+    medication_administration {
         string id PK
         string patient_id FK
     }
-    base_medication_administration_performer {
+    medication_administration_performer {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_primitive {
+    primitive {
         string resource_type PK
         string resource_id PK
         string path
@@ -983,7 +983,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_reference {
+    reference {
         string resource_type PK
         string resource_id PK
         string path
@@ -999,28 +999,28 @@ erDiagram
 
 ```mermaid
 erDiagram
-    base_annotation ||--o{ base_coding : "note.authorReference.identifier.type.coding"
-    base_codeable_concept ||--o{ base_coding : "category.coding, reasonCode.coding, dosageInstruction.additionalInstruction.coding"
-    base_dosage ||--o{ base_codeable_concept : "dosageInstruction.additionalInstruction"
-    base_dosage ||--o{ base_coding : "dosageInstruction.timing.code.coding, dosageInstruction.asNeededCodeableConcept.coding, dosageInstruction.site.coding, … (5)"
-    base_dosage ||--o{ base_extension : "dosageInstruction.modifierExtension, dosageInstruction.timing.modifierExtension, dosageInstruction.timing.repeat.modifierExtension"
-    base_dosage ||--o{ base_medication_request_dosage_instruction_dose_and_rate : "dosageInstruction.doseAndRate"
-    base_dosage ||--o{ base_primitive : "dosageInstruction.timing.event, dosageInstruction.timing.repeat.dayOfWeek, dosageInstruction.timing.repeat.timeOfDay, … (4)"
-    base_extension ||--o{ base_coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
-    base_extension ||--o{ base_extension : "extension.extension"
-    base_identifier ||--o{ base_coding : "identifier.type.coding"
-    base_medication_request ||--o{ base_annotation : "note"
-    base_medication_request ||--o{ base_codeable_concept : "category, reasonCode"
-    base_medication_request ||--o{ base_coding : "meta.security, meta.tag, statusReason.coding, … (18)"
-    base_medication_request ||--o{ base_dosage : "dosageInstruction"
-    base_medication_request ||--o{ base_extension : "extension, modifierExtension, dispenseRequest.modifierExtension, … (5)"
-    base_medication_request ||--o{ base_identifier : "identifier"
-    base_medication_request ||--o{ base_primitive : "meta.profile, instantiatesCanonical, instantiatesUri"
-    base_medication_request ||--o{ base_reference : "supportingInformation, reasonReference, basedOn, … (6)"
-    base_medication_request_dosage_instruction_dose_and_rate ||--o{ base_coding : "dosageInstruction.doseAndRate.type.coding"
-    base_medication_request_dosage_instruction_dose_and_rate ||--o{ base_extension : "dosageInstruction.doseAndRate.modifierExtension"
-    base_reference ||--o{ base_coding : "supportingInformation.identifier.type.coding, reasonReference.identifier.type.coding, basedOn.identifier.type.coding, … (6)"
-    base_annotation {
+    annotation ||--o{ coding : "note.authorReference.identifier.type.coding"
+    codeable_concept ||--o{ coding : "category.coding, reasonCode.coding, dosageInstruction.additionalInstruction.coding"
+    dosage ||--o{ codeable_concept : "dosageInstruction.additionalInstruction"
+    dosage ||--o{ coding : "dosageInstruction.timing.code.coding, dosageInstruction.asNeededCodeableConcept.coding, dosageInstruction.site.coding, … (5)"
+    dosage ||--o{ extension : "dosageInstruction.modifierExtension, dosageInstruction.timing.modifierExtension, dosageInstruction.timing.repeat.modifierExtension"
+    dosage ||--o{ medication_request_dosage_instruction_dose_and_rate : "dosageInstruction.doseAndRate"
+    dosage ||--o{ primitive : "dosageInstruction.timing.event, dosageInstruction.timing.repeat.dayOfWeek, dosageInstruction.timing.repeat.timeOfDay, … (4)"
+    extension ||--o{ coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
+    extension ||--o{ extension : "extension.extension"
+    identifier ||--o{ coding : "identifier.type.coding"
+    medication_request ||--o{ annotation : "note"
+    medication_request ||--o{ codeable_concept : "category, reasonCode"
+    medication_request ||--o{ coding : "meta.security, meta.tag, statusReason.coding, … (18)"
+    medication_request ||--o{ dosage : "dosageInstruction"
+    medication_request ||--o{ extension : "extension, modifierExtension, dispenseRequest.modifierExtension, … (5)"
+    medication_request ||--o{ identifier : "identifier"
+    medication_request ||--o{ primitive : "meta.profile, instantiatesCanonical, instantiatesUri"
+    medication_request ||--o{ reference : "supportingInformation, reasonReference, basedOn, … (6)"
+    medication_request_dosage_instruction_dose_and_rate ||--o{ coding : "dosageInstruction.doseAndRate.type.coding"
+    medication_request_dosage_instruction_dose_and_rate ||--o{ extension : "dosageInstruction.doseAndRate.modifierExtension"
+    reference ||--o{ coding : "supportingInformation.identifier.type.coding, reasonReference.identifier.type.coding, basedOn.identifier.type.coding, … (6)"
+    annotation {
         string resource_type PK
         string resource_id PK
         string path
@@ -1028,7 +1028,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_codeable_concept {
+    codeable_concept {
         string resource_type PK
         string resource_id PK
         string path
@@ -1036,7 +1036,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_coding {
+    coding {
         string resource_type PK
         string resource_id PK
         string path
@@ -1044,7 +1044,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_dosage {
+    dosage {
         string resource_type PK
         string resource_id PK
         string path
@@ -1052,7 +1052,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_extension {
+    extension {
         string resource_type PK
         string resource_id PK
         string path
@@ -1060,7 +1060,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_identifier {
+    identifier {
         string resource_type PK
         string resource_id PK
         string path
@@ -1068,17 +1068,17 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_medication_request {
+    medication_request {
         string id PK
         string patient_id FK
     }
-    base_medication_request_dosage_instruction_dose_and_rate {
+    medication_request_dosage_instruction_dose_and_rate {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_primitive {
+    primitive {
         string resource_type PK
         string resource_id PK
         string path
@@ -1086,7 +1086,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_reference {
+    reference {
         string resource_type PK
         string resource_id PK
         string path
@@ -1102,32 +1102,32 @@ erDiagram
 
 ```mermaid
 erDiagram
-    base_annotation ||--o{ base_coding : "note.authorReference.identifier.type.coding"
-    base_codeable_concept ||--o{ base_coding : "category.coding, interpretation.coding, referenceRange.appliesTo.coding, … (5)"
-    base_extension ||--o{ base_coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
-    base_extension ||--o{ base_extension : "extension.extension"
-    base_identifier ||--o{ base_coding : "identifier.type.coding"
-    base_observation ||--o{ base_annotation : "note"
-    base_observation ||--o{ base_codeable_concept : "category, interpretation"
-    base_observation ||--o{ base_coding : "meta.security, meta.tag, code.coding, … (12)"
-    base_observation ||--o{ base_extension : "extension, modifierExtension, effectiveTiming.modifierExtension, … (4)"
-    base_observation ||--o{ base_identifier : "identifier"
-    base_observation ||--o{ base_observation_component : "component"
-    base_observation ||--o{ base_observation_reference_range : "referenceRange"
-    base_observation ||--o{ base_primitive : "meta.profile, effectiveTiming.event, effectiveTiming.repeat.dayOfWeek, … (5)"
-    base_observation ||--o{ base_reference : "basedOn, partOf, focus, … (6)"
-    base_observation_component ||--o{ base_codeable_concept : "component.interpretation"
-    base_observation_component ||--o{ base_coding : "component.code.coding, component.valueCodeableConcept.coding, component.dataAbsentReason.coding"
-    base_observation_component ||--o{ base_extension : "component.modifierExtension"
-    base_observation_component ||--o{ base_observation_component_reference_range : "component.referenceRange"
-    base_observation_component_reference_range ||--o{ base_codeable_concept : "component.referenceRange.appliesTo"
-    base_observation_component_reference_range ||--o{ base_coding : "component.referenceRange.type.coding"
-    base_observation_component_reference_range ||--o{ base_extension : "component.referenceRange.modifierExtension"
-    base_observation_reference_range ||--o{ base_codeable_concept : "referenceRange.appliesTo"
-    base_observation_reference_range ||--o{ base_coding : "referenceRange.type.coding"
-    base_observation_reference_range ||--o{ base_extension : "referenceRange.modifierExtension"
-    base_reference ||--o{ base_coding : "basedOn.identifier.type.coding, partOf.identifier.type.coding, focus.identifier.type.coding, … (6)"
-    base_annotation {
+    annotation ||--o{ coding : "note.authorReference.identifier.type.coding"
+    codeable_concept ||--o{ coding : "category.coding, interpretation.coding, referenceRange.appliesTo.coding, … (5)"
+    extension ||--o{ coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
+    extension ||--o{ extension : "extension.extension"
+    identifier ||--o{ coding : "identifier.type.coding"
+    observation ||--o{ annotation : "note"
+    observation ||--o{ codeable_concept : "category, interpretation"
+    observation ||--o{ coding : "meta.security, meta.tag, code.coding, … (12)"
+    observation ||--o{ extension : "extension, modifierExtension, effectiveTiming.modifierExtension, … (4)"
+    observation ||--o{ identifier : "identifier"
+    observation ||--o{ observation_component : "component"
+    observation ||--o{ observation_reference_range : "referenceRange"
+    observation ||--o{ primitive : "meta.profile, effectiveTiming.event, effectiveTiming.repeat.dayOfWeek, … (5)"
+    observation ||--o{ reference : "basedOn, partOf, focus, … (6)"
+    observation_component ||--o{ codeable_concept : "component.interpretation"
+    observation_component ||--o{ coding : "component.code.coding, component.valueCodeableConcept.coding, component.dataAbsentReason.coding"
+    observation_component ||--o{ extension : "component.modifierExtension"
+    observation_component ||--o{ observation_component_reference_range : "component.referenceRange"
+    observation_component_reference_range ||--o{ codeable_concept : "component.referenceRange.appliesTo"
+    observation_component_reference_range ||--o{ coding : "component.referenceRange.type.coding"
+    observation_component_reference_range ||--o{ extension : "component.referenceRange.modifierExtension"
+    observation_reference_range ||--o{ codeable_concept : "referenceRange.appliesTo"
+    observation_reference_range ||--o{ coding : "referenceRange.type.coding"
+    observation_reference_range ||--o{ extension : "referenceRange.modifierExtension"
+    reference ||--o{ coding : "basedOn.identifier.type.coding, partOf.identifier.type.coding, focus.identifier.type.coding, … (6)"
+    annotation {
         string resource_type PK
         string resource_id PK
         string path
@@ -1135,7 +1135,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_codeable_concept {
+    codeable_concept {
         string resource_type PK
         string resource_id PK
         string path
@@ -1143,7 +1143,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_coding {
+    coding {
         string resource_type PK
         string resource_id PK
         string path
@@ -1151,7 +1151,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_extension {
+    extension {
         string resource_type PK
         string resource_id PK
         string path
@@ -1159,7 +1159,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_identifier {
+    identifier {
         string resource_type PK
         string resource_id PK
         string path
@@ -1167,29 +1167,29 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_observation {
+    observation {
         string id PK
         string patient_id FK
     }
-    base_observation_component {
+    observation_component {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_observation_component_reference_range {
+    observation_component_reference_range {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_observation_reference_range {
+    observation_reference_range {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_primitive {
+    primitive {
         string resource_type PK
         string resource_id PK
         string path
@@ -1197,7 +1197,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_reference {
+    reference {
         string resource_type PK
         string resource_id PK
         string path
@@ -1213,35 +1213,35 @@ erDiagram
 
 ```mermaid
 erDiagram
-    base_address ||--o{ base_primitive : "address.line"
-    base_codeable_concept ||--o{ base_coding : "contact.relationship.coding"
-    base_extension ||--o{ base_coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
-    base_extension ||--o{ base_extension : "extension.extension"
-    base_human_name ||--o{ base_primitive : "name.given, name.prefix, name.suffix"
-    base_identifier ||--o{ base_coding : "identifier.type.coding"
-    base_patient ||--o{ base_address : "address"
-    base_patient ||--o{ base_attachment : "photo"
-    base_patient ||--o{ base_coding : "meta.security, meta.tag, maritalStatus.coding, … (4)"
-    base_patient ||--o{ base_contact_point : "telecom"
-    base_patient ||--o{ base_extension : "extension, modifierExtension"
-    base_patient ||--o{ base_human_name : "name"
-    base_patient ||--o{ base_identifier : "identifier"
-    base_patient ||--o{ base_patient_communication : "communication"
-    base_patient ||--o{ base_patient_contact : "contact"
-    base_patient ||--o{ base_patient_link : "link"
-    base_patient ||--o{ base_primitive : "meta.profile"
-    base_patient ||--o{ base_reference : "generalPractitioner"
-    base_patient_communication ||--o{ base_coding : "communication.language.coding"
-    base_patient_communication ||--o{ base_extension : "communication.modifierExtension"
-    base_patient_contact ||--o{ base_codeable_concept : "contact.relationship"
-    base_patient_contact ||--o{ base_coding : "contact.organization.identifier.type.coding"
-    base_patient_contact ||--o{ base_contact_point : "contact.telecom"
-    base_patient_contact ||--o{ base_extension : "contact.modifierExtension"
-    base_patient_contact ||--o{ base_primitive : "contact.name.given, contact.name.prefix, contact.name.suffix, … (4)"
-    base_patient_link ||--o{ base_coding : "link.other.identifier.type.coding"
-    base_patient_link ||--o{ base_extension : "link.modifierExtension"
-    base_reference ||--o{ base_coding : "generalPractitioner.identifier.type.coding"
-    base_address {
+    address ||--o{ primitive : "address.line"
+    codeable_concept ||--o{ coding : "contact.relationship.coding"
+    extension ||--o{ coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
+    extension ||--o{ extension : "extension.extension"
+    human_name ||--o{ primitive : "name.given, name.prefix, name.suffix"
+    identifier ||--o{ coding : "identifier.type.coding"
+    patient ||--o{ address : "address"
+    patient ||--o{ attachment : "photo"
+    patient ||--o{ coding : "meta.security, meta.tag, maritalStatus.coding, … (4)"
+    patient ||--o{ contact_point : "telecom"
+    patient ||--o{ extension : "extension, modifierExtension"
+    patient ||--o{ human_name : "name"
+    patient ||--o{ identifier : "identifier"
+    patient ||--o{ patient_communication : "communication"
+    patient ||--o{ patient_contact : "contact"
+    patient ||--o{ patient_link : "link"
+    patient ||--o{ primitive : "meta.profile"
+    patient ||--o{ reference : "generalPractitioner"
+    patient_communication ||--o{ coding : "communication.language.coding"
+    patient_communication ||--o{ extension : "communication.modifierExtension"
+    patient_contact ||--o{ codeable_concept : "contact.relationship"
+    patient_contact ||--o{ coding : "contact.organization.identifier.type.coding"
+    patient_contact ||--o{ contact_point : "contact.telecom"
+    patient_contact ||--o{ extension : "contact.modifierExtension"
+    patient_contact ||--o{ primitive : "contact.name.given, contact.name.prefix, contact.name.suffix, … (4)"
+    patient_link ||--o{ coding : "link.other.identifier.type.coding"
+    patient_link ||--o{ extension : "link.modifierExtension"
+    reference ||--o{ coding : "generalPractitioner.identifier.type.coding"
+    address {
         string resource_type PK
         string resource_id PK
         string path
@@ -1249,7 +1249,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_attachment {
+    attachment {
         string resource_type PK
         string resource_id PK
         string path
@@ -1257,7 +1257,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_codeable_concept {
+    codeable_concept {
         string resource_type PK
         string resource_id PK
         string path
@@ -1265,7 +1265,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_coding {
+    coding {
         string resource_type PK
         string resource_id PK
         string path
@@ -1273,7 +1273,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_contact_point {
+    contact_point {
         string resource_type PK
         string resource_id PK
         string path
@@ -1281,7 +1281,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_extension {
+    extension {
         string resource_type PK
         string resource_id PK
         string path
@@ -1289,7 +1289,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_human_name {
+    human_name {
         string resource_type PK
         string resource_id PK
         string path
@@ -1297,7 +1297,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_identifier {
+    identifier {
         string resource_type PK
         string resource_id PK
         string path
@@ -1305,29 +1305,29 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_patient {
+    patient {
         string id PK
         string patient_id FK
     }
-    base_patient_communication {
+    patient_communication {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_patient_contact {
+    patient_contact {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_patient_link {
+    patient_link {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_primitive {
+    primitive {
         string resource_type PK
         string resource_id PK
         string path
@@ -1335,7 +1335,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_reference {
+    reference {
         string resource_type PK
         string resource_id PK
         string path
@@ -1351,26 +1351,26 @@ erDiagram
 
 ```mermaid
 erDiagram
-    base_annotation ||--o{ base_coding : "note.authorReference.identifier.type.coding"
-    base_codeable_concept ||--o{ base_coding : "reasonCode.coding, bodySite.coding, complication.coding, … (5)"
-    base_extension ||--o{ base_coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
-    base_extension ||--o{ base_extension : "extension.extension"
-    base_identifier ||--o{ base_coding : "identifier.type.coding"
-    base_procedure ||--o{ base_annotation : "note"
-    base_procedure ||--o{ base_codeable_concept : "reasonCode, bodySite, complication, … (5)"
-    base_procedure ||--o{ base_coding : "meta.security, meta.tag, statusReason.coding, … (11)"
-    base_procedure ||--o{ base_extension : "extension, modifierExtension"
-    base_procedure ||--o{ base_identifier : "identifier"
-    base_procedure ||--o{ base_primitive : "meta.profile, instantiatesCanonical, instantiatesUri"
-    base_procedure ||--o{ base_procedure_focal_device : "focalDevice"
-    base_procedure ||--o{ base_procedure_performer : "performer"
-    base_procedure ||--o{ base_reference : "basedOn, partOf, reasonReference, … (6)"
-    base_procedure_focal_device ||--o{ base_coding : "focalDevice.action.coding, focalDevice.manipulated.identifier.type.coding"
-    base_procedure_focal_device ||--o{ base_extension : "focalDevice.modifierExtension"
-    base_procedure_performer ||--o{ base_coding : "performer.function.coding, performer.actor.identifier.type.coding, performer.onBehalfOf.identifier.type.coding"
-    base_procedure_performer ||--o{ base_extension : "performer.modifierExtension"
-    base_reference ||--o{ base_coding : "basedOn.identifier.type.coding, partOf.identifier.type.coding, reasonReference.identifier.type.coding, … (6)"
-    base_annotation {
+    annotation ||--o{ coding : "note.authorReference.identifier.type.coding"
+    codeable_concept ||--o{ coding : "reasonCode.coding, bodySite.coding, complication.coding, … (5)"
+    extension ||--o{ coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
+    extension ||--o{ extension : "extension.extension"
+    identifier ||--o{ coding : "identifier.type.coding"
+    procedure ||--o{ annotation : "note"
+    procedure ||--o{ codeable_concept : "reasonCode, bodySite, complication, … (5)"
+    procedure ||--o{ coding : "meta.security, meta.tag, statusReason.coding, … (11)"
+    procedure ||--o{ extension : "extension, modifierExtension"
+    procedure ||--o{ identifier : "identifier"
+    procedure ||--o{ primitive : "meta.profile, instantiatesCanonical, instantiatesUri"
+    procedure ||--o{ procedure_focal_device : "focalDevice"
+    procedure ||--o{ procedure_performer : "performer"
+    procedure ||--o{ reference : "basedOn, partOf, reasonReference, … (6)"
+    procedure_focal_device ||--o{ coding : "focalDevice.action.coding, focalDevice.manipulated.identifier.type.coding"
+    procedure_focal_device ||--o{ extension : "focalDevice.modifierExtension"
+    procedure_performer ||--o{ coding : "performer.function.coding, performer.actor.identifier.type.coding, performer.onBehalfOf.identifier.type.coding"
+    procedure_performer ||--o{ extension : "performer.modifierExtension"
+    reference ||--o{ coding : "basedOn.identifier.type.coding, partOf.identifier.type.coding, reasonReference.identifier.type.coding, … (6)"
+    annotation {
         string resource_type PK
         string resource_id PK
         string path
@@ -1378,7 +1378,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_codeable_concept {
+    codeable_concept {
         string resource_type PK
         string resource_id PK
         string path
@@ -1386,7 +1386,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_coding {
+    coding {
         string resource_type PK
         string resource_id PK
         string path
@@ -1394,7 +1394,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_extension {
+    extension {
         string resource_type PK
         string resource_id PK
         string path
@@ -1402,7 +1402,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_identifier {
+    identifier {
         string resource_type PK
         string resource_id PK
         string path
@@ -1410,7 +1410,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_primitive {
+    primitive {
         string resource_type PK
         string resource_id PK
         string path
@@ -1418,23 +1418,23 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_procedure {
+    procedure {
         string id PK
         string patient_id FK
     }
-    base_procedure_focal_device {
+    procedure_focal_device {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_procedure_performer {
+    procedure_performer {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_reference {
+    reference {
         string resource_type PK
         string resource_id PK
         string path
@@ -1450,20 +1450,20 @@ erDiagram
 
 ```mermaid
 erDiagram
-    base_annotation ||--o{ base_coding : "note.authorReference.identifier.type.coding"
-    base_codeable_concept ||--o{ base_coding : "category.coding, orderDetail.coding, locationCode.coding, … (5)"
-    base_extension ||--o{ base_coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
-    base_extension ||--o{ base_extension : "extension.extension"
-    base_identifier ||--o{ base_coding : "identifier.type.coding"
-    base_reference ||--o{ base_coding : "basedOn.identifier.type.coding, replaces.identifier.type.coding, performer.identifier.type.coding, … (9)"
-    base_service_request ||--o{ base_annotation : "note"
-    base_service_request ||--o{ base_codeable_concept : "category, orderDetail, locationCode, … (5)"
-    base_service_request ||--o{ base_coding : "meta.security, meta.tag, requisition.type.coding, … (10)"
-    base_service_request ||--o{ base_extension : "extension, modifierExtension, occurrenceTiming.modifierExtension, … (4)"
-    base_service_request ||--o{ base_identifier : "identifier"
-    base_service_request ||--o{ base_primitive : "meta.profile, instantiatesCanonical, instantiatesUri, … (7)"
-    base_service_request ||--o{ base_reference : "basedOn, replaces, performer, … (9)"
-    base_annotation {
+    annotation ||--o{ coding : "note.authorReference.identifier.type.coding"
+    codeable_concept ||--o{ coding : "category.coding, orderDetail.coding, locationCode.coding, … (5)"
+    extension ||--o{ coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
+    extension ||--o{ extension : "extension.extension"
+    identifier ||--o{ coding : "identifier.type.coding"
+    reference ||--o{ coding : "basedOn.identifier.type.coding, replaces.identifier.type.coding, performer.identifier.type.coding, … (9)"
+    service_request ||--o{ annotation : "note"
+    service_request ||--o{ codeable_concept : "category, orderDetail, locationCode, … (5)"
+    service_request ||--o{ coding : "meta.security, meta.tag, requisition.type.coding, … (10)"
+    service_request ||--o{ extension : "extension, modifierExtension, occurrenceTiming.modifierExtension, … (4)"
+    service_request ||--o{ identifier : "identifier"
+    service_request ||--o{ primitive : "meta.profile, instantiatesCanonical, instantiatesUri, … (7)"
+    service_request ||--o{ reference : "basedOn, replaces, performer, … (9)"
+    annotation {
         string resource_type PK
         string resource_id PK
         string path
@@ -1471,7 +1471,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_codeable_concept {
+    codeable_concept {
         string resource_type PK
         string resource_id PK
         string path
@@ -1479,7 +1479,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_coding {
+    coding {
         string resource_type PK
         string resource_id PK
         string path
@@ -1487,7 +1487,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_extension {
+    extension {
         string resource_type PK
         string resource_id PK
         string path
@@ -1495,7 +1495,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_identifier {
+    identifier {
         string resource_type PK
         string resource_id PK
         string path
@@ -1503,7 +1503,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_primitive {
+    primitive {
         string resource_type PK
         string resource_id PK
         string path
@@ -1511,7 +1511,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_reference {
+    reference {
         string resource_type PK
         string resource_id PK
         string path
@@ -1519,7 +1519,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_service_request {
+    service_request {
         string id PK
         string patient_id FK
     }
@@ -1531,61 +1531,61 @@ erDiagram
 
 ```mermaid
 erDiagram
-    base_annotation ||--o{ base_coding : "note.authorReference.identifier.type.coding"
-    base_codeable_concept ||--o{ base_coding : "performerType.coding, input.valueDosage.additionalInstruction.coding, output.valueDosage.additionalInstruction.coding"
-    base_contact_detail ||--o{ base_contact_point : "input.valueContributor.contact.telecom, output.valueContributor.contact.telecom"
-    base_data_requirement ||--o{ base_coding : "input.valueTriggerDefinition.data.subjectCodeableConcept.coding, input.valueTriggerDefinition.data.subjectReference.identifier.type.coding, output.valueTriggerDefinition.data.subjectCodeableConcept.coding, … (4)"
-    base_data_requirement ||--o{ base_primitive : "input.valueTriggerDefinition.data.profile, input.valueTriggerDefinition.data.mustSupport, output.valueTriggerDefinition.data.profile, … (4)"
-    base_data_requirement ||--o{ base_task_input_value_trigger_definition_data_code_filter : "input.valueTriggerDefinition.data.codeFilter"
-    base_data_requirement ||--o{ base_task_input_value_trigger_definition_data_date_filter : "input.valueTriggerDefinition.data.dateFilter"
-    base_data_requirement ||--o{ base_task_input_value_trigger_definition_data_sort : "input.valueTriggerDefinition.data.sort"
-    base_data_requirement ||--o{ base_task_output_value_trigger_definition_data_code_filter : "output.valueTriggerDefinition.data.codeFilter"
-    base_data_requirement ||--o{ base_task_output_value_trigger_definition_data_date_filter : "output.valueTriggerDefinition.data.dateFilter"
-    base_data_requirement ||--o{ base_task_output_value_trigger_definition_data_sort : "output.valueTriggerDefinition.data.sort"
-    base_extension ||--o{ base_coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
-    base_extension ||--o{ base_extension : "extension.extension"
-    base_identifier ||--o{ base_coding : "identifier.type.coding"
-    base_reference ||--o{ base_coding : "basedOn.identifier.type.coding, partOf.identifier.type.coding, insurance.identifier.type.coding, … (5)"
-    base_task ||--o{ base_annotation : "note"
-    base_task ||--o{ base_codeable_concept : "performerType"
-    base_task ||--o{ base_coding : "meta.security, meta.tag, groupIdentifier.type.coding, … (14)"
-    base_task ||--o{ base_extension : "extension, modifierExtension, restriction.modifierExtension"
-    base_task ||--o{ base_identifier : "identifier"
-    base_task ||--o{ base_primitive : "meta.profile"
-    base_task ||--o{ base_reference : "basedOn, partOf, insurance, … (5)"
-    base_task ||--o{ base_task_input : "input"
-    base_task ||--o{ base_task_output : "output"
-    base_task_input ||--o{ base_codeable_concept : "input.valueDosage.additionalInstruction"
-    base_task_input ||--o{ base_coding : "input.type.coding, input.valueAnnotation.authorReference.identifier.type.coding, input.valueCodeableConcept.coding, … (22)"
-    base_task_input ||--o{ base_contact_detail : "input.valueContributor.contact"
-    base_task_input ||--o{ base_contact_point : "input.valueContactDetail.telecom"
-    base_task_input ||--o{ base_data_requirement : "input.valueTriggerDefinition.data"
-    base_task_input ||--o{ base_extension : "input.modifierExtension, input.valueTiming.modifierExtension, input.valueTiming.repeat.modifierExtension, … (8)"
-    base_task_input ||--o{ base_primitive : "input.valueAddress.line, input.valueHumanName.given, input.valueHumanName.prefix, … (19)"
-    base_task_input ||--o{ base_task_input_value_data_requirement_code_filter : "input.valueDataRequirement.codeFilter"
-    base_task_input ||--o{ base_task_input_value_data_requirement_date_filter : "input.valueDataRequirement.dateFilter"
-    base_task_input ||--o{ base_task_input_value_data_requirement_sort : "input.valueDataRequirement.sort"
-    base_task_input ||--o{ base_task_input_value_dosage_dose_and_rate : "input.valueDosage.doseAndRate"
-    base_task_input_value_data_requirement_code_filter ||--o{ base_coding : "input.valueDataRequirement.codeFilter.code"
-    base_task_input_value_dosage_dose_and_rate ||--o{ base_coding : "input.valueDosage.doseAndRate.type.coding"
-    base_task_input_value_dosage_dose_and_rate ||--o{ base_extension : "input.valueDosage.doseAndRate.modifierExtension"
-    base_task_input_value_trigger_definition_data_code_filter ||--o{ base_coding : "input.valueTriggerDefinition.data.codeFilter.code"
-    base_task_output ||--o{ base_codeable_concept : "output.valueDosage.additionalInstruction"
-    base_task_output ||--o{ base_coding : "output.type.coding, output.valueAnnotation.authorReference.identifier.type.coding, output.valueCodeableConcept.coding, … (22)"
-    base_task_output ||--o{ base_contact_detail : "output.valueContributor.contact"
-    base_task_output ||--o{ base_contact_point : "output.valueContactDetail.telecom"
-    base_task_output ||--o{ base_data_requirement : "output.valueTriggerDefinition.data"
-    base_task_output ||--o{ base_extension : "output.modifierExtension, output.valueTiming.modifierExtension, output.valueTiming.repeat.modifierExtension, … (8)"
-    base_task_output ||--o{ base_primitive : "output.valueAddress.line, output.valueHumanName.given, output.valueHumanName.prefix, … (19)"
-    base_task_output ||--o{ base_task_output_value_data_requirement_code_filter : "output.valueDataRequirement.codeFilter"
-    base_task_output ||--o{ base_task_output_value_data_requirement_date_filter : "output.valueDataRequirement.dateFilter"
-    base_task_output ||--o{ base_task_output_value_data_requirement_sort : "output.valueDataRequirement.sort"
-    base_task_output ||--o{ base_task_output_value_dosage_dose_and_rate : "output.valueDosage.doseAndRate"
-    base_task_output_value_data_requirement_code_filter ||--o{ base_coding : "output.valueDataRequirement.codeFilter.code"
-    base_task_output_value_dosage_dose_and_rate ||--o{ base_coding : "output.valueDosage.doseAndRate.type.coding"
-    base_task_output_value_dosage_dose_and_rate ||--o{ base_extension : "output.valueDosage.doseAndRate.modifierExtension"
-    base_task_output_value_trigger_definition_data_code_filter ||--o{ base_coding : "output.valueTriggerDefinition.data.codeFilter.code"
-    base_annotation {
+    annotation ||--o{ coding : "note.authorReference.identifier.type.coding"
+    codeable_concept ||--o{ coding : "performerType.coding, input.valueDosage.additionalInstruction.coding, output.valueDosage.additionalInstruction.coding"
+    contact_detail ||--o{ contact_point : "input.valueContributor.contact.telecom, output.valueContributor.contact.telecom"
+    data_requirement ||--o{ coding : "input.valueTriggerDefinition.data.subjectCodeableConcept.coding, input.valueTriggerDefinition.data.subjectReference.identifier.type.coding, output.valueTriggerDefinition.data.subjectCodeableConcept.coding, … (4)"
+    data_requirement ||--o{ primitive : "input.valueTriggerDefinition.data.profile, input.valueTriggerDefinition.data.mustSupport, output.valueTriggerDefinition.data.profile, … (4)"
+    data_requirement ||--o{ task_input_value_trigger_definition_data_code_filter : "input.valueTriggerDefinition.data.codeFilter"
+    data_requirement ||--o{ task_input_value_trigger_definition_data_date_filter : "input.valueTriggerDefinition.data.dateFilter"
+    data_requirement ||--o{ task_input_value_trigger_definition_data_sort : "input.valueTriggerDefinition.data.sort"
+    data_requirement ||--o{ task_output_value_trigger_definition_data_code_filter : "output.valueTriggerDefinition.data.codeFilter"
+    data_requirement ||--o{ task_output_value_trigger_definition_data_date_filter : "output.valueTriggerDefinition.data.dateFilter"
+    data_requirement ||--o{ task_output_value_trigger_definition_data_sort : "output.valueTriggerDefinition.data.sort"
+    extension ||--o{ coding : "extension.valueCodeableConcept.coding, extension.valueReference.identifier.type.coding, extension.valueIdentifier.type.coding, … (9)"
+    extension ||--o{ extension : "extension.extension"
+    identifier ||--o{ coding : "identifier.type.coding"
+    reference ||--o{ coding : "basedOn.identifier.type.coding, partOf.identifier.type.coding, insurance.identifier.type.coding, … (5)"
+    task ||--o{ annotation : "note"
+    task ||--o{ codeable_concept : "performerType"
+    task ||--o{ coding : "meta.security, meta.tag, groupIdentifier.type.coding, … (14)"
+    task ||--o{ extension : "extension, modifierExtension, restriction.modifierExtension"
+    task ||--o{ identifier : "identifier"
+    task ||--o{ primitive : "meta.profile"
+    task ||--o{ reference : "basedOn, partOf, insurance, … (5)"
+    task ||--o{ task_input : "input"
+    task ||--o{ task_output : "output"
+    task_input ||--o{ codeable_concept : "input.valueDosage.additionalInstruction"
+    task_input ||--o{ coding : "input.type.coding, input.valueAnnotation.authorReference.identifier.type.coding, input.valueCodeableConcept.coding, … (22)"
+    task_input ||--o{ contact_detail : "input.valueContributor.contact"
+    task_input ||--o{ contact_point : "input.valueContactDetail.telecom"
+    task_input ||--o{ data_requirement : "input.valueTriggerDefinition.data"
+    task_input ||--o{ extension : "input.modifierExtension, input.valueTiming.modifierExtension, input.valueTiming.repeat.modifierExtension, … (8)"
+    task_input ||--o{ primitive : "input.valueAddress.line, input.valueHumanName.given, input.valueHumanName.prefix, … (19)"
+    task_input ||--o{ task_input_value_data_requirement_code_filter : "input.valueDataRequirement.codeFilter"
+    task_input ||--o{ task_input_value_data_requirement_date_filter : "input.valueDataRequirement.dateFilter"
+    task_input ||--o{ task_input_value_data_requirement_sort : "input.valueDataRequirement.sort"
+    task_input ||--o{ task_input_value_dosage_dose_and_rate : "input.valueDosage.doseAndRate"
+    task_input_value_data_requirement_code_filter ||--o{ coding : "input.valueDataRequirement.codeFilter.code"
+    task_input_value_dosage_dose_and_rate ||--o{ coding : "input.valueDosage.doseAndRate.type.coding"
+    task_input_value_dosage_dose_and_rate ||--o{ extension : "input.valueDosage.doseAndRate.modifierExtension"
+    task_input_value_trigger_definition_data_code_filter ||--o{ coding : "input.valueTriggerDefinition.data.codeFilter.code"
+    task_output ||--o{ codeable_concept : "output.valueDosage.additionalInstruction"
+    task_output ||--o{ coding : "output.type.coding, output.valueAnnotation.authorReference.identifier.type.coding, output.valueCodeableConcept.coding, … (22)"
+    task_output ||--o{ contact_detail : "output.valueContributor.contact"
+    task_output ||--o{ contact_point : "output.valueContactDetail.telecom"
+    task_output ||--o{ data_requirement : "output.valueTriggerDefinition.data"
+    task_output ||--o{ extension : "output.modifierExtension, output.valueTiming.modifierExtension, output.valueTiming.repeat.modifierExtension, … (8)"
+    task_output ||--o{ primitive : "output.valueAddress.line, output.valueHumanName.given, output.valueHumanName.prefix, … (19)"
+    task_output ||--o{ task_output_value_data_requirement_code_filter : "output.valueDataRequirement.codeFilter"
+    task_output ||--o{ task_output_value_data_requirement_date_filter : "output.valueDataRequirement.dateFilter"
+    task_output ||--o{ task_output_value_data_requirement_sort : "output.valueDataRequirement.sort"
+    task_output ||--o{ task_output_value_dosage_dose_and_rate : "output.valueDosage.doseAndRate"
+    task_output_value_data_requirement_code_filter ||--o{ coding : "output.valueDataRequirement.codeFilter.code"
+    task_output_value_dosage_dose_and_rate ||--o{ coding : "output.valueDosage.doseAndRate.type.coding"
+    task_output_value_dosage_dose_and_rate ||--o{ extension : "output.valueDosage.doseAndRate.modifierExtension"
+    task_output_value_trigger_definition_data_code_filter ||--o{ coding : "output.valueTriggerDefinition.data.codeFilter.code"
+    annotation {
         string resource_type PK
         string resource_id PK
         string path
@@ -1593,7 +1593,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_codeable_concept {
+    codeable_concept {
         string resource_type PK
         string resource_id PK
         string path
@@ -1601,7 +1601,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_coding {
+    coding {
         string resource_type PK
         string resource_id PK
         string path
@@ -1609,7 +1609,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_contact_detail {
+    contact_detail {
         string resource_type PK
         string resource_id PK
         string path
@@ -1617,7 +1617,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_contact_point {
+    contact_point {
         string resource_type PK
         string resource_id PK
         string path
@@ -1625,7 +1625,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_data_requirement {
+    data_requirement {
         string resource_type PK
         string resource_id PK
         string path
@@ -1633,7 +1633,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_extension {
+    extension {
         string resource_type PK
         string resource_id PK
         string path
@@ -1641,7 +1641,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_identifier {
+    identifier {
         string resource_type PK
         string resource_id PK
         string path
@@ -1649,7 +1649,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_primitive {
+    primitive {
         string resource_type PK
         string resource_id PK
         string path
@@ -1657,7 +1657,7 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_reference {
+    reference {
         string resource_type PK
         string resource_id PK
         string path
@@ -1665,101 +1665,101 @@ erDiagram
         string parent_key FK
         int position
     }
-    base_task {
+    task {
         string id PK
         string patient_id FK
     }
-    base_task_input {
+    task_input {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_task_input_value_data_requirement_code_filter {
+    task_input_value_data_requirement_code_filter {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_task_input_value_data_requirement_date_filter {
+    task_input_value_data_requirement_date_filter {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_task_input_value_data_requirement_sort {
+    task_input_value_data_requirement_sort {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_task_input_value_dosage_dose_and_rate {
+    task_input_value_dosage_dose_and_rate {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_task_input_value_trigger_definition_data_code_filter {
+    task_input_value_trigger_definition_data_code_filter {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_task_input_value_trigger_definition_data_date_filter {
+    task_input_value_trigger_definition_data_date_filter {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_task_input_value_trigger_definition_data_sort {
+    task_input_value_trigger_definition_data_sort {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_task_output {
+    task_output {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_task_output_value_data_requirement_code_filter {
+    task_output_value_data_requirement_code_filter {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_task_output_value_data_requirement_date_filter {
+    task_output_value_data_requirement_date_filter {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_task_output_value_data_requirement_sort {
+    task_output_value_data_requirement_sort {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_task_output_value_dosage_dose_and_rate {
+    task_output_value_dosage_dose_and_rate {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_task_output_value_trigger_definition_data_code_filter {
+    task_output_value_trigger_definition_data_code_filter {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_task_output_value_trigger_definition_data_date_filter {
+    task_output_value_trigger_definition_data_date_filter {
         string resource_id PK
         string element_key PK
         string parent_key FK
         int position
     }
-    base_task_output_value_trigger_definition_data_sort {
+    task_output_value_trigger_definition_data_sort {
         string resource_id PK
         string element_key PK
         string parent_key FK

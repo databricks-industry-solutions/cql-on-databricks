@@ -8,11 +8,11 @@ patients in ``nested_data`` (``DATA-SYNTH-EXAMPLE``), from ``examples/`` (``ship
 ``DEPLOY-SHIPPED-SOURCES``); the same content as files in each schema's ``files`` volume, first; and each schema's name
 and role tags, default only if no other environment the deployer can see is the default already.
 
-Then the normalized environment (``shipped_sources.normalized``): the nested environment's data stored as base tables
-in ``normalized_data``, beside the views that rebuild it, checked row for row against the nested data tables, the same
-example measures in ``normalized_knowledge``, and its tags, never the default. Then the grants a bundle cannot make:
-``USE CATALOG`` for the App users' group, on a catalog the bundle does not hold, and ``MANAGE`` on each draft schema for
-the maintenance principal, which ``deploy.sh`` creates.
+Then the normalized environment (``shipped_sources.normalized``): the nested environment's data stored as tables in
+``normalized_model``, the views in ``normalized_data`` that rebuild it, checked row for row against the nested data
+tables, the same example measures in ``normalized_knowledge``, and its tags, never the default. Then the grants a
+bundle cannot make: ``USE CATALOG`` for the App users' group, on a catalog the bundle does not hold, and ``MANAGE`` on
+each draft schema for the maintenance principal, which ``deploy.sh`` creates.
 
 It runs as the deployer: ``DATABRICKS_CONFIG_PROFILE`` names the profile (``deploy.sh`` sets it from
 ``databricks.local.yml``). Idempotent. Any failure exits non-zero, which fails the deploy.
