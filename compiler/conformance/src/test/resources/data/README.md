@@ -24,7 +24,7 @@ Every file here is written for this repository: the patients, the value-set expa
 
 Each measure has an `answer-key.json`. It names the measure, its version, its measurement period, and its populations. For each patient, it gives the value of each population define (1 for true, 0 for false or null) and the reason. An optional `deviations` list declares where the SQL differential accepts a value that differs from the reference (`CONF-REF-DEVIATION`). `RefScoreSpec` checks each key against the Java CQF reference (`CONF-REF-ANSWER-KEY`), and `MeasureScoreSpec` checks it against the engine (`CONF-GATE-SCOREKEY`).
 
-The CQL for the ten example measures, and their `valueset-*.ndjson` expansions, are copies of the measures in `examples/` (`CONTENT-EXAMPLE-PRELOAD`). The copies are changed in step by hand, and nothing reads one copy from the other, so they can diverge. The hand-written patients and answer keys here are this corpus's own. `examples/` ships a synthesized population with no expected results instead (`DATA-SYNTH-SMALL`).
+The CQL for the ten example measures, and their `valueset-*.ndjson` expansions, are copies of the measures in `examples/` (`CONTENT-EXAMPLE-PRELOAD`). The copies are changed in step by hand, and nothing reads one copy from the other, so they can diverge. The hand-written patients and answer keys here are this corpus's own. `examples/` ships a synthesized population with no expected results instead (`DATA-SYNTH-EXAMPLE`).
 
 ## Layout
 

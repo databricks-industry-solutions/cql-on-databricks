@@ -26,8 +26,8 @@ Ask for anything the user has not said:
 - The library, by name, and the measurement period.
 - The SQL warehouse the tasks run on. Use a serverless or Pro warehouse.
 - The output schema, as `catalog.schema`. Every table of one plan goes in this one schema, because a task reads
-  the tables it depends on by bare name. Use a schema the user owns. Never use an environment's `results` or
-  `draft_results` schema: the client writes those.
+  the tables it depends on by bare name. Use a schema the user owns. Never use an environment's official or
+  draft schema: the client writes those.
 - A workspace folder for the SQL files, such as `/Workspace/Users/<user>/measure-jobs/<library>`.
 
 ## 2. Compile the plan

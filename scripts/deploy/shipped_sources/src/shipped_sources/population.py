@@ -1,8 +1,7 @@
 """DATA-ENVIRONMENT-LAYOUT, DATA-CONTRACT — land a FHIR bulk-data population as an environment's data.
 
-One path for every population this repository ships: the small synthesized population (``DATA-SYNTH-SMALL``, from
-``examples/data``, the default environment's data) and the large one (``DATA-SYNTH-LARGE``, an environment of its
-own). A caller hands over one raw NDJSON text frame per FHIR type that has data (a ``value`` column, one resource per
+One path for every population: the example patients (``DATA-SYNTH-EXAMPLE``, from ``examples/data``, the nested
+environment's data), and any other a caller lands as an environment of its own. A caller hands over one raw NDJSON text frame per FHIR type that has data (a ``value`` column, one resource per
 row), and this module:
 
 - reshapes each to the data contract ``(resource, patient_id)`` through the client's reshape

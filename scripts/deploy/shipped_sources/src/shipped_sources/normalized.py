@@ -1,5 +1,5 @@
-"""DEPLOY-RELATIONAL-ENVIRONMENT — the relational environment: the default environment's FHIR data stored as a fully
-modeled relational model, and given back to the engine as views that rebuild the data contract (`BIND-CONTRACT`).
+"""DEPLOY-NORMALIZED-ENVIRONMENT — the normalized environment: the nested environment's FHIR data stored as normalized
+base tables, and given back to the engine as views that rebuild the data contract (`BIND-CONTRACT`).
 
 The model is generated from the ``resource`` struct of each bound type (``resource-schemas.json``,
 ``population.RESOURCE_TYPES``) by six rules:
@@ -15,16 +15,17 @@ The model is generated from the ``resource`` struct of each bound type (``resour
 - **VALUE:** a value is stored as the struct holds it.
 
 So every element of the struct has exactly one place in the model, and the views give back every row exactly, which
-the deploy checks. The generated files are in ``relational/`` beside this module, and are not edited by hand:
+the deploy checks. Every table is named ``base_<name>``, the SQL standard's name for a stored table, because the tables
+and the views share the environment's data schema: the views are named for their types (``patient``), as the engine
+reads them, and the data schema holds the data and its model, as the nested environment's does. The generated files
+are in ``normalized/`` beside this module, and are not edited by hand:
 
 - ``model.json``: each table, its kind (``resource``, ``child`` or ``shared``), its key columns, the struct paths
   whose entries are its rows, and each column's type and the struct paths it stores;
-- ``build.json``: for each table, the queries that fill it from the data tables, the data schema written ``${data}``;
-- ``views/<Type>.sql``: the query that rebuilds a type's ``(patient_id, resource)`` rows, the tables schema written
-  ``${tables}``.
-
-The environment's schemas are those of ``environment.SCHEMAS`` after :data:`RELATIONAL_PREFIX`, and one more, the
-tables schema, which no environment tag names: the engine reads only the views.
+- ``build.json``: for each table, the queries that fill it from the nested environment's data tables, that schema
+  written ``${data}``;
+- ``views/<Type>.sql``: the query that rebuilds a type's ``(patient_id, resource)`` rows from the tables, their schema
+  written ``${tables}``.
 """
 from __future__ import annotations
 
@@ -35,20 +36,15 @@ from functools import cache
 from pathlib import Path
 
 from .environment import DATA, change_log_all_statement, change_log_statement, data_table, quote, schema_name
+from .sources import NESTED_PREFIX, NORMALIZED_PREFIX
 
-log = logging.getLogger("shipped_sources.relational")
-
-#: DEPLOY-RELATIONAL-ENVIRONMENT — what the relational environment's schemas start with, after the deploy's prefix.
-RELATIONAL_PREFIX = "relational_"
-
-#: The schema of the model's tables, before the prefix.
-TABLES = "tables"
+log = logging.getLogger("shipped_sources.normalized")
 
 #: The types of the key columns of a child or shared table.
 KEY_TYPES = {"resource_type": "STRING", "resource_id": "STRING", "path": "STRING", "element_key": "STRING",
              "parent_key": "STRING", "position": "INT"}
 
-_DIR = Path(__file__).parent / "relational"
+_DIR = Path(__file__).parent / "normalized"
 _DATA, _TABLES = "${data}", "${tables}"
 
 
@@ -64,7 +60,7 @@ def model() -> dict[str, dict]:
 
 @cache
 def build_queries() -> dict[str, list[str]]:
-    """``build.json``: table name -> the queries that fill it, the data schema written ``${data}``."""
+    """``build.json``: table name -> the queries that fill it, the nested data schema written ``${data}``."""
     return json.loads((_DIR / "build.json").read_text())
 
 
@@ -75,18 +71,12 @@ def view_types() -> list[str]:
 
 @cache
 def view_query(fhir_type: str) -> str:
-    """The query that rebuilds ``fhir_type``'s rows from the tables, the tables schema written ``${tables}``."""
+    """The query that rebuilds ``fhir_type``'s rows from the tables, their schema written ``${tables}``."""
     return (_DIR / "views" / f"{fhir_type}.sql").read_text().strip()
 
 
-def relational_prefix(prefix: str = "") -> str:
-    """DEPLOY-SANDBOX — the relational environment's schema prefix, after the deploy's own ``prefix``."""
-    return prefix + RELATIONAL_PREFIX
-
-
-def tables_schema(catalog: str, prefix: str = "") -> str:
-    """The quoted schema of the model's tables, in the relational environment named after ``prefix``."""
-    return quote(catalog, relational_prefix(prefix) + TABLES)
+def _schema(catalog: str, prefix: str) -> str:
+    return quote(catalog, schema_name(DATA, prefix))
 
 
 def _columns(table: str) -> list[tuple[str, str]]:
@@ -95,11 +85,10 @@ def _columns(table: str) -> list[tuple[str, str]]:
 
 
 def table_statements(catalog: str, prefix: str = "") -> list[str]:
-    """The statements that build every table of the model from the default environment's data tables (named after
-    ``prefix``): each table replaced with its declared columns, then filled by one insert. Running them again
-    gives the same tables."""
-    data = quote(catalog, schema_name(DATA, prefix))
-    tables = tables_schema(catalog, prefix)
+    """The statements that build every base table in the normalized data schema from the nested environment's data
+    tables, both named after the deploy's ``prefix`` (`DEPLOY-SANDBOX`): each table replaced with its declared
+    columns, then filled by one insert. Running them again gives the same tables."""
+    data, tables = _schema(catalog, prefix + NESTED_PREFIX), _schema(catalog, prefix + NORMALIZED_PREFIX)
     statements = []
     for table, queries in sorted(build_queries().items()):
         columns = _columns(table)
@@ -111,22 +100,22 @@ def table_statements(catalog: str, prefix: str = "") -> list[str]:
 
 
 def view_name(catalog: str, fhir_type: str, prefix: str = "") -> str:
-    """BIND-PUBLISHED-VIEW — ``fhir_type``'s view in the relational environment's data schema, named as the default
-    environment names its table."""
-    return data_table(catalog, fhir_type, relational_prefix(prefix))
+    """BIND-PUBLISHED-VIEW — ``fhir_type``'s view in the normalized data schema, named as the nested environment names
+    its table."""
+    return data_table(catalog, fhir_type, prefix + NORMALIZED_PREFIX)
 
 
 def view_statements(catalog: str, prefix: str = "") -> list[str]:
-    """BIND-CONTRACT — one view per type, rebuilding its ``(patient_id, resource)`` rows from the tables."""
-    tables = tables_schema(catalog, prefix)
+    """BIND-CONTRACT — one view per type, rebuilding its ``(patient_id, resource)`` rows from the base tables."""
+    tables = _schema(catalog, prefix + NORMALIZED_PREFIX)
     return [f"CREATE OR REPLACE VIEW {view_name(catalog, t, prefix)} AS {view_query(t).replace(_TABLES, tables)}"
             for t in view_types()]
 
 
 def round_trip_query(catalog: str, fhir_type: str, prefix: str = "") -> str:
-    """The query that counts the rows only the view holds, the rows only the data table holds, and the data table's
-    rows. ``EXCEPT ALL`` keeps duplicates, so a row the view repeats or drops is counted too."""
-    view, table = view_name(catalog, fhir_type, prefix), data_table(catalog, fhir_type, prefix)
+    """The query that counts the rows only the view holds, the rows only the nested data table holds, and that
+    table's rows. ``EXCEPT ALL`` keeps duplicates, so a row the view repeats or drops is counted too."""
+    view, table = view_name(catalog, fhir_type, prefix), data_table(catalog, fhir_type, prefix + NESTED_PREFIX)
     cols = "`patient_id`, `resource`"
     return (f"SELECT (SELECT count(*) FROM (SELECT {cols} FROM {view} EXCEPT ALL SELECT {cols} FROM {table})) "
             f"AS only_view, (SELECT count(*) FROM (SELECT {cols} FROM {table} EXCEPT ALL SELECT {cols} FROM {view})) "
@@ -134,11 +123,11 @@ def round_trip_query(catalog: str, fhir_type: str, prefix: str = "") -> str:
 
 
 def check_round_trip(spark, catalog: str, prefix: str = "") -> dict[str, int]:
-    """DEPLOY-RELATIONAL-ENVIRONMENT — fail unless every view has exactly the columns, types and rows of its data
-    table. Returns each type's row count."""
+    """DEPLOY-NORMALIZED-ENVIRONMENT — fail unless every view has exactly the columns, types and rows of the nested
+    data table it came from. Returns each type's row count."""
     counts, problems = {}, []
     for fhir_type in view_types():
-        view, table = view_name(catalog, fhir_type, prefix), data_table(catalog, fhir_type, prefix)
+        view, table = view_name(catalog, fhir_type, prefix), data_table(catalog, fhir_type, prefix + NESTED_PREFIX)
         shapes = [{f.name: f.dataType.simpleString() for f in spark.table(n).schema.fields} for n in (view, table)]
         if shapes[0] != shapes[1]:
             problems.append(f"{fhir_type}: the view's columns or types differ from {table}'s")
@@ -149,21 +138,21 @@ def check_round_trip(spark, catalog: str, prefix: str = "") -> dict[str, int]:
                             f"{table}")
         counts[fhir_type] = int(row["table_rows"])
     if problems:
-        raise RoundTripError("the relational model does not give back the data it was built from: "
+        raise RoundTripError("the normalized model does not give back the data it was built from: "
                              + "; ".join(problems))
     return counts
 
 
 def load(spark, *, catalog: str, prefix: str, knowledge: Callable[[str], dict[str, int]]) -> dict[str, int]:
-    """DEPLOY-RELATIONAL-ENVIRONMENT — write the relational environment from the default environment named after
-    ``prefix``: the tables, the views, the round-trip check, the change log, then ``knowledge`` (the example measures'
-    import, given the environment's prefix). Returns the counts: each type's rows and each knowledge table's."""
+    """DEPLOY-NORMALIZED-ENVIRONMENT — write the normalized environment from the nested environment, both named after
+    the deploy's ``prefix``: the base tables, the views, the round-trip check, the change log, then ``knowledge`` (the
+    example measures' import, given the environment's prefix). Returns the counts: each type's rows and each
+    knowledge table's."""
     for statement in table_statements(catalog, prefix) + view_statements(catalog, prefix):
         spark.sql(statement)
     counts = check_round_trip(spark, catalog, prefix)
-    log.info("rebuilt %d types from %d tables, every row the same", len(counts), len(build_queries()))
-    rel = relational_prefix(prefix)
-    spark.sql(change_log_statement(catalog, rel))
-    spark.sql(change_log_all_statement(catalog, rel))
-    counts.update(knowledge(rel))
+    log.info("rebuilt %d types from %d base tables, every row the same", len(counts), len(build_queries()))
+    spark.sql(change_log_statement(catalog, prefix + NORMALIZED_PREFIX))
+    spark.sql(change_log_all_statement(catalog, prefix + NORMALIZED_PREFIX))
+    counts.update(knowledge(prefix + NORMALIZED_PREFIX))
     return counts

@@ -2,8 +2,8 @@
 
 It runs as the deployment's maintenance principal (`scripts/deploy/maintenance_principal.py`) and calls the
 client's expiry, ``cql_databricks.result.maintenance.maintain_draft_results``, over each draft schema it is given:
-the default environment's and the relational environment's (`RUN-CLIENT-DRAFT-RESULTS`,
-`DEPLOY-RELATIONAL-ENVIRONMENT`). Locally, preview with
+the nested environment's and the normalized environment's (`RUN-CLIENT-DRAFT-RESULTS`,
+`DEPLOY-NORMALIZED-ENVIRONMENT`). Locally, preview with
 ``scripts/with-local-env.sh python scripts/jobs/maintenance.py --draft-schema <catalog>.<schema> --warehouse <id>``.
 """
 from __future__ import annotations

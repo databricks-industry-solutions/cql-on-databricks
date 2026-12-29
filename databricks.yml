@@ -102,7 +102,7 @@ variables:
   sandbox_name:
     description: >-
       DEPLOY-SANDBOX — a sandbox's name: lower-case letters, digits and underscores, starting with a letter. It names
-      the sandbox's default environment (<sandbox_name>-synthetic-population-small) and, through schema_prefix,
+      the sandbox's environments (<sandbox_name>-synthetic-population-nested and -normalized) and, through schema_prefix,
       every schema the deploy makes. scripts/install.sh suggests the deployer's user name. Required in a sandbox and
       refused in a shared deploy.
     default: ""
@@ -455,21 +455,21 @@ resources:
       name: ${var.runtime_volume}
       volume_type: MANAGED
       comment: "CQL on Databricks runtime artifacts (jars + wheels). Populated by scripts/deploy/deploy.sh; read by the compiler App and the Apps' wheel installs."
-    # DATA-ENVIRONMENT-LAYOUT, DEPLOY-DEFAULT-ENVIRONMENT — the default environment's content as files, for a run that
+    # DATA-ENVIRONMENT-LAYOUT, DEPLOY-DEFAULT-ENVIRONMENT — the nested environment's content as files, for a run that
     # reads files instead of tables: the same patients, value sets and libraries, written by
     # scripts/deploy/provision-examples.py. The users read them, as they read the schema's tables.
-    environment_data_files:
+    nested_environment_data_files:
       catalog_name: ${var.uc_catalog}
-      schema_name: ${resources.schemas.environment_data.name}
+      schema_name: ${resources.schemas.nested_environment_data.name}
       name: files
       volume_type: MANAGED
       comment: "The environment's data as files: fhir/<Type>.ndjson, one resource per line"
       grants:
         - principal: ${var.environment_readers}
           privileges: [READ_VOLUME]
-    environment_knowledge_files:
+    nested_environment_knowledge_files:
       catalog_name: ${var.uc_catalog}
-      schema_name: ${resources.schemas.environment_knowledge.name}
+      schema_name: ${resources.schemas.nested_environment_knowledge.name}
       name: files
       volume_type: MANAGED
       comment: "The environment's knowledge as files: valuesets/<name>.json (FHIR ValueSet) and libraries/<Library>.cql"
@@ -501,30 +501,30 @@ resources:
         - principal: ${var.run_log_readers}
           privileges: [USE_SCHEMA, SELECT]
 
-    # DEPLOY-DEFAULT-ENVIRONMENT, DATA-ENVIRONMENT-LAYOUT — the default environment's schemas in uc_catalog, after
-    # schema_prefix (DEPLOY-SANDBOX), and every schema grant the deploy makes on them. Bundle grants are the schema's
+    # DEPLOY-DEFAULT-ENVIRONMENT, DATA-ENVIRONMENT-LAYOUT — the nested environment's schemas, the default, in uc_catalog,
+    # after schema_prefix (DEPLOY-SANDBOX) and nested_, and every schema grant the deploy makes on them. Bundle grants are the schema's
     # whole grant list: a grant made on these schemas by hand is revoked by the next deploy. The comments are
     # shipped_sources.environment.SCHEMAS (test_deploy_requirements checks they match).
     # scripts/deploy/provision-examples.py then fills them: the data and knowledge tables, and each schema's name and
     # role tags. Readers get SELECT on every schema but the draft one. No App principal is granted: the Apps read as
     # the signed-in user.
-    environment_data:
+    nested_environment_data:
       catalog_name: ${var.uc_catalog}
-      name: ${var.schema_prefix}data
+      name: ${var.schema_prefix}nested_data
       comment: "Data: one table per FHIR type holding resource and patient_id (BIND-CONTRACT), and change_log"
       grants:
         - principal: ${var.environment_readers}
           privileges: [USE_SCHEMA, SELECT]
-    environment_knowledge:
+    nested_environment_knowledge:
       catalog_name: ${var.uc_catalog}
-      name: ${var.schema_prefix}knowledge
+      name: ${var.schema_prefix}nested_knowledge
       comment: "Knowledge: the library, measure and valueset tables"
       grants:
         - principal: ${var.environment_readers}
           privileges: [USE_SCHEMA, SELECT]
-    environment_results:
+    nested_environment_results:
       catalog_name: ${var.uc_catalog}
-      name: ${var.schema_prefix}results
+      name: ${var.schema_prefix}nested_results
       comment: "Published results, written by their publishers"
       grants:
         - principal: ${var.environment_readers}
@@ -533,49 +533,43 @@ resources:
     # the schema. The maintenance principal's MANAGE, to expire them (RUN-CLIENT-MAINTENANCE), is not here: the
     # principal is created by deploy.sh, so every other reader of this bundle sees maintenance_principal empty, and a
     # grant needs a principal. provision-examples.py grants it.
-    environment_draft_results:
+    nested_environment_draft_results:
       catalog_name: ${var.uc_catalog}
-      name: ${var.schema_prefix}draft_results
+      name: ${var.schema_prefix}nested_draft_results
       comment: "Each user's own results, one table per result, owned by its writer"
       grants:
         - principal: ${var.environment_readers}
           privileges: [USE_SCHEMA, CREATE_TABLE]
 
-    # DEPLOY-RELATIONAL-ENVIRONMENT — the relational environment's schemas: the default environment's four after
-    # `relational_`, with the same comments and grants, and the model's tables, which readers read too, since the one
-    # copy also serves analytics. scripts/deploy/provision-examples.py fills and tags them after the default
-    # environment. The maintenance principal's MANAGE on the draft schema is made there, as for the default one.
-    relational_environment_tables:
+    # DEPLOY-NORMALIZED-ENVIRONMENT — the normalized environment's schemas: the nested environment's four after
+    # normalized_ instead, with the same comments and grants but the data schema's, which also holds the base tables the
+    # views read, so readers read those too and the one copy also serves analytics. scripts/deploy/provision-examples.py
+    # fills and tags them after the nested environment. The maintenance principal's MANAGE on the draft schema is made
+    # there, as for the nested one.
+    normalized_environment_data:
       catalog_name: ${var.uc_catalog}
-      name: ${var.schema_prefix}relational_tables
-      comment: "The relational model's tables: the FHIR data, every element in exactly one column"
+      name: ${var.schema_prefix}normalized_data
+      comment: "Data: one view per FHIR type holding resource and patient_id (BIND-CONTRACT), rebuilt from the base_ tables beside it, and change_log"
       grants:
         - principal: ${var.environment_readers}
           privileges: [USE_SCHEMA, SELECT]
-    relational_environment_data:
+    normalized_environment_knowledge:
       catalog_name: ${var.uc_catalog}
-      name: ${var.schema_prefix}relational_data
-      comment: "Data: one view per FHIR type, rebuilt from relational_tables, holding resource and patient_id (BIND-CONTRACT), and change_log"
-      grants:
-        - principal: ${var.environment_readers}
-          privileges: [USE_SCHEMA, SELECT]
-    relational_environment_knowledge:
-      catalog_name: ${var.uc_catalog}
-      name: ${var.schema_prefix}relational_knowledge
+      name: ${var.schema_prefix}normalized_knowledge
       comment: "Knowledge: the library, measure and valueset tables"
       grants:
         - principal: ${var.environment_readers}
           privileges: [USE_SCHEMA, SELECT]
-    relational_environment_results:
+    normalized_environment_results:
       catalog_name: ${var.uc_catalog}
-      name: ${var.schema_prefix}relational_results
+      name: ${var.schema_prefix}normalized_results
       comment: "Published results, written by their publishers"
       grants:
         - principal: ${var.environment_readers}
           privileges: [USE_SCHEMA, SELECT]
-    relational_environment_draft_results:
+    normalized_environment_draft_results:
       catalog_name: ${var.uc_catalog}
-      name: ${var.schema_prefix}relational_draft_results
+      name: ${var.schema_prefix}normalized_draft_results
       comment: "Each user's own results, one table per result, owned by its writer"
       grants:
         - principal: ${var.environment_readers}
@@ -584,8 +578,8 @@ resources:
   jobs:
 
     # --- RUN-CLIENT-MAINTENANCE: the daily expiry of draft results. It drops completed result tables older than the
-    # retention period, found by their UC tags, in the draft schemas of the default and relational environments
-    # (cql_databricks.result.maintenance, RUN-CLIENT-DRAFT-RESULTS, DEPLOY-RELATIONAL-ENVIRONMENT). It runs as the deployment's dedicated
+    # retention period, found by their UC tags, in the draft schemas of the nested and normalized environments
+    # (cql_databricks.result.maintenance, RUN-CLIENT-DRAFT-RESULTS, DEPLOY-NORMALIZED-ENVIRONMENT). It runs as the deployment's dedicated
     # maintenance principal, which deploy.sh creates before this Job is deployed
     # (scripts/deploy/grant-maintenance-access.sh) and grants MANAGE on each draft schema once it exists
     # (DEPLOY-DEFAULT-ENVIRONMENT). The schedule deploys PAUSED: unpause it once one run has been checked on the
@@ -619,9 +613,9 @@ resources:
             python_file: ./scripts/jobs/maintenance.py
             parameters:
               - --draft-schema
-              - ${var.uc_catalog}.${var.schema_prefix}draft_results
+              - ${var.uc_catalog}.${var.schema_prefix}nested_draft_results
               - --draft-schema
-              - ${var.uc_catalog}.${var.schema_prefix}relational_draft_results
+              - ${var.uc_catalog}.${var.schema_prefix}normalized_draft_results
               - --warehouse
               - ${var.warehouse_id}
               - --retention-days

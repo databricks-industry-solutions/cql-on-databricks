@@ -9,6 +9,8 @@ from types import SimpleNamespace as NS
 
 import pytest
 
+from shipped_sources.sources import EARLIER_DEFAULT_ENVIRONMENT
+
 _ROOT = Path(__file__).resolve().parents[3]
 _spec = importlib.util.spec_from_file_location("uninstall", _ROOT / "scripts/deploy/uninstall.py")
 uninstall = importlib.util.module_from_spec(_spec)
@@ -16,7 +18,7 @@ sys.modules["uninstall"] = uninstall  # dataclasses look their module up by name
 _spec.loader.exec_module(uninstall)
 
 ME = "dev@example.com"
-OLD_TAGS = [{"tag_name": "cql_databricks_environment", "tag_value": "synthetic-population-small"},
+OLD_TAGS = [{"tag_name": "cql_databricks_environment", "tag_value": EARLIER_DEFAULT_ENVIRONMENT},
             {"tag_name": "cql_databricks_environment_version", "tag_value": "3"}]
 
 

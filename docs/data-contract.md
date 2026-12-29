@@ -150,5 +150,5 @@ Value-set expansions are the environment's `valueset` table, a table of `(values
 
 The repository defines two environments:
 
-- **Synthetic Population Small (`synthetic-population-small`):** The default environment. It holds the patients in `examples/data`, about 1,000 synthesized patients per measure, and the example measures. `scripts/deploy/deploy.sh` builds it in `uc_catalog` (`DEPLOY-DEFAULT-ENVIRONMENT`, `DATA-SYNTH-SMALL`).
-- **Synthetic Population Large (`synthetic-population-large`):** Synthesized cohorts with expected results for each patient. It is an environment of its own, held in schemas prefixed `large_` in a catalog that its builder chooses. The builder runs outside this repository (`DATA-SYNTH-LARGE`).
+- **Synthetic Population Nested (`synthetic-population-nested`):** The default environment. It holds the patients in `examples/data`, about 1,000 synthesized patients per measure, as one row per resource, and the example measures. `scripts/deploy/deploy.sh` builds it in `uc_catalog`, in the `nested_*` schemas (`DEPLOY-DEFAULT-ENVIRONMENT`, `DATA-SYNTH-EXAMPLE`).
+- **Synthetic Population Normalized (`synthetic-population-normalized`):** The same patients and measures, the patients stored as normalized base tables with views that rebuild the contract's rows from them. The deploy builds it in the `normalized_*` schemas ([normalized-environment.md](normalized-environment.md), `DEPLOY-NORMALIZED-ENVIRONMENT`).

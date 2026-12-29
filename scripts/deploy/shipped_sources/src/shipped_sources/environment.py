@@ -1,11 +1,12 @@
 """DEPLOY-DEFAULT-ENVIRONMENT, DATA-ENVIRONMENT-LAYOUT — build an environment in a catalog, as the deployer.
 
 An environment is a set of tagged schemas (`CLIENT-ENVIRONMENT`). The deploy gives each environment it builds four
-schemas in one catalog, one per role, each named for its role after a prefix: ``data``, ``knowledge``, ``results``
-(official) and ``draft_results`` (draft). The default one is in ``uc_catalog``, prefixed with ``schema_prefix`` in a
-sandbox (`DEPLOY-SANDBOX`): its schemas and their grants are bundle resources (``databricks.yml``), and the deploy
-fills them with :func:`fill`. The large synthetic population is an environment of its own, in schemas prefixed
-``large_`` in a catalog its caller names (`DATA-SYNTH-LARGE`), so :func:`build` makes its schemas and grants too:
+schemas in one catalog, one per role, each named for its role after the environment's prefix: ``data``,
+``knowledge``, ``results`` (official) and ``draft_results`` (draft), so ``nested_data``, ``normalized_results``
+(``sources.NESTED_PREFIX``, ``sources.NORMALIZED_PREFIX``), after ``schema_prefix`` in a sandbox (`DEPLOY-SANDBOX`).
+The deploy's environments are in ``uc_catalog``: their schemas and grants are bundle resources (``databricks.yml``),
+and the deploy fills them with :func:`fill`. :func:`build` also makes the schemas and grants, for an environment
+landed outside the bundle under a prefix its caller names:
 
 1. the schemas (:func:`build` only), then the tables the content is written to, in the data and knowledge schemas
    (the import and the population lander);
@@ -37,9 +38,6 @@ SCHEMAS: dict[str, str] = {
     "results": "Published results, written by their publishers",
     "draft_results": "Each user's own results, one table per result, owned by its writer",
 }
-
-#: DATA-SYNTH-LARGE — the prefix of the large synthetic population's schemas.
-LARGE_PREFIX = "large_"
 
 #: DEPLOY-DEFAULT-ENVIRONMENT — the catalog tags an earlier release made an environment with, which :func:`fill`
 #: removes. The version tag marks that layout.
@@ -171,10 +169,10 @@ def fill(sql: Callable[[str], object], run, *, catalog: str, name: str, default:
 
 
 def build(sql: Callable[[str], object], run, *, catalog: str, name: str, default: bool,
-          load: Callable[[], Mapping[str, int]], users: str, maintenance: str | None = None,
-          prefix: str = LARGE_PREFIX) -> dict[str, int]:
-    """DATA-SYNTH-LARGE — build the environment ``name`` as schemas prefixed ``prefix`` in ``catalog``, schemas the
-    bundle does not hold: the schemas, :func:`fill`, and the grants. Returns ``load``'s counts."""
+          load: Callable[[], Mapping[str, int]], users: str, prefix: str,
+          maintenance: str | None = None) -> dict[str, int]:
+    """DATA-ENVIRONMENT-LAYOUT — build the environment ``name`` as schemas prefixed ``prefix`` in ``catalog``, schemas
+    the bundle does not hold: the schemas, :func:`fill`, and the grants. Returns ``load``'s counts."""
     for statement in schema_statements(catalog, prefix):
         sql(statement)
     counts = fill(sql, run, catalog=catalog, name=name, default=default, load=load, prefix=prefix)

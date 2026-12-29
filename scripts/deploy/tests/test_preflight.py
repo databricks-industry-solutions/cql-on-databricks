@@ -216,8 +216,10 @@ def test_a_catalog_named_for_another_environment_fails():
 
 def test_an_earlier_releases_catalog_tags_of_this_environment_pass():
     """DEPLOY-DEFAULT-ENVIRONMENT: the deploy moves them to the schemas."""
-    old = {"cql_databricks_environment": "synthetic-population-small", "cql_databricks_environment_version": "3"}
-    for name in ("synthetic-population-small", "dev-synthetic-population-small"):
+    from shipped_sources.sources import EARLIER_DEFAULT_ENVIRONMENT, nested_environment
+
+    old = {"cql_databricks_environment": EARLIER_DEFAULT_ENVIRONMENT, "cql_databricks_environment_version": "3"}
+    for name in (EARLIER_DEFAULT_ENVIRONMENT, nested_environment("dev")):
         tags = dict(old, cql_databricks_environment=name)
         ws = _Workspace(catalogs=[("mine", ME)], catalog_tags=tags)
         assert _check(preflight.preflight(ws, audience="sandbox", catalog="mine", warehouse="w-pro",

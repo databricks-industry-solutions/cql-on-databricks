@@ -1,5 +1,5 @@
 {
- "address": {
+ "base_address": {
   "kind": "shared",
   "keys": [
    "resource_type",
@@ -81,7 +81,7 @@
    }
   }
  },
- "adverse_event": {
+ "base_adverse_event": {
   "kind": "resource",
   "keys": [],
   "paths": [
@@ -714,7 +714,7 @@
    }
   }
  },
- "adverse_event_suspect_entity": {
+ "base_adverse_event_suspect_entity": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -830,7 +830,7 @@
    }
   }
  },
- "adverse_event_suspect_entity_causality": {
+ "base_adverse_event_suspect_entity_causality": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -976,7 +976,7 @@
    }
   }
  },
- "annotation": {
+ "base_annotation": {
   "kind": "shared",
   "keys": [
    "resource_type",
@@ -1301,7 +1301,7 @@
    }
   }
  },
- "attachment": {
+ "base_attachment": {
   "kind": "shared",
   "keys": [
    "resource_type",
@@ -1365,7 +1365,7 @@
    }
   }
  },
- "claim": {
+ "base_claim": {
   "kind": "resource",
   "keys": [],
   "paths": [
@@ -2676,7 +2676,7 @@
    }
   }
  },
- "claim_care_team": {
+ "base_claim_care_team": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -2828,7 +2828,7 @@
    }
   }
  },
- "claim_diagnosis": {
+ "base_claim_diagnosis": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -2986,7 +2986,7 @@
    }
   }
  },
- "claim_insurance": {
+ "base_claim_insurance": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -3300,7 +3300,7 @@
    }
   }
  },
- "claim_item": {
+ "base_claim_item": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -3656,7 +3656,7 @@
    }
   }
  },
- "claim_item_detail": {
+ "base_claim_item_detail": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -3790,7 +3790,7 @@
    }
   }
  },
- "claim_item_detail_sub_detail": {
+ "base_claim_item_detail_sub_detail": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -3924,7 +3924,7 @@
    }
   }
  },
- "claim_procedure": {
+ "base_claim_procedure": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -4064,7 +4064,7 @@
    }
   }
  },
- "claim_related": {
+ "base_claim_related": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -4270,7 +4270,7 @@
    }
   }
  },
- "claim_supporting_info": {
+ "base_claim_supporting_info": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -4554,7 +4554,7 @@
    }
   }
  },
- "codeable_concept": {
+ "base_codeable_concept": {
   "kind": "shared",
   "keys": [
    "resource_type",
@@ -4676,7 +4676,7 @@
    }
   }
  },
- "coding": {
+ "base_coding": {
   "kind": "shared",
   "keys": [
    "resource_type",
@@ -8274,7 +8274,7 @@
    }
   }
  },
- "communication": {
+ "base_communication": {
   "kind": "resource",
   "keys": [],
   "paths": [
@@ -8703,7 +8703,7 @@
    }
   }
  },
- "communication_payload": {
+ "base_communication_payload": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -8879,7 +8879,7 @@
    }
   }
  },
- "condition": {
+ "base_condition": {
   "kind": "resource",
   "keys": [],
   "paths": [
@@ -9704,7 +9704,7 @@
    }
   }
  },
- "condition_evidence": {
+ "base_condition_evidence": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -9717,7 +9717,7 @@
   ],
   "columns": {}
  },
- "condition_stage": {
+ "base_condition_stage": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -9755,7 +9755,7 @@
    }
   }
  },
- "contact_detail": {
+ "base_contact_detail": {
   "kind": "shared",
   "keys": [
    "resource_type",
@@ -9779,7 +9779,7 @@
    }
   }
  },
- "contact_point": {
+ "base_contact_point": {
   "kind": "shared",
   "keys": [
    "resource_type",
@@ -9877,7 +9877,7 @@
    }
   }
  },
- "coverage": {
+ "base_coverage": {
   "kind": "resource",
   "keys": [],
   "paths": [
@@ -10336,7 +10336,7 @@
    }
   }
  },
- "coverage_class": {
+ "base_coverage_class": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -10374,7 +10374,7 @@
    }
   }
  },
- "coverage_cost_to_beneficiary": {
+ "base_coverage_cost_to_beneficiary": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -10454,7 +10454,7 @@
    }
   }
  },
- "coverage_cost_to_beneficiary_exception": {
+ "base_coverage_cost_to_beneficiary_exception": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -10498,7 +10498,7 @@
    }
   }
  },
- "data_requirement": {
+ "base_data_requirement": {
   "kind": "shared",
   "keys": [
    "resource_type",
@@ -10662,7 +10662,7 @@
    }
   }
  },
- "device_request": {
+ "base_device_request": {
   "kind": "resource",
   "keys": [],
   "paths": [
@@ -11619,7 +11619,7 @@
    }
   }
  },
- "device_request_parameter": {
+ "base_device_request_parameter": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -11777,7 +11777,7 @@
    }
   }
  },
- "dosage": {
+ "base_dosage": {
   "kind": "shared",
   "keys": [
    "resource_type",
@@ -12237,7 +12237,7 @@
    }
   }
  },
- "encounter": {
+ "base_encounter": {
   "kind": "resource",
   "keys": [],
   "paths": [
@@ -13062,7 +13062,7 @@
    }
   }
  },
- "encounter_class_history": {
+ "base_encounter_class_history": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -13130,7 +13130,7 @@
    }
   }
  },
- "encounter_diagnosis": {
+ "base_encounter_diagnosis": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -13264,7 +13264,7 @@
    }
   }
  },
- "encounter_location": {
+ "base_encounter_location": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -13416,7 +13416,7 @@
    }
   }
  },
- "encounter_participant": {
+ "base_encounter_participant": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -13550,7 +13550,7 @@
    }
   }
  },
- "encounter_status_history": {
+ "base_encounter_status_history": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -13588,7 +13588,7 @@
    }
   }
  },
- "extension": {
+ "base_extension": {
   "kind": "shared",
   "keys": [
    "resource_type",
@@ -16979,7 +16979,7 @@
    }
   }
  },
- "human_name": {
+ "base_human_name": {
   "kind": "shared",
   "keys": [
    "resource_type",
@@ -17031,7 +17031,7 @@
    }
   }
  },
- "identifier": {
+ "base_identifier": {
   "kind": "shared",
   "keys": [
    "resource_type",
@@ -17301,7 +17301,7 @@
    }
   }
  },
- "immunization": {
+ "base_immunization": {
   "kind": "resource",
   "keys": [],
   "paths": [
@@ -17940,7 +17940,7 @@
    }
   }
  },
- "immunization_education": {
+ "base_immunization_education": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -17978,7 +17978,7 @@
    }
   }
  },
- "immunization_performer": {
+ "base_immunization_performer": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -18106,7 +18106,7 @@
    }
   }
  },
- "immunization_protocol_applied": {
+ "base_immunization_protocol_applied": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -18252,7 +18252,7 @@
    }
   }
  },
- "immunization_reaction": {
+ "base_immunization_reaction": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -18380,7 +18380,7 @@
    }
   }
  },
- "medication": {
+ "base_medication": {
   "kind": "resource",
   "keys": [],
   "paths": [
@@ -18677,7 +18677,7 @@
    }
   }
  },
- "medication_administration": {
+ "base_medication_administration": {
   "kind": "resource",
   "keys": [],
   "paths": [
@@ -19412,7 +19412,7 @@
    }
   }
  },
- "medication_administration_performer": {
+ "base_medication_administration_performer": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -19540,7 +19540,7 @@
    }
   }
  },
- "medication_ingredient": {
+ "base_medication_ingredient": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -19752,7 +19752,7 @@
    }
   }
  },
- "medication_request": {
+ "base_medication_request": {
   "kind": "resource",
   "keys": [],
   "paths": [
@@ -21159,7 +21159,7 @@
    }
   }
  },
- "medication_request_dosage_instruction_dose_and_rate": {
+ "base_medication_request_dosage_instruction_dose_and_rate": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -21491,7 +21491,7 @@
    }
   }
  },
- "observation": {
+ "base_observation": {
   "kind": "resource",
   "keys": [],
   "paths": [
@@ -22616,7 +22616,7 @@
    }
   }
  },
- "observation_component": {
+ "base_observation_component": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -22984,7 +22984,7 @@
    }
   }
  },
- "observation_component_reference_range": {
+ "base_observation_component_reference_range": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -23166,7 +23166,7 @@
    }
   }
  },
- "observation_reference_range": {
+ "base_observation_reference_range": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -23348,7 +23348,7 @@
    }
   }
  },
- "patient": {
+ "base_patient": {
   "kind": "resource",
   "keys": [],
   "paths": [
@@ -23579,7 +23579,7 @@
    }
   }
  },
- "patient_communication": {
+ "base_patient_communication": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -23611,7 +23611,7 @@
    }
   }
  },
- "patient_contact": {
+ "base_patient_contact": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -23865,7 +23865,7 @@
    }
   }
  },
- "patient_link": {
+ "base_patient_link": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -23987,7 +23987,7 @@
    }
   }
  },
- "primitive": {
+ "base_primitive": {
   "kind": "shared",
   "keys": [
    "resource_type",
@@ -24212,7 +24212,7 @@
    }
   }
  },
- "procedure": {
+ "base_procedure": {
   "kind": "resource",
   "keys": [],
   "paths": [
@@ -24995,7 +24995,7 @@
    }
   }
  },
- "procedure_focal_device": {
+ "base_procedure_focal_device": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -25123,7 +25123,7 @@
    }
   }
  },
- "procedure_performer": {
+ "base_procedure_performer": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -25353,7 +25353,7 @@
    }
   }
  },
- "reference": {
+ "base_reference": {
   "kind": "shared",
   "keys": [
    "resource_type",
@@ -26638,7 +26638,7 @@
    }
   }
  },
- "service_request": {
+ "base_service_request": {
   "kind": "resource",
   "keys": [],
   "paths": [
@@ -27613,7 +27613,7 @@
    }
   }
  },
- "task": {
+ "base_task": {
   "kind": "resource",
   "keys": [],
   "paths": [
@@ -28624,7 +28624,7 @@
    }
   }
  },
- "task_input": {
+ "base_task_input": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -31716,7 +31716,7 @@
    }
   }
  },
- "task_input_value_data_requirement_code_filter": {
+ "base_task_input_value_data_requirement_code_filter": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -31748,7 +31748,7 @@
    }
   }
  },
- "task_input_value_data_requirement_date_filter": {
+ "base_task_input_value_data_requirement_date_filter": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -31834,7 +31834,7 @@
    }
   }
  },
- "task_input_value_data_requirement_sort": {
+ "base_task_input_value_data_requirement_sort": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -31860,7 +31860,7 @@
    }
   }
  },
- "task_input_value_dosage_dose_and_rate": {
+ "base_task_input_value_dosage_dose_and_rate": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -32192,7 +32192,7 @@
    }
   }
  },
- "task_input_value_trigger_definition_data_code_filter": {
+ "base_task_input_value_trigger_definition_data_code_filter": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -32224,7 +32224,7 @@
    }
   }
  },
- "task_input_value_trigger_definition_data_date_filter": {
+ "base_task_input_value_trigger_definition_data_date_filter": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -32310,7 +32310,7 @@
    }
   }
  },
- "task_input_value_trigger_definition_data_sort": {
+ "base_task_input_value_trigger_definition_data_sort": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -32336,7 +32336,7 @@
    }
   }
  },
- "task_output": {
+ "base_task_output": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -35428,7 +35428,7 @@
    }
   }
  },
- "task_output_value_data_requirement_code_filter": {
+ "base_task_output_value_data_requirement_code_filter": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -35460,7 +35460,7 @@
    }
   }
  },
- "task_output_value_data_requirement_date_filter": {
+ "base_task_output_value_data_requirement_date_filter": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -35546,7 +35546,7 @@
    }
   }
  },
- "task_output_value_data_requirement_sort": {
+ "base_task_output_value_data_requirement_sort": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -35572,7 +35572,7 @@
    }
   }
  },
- "task_output_value_dosage_dose_and_rate": {
+ "base_task_output_value_dosage_dose_and_rate": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -35904,7 +35904,7 @@
    }
   }
  },
- "task_output_value_trigger_definition_data_code_filter": {
+ "base_task_output_value_trigger_definition_data_code_filter": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -35936,7 +35936,7 @@
    }
   }
  },
- "task_output_value_trigger_definition_data_date_filter": {
+ "base_task_output_value_trigger_definition_data_date_filter": {
   "kind": "child",
   "keys": [
    "resource_id",
@@ -36022,7 +36022,7 @@
    }
   }
  },
- "task_output_value_trigger_definition_data_sort": {
+ "base_task_output_value_trigger_definition_data_sort": {
   "kind": "child",
   "keys": [
    "resource_id",

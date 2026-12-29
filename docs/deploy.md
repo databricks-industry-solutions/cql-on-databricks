@@ -23,7 +23,7 @@ To share a sandbox later, set `audience: shared` and the group settings below, a
 
 In the workspace:
 
-- **Catalog:** A Unity Catalog catalog for the product, `uc_catalog`. The deploy creates the `runtime` and `explorer` schemas, the schemas of the default and relational environments, and a Volume in it, and grants the Apps and users on it. The deployer must own the catalog or hold `MANAGE` on it.
+- **Catalog:** A Unity Catalog catalog for the product, `uc_catalog`. The deploy creates the `runtime` and `explorer` schemas, the schemas of the nested and normalized environments, and a Volume in it, and grants the Apps and users on it. The deployer must own the catalog or hold `MANAGE` on it.
 - **Warehouse:** A serverless SQL warehouse.
 - **Workspace settings:** Databricks Apps, user authorization for Apps, so the Apps act as the signed-in user (without it the Apps start, and every data request fails), and Unity Gateway. Set `enable_databricks_apps`, `enable_apps_user_authorization` and `enable_unity_gateway` to `true`, and the deploy turns them on, as a workspace admin (`DEPLOY-WORKSPACE-SETTINGS`). Each defaults to `false`, which leaves the setting as it is.
 - **Admin rights:** Workspace admin rights for the first deploy, which creates a maintenance service principal.
@@ -79,7 +79,7 @@ A shared deploy leaves `sandbox_name` and `schema_prefix` empty and stops if eit
 
 | Setting | What it is |
 |---|---|
-| `app_users_group` | The account group allowed to use the Apps. It gets read access to the default environment and `CREATE TABLE` on its draft schema, `draft_results`. Unity Catalog grants take account groups only, so a workspace-local group such as `users` fails the deploy. Required |
+| `app_users_group` | The account group allowed to use the Apps. It gets read access to the default environment and `CREATE TABLE` on its draft schema, `nested_draft_results`. Unity Catalog grants take account groups only, so a workspace-local group such as `users` fails the deploy. Required |
 | `workspace_users_group` | The workspace group that may read the workspace skills folder Genie Code loads, such as the workspace's `users`. A workspace folder takes workspace groups, whereas Unity Catalog takes account groups only, so one group can't serve both. Required |
 | `run_log_readers_group` | The account group allowed to read the Explorer run log. Required |
 | `agent_skills_schema` | The `catalog.schema` for the agent's Unity Catalog skills and its MCP Service. Created if missing. Required |
@@ -89,20 +89,20 @@ A shared deploy leaves `sandbox_name` and `schema_prefix` empty and stops if eit
 
 ## Content
 
-The deploy builds the default environment in `uc_catalog` and loads its content itself. The example measures, their libraries and value sets go into the environment's `knowledge` tables, and the synthetic small population goes into its `data` tables (`DEPLOY-DEFAULT-ENVIRONMENT`, `CONTENT-EXAMPLE-PRELOAD`). Nothing needs importing first. The population is about 1,000 patients per example measure, a data source named `synthetic-population-small`. To import other measures, ask Genie Code or Genie One. The deploy publishes the agent's `import-quality-measures` skill for that (`CONTENT-IMPORT-SKILL`).
+The deploy builds the default environment, `synthetic-population-nested`, in `uc_catalog` and loads its content itself. The example measures, their libraries and value sets go into its `nested_knowledge` tables, and the example patients go into its `nested_data` tables, one row per resource with each resource nested in one column (`DEPLOY-DEFAULT-ENVIRONMENT`, `CONTENT-EXAMPLE-PRELOAD`, `DATA-SYNTH-EXAMPLE`). Nothing needs importing first. The population is about 1,000 patients per example measure. To import other measures, ask Genie Code or Genie One. The deploy publishes the agent's `import-quality-measures` skill for that (`CONTENT-IMPORT-SKILL`).
 
-Then the deploy builds a second environment from the default one's data, `synthetic-population-small-relational`, which is never the default (`DEPLOY-RELATIONAL-ENVIRONMENT`). It stores the same patients as a relational model in `relational_tables`, publishes views in `relational_data` that rebuild FHIR from those tables, loads the same example measures into `relational_knowledge`, and fails the deploy if any view differs from the data table it came from. [relational-environment.md](relational-environment.md) explains the model.
+Then the deploy builds a second environment from the default one's data, `synthetic-population-normalized`, which is never the default (`DEPLOY-NORMALIZED-ENVIRONMENT`). Its schemas are the default environment's with `normalized_` in place of `nested_`. It stores the same patients as normalized `base_` tables in `normalized_data`, publishes views beside them that rebuild FHIR from those tables, loads the same example measures into `normalized_knowledge`, and fails the deploy if any view differs from the data table it came from. [normalized-environment.md](normalized-environment.md) explains the model.
 
 The deploy's own loader lives in `scripts/deploy/shipped_sources`, which the deploy runs and never ships to the Volume (`DEPLOY-SHIPPED-SOURCES`):
 
 - **Example content:** `knowledge_tables.py` is the only writer of an environment's `knowledge` tables. It writes the example measures only after the client's import check, `cql_databricks.data_bindings.measure_import.check_import`, accepts them (`CONTENT-IMPORT-MEASURES`). Users import measures into a folder of their own with the client's `import_measures`, through the `import-quality-measures` skill (`CONTENT-IMPORT-SKILL`). Nothing they run writes `knowledge` (`DEC-NO-CONTENT-PUBLISHING`).
-- **Populations:** `population.py` loads a FHIR bulk-data population as a data source. The small population comes from `examples/data`. The large population is generated outside this repository and landed by hand in schemas prefixed `large_` (`DATA-SYNTH-LARGE`), and `sources.py` names both. Their store tables hold `patient_id` and `resource`, a typed `STRUCT` from `resource-schemas.json` (`CONTENT-IMPORTER-FHIR-SCHEMAS`, `BIND-CONTRACT`). The `retrieve_<type>_data` tables load by overwrite.
+- **Populations:** `population.py` loads a FHIR bulk-data population as a data source. The example patients come from `examples/data`, and `sources.py` names the environments and their prefixes. Its tables hold `patient_id` and `resource`, a typed `STRUCT` from `resource-schemas.json` (`CONTENT-IMPORTER-FHIR-SCHEMAS`, `BIND-CONTRACT`). The `retrieve_<type>_data` tables load by overwrite.
 - **Change log:** `change_data_log.py` is the example change log that ships with the sources (`DATA-CHANGE-LOG`).
-- **Relational model:** `relational.py` builds the relational environment from the generated model in `relational/` (`DEPLOY-RELATIONAL-ENVIRONMENT`).
+- **Normalized model:** `normalized.py` builds the normalized environment from the generated model in `normalized/` (`DEPLOY-NORMALIZED-ENVIRONMENT`).
 
 The repository ships no official measure content and no list of measures. Everything in `examples/` is written for this repository. The measure tables and how they load are in the [data-bindings README](../compiler/client/src/cql_databricks/data_bindings/README.md#importing-measures).
 
-An environment is the schemas and tables tagged with its name, each with a role (`CLIENT-ENVIRONMENT`, [client README](../compiler/client/README.md#environments)). The deploy tags the default environment's 4 schemas, and makes it the default only if no other environment the deployer can see is the default already. To add an environment over your own data, tag your data tables, or a schema of views, `cql_databricks_role = data`, a schema of knowledge tables `knowledge`, and one schema each `draft` and `official`, all with one `cql_databricks_environment` name. In a shared deploy only you and `admins` can assign these tags. The role policy allows `data`, `knowledge`, `draft`, and `official`, the default policy allows only `true`, and the name tag stays a plain tag (`DEPLOY-ENVIRONMENT-TAG-POLICIES`). Each example measure has an authored FHIR `Measure` with its scoring, populations, and improvement notation. Its value sets use codes from ICD-10-CM, ICD-10-PCS, HCPCS Level II, RxNorm, CVX, the Source of Payment Typology, HL7 terminology, LOINC, and SNOMED CT under their licenses, which `NOTICE.md` attributes, or local codes, and no value set uses CPT. The compiler's conformance corpus keeps its own copies of the example CQL, value sets and FHIRHelpers, changed in lock step by hand, and its own patients and answer keys. The small population has no expected results. An earlier release tagged `uc_catalog` itself. The deploy tags the schemas first, then removes those catalog tags, and keeps the schema names, so results kept before stay reusable.
+An environment is the schemas and tables tagged with its name, each with a role (`CLIENT-ENVIRONMENT`, [client README](../compiler/client/README.md#environments)). The deploy tags each environment's 4 schemas, and makes it the default only if no other environment the deployer can see is the default already. To add an environment over your own data, tag your data tables, or a schema of views, `cql_databricks_role = data`, a schema of knowledge tables `knowledge`, and one schema each `draft` and `official`, all with one `cql_databricks_environment` name. In a shared deploy only you and `admins` can assign these tags. The role policy allows `data`, `knowledge`, `draft`, and `official`, the default policy allows only `true`, and the name tag stays a plain tag (`DEPLOY-ENVIRONMENT-TAG-POLICIES`). Each example measure has an authored FHIR `Measure` with its scoring, populations, and improvement notation. Its value sets use codes from ICD-10-CM, ICD-10-PCS, HCPCS Level II, RxNorm, CVX, the Source of Payment Typology, HL7 terminology, LOINC, and SNOMED CT under their licenses, which `NOTICE.md` attributes, or local codes, and no value set uses CPT. The compiler's conformance corpus keeps its own copies of the example CQL, value sets and FHIRHelpers, changed in lock step by hand, and its own patients and answer keys. The small population has no expected results. An earlier release tagged `uc_catalog` itself. The deploy tags the schemas first, then removes those catalog tags, and keeps the schema names, so results kept before stay reusable.
 
 ## Deploy
 
@@ -131,8 +131,18 @@ Run the script again.
 The bundle's grants on an environment schema are that schema's whole grant list, so a grant you make on one by hand is revoked by the next deploy. Put it in `databricks.yml` instead. A schema that existed before the bundle managed it, from an earlier deploy, is bound to the bundle once:
 
 ```bash
-databricks bundle deployment bind environment_<schema> <uc_catalog>.<schema>
+databricks bundle deployment bind nested_environment_<role> <uc_catalog>.<schema>
 ```
+
+### Upgrading From the Unprefixed Schemas
+
+An earlier release named the default environment `synthetic-population-small` and its schemas `data`, `knowledge`, `results`, and `draft_results`. This release names the environments `synthetic-population-nested` and `synthetic-population-normalized`, with `nested_*` and `normalized_*` schemas (`DEPLOY-DEFAULT-ENVIRONMENT`, `DEPLOY-NORMALIZED-ENVIRONMENT`). The bundle no longer declares the old schemas, so the first deploy of this release deletes them with every table in them, kept official results and users' draft results included, and stops to ask first. Deploy once with `--auto-approve` to allow it:
+
+```bash
+scripts/deploy/deploy.sh -t default --auto-approve
+```
+
+Every result then computes again on its next run. Environments are found by their tags, so the Apps and notebooks find the new ones without a change, but a notebook that names `synthetic-population-small` must name `synthetic-population-nested` instead.
 
 Also redeploy after loading a new schema into a catalog that holds Explorer results too. In that case the Apps are granted schema by schema, so they don't see a new schema until `scripts/deploy/grant-app-access.sh` runs again.
 
@@ -229,7 +239,7 @@ No App uses a database. Data sources, content, and results are Unity Catalog tab
 
 ### Users
 
-The Apps act as the signed-in user, so users need their own grants. The deploy grants `app_users_group` `CAN_USE` on the Apps and, in the default environment, `USE CATALOG`, `SELECT` on `data`, `knowledge`, and `results`, `READ VOLUME` on the `files` volumes of `data` and `knowledge`, and `USE SCHEMA` and `CREATE TABLE` on `draft_results` (`DEPLOY-DEFAULT-ENVIRONMENT`). The relational environment's schemas get the same schema grants, and `SELECT` on `relational_tables` as well. It has no `files` volumes (`DEPLOY-RELATIONAL-ENVIRONMENT`). No user gets `SELECT` on a draft schema: each reads only the tables they own (`RUN-CLIENT-DRAFT-RESULTS`). Grant the same group:
+The Apps act as the signed-in user, so users need their own grants. The deploy grants `app_users_group` `CAN_USE` on the Apps and, in the default environment, `USE CATALOG`, `SELECT` on `nested_data`, `nested_knowledge`, and `nested_results`, `READ VOLUME` on the `files` volumes of `nested_data` and `nested_knowledge`, and `USE SCHEMA` and `CREATE TABLE` on `nested_draft_results` (`DEPLOY-DEFAULT-ENVIRONMENT`). The normalized environment's schemas get the same schema grants. It has no `files` volumes (`DEPLOY-NORMALIZED-ENVIRONMENT`). No user gets `SELECT` on a draft schema: each reads only the tables they own (`RUN-CLIENT-DRAFT-RESULTS`). Grant the same group:
 
 | On | Grant | Why |
 |---|---|---|
