@@ -85,11 +85,17 @@ object ResourceShape {
     case TOther(n)  => n
   }
 
+  /** `DATA-MODEL-SUBSET`: the modeled resource `name` names, matched in any case, so a view's name (`condition`,
+    * `DATA-ENVIRONMENT-LAYOUT`) names its type. None for a name outside the model. */
+  def modeledType(name: String): Option[String] = {
+    val local = FhirModel.localName(name)
+    FhirModel.resourceTypes.find(_.equalsIgnoreCase(local))
+  }
+
   /** Parse a shape from the Spark type text of a relation's row and check it. `resourceType` is matched to a
-    * modeled resource in any case, so a view's name (`condition`, `DATA-ENVIRONMENT-LAYOUT`) names its type. */
+    * modeled resource by [[modeledType]], and a name outside the model is refused. */
   def parse(resourceType: String, typeText: String): Checked = {
-    val local = FhirModel.localName(resourceType)
-    val rt = FhirModel.resourceTypes.find(_.equalsIgnoreCase(local)).getOrElse(local)
+    val rt = modeledType(resourceType).getOrElse(FhirModel.localName(resourceType))
     val parsed = try new TypeParser(typeText).whole() catch {
       case e: IllegalArgumentException => throw new ShapeError(rt, Seq(s"it is not a Spark type: ${e.getMessage}"))
     }

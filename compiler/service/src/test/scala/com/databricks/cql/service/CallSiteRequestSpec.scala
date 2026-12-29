@@ -166,6 +166,19 @@ final class CallSiteRequestSpec extends AnyFunSuite {
     assert(notText.getMessage.contains("Spark type string"), notText.getMessage)
   }
 
+  test("DATA-MODEL-SUBSET: a table that is not a modeled type is left out of the shapes, and its retrieve still fails") {
+    val req = CompileRequest.fromJson(ujson.write(ujson.Obj("elm" -> elm,
+      "data" -> ujson.Obj("rule" -> ujson.Obj("schema" -> "acme.data"),
+        "shapes" -> ujson.Obj(
+          "observation" -> s"struct<resource:${com.databricks.cql.sema.FhirShape.typeText("Observation")}>",
+          "address" -> "struct<resource_id:string,line:array<string>>",
+          "questionnaire" -> "struct<resource:struct<id:string>>")))))
+    assert(req.data.get.shapes.keySet == Set("Observation"))
+    val err = intercept[UnsupportedNode](compileSql(bound(req.data.get)))
+    assert(err.getMessage.contains("] has no data shape"), err.getMessage)
+    assert(err.getMessage.contains("cover Observation"), err.getMessage)
+  }
+
   test("DATA-MODEL-SUBSET: a path the bound shape leaves out fails the compile, naming it") {
     val narrow = TestBindings.StockShapes + ("Observation" ->
       com.databricks.cql.sema.ResourceShape.parse("Observation", "struct<resource:struct<id:string,subject:struct<reference:string>>>"))

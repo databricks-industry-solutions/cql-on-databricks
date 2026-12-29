@@ -62,9 +62,12 @@ object DataBinding {
       },
       sites = o.get("sites").filterNot(_.isNull).map(_.obj.map { case (id, rel) => id -> RetrieveRelation.fromJson(rel) }
         .toMap).getOrElse(Map.empty),
+      // DATA-MODEL-SUBSET: a data schema may hold tables that are not FHIR types, so a shape whose name is not a
+      // modeled type is left out unchecked. A retrieve of a type with no shape still fails the compile.
       shapes = o.get("shapes").filterNot(_.isNull).map { v =>
         v.objOpt.getOrElse(throw new IllegalArgumentException(
           s"data shapes are {\"<FHIR type>\": \"<Spark type>\"}, not ${ujson.write(v)} (DATA-MODEL-SUBSET)"))
+          .filter { case (t, _) => ResourceShape.modeledType(t).isDefined }
           .map { case (t, ddl) =>
             val checked = ResourceShape.parse(t, ddl.strOpt.getOrElse(throw new IllegalArgumentException(
               s"the data shape for $t is a Spark type string, not ${ujson.write(ddl)} (DATA-MODEL-SUBSET)")))
