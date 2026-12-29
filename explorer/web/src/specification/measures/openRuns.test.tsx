@@ -3,10 +3,11 @@
 // kept between opens, so a choice stored by an earlier version does not stop it.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import type { Definition } from "../catalog.ts";
 import { setCurrentEnvironment } from "../environment.ts";
+import { reportStaleSelection } from "../stale-selection.ts";
 import { MeasureWorkspace } from "./MeasureWorkspace.tsx";
 
 const CQL = `library Example version '1.0.0'\n\ndefine "Initial Population": true\n`;
@@ -97,3 +98,35 @@ describe("opening a measure (APP-UPDATE-MODE, DOC-ENVIRONMENT-PICKER)", () => {
     expect(runMeasureStreaming).not.toHaveBeenCalled();
   });
 });
+
+describe("a selection a refresh replaced (RUN-CLIENT-REQUEST-REOPEN)", () => {
+  const shown = (selection: string) => ({ found: true, result: {
+    ok: true, results: [], computedAt: "2026-10-10T14:56:00", draft: "d", resultSet: { selection_id: selection } } });
+
+  it("is looked up again once, for the calculation's current selection", async () => {
+    reopenResults.mockResolvedValueOnce(shown("before-refresh")).mockResolvedValueOnce(shown("after-refresh"));
+    open();
+    await waitFor(() => expect(document.querySelector(".mw-exec-live")).toHaveTextContent(/^Last Data Refresh/));
+    act(() => { reportStaleSelection("before-refresh", "no matching completed result"); });
+    await waitFor(() => expect(reopenResults).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(document.querySelector(".mw-exec-live")).toHaveTextContent(/^Last Data Refresh/));
+    // A late report about the selection no longer shown changes nothing.
+    act(() => { reportStaleSelection("before-refresh", "no matching completed result"); });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(reopenResults).toHaveBeenCalledTimes(2);
+    expect(runMeasureStreaming).not.toHaveBeenCalled();
+  });
+
+  it("shows the server's reason when the same selection is stale again", async () => {
+    reopenResults.mockResolvedValue(shown("still-stale"));
+    open();
+    await waitFor(() => expect(document.querySelector(".mw-exec-live")).toHaveTextContent(/^Last Data Refresh/));
+    act(() => { reportStaleSelection("still-stale", "no matching completed result"); });
+    await waitFor(() => expect(reopenResults).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(document.querySelector(".mw-exec-live")).toHaveTextContent(/^Last Data Refresh/));
+    act(() => { reportStaleSelection("still-stale", "no matching completed result"); });
+    expect(await screen.findByText(/no matching completed result/)).toBeInTheDocument();
+    expect(reopenResults).toHaveBeenCalledTimes(2);
+  });
+});
+

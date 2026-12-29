@@ -42,6 +42,7 @@ import { GeniePanel, useGenieShortcut } from "./GeniePanel.tsx";
 import type { GenieContext } from "./genieContext.ts";
 import { buildFlow, buildFlowRequest } from "./specFlow.ts";
 import { useSelectionDerivations } from "./selection-derivations.ts";
+import { onStaleSelection } from "../stale-selection.ts";
 import { Genie, ShowCql } from "../../kit/icons.tsx";
 import { ErrorBanner } from "./ErrorBanner.tsx";
 import type { NavScope } from "./ScopeNav.tsx";
@@ -490,12 +491,35 @@ export function MeasureWorkspace({ chrome }: {
 
   const [lookup, setLookup] = useState<"checking" | "not-computed" | "changed" | null>(null);
 
+  // RUN-CLIENT-REQUEST-REOPEN — a figure read found the shown selection no longer standing: a refresh in another tab,
+  // or in a view since left, replaced its results or is replacing them now (`stale-selection.ts`). Look the
+  // calculation up again, once, for its current selection. A selection that is still stale after that shows the
+  // server's reason instead of being reopened over and over. This tab's own run shows its new selection when it
+  // finishes, so a report while it runs changes nothing, and so does a late one about a selection no longer shown.
+  const runShown = useRef(run);
+  runShown.current = run;
+  const reopenedFrom = useRef(new Set<string>());
+  const reopening = useRef(false);
+  const [reopenTick, setReopenTick] = useState(0);
+  useEffect(() => onStaleSelection((selection, reason) => {
+    if (busy.current || reopening.current || runShown.current?.resultSet?.selection_id !== selection) return;
+    if (reopenedFrom.current.has(selection)) { setRunError(reason); return; }
+    reopenedFrom.current.add(selection);
+    reopening.current = true;
+    ++token.current;
+    setRun(null);
+    lookedUp.current = null;
+    setReopenTick((n) => n + 1);
+  }), []);
+
   // RUN-CLIENT-REQUEST-REOPEN — opening a measure, or changing its CQL, data source, period or warehouse,
   // opens the user's own results for exactly that calculation, read-only. It never computes. Results
   // are always private: there is no published-results lookup (RUN-CLIENT-PUBLISHED).
   // A miss is "Not computed"; in Automatic it then runs Compute missing, in Manual it does not.
   useEffect(() => {
-    if (!definition || !runEnvironment || !source) { setLookup(null); lookedUp.current = null; return; }
+    if (!definition || !runEnvironment || !source) {
+      setLookup(null); lookedUp.current = null; reopening.current = false; return;
+    }
     if (running || busy.current || lookedUp.current === scopeKey) return;
     lookedUp.current = scopeKey;
     const my = ++token.current;
@@ -517,8 +541,9 @@ export function MeasureWorkspace({ chrome }: {
         if (my !== token.current) return;
         setLookup(null);
         setRunError(e instanceof Error ? e.message : String(e));
-      });
-  }, [scopeKey, running]); // eslint-disable-line react-hooks/exhaustive-deps
+      })
+      .finally(() => { reopening.current = false; });
+  }, [scopeKey, running, reopenTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // APP-UPDATE-MODE — why the page shows what it shows; never a bare "Idle".
   const tasks = runStage?.tasks ?? [];

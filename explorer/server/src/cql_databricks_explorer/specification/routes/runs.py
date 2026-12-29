@@ -214,6 +214,11 @@ _REFUSED = (ResolutionError, ResultsUnavailable, MetricsUnavailable, ValueError,
             EnvironmentLookupError)
 
 
+class SelectionMismatch(ResultsUnavailable):
+    """RUN-CLIENT-RESULT-SETS — a read names a complete selection of another period, library or environment than the
+    one it asks about: an error in the request, which reopening cannot mend."""
+
+
 def router(*, compiler, env: CalculationEnv) -> APIRouter:
     """RUN-CLIENT-MIGRATION — one durable path for execution and result derivations."""
     router = APIRouter()
@@ -508,10 +513,10 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
                                                          content=a.content, compiler=compiler, files=a.files)
         request = results.request
         if not request or list(period) != request["period"]:
-            raise ResultsUnavailable("complete selection does not match the requested measurement period")
+            raise SelectionMismatch("complete selection does not match the requested measurement period")
         closure = SelectionClosure(results, root=name, draft=handle)
         if closure.environment != a.environment.name or closure.libraries[name].scope.version != version:
-            raise ResultsUnavailable("complete selection does not match the requested library and environment")
+            raise SelectionMismatch("complete selection does not match the requested library and environment")
         return results, closure
 
     def recorded(a, address):
@@ -545,7 +550,12 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
                     execute=a.execute)
 
     def refused(error):
-        return JSONResponse(status_code=409, content={"error": str(error)})
+        """A refusal for this request. RUN-CLIENT-REQUEST-REOPEN — a read of a complete selection that finds a result
+        unavailable means the selection no longer stands: a refresh replaced its results, or is replacing them now.
+        That refusal is ``stale``, so the page reopens the calculation for its current selection instead of showing
+        no figures."""
+        stale = isinstance(error, ResultsUnavailable) and not isinstance(error, SelectionMismatch)
+        return JSONResponse(status_code=409, content={"error": str(error), **({"stale": True} if stale else {})})
 
     def failed(error):
         # A transport/SQL failure (for example, no CAN_USE on the chosen warehouse) is shown, never retried

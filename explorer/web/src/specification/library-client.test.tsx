@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { toDefinition, fetchDefinitions, fetchDataRequirements, fetchDefineProfile, fetchLibrarySource, fetchMeasureMetrics, peekDefineProfile } from "./library-client.ts";
 import { fetchResults } from "./run-client.ts";
+import { onStaleSelection } from "./stale-selection.ts";
 import type { ResultSetAddress } from "./wire.ts";
 
 const measure = {
@@ -77,8 +78,26 @@ describe("figure reads (RUN-CLIENT-RESULT-SETS)", () => {
   const scope = { environment: "synthetic", draft: "durable.figures" };
 
   it("reads a 409 as no figures", async () => {
+    const heard = vi.fn();
+    const stop = onStaleSelection(heard);
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "nothing computed yet" }), { status: 409 })));
     expect(await fetchMeasureMetrics("Synthetic", "1", [], { ...scope, draft: "durable.none" })).toBeNull();
+    stop();
+    // RUN-CLIENT-REQUEST-REOPEN — a refusal that is not stale is not reported.
+    expect(heard).not.toHaveBeenCalled();
+  });
+
+  it("reports a stale selection by the selection it read, and still reads it as no figures (RUN-CLIENT-REQUEST-REOPEN)", async () => {
+    const heard = vi.fn();
+    const stop = onStaleSelection(heard);
+    const stale = { error: "result 'x' is unavailable: no matching completed result", stale: true };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(stale), { status: 409 })));
+    const resultSet = { selection_id: "replaced-selection" } as ResultSetAddress;
+    expect(await fetchMeasureMetrics("Synthetic", "1", [], { ...scope, draft: "durable.stale", resultSet })).toBeNull();
+    expect(await fetchDefineProfile("Synthetic", "1", "Output", "Synthetic",
+                                    { ...scope, draft: "durable.stale-profile", resultSet })).toBeNull();
+    stop();
+    expect(heard.mock.calls).toEqual([["replaced-selection", stale.error], ["replaced-selection", stale.error]]);
   });
 
   it("throws any other failure with the server's error", async () => {

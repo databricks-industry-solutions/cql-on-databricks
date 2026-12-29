@@ -278,7 +278,8 @@ def test_failed_refresh_makes_current_selection_unavailable(setup):
     state.failed = True
     failure = client.post("/api/explorer/run", json={**BODY, "recompute": True})
     assert failure.status_code == 400 and "synthetic output failed" in failure.json()["error"]
-    assert client.post("/api/explorer/results", json=result_request(first)).status_code == 409
+    unavailable = client.post("/api/explorer/results", json=result_request(first))
+    assert unavailable.status_code == 409 and unavailable.json()["stale"] is True
 
 
 def test_refresh_refuses_the_old_selection_and_reopens_the_new_one(setup):
@@ -286,7 +287,9 @@ def test_refresh_refuses_the_old_selection_and_reopens_the_new_one(setup):
     client, _ = setup
     first = client.post("/api/explorer/run", json=BODY).json()
     second = client.post("/api/explorer/run", json={**BODY, "recompute": True}).json()
-    assert client.post("/api/explorer/results", json=result_request(first)).status_code == 409
+    old = client.post("/api/explorer/results", json=result_request(first))
+    # The page reopens the calculation when the selection it holds is stale, instead of showing no figures.
+    assert old.status_code == 409 and old.json()["stale"] is True
     assert client.post("/api/explorer/results", json=result_request(second)).status_code == 200
 
 
@@ -296,14 +299,17 @@ def test_request_cannot_relabel_a_different_scope(setup, scope):
     """RUN-CLIENT-RESULT-SETS — displayed period, data source and library must match the selected request."""
     client, _ = setup
     first = client.post("/api/explorer/run", json=BODY).json()
-    assert client.post("/api/explorer/results", json=result_request(first) | scope).status_code == 409
+    refused = client.post("/api/explorer/results", json=result_request(first) | scope)
+    # A request for another scope is an error in the request, which reopening cannot mend.
+    assert refused.status_code == 409 and "stale" not in refused.json()
 
 
 @pytest.mark.parametrize("address", [{}, {"session_id": "old"}, {"destination": ["x", "y"]}])
 def test_legacy_addresses_fail_without_storage_reads(setup, address):
     """RUN-CLIENT-MIGRATION — no SDP/session-index fallback."""
     client, state = setup
-    assert client.post("/api/explorer/results", json={**SCOPE, "resultSet": address}).status_code == 409
+    refused = client.post("/api/explorer/results", json={**SCOPE, "resultSet": address})
+    assert refused.status_code == 409 and "stale" not in refused.json()
     # Only the environment is looked up, with its governance check (CLIENT-ENVIRONMENT-RESOLVER); no result storage is
     # read.
     assert all("system.information_schema.catalog_tags" in sql or "system.tags.governed_tags" in sql
