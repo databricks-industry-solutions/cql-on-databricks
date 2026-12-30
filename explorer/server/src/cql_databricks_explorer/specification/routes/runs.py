@@ -22,7 +22,7 @@ from contextvars import copy_context
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 from queue import SimpleQueue
-from threading import Thread
+from threading import Event, Lock, Thread
 from typing import Any, Literal
 
 from fastapi import APIRouter, Header
@@ -35,7 +35,7 @@ from cql_databricks.compiler.libraries import LibraryFiles
 from cql_databricks.compiler.resolve import ResolutionError
 from cql_databricks.data_bindings import ContentResolver, StatementObserver, WarehouseSession
 from cql_databricks_explorer.specification.data_bindings import user_workspace_files
-from cql_databricks.result import (ResultsUnavailable, StepRecord, materialize, open_result_set,
+from cql_databricks.result import (ResultsUnavailable, RunStopped, StepRecord, materialize, open_result_set,
                                      prepare_calculation, request_key)
 from cql_databricks.result.change_log import latest_change
 from cql_databricks.result.store import current_principal
@@ -103,6 +103,15 @@ class CalculationRequest(RunRequest):
     warehouse_id: str | None = None
     #: APP-RUN-LOG — the Explorer action that started the run. Recorded, never acted on.
     trigger: Literal["refresh", "automatic"]
+    #: APP-RUN-STOP — the page's own name for this run, which ``/api/explorer/run-stop`` stops it by. None is a run
+    #: that only its end stops.
+    stop_key: str | None = None
+
+
+class StopRequest(BaseModel):
+    """APP-RUN-STOP — the run to stop, by the key its page sent with it."""
+    model_config = {"extra": "forbid"}
+    stop_key: str
 
 
 class SweepRequest(CalculationRequest):
@@ -214,11 +223,19 @@ _REFUSED = (ResolutionError, ResultsUnavailable, MetricsUnavailable, ValueError,
             EnvironmentLookupError)
 
 
+class SelectionMismatch(ResultsUnavailable):
+    """RUN-CLIENT-RESULT-SETS — a read names a complete selection of another period, library or environment than the
+    one it asks about: an error in the request, which reopening cannot mend."""
+
+
 def router(*, compiler, env: CalculationEnv) -> APIRouter:
     """RUN-CLIENT-MIGRATION — one durable path for execution and result derivations."""
     router = APIRouter()
     #: APP-RESULT-RECORD — this process's records of each user's last complete runs.
     records = ResultRecords()
+    #: APP-RUN-STOP — the stop of each run this process is streaming, by the key its page sent.
+    stops: dict[str, Event] = {}
+    stops_lock = Lock()
 
     @dataclass
     class Acting:
@@ -274,9 +291,10 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
                 "draft": handle, "defines": defines}
 
     def run_events(req: RunRequest, a: Acting, instance: str, recorder: RunRecorder,
-                   progress: TaskProgress, kept: list | None = None) -> Iterator[dict]:
+                   progress: TaskProgress, kept: list | None = None, stop: Event | None = None) -> Iterator[dict]:
         """``kept``, when given, receives the run's results, so a caller in this process reads them without
-        reopening the selection (`APP-ROLLING-WINDOWS`)."""
+        reopening the selection (`APP-ROLLING-WINDOWS`). ``stop``, once set, stops the run after its compile or
+        during its compute (`APP-RUN-STOP`, `RUN-CLIENT-STOP`)."""
         overrides = req.overrides or {}
         unknown = set(overrides) - {"periodStart", "periodEnd"}
         if unknown:
@@ -290,6 +308,8 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
             targets=tuple(req.defines) if req.defines is not None else None,
             location=req.location, files=a.files)
         recorder.compiled(prepared.library, prepared.version, compile_started, a.environment.name)
+        if stop is not None and stop.is_set():
+            raise RunStopped("the run was stopped before it computed anything")
         session = _session(instance, prepared.library, prepared.version, prepared.population, period, req.location)
         yield {"stage": "executing", "status": "running", "message": "Computing or reusing completed results"}
         since = cutoff(a, period, req)
@@ -309,7 +329,8 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
         results = materialize(prepared, *prepared.targets, results=resolvers.results, run=a.run, session_id=session,
                               mode="recompute" if req.recompute else "skip_if_computed",
                               computed_since=since, on_plan=progress.planned, on_start=progress.started,
-                              on_step=lambda step: (steps.append(step), recorder.step(step), progress.step(step)))
+                              on_step=lambda step: (steps.append(step), recorder.step(step), progress.step(step)),
+                              stop=stop)
         if kept is not None:
             kept.append(results)
         # SVC-RUN-STAGE — every definition is done, and the counts below are warehouse reads of their own.
@@ -364,13 +385,15 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
         except Exception:
             log.exception("APP-RUN-LOG: run %s was not logged", recorder.run_id)
 
-    def guarded(req, a, instance, recorder: RunRecorder, emit: Callable[[dict], None], kept: list | None = None):
-        """APP-RUN-LOG — the run is logged before its last frame, so a closed stream cannot lose the row.
+    def guarded(req, a, instance, recorder: RunRecorder, emit: Callable[[dict], None], kept: list | None = None,
+                stop: Event | None = None):
+        """APP-RUN-LOG — the run is logged before its last frame, so a closed stream cannot lose the row, and a
+        stopped run is logged with its stop as its error.
 
-        RUN-PROGRESS-TASKS — ``emit`` receives the progress frames sent while the definitions run. ``kept`` goes to
-        ``run_events``."""
+        RUN-PROGRESS-TASKS — ``emit`` receives the progress frames sent while the definitions run. ``kept`` and
+        ``stop`` go to ``run_events``."""
         try:
-            for event in run_events(req, a, instance, recorder, TaskProgress(emit), kept):
+            for event in run_events(req, a, instance, recorder, TaskProgress(emit), kept, stop):
                 if event["stage"] == "done":
                     logged(recorder, None)
                     event = {**event, "runId": recorder.run_id}
@@ -399,14 +422,22 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
         """RUN-PROGRESS-TASKS — the run goes on a worker thread, so its progress frames leave while it runs.
 
         One queue carries every frame in the order the run produced it. The worker carries the request's
-        context and runs to the end even if the stream closes, so the run is still logged (APP-RUN-LOG)."""
+        context and runs to the end even if the stream closes, so the run is still logged (APP-RUN-LOG). A run
+        sent with a ``stop_key`` can be stopped by it until it ends (`APP-RUN-STOP`)."""
         frames: SimpleQueue = SimpleQueue()
+        stop = Event()
+        if req.stop_key:
+            with stops_lock:
+                stops[req.stop_key] = stop
 
         def work() -> None:
             try:
-                for event in guarded(req, a, instance, recorder, frames.put):
+                for event in guarded(req, a, instance, recorder, frames.put, stop=stop):
                     frames.put(event)
             finally:
+                if req.stop_key:
+                    with stops_lock:
+                        stops.pop(req.stop_key, None)
                 frames.put(None)
 
         Thread(target=copy_context().run, args=(work,), daemon=True, name="explorer-run").start()
@@ -492,6 +523,17 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
                                  media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
+    @router.post("/api/explorer/run-stop")
+    def stop_run(req: StopRequest):
+        """APP-RUN-STOP — stop the streaming run sent with ``stop_key``: its running statements are cancelled within
+        about 5 s, and every result it finished stays kept. ``stopped`` is false when no such run is streaming,
+        which is the case once it has ended."""
+        with stops_lock:
+            stop = stops.get(req.stop_key)
+        if stop is not None:
+            stop.set()
+        return {"stopped": stop is not None}
+
     @router.post("/api/explorer/run")
     def run_measure(req: CalculationRequest, x_explorer_instance: str | None = Header(default=None)):
         a, recorder, refusal = acting_or_refusal(req)
@@ -508,10 +550,10 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
                                                          content=a.content, compiler=compiler, files=a.files)
         request = results.request
         if not request or list(period) != request["period"]:
-            raise ResultsUnavailable("complete selection does not match the requested measurement period")
+            raise SelectionMismatch("complete selection does not match the requested measurement period")
         closure = SelectionClosure(results, root=name, draft=handle)
         if closure.environment != a.environment.name or closure.libraries[name].scope.version != version:
-            raise ResultsUnavailable("complete selection does not match the requested library and environment")
+            raise SelectionMismatch("complete selection does not match the requested library and environment")
         return results, closure
 
     def recorded(a, address):
@@ -545,7 +587,12 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
                     execute=a.execute)
 
     def refused(error):
-        return JSONResponse(status_code=409, content={"error": str(error)})
+        """A refusal for this request. RUN-CLIENT-REQUEST-REOPEN — a read of a complete selection that finds a result
+        unavailable means the selection no longer stands: a refresh replaced its results, or is replacing them now.
+        That refusal is ``stale``, so the page reopens the calculation for its current selection instead of showing
+        no figures."""
+        stale = isinstance(error, ResultsUnavailable) and not isinstance(error, SelectionMismatch)
+        return JSONResponse(status_code=409, content={"error": str(error), **({"stale": True} if stale else {})})
 
     def failed(error):
         # A transport/SQL failure (for example, no CAN_USE on the chosen warehouse) is shown, never retried

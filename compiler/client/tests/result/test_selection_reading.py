@@ -115,6 +115,32 @@ def test_selection_handles_do_not_obey_legacy_sdp_draft_naming(selected):
     assert isinstance(locate(libraries, "Synthetic", "Output"), PinnedRelation)
 
 
+def test_a_cut_below_a_define_is_in_the_selection_but_not_in_the_closure():
+    """RUN-CLIENT-RESULT-SETS, EMIT-SQL-CUT-RECIPE — a cut has a library and no define, and only the plan reads it, so
+    the closure holds the defines alone."""
+    from test_catalog_runtime import CatalogRunner
+    from test_durable_plan import identity
+
+    from cql_databricks.compiler.providers import CUT, DatasetRecipe
+
+    runner = CatalogRunner()
+    runner.columns = [("__subject_id", "string"), ("__val", "boolean")]
+    compiled = plan()
+    cut = DatasetRecipe(name="output_let_1", target="output_let_1", reads=["base"], statements=[],
+                        query="SELECT __val FROM base", library="Synthetic", library_version="1", define="",
+                        kind=CUT, durable=identity("c" * 64))
+    output = replace(compiled.datasets[1], reads=["output_let_1"],
+                     query="WITH local AS (SELECT __val FROM output_let_1) SELECT __val + 3 FROM local")
+    compiled = replace(compiled, datasets=[compiled.datasets[0], cut, output])
+    query = SimpleNamespace(compile_pipeline=lambda **kwargs: compiled, request={"environment": "synthetic-all"})
+    results = durable.materialize(query, "Base", "Output", run=runner, results=store_over(DRAFT, runner, [DESTINATION]),
+                                  session_id="session")
+    assert "output_let_1" in {d.key for d in results.selection.definitions}
+    libraries = SelectionClosure(results, root="Synthetic").closure(
+        "synthetic-all", results.selection.selection_id, root="Synthetic", draft="")
+    assert set(libraries["Synthetic"].relations) == {"Base", "Output"}
+
+
 @pytest.mark.parametrize("changes", [{"data_source_id": "other"}, {"eval_id": "other"},
                                      {"root": "Other"}, {"draft": "other"}])
 def test_closure_rejects_a_different_request(selected, changes):

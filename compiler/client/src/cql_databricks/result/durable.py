@@ -5,6 +5,7 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
+from threading import Event
 from types import MappingProxyType
 from typing import Literal
 
@@ -15,7 +16,7 @@ from cql_databricks.data_bindings.runner import SqlRunner, spark_runner
 from ._catalog_reader import CatalogReader
 from ._catalog_runtime import (PARALLEL_DEFINES, CatalogSelection, PlanObserver, StartObserver, StepObserver,
                                execute as _execute, request_identity)
-from ._durable import Outcome, ResultsUnavailable, _selected, _text, _utc
+from ._durable import Outcome, ResultsUnavailable, RunStopped, _selected, _text, _utc
 from ._durable_delta import table_sql
 from ._durable_plan import PreparedPlan
 from .calculation import PreparedCalculation
@@ -62,7 +63,8 @@ def materialize(query: CqlQuery | PreparedCalculation, *targets: str, results: R
                 on_step: StepObserver | None = None,
                 on_plan: PlanObserver | None = None,
                 on_start: StartObserver | None = None,
-                parallelism: int = PARALLEL_DEFINES) -> MaterializedResults:
+                parallelism: int = PARALLEL_DEFINES,
+                stop: Event | None = None) -> MaterializedResults:
     """RUN-CLIENT-DURABLE, RUN-CLIENT-REUSE — physically compute or reuse the requested closure.
 
     CLIENT-RESULT-RESOLVER — every result is found and written through ``results``, a :class:`ResultStore`: it finds
@@ -80,17 +82,20 @@ def materialize(query: CqlQuery | PreparedCalculation, *targets: str, results: R
     Recompute without a cutoff starts a new refresh; no hidden index saves request context.
     An explicit cutoff refreshes only results older than it. It is not a source-data snapshot.
     APP-RUN-LOG — ``on_step`` receives what was done for each definition (``StepRecord``), as it is done.
-    RUN-PROGRESS-TASKS — ``on_plan`` receives the keys of every definition ``on_step`` will report, once, first;
+    RUN-PROGRESS-TASKS — ``on_plan`` receives the keys of every definition ``on_step`` will report, once, after the
+    result lookup and before any step;
     ``on_start`` receives a key when its statement starts.
     RUN-CLIENT-PARALLEL-DEFINES — up to ``parallelism`` define statements run at once, each as soon as the defines
     it reads are done; on a warehouse session they share its one session. The first failure cancels the rest.
+    RUN-CLIENT-STOP — setting ``stop`` from another thread cancels the running statements within about 5 s and raises
+    :class:`RunStopped`. Every result finished before it stays kept, and the next run reuses it.
     """
     if not isinstance(results, ResultStore):
         raise TypeError(f"materialize writes through a ResultStore, not {type(results).__name__}; read with "
                         "resolve_results")
     return _run(query, targets, spark=spark, run=run, results=results, mode=mode, session_id=session_id,
                 computed_since=computed_since, on_step=on_step, on_plan=on_plan, on_start=on_start,
-                parallelism=parallelism)
+                parallelism=parallelism, stop=stop)
 
 
 def resolve_results(query: CqlQuery | PreparedCalculation, *targets: str, results: ResultResolver, spark=None,
@@ -117,7 +122,7 @@ def open_result_set(query: CqlQuery | PreparedCalculation, *targets: str, **opti
 
 
 def _run(query, targets, *, spark, run, results, mode, session_id, computed_since, read_only=False, on_step=None,
-         on_plan=None, on_start=None, parallelism=PARALLEL_DEFINES):
+         on_plan=None, on_start=None, parallelism=PARALLEL_DEFINES, stop=None):
     if (spark is None) == (run is None):
         raise ValueError("supply exactly one of spark or run")
     if session_id is not None:
@@ -149,7 +154,7 @@ def _run(query, targets, *, spark, run, results, mode, session_id, computed_sinc
     try:
         outcomes = _execute(prepared, tuple(selected.values()), results=results, run=execute, mode=mode,
                             computed_since=computed_since, read_only=read_only, on_step=on_step, on_plan=on_plan,
-                            on_start=on_start, parallelism=parallelism)
+                            on_start=on_start, parallelism=parallelism, stop=stop)
         selection = CatalogSelection.completed(session_id, destination, selected, prepared.definitions, outcomes,
                                                computed_since=computed_since)
         backend = CatalogReader(results, execute, spark)

@@ -130,6 +130,13 @@ class ResourceShapeSpec extends AnyFunSuite {
     assert(parseR("medicationrequest", "struct<id:string>").resourceType == "MedicationRequest")
   }
 
+  test("DATA-MODEL-SUBSET: a name matches its modeled type in any case, and a name outside the model matches none") {
+    assert(ResourceShape.modeledType("observation").contains("Observation"))
+    assert(ResourceShape.modeledType("{http://hl7.org/fhir}Patient").contains("Patient"))
+    assert(ResourceShape.modeledType("address").isEmpty)
+    assert(ResourceShape.modeledType("Questionnaire").isEmpty)
+  }
+
   test("DATA-MODEL-SUBSET: a type outside the model, or text that is not a struct, is refused") {
     refusesR("Questionnaire", "struct<id:string>", "Questionnaire is not a modeled FHIR resource")
     refuses("Condition", "string", "not a struct")

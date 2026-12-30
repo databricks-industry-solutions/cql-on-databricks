@@ -85,7 +85,7 @@ def test_the_deploy_governs_exactly_the_tags_the_client_checks():
 def test_the_name_tag_is_never_governed_with_a_value_list():
     """A governed tag takes only its listed values, and one with none takes no value, so neither may be written."""
     workspace = Workspace()
-    for key, values in (("cql_databricks_environment", ("synthetic-population-small",)),
+    for key, values in (("cql_databricks_environment", ("synthetic-population-nested",)),
                         ("cql_databricks_environment", ()), ("cql_databricks_role", ())):
         with pytest.raises(ValueError, match="free-form"):
             policies.ensure_policy(workspace, key, values)
@@ -95,7 +95,7 @@ def test_the_name_tag_is_never_governed_with_a_value_list():
 def test_a_name_policy_an_earlier_deploy_made_is_deleted():
     from databricks.sdk.service.tags import Value
 
-    name = SimpleNamespace(id="id-cql_databricks_environment", values=[Value(name="synthetic-population-small")])
+    name = SimpleNamespace(id="id-cql_databricks_environment", values=[Value(name="synthetic-population-nested")])
     workspace = Workspace({"cql_databricks_environment": name})
     policies.provision(workspace, [])
     assert workspace.deleted == ["cql_databricks_environment"]

@@ -14,7 +14,7 @@ deploy's prefix (``DATA-ENVIRONMENT-LAYOUT``, ``DEPLOY-DEFAULT-ENVIRONMENT``, ``
   (``CONTENT-MEASURE-LIBRARY-LINK``), so each one names its library's canonical URL.
 - ``examples/valuesets/*.ndjson`` — value-set expansion rows ``{valueset_id, system, code, display}``, in
   ``knowledge.valueset``. Every value set a library declares must have codes here.
-- ``examples/data/<Type>.ndjson`` — the synthetic population small (``DATA-SYNTH-SMALL``), in ``data``
+- ``examples/data/<Type>.ndjson`` — the example patients (``DATA-SYNTH-EXAMPLE``), in ``data``
   (``population.land``).
 
 The same content also lands as files, in each schema's ``files`` volume (``DATA-ENVIRONMENT-LAYOUT``), for a run that

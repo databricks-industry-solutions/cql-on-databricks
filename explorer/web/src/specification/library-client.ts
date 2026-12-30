@@ -6,6 +6,7 @@
 
 import { cachedGet, cachedPost, postKey, peek } from "../kit/data-cache.ts";
 import { currentEnvironment, withEnvironment } from "./environment.ts";
+import { reportStaleSelection } from "./stale-selection.ts";
 import type { Category, Definition, MeasureFacts, Status } from "./catalog.ts";
 import type { MeasureMetricsDto } from "./measures/specMetrics.ts";
 import type { CohortFlowDto, FlowGateRequest } from "./measures/specFlow.ts";
@@ -511,7 +512,9 @@ export async function fetchDefineProfile(
 ): Promise<DefineProfile | null> {
   return cachedPost(
     defineProfileUrl(name, version, define), { defineLibrary, ...scope },
-    async (res) => (res.ok ? ((await res.json()) as DefineProfile) : null));
+    // A 409 still reads as no profile, after a stale one is reported (`figures`); any other failure too.
+    async (res) => (res.ok ? ((await res.json()) as DefineProfile)
+      : res.status === 409 ? figures<DefineProfile>(scope)(res) : null));
 }
 
 /** What the data cache already holds for this profile, synchronously, or `undefined` on a miss
@@ -534,16 +537,25 @@ export function peekDefineProfile(
 
 // ── every figure the Specification renders ────────────────────────────────
 
-/** The three figure reads' shared status handling.
+/** The figure reads' shared status handling, for a read of `scope`'s selection (null for a read of none).
  *
  *  A 409 is the server's refusal for this scope — most often "nothing computed here yet" — and is a
- *  real answer: the document reads without figures, so it is `null` and renders as absence. Any other
- *  failure is a fault and throws with the server's error text, so the caller can show it. */
-async function figures<T>(res: Response): Promise<T | null> {
-  if (res.ok) return (await res.json()) as T;
-  if (res.status === 409) return null;
-  const body = await res.json().catch(() => null) as { error?: string } | null;
-  throw new Error(body?.error ?? `figures failed: ${res.status}`);
+ *  real answer: the document reads without figures, so it is `null` and renders as absence. A STALE
+ *  refusal says more: the selection the page holds no longer stands, because a refresh replaced its
+ *  results or is replacing them now (RUN-CLIENT-REQUEST-REOPEN). That is reported (`stale-selection.ts`),
+ *  so the measure page reopens the calculation for its current selection instead of showing nothing.
+ *  Any other failure is a fault and throws with the server's error text, so the caller can show it. */
+function figures<T>(scope: ResultReadScope | null): (res: Response) => Promise<T | null> {
+  return async (res) => {
+    if (res.ok) return (await res.json()) as T;
+    const body = await res.json().catch(() => null) as { error?: string; stale?: boolean } | null;
+    if (res.status === 409) {
+      const selection = scope?.resultSet?.selection_id;
+      if (body?.stale && selection) reportStaleSelection(selection, body.error ?? "the results are unavailable");
+      return null;
+    }
+    throw new Error(body?.error ?? `figures failed: ${res.status}`);
+  };
 }
 
 /** APP-COHORT-ALGEBRA — where the cohort went at each gate, and which criterion was decisive.
@@ -561,7 +573,7 @@ export async function fetchCohortFlow(
   return cachedPost(
     `/api/explorer/libraries/${encodeURIComponent(name)}/${encodeURIComponent(version)}/flow`,
     { gates, ...scope },
-    figures<CohortFlowDto>);
+    figures<CohortFlowDto>(scope));
 }
 
 /** Fetch the whole measure's metric set: the two grains per define, plus the evaluated-subject total.
@@ -595,7 +607,7 @@ export async function fetchMeasureMetrics(
   return cachedPost(
     `/api/explorer/libraries/${encodeURIComponent(name)}/${encodeURIComponent(version)}/metrics`,
     { defines, ...scope, scoring },
-    figures<MeasureMetricsDto>);
+    figures<MeasureMetricsDto>(scope));
 }
 
 // ── APP-ANALYTICS — the Analytics view's reads ─────────────────────────────────────────────────
@@ -606,33 +618,33 @@ const libraryPath = (name: string, version: string, rest: string) =>
 /** APP-RATE-BY-STRATUM — the measure scored in each bin of each subject cut. Null on a 409 (`figures`). */
 export async function fetchStrata(name: string, version: string, scope: ResultReadScope,
                                   scoring: string): Promise<StrataDto | null> {
-  return cachedPost(libraryPath(name, version, "strata"), { ...scope, scoring }, figures<StrataDto>);
+  return cachedPost(libraryPath(name, version, "strata"), { ...scope, scoring }, figures<StrataDto>(scope));
 }
 
 /** APP-COMPARE-DEFINES — who meets `a` only, both, and `b` only, within `within` when it is given. */
 export async function fetchComparison(name: string, version: string, scope: ResultReadScope,
                                       a: DefineRef, b: DefineRef, within: DefineRef | null): Promise<ComparisonDto | null> {
-  return cachedPost(libraryPath(name, version, "compare"), { ...scope, a, b, within }, figures<ComparisonDto>);
+  return cachedPost(libraryPath(name, version, "compare"), { ...scope, a, b, within }, figures<ComparisonDto>(scope));
 }
 
 /** APP-MEMBER-LIST — one page of the Initial Population, with the criteria of one gate. */
 export async function fetchMembers(name: string, version: string, scope: ResultReadScope, query: {
   scoring: string; criteria: DefineRef[]; landing: string | null; search: string | null; limit: number; offset: number;
 }): Promise<MemberPageDto | null> {
-  return cachedPost(libraryPath(name, version, "members"), { ...scope, ...query }, figures<MemberPageDto>);
+  return cachedPost(libraryPath(name, version, "members"), { ...scope, ...query }, figures<MemberPageDto>(scope));
 }
 
 /** APP-MEMBER-DETAIL — one patient's result at each define. The id goes in the body, never in the URL. */
 export async function fetchMemberDetail(name: string, version: string, scope: ResultReadScope, subject: string,
                                         defines: DefineRef[]): Promise<MemberDetailDto | null> {
   return cachedPost(libraryPath(name, version, "members/detail"), { ...scope, subject, defines },
-                    figures<MemberDetailDto>);
+                    figures<MemberDetailDto>(scope));
 }
 
 /** APP-VALUESET-HITS — the codes the environment's data carries for each value set the measure reads. */
 export async function fetchValueSetHits(environment: string, warehouseId: string | null | undefined,
                                         reads: ValueSetReadDto[]): Promise<ValueSetHitsResponse | null> {
-  return cachedPost("/api/explorer/valueset-hits", { environment, warehouseId, reads }, figures<ValueSetHitsResponse>);
+  return cachedPost("/api/explorer/valueset-hits", { environment, warehouseId, reads }, figures<ValueSetHitsResponse>(null));
 }
 
 /** APP-RATE-MOVEMENT — how many patients moved between each pair of landings from one window to a later one. */
@@ -640,42 +652,42 @@ export async function fetchMovement(name: string, version: string, environment: 
                                     warehouseId: string | null | undefined, scoring: string,
                                     earlier: WindowAddress, later: WindowAddress): Promise<MovementDto | null> {
   return cachedPost(libraryPath(name, version, "movement"), { environment, warehouseId, scoring, earlier, later },
-                    figures<MovementDto>);
+                    figures<MovementDto>(null));
 }
 
 /** APP-PATIENT-TIMELINE — one patient's records of each type the measure reads. The id travels in the body. */
 export async function fetchTimeline(name: string, version: string, scope: ResultReadScope, subject: string,
                                     reads: RecordReadDto[], defines: DefineRef[]): Promise<TimelineDto | null> {
   return cachedPost(libraryPath(name, version, "members/timeline"), { ...scope, subject, reads, defines },
-                    figures<TimelineDto>);
+                    figures<TimelineDto>(scope));
 }
 
 /** APP-PATIENT-STANDING — where one patient's values sit among the Initial Population's. */
 export async function fetchStanding(name: string, version: string, scope: ResultReadScope, subject: string,
                                     defines: StandingDefine[]): Promise<StandingsDto | null> {
   return cachedPost(libraryPath(name, version, "members/standing"), { ...scope, subject, defines },
-                    figures<StandingsDto>);
+                    figures<StandingsDto>(scope));
 }
 
 /** APP-DATA-FITNESS — the environment's data for each type the measure reads. */
 export async function fetchFitness(environment: string, warehouseId: string | null | undefined, reads: TypeReadDto[],
                                    periodEnd: string, months: number, reaches: string | null): Promise<FitnessDto | null> {
   return cachedPost("/api/explorer/fitness", { environment, warehouseId, reads, periodEnd, months, reaches },
-                    figures<FitnessDto>);
+                    figures<FitnessDto>(null));
 }
 
 /** APP-RATE-AT-RISK — of the not-met patients, those whose every failed Numerator criterion is one of `risky`. */
 export async function fetchRateAtRisk(name: string, version: string, scope: ResultReadScope, query: {
   scoring: string; criteria: DefineRef[]; polarity: string; risky: number[];
 }): Promise<RateAtRiskDto | null> {
-  return cachedPost(libraryPath(name, version, "at-risk"), { ...scope, ...query }, figures<RateAtRiskDto>);
+  return cachedPost(libraryPath(name, version, "at-risk"), { ...scope, ...query }, figures<RateAtRiskDto>(scope));
 }
 
 /** APP-FAILURE-COMBINATIONS-BY-STRATUM — one gate's failure sets within each bin of each subject cut. */
 export async function fetchStratumCombinations(name: string, version: string, scope: ResultReadScope,
                                                gate: FlowGateRequest): Promise<StratumCombinationsResponse | null> {
   return cachedPost(libraryPath(name, version, "strata/combinations"), { ...scope, gate },
-                    figures<StratumCombinationsResponse>);
+                    figures<StratumCombinationsResponse>(scope));
 }
 
 /** APP-PATIENT-WINDOWS — one patient's landing in each swept window. The id travels in the body. */
@@ -683,5 +695,5 @@ export async function fetchMemberWindows(name: string, version: string, environm
                                          warehouseId: string | null | undefined, scoring: string, subject: string,
                                          windows: WindowAddress[]): Promise<MemberWindowsDto | null> {
   return cachedPost(libraryPath(name, version, "members/windows"),
-                    { environment, warehouseId, scoring, subject, windows }, figures<MemberWindowsDto>);
+                    { environment, warehouseId, scoring, subject, windows }, figures<MemberWindowsDto>(null));
 }

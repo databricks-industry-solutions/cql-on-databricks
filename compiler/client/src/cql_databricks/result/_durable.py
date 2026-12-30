@@ -106,6 +106,11 @@ class ResultsUnavailable(RuntimeError):
     """RUN-CLIENT-PUBLISHED — a read-only resolution lacks a complete, usable result set."""
 
 
+class RunStopped(RuntimeError):
+    """RUN-CLIENT-STOP — the caller stopped the run: its running statements were cancelled, and every result it had
+    finished stays kept."""
+
+
 def _selected(definitions: Sequence[Definition], targets: Sequence[str]) -> list[Definition]:
     if isinstance(targets, str) or not targets:
         raise ValueError("targets must be a nonempty sequence of definition keys")

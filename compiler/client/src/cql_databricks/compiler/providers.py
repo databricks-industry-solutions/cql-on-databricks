@@ -147,6 +147,11 @@ RELATION = "relation"
 #: rather than ``__val``.
 RESOURCE = "resource"
 
+#: EMIT-SQL-CUT-RECIPE — the kind of a dataset the lowering cut below a define (``DefineShape.Cut``). It has a library
+#: but no define, because it is not one: its rows are keyed by the subject and the enclosing rows it is computed per,
+#: so no reader outside the plan reads it.
+CUT = "cut"
+
 #: The payload column of a :data:`RESOURCE`-kind dataset (the FHIR resource struct; its identity is its type and
 #: ``id``, `DATA-EXPORT`).
 RESOURCE_COLUMN = "__resource"

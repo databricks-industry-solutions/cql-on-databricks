@@ -3,10 +3,11 @@
 // kept between opens, so a choice stored by an earlier version does not stop it.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import type { Definition } from "../catalog.ts";
 import { setCurrentEnvironment } from "../environment.ts";
+import { reportStaleSelection } from "../stale-selection.ts";
 import { MeasureWorkspace } from "./MeasureWorkspace.tsx";
 
 const CQL = `library Example version '1.0.0'\n\ndefine "Initial Population": true\n`;
@@ -15,8 +16,8 @@ const EXAMPLE: Definition = {
   src: "v1.0.0", cat: "measure", status: "pub", stat: "", statk: "", mine: false, meta: "", desc: "", source: CQL,
 };
 
-const { runMeasureStreaming, reopenResults } = vi.hoisted(() => ({
-  runMeasureStreaming: vi.fn(), reopenResults: vi.fn(),
+const { runMeasureStreaming, reopenResults, stopRun } = vi.hoisted(() => ({
+  runMeasureStreaming: vi.fn(), reopenResults: vi.fn(), stopRun: vi.fn(),
 }));
 
 vi.mock("../library-client.ts", () => ({
@@ -35,6 +36,7 @@ vi.mock("../run-client.ts", () => ({
   fetchWarehouses: async () => ({ warehouses: [], default: null }),
   reopenResults,
   runMeasureStreaming,
+  stopRun,
 }));
 
 vi.mock("../authoring/diagnostics.ts", () => ({
@@ -51,6 +53,7 @@ beforeEach(() => {
   });
   reopenResults.mockReset().mockResolvedValue({ found: false });
   runMeasureStreaming.mockReset().mockResolvedValue({ ok: false, error: "no runs in this test" });
+  stopRun.mockReset().mockResolvedValue(true);
 });
 afterEach(() => { vi.unstubAllGlobals(); setCurrentEnvironment(null); });
 
@@ -97,3 +100,61 @@ describe("opening a measure (APP-UPDATE-MODE, DOC-ENVIRONMENT-PICKER)", () => {
     expect(runMeasureStreaming).not.toHaveBeenCalled();
   });
 });
+
+describe("leaving a scope while its run computes (APP-RUN-STOP)", () => {
+  it("stops the run, drops its stream and shows the new scope at once", async () => {
+    let signal: AbortSignal | undefined;
+    runMeasureStreaming.mockImplementationOnce((_cql: string, options: { signal: AbortSignal },
+                                                onStage: (stage: unknown) => void) => {
+      signal = options.signal;
+      onStage({ stage: "executing", tasks: [{ taskKey: "a", status: "running" }] });
+      return new Promise((_resolve, reject) => {
+        options.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      });
+    });
+    open();
+    await waitFor(() => expect(document.querySelector(".mw-exec-live")).toHaveTextContent("Running: computing 0/1"));
+    const [, options] = runMeasureStreaming.mock.calls[0]!;
+    fireEvent.click(screen.getByRole("button", { name: "Execution control" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Environment:/ }));
+    fireEvent.click(within(screen.getByRole("listbox", { name: "Environment" })).getByRole("option", { name: /uat/ }));
+    await waitFor(() => expect(stopRun).toHaveBeenCalledWith(options.stopKey));
+    expect(signal?.aborted).toBe(true);
+    await waitFor(() => expect(document.querySelector(".mw-exec-live")).not.toHaveTextContent(/^Running/));
+    // The new scope looks itself up, and with no results runs in it.
+    await waitFor(() => expect(runMeasureStreaming).toHaveBeenCalledTimes(2));
+    expect(runMeasureStreaming.mock.calls[1]![1]).toMatchObject({ environment: "uat" });
+  });
+});
+
+describe("a selection a refresh replaced (RUN-CLIENT-REQUEST-REOPEN)", () => {
+  const shown = (selection: string) => ({ found: true, result: {
+    ok: true, results: [], computedAt: "2026-10-10T14:56:00", draft: "d", resultSet: { selection_id: selection } } });
+
+  it("is looked up again once, for the calculation's current selection", async () => {
+    reopenResults.mockResolvedValueOnce(shown("before-refresh")).mockResolvedValueOnce(shown("after-refresh"));
+    open();
+    await waitFor(() => expect(document.querySelector(".mw-exec-live")).toHaveTextContent(/^Last Data Refresh/));
+    act(() => { reportStaleSelection("before-refresh", "no matching completed result"); });
+    await waitFor(() => expect(reopenResults).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(document.querySelector(".mw-exec-live")).toHaveTextContent(/^Last Data Refresh/));
+    // A late report about the selection no longer shown changes nothing.
+    act(() => { reportStaleSelection("before-refresh", "no matching completed result"); });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(reopenResults).toHaveBeenCalledTimes(2);
+    expect(runMeasureStreaming).not.toHaveBeenCalled();
+  });
+
+  it("shows the server's reason when the same selection is stale again", async () => {
+    reopenResults.mockResolvedValue(shown("still-stale"));
+    open();
+    await waitFor(() => expect(document.querySelector(".mw-exec-live")).toHaveTextContent(/^Last Data Refresh/));
+    act(() => { reportStaleSelection("still-stale", "no matching completed result"); });
+    await waitFor(() => expect(reopenResults).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(document.querySelector(".mw-exec-live")).toHaveTextContent(/^Last Data Refresh/));
+    act(() => { reportStaleSelection("still-stale", "no matching completed result"); });
+    expect(await screen.findByText(/no matching completed result/)).toBeInTheDocument();
+    expect(reopenResults).toHaveBeenCalledTimes(2);
+  });
+});
+

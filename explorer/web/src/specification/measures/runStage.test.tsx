@@ -323,14 +323,14 @@ describe("stageLabel (RUN-PROGRESS-TASKS)", () => {
     expect(stageLabel({ stage: "counting" })).toBe("counting results…");
   });
 
-  it("states how many barriers of how many have finished", () => {
+  it("states how many definitions of how many have finished", () => {
     expect(stageLabel({
       stage: "executing",
       tasks: [task("a", "completed"), task("b", "completed"), task("c", "running")],
     })).toBe("computing 2/3");
   });
 
-  it("says the run is starting when the task graph has not arrived", () => {
-    expect(stageLabel({ stage: "executing" })).toBe("starting compute…");
+  it("says the run is checking its cache of kept results before its plan arrives", () => {
+    expect(stageLabel({ stage: "executing" })).toBe("checking cache…");
   });
 });

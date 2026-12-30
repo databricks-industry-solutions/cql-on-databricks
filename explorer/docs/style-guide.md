@@ -118,7 +118,7 @@ Links use the accent color, are underlined on hover, and are for navigation. A l
 
 ### Top Bar
 
-- **Execution Control:** The status label is a fixed 150px wide, so a new status never moves the bar. For what the control holds, see [Environment and Compute](design.md#environment-and-compute).
+- **Execution Control:** The status label is a fixed 136px wide, so a new status never moves the bar. For what the control holds, see [Environment and Compute](design.md#environment-and-compute).
 - **Parameter Dropdowns:** The trigger shows the current value, and the popover lists the options (`APP-EXEC-PARAMS`).
 - **Specification Tools:** The CQL toggle, Expand all CQL, and Export PDF are icon buttons. Expand all CQL is pressed while every block is expanded (`SPEC-CQL-FOLD-ALL`).
 

@@ -18,8 +18,9 @@ import { POPULATIONS, isTruthy, landingLabel, landingChip, decidingCriterion, pa
 /** Format a RunStage into a short user-facing label for the badge (SVC-RUN-STAGE).
  *
  *  The compute phase counts the run's definitions (`RUN-PROGRESS-TASKS`), so the badge states how much of the
- *  run is left rather than just that one is happening. `profile` reads as "compiling…" because it is
- *  the orchestration's closing frame, not a phase a reader has a name for.
+ *  run is left rather than just that one is happening. Before the plan arrives the client is looking up kept
+ *  results, since it reports the plan after that lookup. `profile` reads as "compiling…" because it is the orchestration's closing
+ *  frame, not a phase a reader has a name for.
  *
  *  The switch is exhaustive over `RunStage["stage"]` with no `default`, deliberately: a stage the
  *  backend adds must fail the typecheck here instead of silently rendering "running…" forever. */
@@ -31,7 +32,7 @@ export function stageLabel(s: RunStage | null): string {
     case "profile": return "compiling…";
     case "executing": {
       const t = taskCounts(s);
-      return t ? `computing ${t.done}/${t.total}` : "starting compute…";
+      return t ? `computing ${t.done}/${t.total}` : "checking cache…";
     }
     case "counting": return "counting results…";
     case "done": return "done";

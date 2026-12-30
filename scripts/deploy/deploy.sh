@@ -36,13 +36,17 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")/../.." && pwd)"
 
-target="default"; profile_args=(); force_lock=""
+target="default"; profile_args=(); force_lock=""; auto_approve=""
 while [[ $# -gt 0 ]]; do case "$1" in
   -t) target="$2"; shift 2;;
   -p) profile_args=(-p "$2"); shift 2;;
   --force-lock) force_lock="--force-lock"; shift;;
+  # DEPLOY-NORMALIZED-ENVIRONMENT — lets [3/7] delete the schemas a bundle no longer declares, such as an earlier
+  # release's unprefixed environment schemas, with their tables. Never the default: deleting kept results is the
+  # deployer's choice to make.
+  --auto-approve) auto_approve="--auto-approve"; shift;;
   # An ignored flag deploys somewhere the caller did not ask for (`--target prod` would deploy `default`).
-  *) echo "!!! unknown argument: $1. Usage: scripts/deploy/deploy.sh [-t <target>] [-p <profile>] [--force-lock]" >&2; exit 2;;
+  *) echo "!!! unknown argument: $1. Usage: scripts/deploy/deploy.sh [-t <target>] [-p <profile>] [--force-lock] [--auto-approve]" >&2; exit 2;;
 esac; done
 # No -p: the profile databricks.local.yml names (SVC-DEPLOY-ENV-LOCAL), so non-bundle CLI calls
 # (databricks current-user, databricks workspace-settings-v2) authenticate against the bundle's workspace.
@@ -262,7 +266,7 @@ for k in cql_databricks_explorer cql_databricks_agent; do
 done
 "$here/scripts/deploy/stage-app.sh"
 echo "==> [3/7] validate + deploy the bundle to target=$target (creates the schema + volume + apps)"
-( cd "$here" && databricks bundle deploy -t "$target" ${profile_args[@]+"${profile_args[@]}"} ${force_lock} )
+( cd "$here" && databricks bundle deploy -t "$target" ${profile_args[@]+"${profile_args[@]}"} ${force_lock} ${auto_approve} )
 
 echo "==> [4/7] populate the runtime volume from the release (jars + wheels)"
 "$here/scripts/deploy/deploy-runtime-artifacts.sh" -t "$target" ${profile_args[@]+"${profile_args[@]}"}

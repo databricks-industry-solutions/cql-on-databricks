@@ -85,7 +85,7 @@ Test reports are at `<project>/build/reports/tests/test/index.html`. API documen
 
 ## Documentation
 
-| File | Read It For |
+| File | What It Covers   |
 |---|---|
 | [design.md](docs/design.md) | The compiler's goals and principles, how its inputs reach it, and how its stages turn them into SQL |
 | [transforms.md](docs/transforms.md) | What each CQL construct means, the SQL it becomes, and why that SQL takes its form |

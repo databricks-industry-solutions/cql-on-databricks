@@ -16,8 +16,8 @@ import type { Definition } from "../catalog.ts";
 import { fetchDefinitions, fetchLibrarySource, fetchSpecification, fetchDataRequirements, fetchCurrentVersion,
   type DataRequirement, type SpecificationOverlay } from "../library-client.ts";
 import { useRevision } from "../use-revision.ts";
-import { runMeasureStreaming, fetchEnvironments, fetchWarehouses, reopenResults, sweepWindows, type RunTrigger,
-         type SweepFrame } from "../run-client.ts";
+import { runMeasureStreaming, fetchEnvironments, fetchWarehouses, reopenResults, stopRun, sweepWindows,
+         type RunTrigger, type SweepFrame } from "../run-client.ts";
 import { setCurrentEnvironment } from "../environment.ts";
 import { translate } from "../authoring/diagnostics.ts";
 import { CqlCode } from "../authoring/cqlHighlight.tsx";
@@ -42,6 +42,7 @@ import { GeniePanel, useGenieShortcut } from "./GeniePanel.tsx";
 import type { GenieContext } from "./genieContext.ts";
 import { buildFlow, buildFlowRequest } from "./specFlow.ts";
 import { useSelectionDerivations } from "./selection-derivations.ts";
+import { onStaleSelection } from "../stale-selection.ts";
 import { Genie, ShowCql } from "../../kit/icons.tsx";
 import { ErrorBanner } from "./ErrorBanner.tsx";
 import type { NavScope } from "./ScopeNav.tsx";
@@ -302,6 +303,17 @@ export function MeasureWorkspace({ chrome }: {
   const execParams = useMemo(() => [periodParam(periodYear, setPeriodYear)], [periodYear]);
   const token = useRef(0);
   const busy = useRef(false);
+  // APP-RUN-STOP — this tab's run in progress: the key the server stops it by, and its stream's abort.
+  const active = useRef<{ stopKey: string; abort: AbortController } | null>(null);
+  const stopActive = useCallback(() => {
+    const was = active.current;
+    if (!was) return;
+    active.current = null;
+    busy.current = false;
+    was.abort.abort();
+    stopRun(was.stopKey).catch((e) => console.warn("The run could not be stopped", e));
+  }, []);
+  useEffect(() => stopActive, [stopActive]);
   useEffect(() => {
     fetchEnvironments().then((list) => {
       setEnvironments(list); setEnvironmentError(null); setEnvironmentsRead(true);
@@ -459,10 +471,13 @@ export function MeasureWorkspace({ chrome }: {
     if (!src.trim() || busy.current) return;
     busy.current = true;
     const my = ++token.current;
+    const mine = { stopKey: crypto.randomUUID(), abort: new AbortController() };
+    active.current = mine;
     setRunStage({ stage: "connecting", message: "Starting…" });
     setRunError(null);
     runMeasureStreaming(src, { environment: inEnvironment, periodStart, periodEnd, recompute, trigger,
-                               warehouseId: chosenWarehouse, location: libLocation }, (stage) => {
+                               warehouseId: chosenWarehouse, location: libLocation,
+                               stopKey: mine.stopKey, signal: mine.abort.signal }, (stage) => {
       if (my !== token.current) return;
       setRunStage(stage);
     }).then((r) => {
@@ -473,8 +488,9 @@ export function MeasureWorkspace({ chrome }: {
       if (my !== token.current) return;
       setRunError(e instanceof Error ? e.message : "backend unreachable");
     }).finally(() => {
-      // RUN-CLIENT-REFRESH — changing the displayed scope does not cancel the writer. Wait for it
-      // before starting another operation in this tab. Cross-tab/process serialization is the owner's.
+      // APP-RUN-STOP — a run stopped by a scope change has already released the tab; leave the next run's state.
+      if (active.current !== mine) return;
+      active.current = null;
       busy.current = false;
       setRunStage(null);
     });
@@ -482,20 +498,46 @@ export function MeasureWorkspace({ chrome }: {
 
   // RUN-CLIENT-RESULT-SETS — another scope must not display this selection's figures. A different
   // warehouse re-reads them, so a warehouse the user cannot use fails visibly (APP-COMPUTE-TARGET).
+  // APP-RUN-STOP — a run still going for the scope left is stopped, and the page shows the new scope at once.
   useEffect(() => {
     ++token.current;
+    stopActive();
+    setRunStage(null);
     setRun(null);
     setRunError(null);
   }, [source, runEnvironment, periodStart, periodEnd, definition?.id, warehouseId, libLocation]);
 
   const [lookup, setLookup] = useState<"checking" | "not-computed" | "changed" | null>(null);
 
+  // RUN-CLIENT-REQUEST-REOPEN — a figure read found the shown selection no longer standing: a refresh in another tab,
+  // or in a view since left, replaced its results or is replacing them now (`stale-selection.ts`). Look the
+  // calculation up again, once, for its current selection. A selection that is still stale after that shows the
+  // server's reason instead of being reopened over and over. This tab's own run shows its new selection when it
+  // finishes, so a report while it runs changes nothing, and so does a late one about a selection no longer shown.
+  const runShown = useRef(run);
+  runShown.current = run;
+  const reopenedFrom = useRef(new Set<string>());
+  const reopening = useRef(false);
+  const [reopenTick, setReopenTick] = useState(0);
+  useEffect(() => onStaleSelection((selection, reason) => {
+    if (busy.current || reopening.current || runShown.current?.resultSet?.selection_id !== selection) return;
+    if (reopenedFrom.current.has(selection)) { setRunError(reason); return; }
+    reopenedFrom.current.add(selection);
+    reopening.current = true;
+    ++token.current;
+    setRun(null);
+    lookedUp.current = null;
+    setReopenTick((n) => n + 1);
+  }), []);
+
   // RUN-CLIENT-REQUEST-REOPEN — opening a measure, or changing its CQL, data source, period or warehouse,
   // opens the user's own results for exactly that calculation, read-only. It never computes. Results
   // are always private: there is no published-results lookup (RUN-CLIENT-PUBLISHED).
   // A miss is "Not computed"; in Automatic it then runs Compute missing, in Manual it does not.
   useEffect(() => {
-    if (!definition || !runEnvironment || !source) { setLookup(null); lookedUp.current = null; return; }
+    if (!definition || !runEnvironment || !source) {
+      setLookup(null); lookedUp.current = null; reopening.current = false; return;
+    }
     if (running || busy.current || lookedUp.current === scopeKey) return;
     lookedUp.current = scopeKey;
     const my = ++token.current;
@@ -517,8 +559,9 @@ export function MeasureWorkspace({ chrome }: {
         if (my !== token.current) return;
         setLookup(null);
         setRunError(e instanceof Error ? e.message : String(e));
-      });
-  }, [scopeKey, running]); // eslint-disable-line react-hooks/exhaustive-deps
+      })
+      .finally(() => { reopening.current = false; });
+  }, [scopeKey, running, reopenTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // APP-UPDATE-MODE — why the page shows what it shows; never a bare "Idle".
   const tasks = runStage?.tasks ?? [];

@@ -58,6 +58,25 @@ export interface RunCallOptions extends RunOptions {
   trigger: RunTrigger;
 }
 
+/** APP-RUN-STOP — a streamed run the page can stop: `stopKey` names it to `stopRun`, and `signal` drops its
+ *  stream. */
+export interface StreamRunOptions extends RunCallOptions {
+  stopKey?: string;
+  signal?: AbortSignal;
+}
+
+/** APP-RUN-STOP — stop the streaming run sent with `stopKey`. Its running statements are cancelled within about
+ *  5 s, and every result it finished stays kept. Resolves to whether such a run was still streaming. */
+export async function stopRun(stopKey: string): Promise<boolean> {
+  const res = await fetch("/api/explorer/run-stop", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ stop_key: stopKey }),
+  });
+  if (!res.ok) throw new Error(`stopping the run failed (${res.status}): ${(await res.text()).slice(0, 300)}`);
+  return ((await res.json()) as { stopped: boolean }).stopped;
+}
+
 /** RUN-CLIENT-REFRESH-RESUME — retain failed refresh intent in this tab, not a server index.
  *  Store only a request digest and cutoff, not CQL, compiled plans or result data. */
 async function refreshIntent(cql: string, opts: RunOptions) {
@@ -252,7 +271,7 @@ export async function runMeasure(cql: string, opts: RunCallOptions): Promise<Run
  *  `CORE-NO-SILENT-MISLOWER`). */
 export async function runMeasureStreaming(
   cql: string,
-  opts: RunCallOptions,
+  opts: StreamRunOptions,
   onStage: (stage: RunStage) => void,
 ): Promise<RunResult> {
   const intent = await refreshIntent(cql, opts);
@@ -270,9 +289,11 @@ export async function runMeasureStreaming(
     overrides: Object.keys(overrides).length > 0 ? overrides : undefined,
     warehouse_id: opts.warehouseId,
     trigger: opts.trigger,
+    stop_key: opts.stopKey,
   };
   const res = await fetch("/api/explorer/run-stream", {
     method: "POST",
+    signal: opts.signal,
     headers: {
       "content-type": "application/json",
       "x-explorer-instance": EXPLORER_INSTANCE_ID,

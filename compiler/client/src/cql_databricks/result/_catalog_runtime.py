@@ -10,6 +10,7 @@ import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
+from threading import Event
 from types import MappingProxyType
 from typing import Literal
 
@@ -17,7 +18,7 @@ from cql_databricks.resolvers.interfaces import KeptResult, ResultKey, ResultRes
 from cql_databricks.data_bindings.runner import RunningStatement, SqlRunner, start_statement
 
 from ._catalog_completion import WRITER_DIGITS, result_table_name
-from ._durable import (CompletedResult, Definition, Outcome, ResultsUnavailable, _destination, _hash, _json,
+from ._durable import (CompletedResult, Definition, Outcome, ResultsUnavailable, RunStopped, _destination, _hash, _json,
                        _selected, _text, _utc)
 from ._durable_delta import table_sql
 from ._durable_plan import PreparedPlan
@@ -145,7 +146,8 @@ class _Compute:
 def execute(plan: PreparedPlan, targets: Sequence[str], *, results: ResultResolver, run: SqlRunner,
             mode: str = "skip_if_computed", computed_since: datetime | None = None, read_only: bool = False,
             on_step: StepObserver | None = None, on_plan: PlanObserver | None = None,
-            on_start: StartObserver | None = None, parallelism: int = PARALLEL_DEFINES) -> tuple[Outcome, ...]:
+            on_start: StartObserver | None = None, parallelism: int = PARALLEL_DEFINES,
+            stop: Event | None = None) -> tuple[Outcome, ...]:
     """RUN-CLIENT-ASYNC-CHECKPOINTS, RUN-CLIENT-RESULT-IDENTITY — one result lookup, one statement per miss.
 
     CLIENT-RESULT-RESOLVER — every result is found through ``results``, which owns the whole lookup (the caller's own,
@@ -169,8 +171,8 @@ def execute(plan: PreparedPlan, targets: Sequence[str], *, results: ResultResolv
     starts a new refresh; no hidden session index remembers it.
     APP-RUN-LOG — ``on_step`` receives a ``StepRecord`` per definition as it is decided or finishes: the reused
     ones, then each computed one in the order it finished, the failed one, and each one cancelled because of it.
-    RUN-PROGRESS-TASKS — ``on_plan`` receives every planned definition key, in plan order, once, before any of
-    them runs; ``on_start`` receives a key each time its statement starts.
+    RUN-PROGRESS-TASKS — ``on_plan`` receives every planned definition key, in plan order, once, after the result
+    lookup and before any of them runs; ``on_start`` receives a key each time its statement starts.
     """
     if not read_only and not isinstance(results, ResultStore):
         raise TypeError(f"writing results needs a ResultStore, not {type(results).__name__}")
@@ -187,10 +189,11 @@ def execute(plan: PreparedPlan, targets: Sequence[str], *, results: ResultResolv
     elif mode == "recompute":
         computed_since = datetime.now(timezone.utc)
     planned = _selected(plan.definitions, targets)
-    if on_plan is not None:
-        on_plan(tuple(definition.key for definition in planned))
     keys = {definition.key: result_key(definition) for definition in planned}
     found = results.find(list(keys.values()), computed_since=computed_since)
+    # RUN-PROGRESS-TASKS: after the lookup, so a caller can tell the lookup from the compute.
+    if on_plan is not None:
+        on_plan(tuple(definition.key for definition in planned))
     destination = getattr(results, "destination", None)
     outcomes: dict[str, Outcome] = {}
     artifacts: dict[str, CurrentArtifact] = {}
@@ -243,7 +246,8 @@ def execute(plan: PreparedPlan, targets: Sequence[str], *, results: ResultResolv
         with results.writes(list(keys.values())) as writes:
             decide(writes)
             _compute(computes, run=run, writes=writes, outcomes=outcomes, submitted=submitted, on_step=on_step,
-                     on_start=on_start, parallelism=parallelism, done_meanwhile=done_meanwhile, reused=reused)
+                     on_start=on_start, parallelism=parallelism, done_meanwhile=done_meanwhile, reused=reused,
+                     stop=stop)
     return _columns(results, tuple(outcomes[definition.key] for definition in planned))
 
 
@@ -251,7 +255,7 @@ def _compute(computes: Mapping[str, _Compute], *, run: SqlRunner, writes: Result
              outcomes: dict[str, Outcome], submitted: set[TableRef], on_step: StepObserver | None,
              on_start: StartObserver | None, parallelism: int,
              done_meanwhile: Callable[[_Compute], KeptResult | None],
-             reused: Callable[[Definition, KeptResult, str], None]) -> None:
+             reused: Callable[[Definition, KeptResult, str], None], stop: Event | None = None) -> None:
     """RUN-CLIENT-PARALLEL-DEFINES — run ``computes`` in dependency order, up to ``parallelism`` at once.
 
     A definition starts once every definition in its ``after`` has finished. One thread does it all: it starts every
@@ -259,6 +263,9 @@ def _compute(computes: Mapping[str, _Compute], *, run: SqlRunner, writes: Result
     about 5 s pass, and a finished one answers at once, so the polls are the run's only wait. The first failure is
     reported, every statement still running is cancelled and reported, and the failure is raised; nothing more
     starts.
+
+    RUN-CLIENT-STOP — once ``stop`` is set, the next pass cancels every running statement the same way and raises
+    :class:`RunStopped`. A pass waits at most one poll, so a stop takes effect within about 5 s.
 
     RUN-CLIENT-RESULT-OWNERSHIP — when a definition's statement fails, ``done_meanwhile`` looks its result up again; one
     another run finished is ``reused`` instead of failing. Nothing is looked up before a write: two runs of one identity
@@ -303,6 +310,9 @@ def _compute(computes: Mapping[str, _Compute], *, run: SqlRunner, writes: Result
     try:
         while waiting or running:
             writes.check()
+            if stop is not None and stop.is_set():
+                cause = "the run was stopped"
+                raise RunStopped("the run was stopped before it finished; every result it finished is kept")
             for key in [k for k in waiting if computes[k].after <= finished][:parallelism - len(running)]:
                 waiting.remove(key)
                 compute = computes[key]

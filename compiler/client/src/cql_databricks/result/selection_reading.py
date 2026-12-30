@@ -5,6 +5,7 @@ import json
 from dataclasses import dataclass
 from datetime import datetime
 
+from cql_databricks.compiler.providers import CUT
 from cql_databricks.resolvers.interfaces import Resolvers
 
 from .calculation import prepare_calculation
@@ -117,6 +118,9 @@ class SelectionClosure:
         outcomes = {outcome.definition: outcome for outcome in results.selection.outcomes}
         for definition in results.selection.definitions:
             origin = json.loads(definition.origin_json)
+            # EMIT-SQL-CUT-RECIPE: a cut is no define, and only the plan reads it, so no derivation looks it up.
+            if origin.get("kind") == CUT:
+                continue
             library, version, name = origin["library"], origin["version"], origin["define"]
             if not library or not name:
                 raise ValueError("selected compiler metadata has no library/define identity")

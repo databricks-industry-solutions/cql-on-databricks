@@ -126,8 +126,10 @@ def test_the_bundle_deploys_one_daily_job_as_the_maintenance_principal():
     parameters = task["spark_python_task"]["parameters"]
     parsed = job_script.parser().parse_args(parameters)
     assert parsed.retention_days == 7 and parsed.apply and parsed.job_run_as
-    # DEPLOY-SANDBOX — the default environment's draft schema, after the sandbox's prefix.
-    assert parsed.draft_schema == "${var.uc_catalog}.${var.schema_prefix}draft_results"
+    # DEPLOY-SANDBOX, DEPLOY-NORMALIZED-ENVIRONMENT — the draft schemas of the nested and normalized environments,
+    # after the sandbox's prefix.
+    assert parsed.draft_schema == ["${var.uc_catalog}.${var.schema_prefix}nested_draft_results",
+                                   "${var.uc_catalog}.${var.schema_prefix}normalized_draft_results"]
     assert not any("secret" in part or "compiler" in part for part in parameters)
     wheel, = job["environments"][0]["spec"]["dependencies"]
     assert wheel.endswith("/wheels/cql_databricks-${var.client_wheel_version}-py3-none-any.whl")
@@ -170,3 +172,25 @@ def test_job_entry_point_uses_job_identity_and_reports_exact_deletions(monkeypat
     monkeypatch.setenv("DATABRICKS_CONFIG_PROFILE", "synthetic-local")
     with pytest.raises(ValueError, match="Job run-as"):
         job_script.main(command)
+
+
+def test_job_expires_results_in_every_draft_schema_it_is_given(monkeypatch, capsys):
+    """RUN-CLIENT-MAINTENANCE, DEPLOY-NORMALIZED-ENVIRONMENT — one report per draft schema, in the order given."""
+    import databricks.sdk
+    from contextlib import nullcontext
+
+    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
+    monkeypatch.setattr(databricks.sdk, "WorkspaceClient", lambda: object())
+    monkeypatch.setattr(job_script, "warehouse_session", lambda w, warehouse: nullcontext(object()))
+    seen = []
+    def maintain(**kwargs):
+        seen.append((kwargs["catalog"], kwargs["schema"]))
+        return MaintenanceReport(kwargs["catalog"], kwargs["schema"], datetime(2026, 1, 1, tzinfo=timezone.utc), (),
+                                 deleted=(), dry_run=True)
+    monkeypatch.setattr(job_script, "maintain_draft_results", maintain)
+    assert job_script.main(["--draft-schema", "synthetic_env.draft_results", "--draft-schema",
+                            "synthetic_env.normalized_draft_results", "--warehouse", "synthetic-warehouse",
+                            "--job-run-as"]) == 0
+    assert seen == [("synthetic_env", "draft_results"), ("synthetic_env", "normalized_draft_results")]
+    reports = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [r["schema"] for r in reports] == ["draft_results", "normalized_draft_results"]
