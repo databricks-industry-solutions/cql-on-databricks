@@ -2,6 +2,8 @@
 it per user and environment."""
 from __future__ import annotations
 
+import pytest
+
 from cql_databricks.resolvers.environment import TAGS as ENVIRONMENT_KEYS, EnvironmentCache
 from cql_databricks.resolvers.environment_rows import environment_rows
 from cql_databricks_explorer.specification.data_bindings import EnvironmentContents
@@ -46,3 +48,44 @@ def test_content_is_read_as_each_user_and_held_per_user_and_environment():
     assert contents.generation != before
     signed.current = "a@example.com"
     assert contents.get(None) is default, "b's reload keeps a's content"
+
+
+def _contents_with_schemata(schemata: list[dict]):
+    """An ``EnvironmentContents`` whose information_schema answers ``schemata``, and the statements it was sent."""
+    signed, cache = _Signed(), EnvironmentCache()
+    schemata_reads: list[tuple[str, dict]] = []
+    environments = signed.runner()
+
+    def run(sql, params=None):
+        if "information_schema.schemata" in sql:
+            schemata_reads.append((sql, params))
+            return schemata
+        return environments(sql, params)
+    contents = EnvironmentContents(lambda: run, caller=lambda: signed.current,
+                                   environments=lambda r: cache.resolver(signed.current, r))
+    return contents, schemata_reads
+
+
+def test_knowledge_schema_reads_the_comment_of_the_environments_knowledge_schema():
+    """DOC-OPEN-SAVE — the environment's knowledge row is described by its knowledge schema's comment, read from that
+    catalog's information_schema with the schema name as a parameter."""
+    contents, reads = _contents_with_schemata([{"comment": "  Example measures  "}])
+    assert contents.knowledge_schema("other") == ("other_cat", "knowledge", "Example measures")
+    ((sql, params),) = reads
+    assert sql.startswith("SELECT comment FROM other_cat.information_schema.schemata")
+    assert params == {"schema": "knowledge"}
+
+
+def test_knowledge_schema_with_no_comment_has_no_description():
+    """DOC-OPEN-SAVE — a schema with no comment, or a blank one, gives None, so the row shows the schema instead."""
+    for comment in (None, "   "):
+        contents, _ = _contents_with_schemata([{"comment": comment}])
+        assert contents.knowledge_schema(None) == ("example_cat", "knowledge", None)
+
+
+def test_knowledge_schema_missing_from_information_schema_fails_loud():
+    """KNOWLEDGE-FAIL-LOUD — a knowledge schema the catalog does not list raises, naming it, rather than reading as
+    one with no comment."""
+    contents, _ = _contents_with_schemata([])
+    with pytest.raises(LookupError, match="example_cat.knowledge"):
+        contents.knowledge_schema(None)

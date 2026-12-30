@@ -261,24 +261,23 @@ describe("Recent (APP-OPEN-PALETTE)", () => {
 
 describe("sources (DOC-OPEN-SAVE, RUN-ADDRESS-LOCATION)", () => {
   const LOCATIONS = {
-    stores: [{ location: "store:k.measures", catalog: "k", schema: "measures" }],
+    knowledge: { catalog: "k", schema: "knowledge", description: "Example measures for the synthetic population" },
     folders: [{ location: `folder:${HOME}`, label: "My folder" }],
   };
   const library = { id: { name: "Measure", version: "1.0.0" }, location: `folder:${FOLDER}`, kind: "measure",
     status: "draft", title: "Folder measure", metadata: { description: "A package measure.", tags: [], author: "" }, updated: "" };
 
-  it("browses a store without navigating, then opens a library at the store", async () => {
-    serve({
-      "/api/explorer/locations": LOCATIONS,
-      "/api/explorer/libraries/discover?location=store%3Ak.measures": [{ ...library, location: "store:k.measures", title: "Store measure" }],
-    });
-    const { onOpen } = control();
+  it("sections the sources into the environment and the workspace folders, describing the environment by its knowledge schema's comment", async () => {
+    serve({ "/api/explorer/locations": LOCATIONS });
+    control();
     openPalette();
     fireEvent.click(screen.getByRole("button", { name: /default environment/ }));
-    fireEvent.click(await screen.findByRole("option", { name: /k\.measures/ }));
-    expect(onOpen).not.toHaveBeenCalled();
-    fireEvent.click(await screen.findByRole("option", { name: /Store measure/ }));
-    expect(onOpen).toHaveBeenCalledWith("store:k.measures", "Measure@1.0.0");
+    const env = await screen.findByRole("group", { name: "Environment" });
+    const option = within(env).getByRole("option", { name: /default environment/ });
+    expect(option).toHaveTextContent("Example measures for the synthetic population");
+    const folders = screen.getByRole("group", { name: "Workspace folders" });
+    expect(await within(folders).findByRole("option", { name: /My folder/ })).toBeInTheDocument();
+    expect(within(screen.getByRole("listbox", { name: "Sources" })).getAllByRole("option")).toHaveLength(2);
   });
 
   it("browses a folder one level at a time and opens a library at that folder", async () => {
@@ -302,13 +301,12 @@ describe("sources (DOC-OPEN-SAVE, RUN-ADDRESS-LOCATION)", () => {
   });
 
   it("shows a failed read, and never an empty list in its place (KNOWLEDGE-FAIL-LOUD)", async () => {
-    // A store no other test reads, so no cached answer stands in for the failure.
-    serve({ "/api/explorer/locations": { ...LOCATIONS, stores: [{ location: "store:k.broken", catalog: "k", schema: "broken" }] } });
+    serve({ "/api/explorer/locations": LOCATIONS });
     control();
     openPalette();
     fireEvent.click(screen.getByRole("button", { name: /default environment/ }));
-    fireEvent.click(await screen.findByRole("option", { name: /k\.broken/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/library discover failed: 404/);
+    fireEvent.click(await screen.findByRole("option", { name: /My folder/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/no route \/api\/explorer\/folders/);
   });
 });
 

@@ -117,7 +117,7 @@ Environments are found as the caller, through Unity Catalog (`CLIENT-ENVIRONMENT
 
 ### What an Environment Holds
 
-An object with no role isn't part of the environment, so a table a user creates beside the data is ignored. A table a user creates in the draft schema is a draft result and can't take another role. An environment's members may sit in different catalogs. An environment that breaks a rule, such as two official schemas or one FHIR type found twice, fails when an evaluation uses it, with an error that lists each problem. [Where State Lives](architecture.md#where-state-lives) gives the layout each role's schema follows, the grants its readers need, and how a link finds a library.
+An object with no role isn't part of the environment, so a table a user creates beside the data is ignored. A table a user creates in the draft schema is a draft result and can't take another role. An environment's members may sit in different catalogs. An environment that breaks a rule, such as two official schemas or one FHIR type found twice, fails when an evaluation uses it, with an error that lists each problem. The Explorer's Open menu describes an environment with its knowledge schema's Unity Catalog comment, so set that comment to say what the environment's measures are for (`DOC-OPEN-SAVE`). The bundle sets the comment on the default environment's knowledge schema, so change that one in `databricks.yml`. [Where State Lives](architecture.md#where-state-lives) gives the layout each role's schema follows, the grants its readers need, and how a link finds a library.
 
 ## Bring Your Own Data
 

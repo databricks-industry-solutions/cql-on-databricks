@@ -505,7 +505,8 @@ resources:
     # uc_catalog after schema_prefix (DEPLOY-SANDBOX), and every schema grant the deploy makes on them. Bundle grants
     # are the schema's whole grant list: a grant made on these schemas by hand is revoked by the next deploy. The
     # comments but the data schema's are shipped_sources.environment.SCHEMAS (test_deploy_requirements checks they
-    # match). scripts/deploy/provision-examples.py then fills them: the data model's tables, the data schema's
+    # match), and the knowledge schema's describes the environment in the Explorer's Open menu (DOC-OPEN-SAVE).
+    # scripts/deploy/provision-examples.py then fills them: the data model's tables, the data schema's
     # materialized views over them, the knowledge tables, and each environment schema's name and role tags. Readers
     # get SELECT on every schema but the draft one. No App principal is granted: the Apps read as the signed-in user.
     # The keys are an earlier release's, so a redeploy over it keeps the schemas and their results.
@@ -529,7 +530,7 @@ resources:
     environment_knowledge:
       catalog_name: ${var.uc_catalog}
       name: ${var.schema_prefix}knowledge
-      comment: "Knowledge: the library, measure and valueset tables"
+      comment: "Example measures, with their libraries and value sets"
       grants:
         - principal: ${var.environment_readers}
           privileges: [USE_SCHEMA, SELECT]

@@ -2,13 +2,14 @@
 // grouping its libraries by name, Recent, the OS shortcut, the source menu and the folder breadcrumb. One copy, so
 // the page and the switcher cannot list the same source two ways.
 //
-// A source is a location (`RUN-ADDRESS-LOCATION`): the picked environment's knowledge (null), one of its stores, or a
-// workspace folder browsed one level at a time. Changing the source only browses. Nothing navigates until a library
-// is opened, and opening one at a location sets the location (`?at=`).
+// A source is a location (`RUN-ADDRESS-LOCATION`): the picked environment's knowledge (null), or a workspace folder
+// browsed one level at a time. A link or a Recent entry may name the knowledge schema itself (`store:`). Changing the
+// source only browses. Nothing navigates until a library is opened, and opening one at a location sets the location
+// (`?at=`).
 //
 // APP-READ-ONLY — nothing here writes.
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import type { Category, Definition } from "../catalog.ts";
 import { fetchDefinitions, fetchFolder, fetchLocations, type FolderListing, type Locations } from "../library-client.ts";
 import { ChevronRight, Database, Folder } from "../../kit/icons.tsx";
@@ -164,7 +165,8 @@ export function readsLabel(source: string | null, environment: string | null): s
   return source ? locationLabel(source) : `${environment ?? "the environment's"} knowledge`;
 }
 
-/** DOC-OPEN-SAVE — the sources: the environment's knowledge, each store, and the workspace roots. */
+/** DOC-OPEN-SAVE — the sources, in two sections: the environment's knowledge, described by its knowledge schema's
+ *  comment or else named by that schema, and the workspace folders to browse. */
 export function SourceMenu({ locations, source, environment, onChoose, className = "mw-palette-sources" }: {
   locations: Locations | { error: string } | null;
   source: string | null;
@@ -172,22 +174,30 @@ export function SourceMenu({ locations, source, environment, onChoose, className
   onChoose: (where: string | null) => void;
   className?: string;
 }) {
-  const row = (where: string | null, label: string, desc: string, icon: ReactNode) => (
+  const ids = useId();
+  const row = (where: string | null, label: string, desc: string | null, icon: ReactNode) => (
     <button key={where ?? "knowledge"} role="option" aria-selected={where === source}
       className={"mw-pop-row" + (where === source ? " active" : "")} onClick={() => onChoose(where)}>
       <span className="ic" aria-hidden="true">{icon}</span>
-      <span className="tx"><span className="nm">{label}</span><span className="desc">{desc}</span></span>
+      <span className="tx"><span className="nm">{label}</span>
+        {desc && <span className="desc" title={desc}>{desc}</span>}</span>
     </button>
   );
+  const ready = locations && "knowledge" in locations ? locations : null;
+  const knowledge = ready?.knowledge;
   return (
     <div className={className} role="listbox" aria-label="Sources">
-      {row(null, locationLabel(null, environment), "Every library in its knowledge", <Database size={15} />)}
-      {!locations && <div className="mw-pop-foot"><Spinner /> Loading sources…</div>}
-      {locations && "error" in locations && <div className="mw-pop-foot err" role="alert">{locations.error}</div>}
-      {locations && "stores" in locations && <>
-        {locations.stores.map((s) => row(s.location, `${s.catalog}.${s.schema}`, "One knowledge store", <Database size={15} />))}
-        {locations.folders.map((f) => row(f.location, f.label, f.location.slice("folder:".length), <Folder size={15} />))}
-      </>}
+      <div className="mw-source-group" role="group" aria-labelledby={`${ids}-env`}>
+        <div className="mw-pop-lbl" id={`${ids}-env`}>Environment</div>
+        {row(null, locationLabel(null, environment),
+          knowledge ? knowledge.description ?? `${knowledge.catalog}.${knowledge.schema}` : null, <Database size={15} />)}
+      </div>
+      <div className="mw-source-group" role="group" aria-labelledby={`${ids}-folders`}>
+        <div className="mw-pop-lbl" id={`${ids}-folders`}>Workspace folders</div>
+        {!locations && <div className="mw-pop-foot"><Spinner /> Loading sources…</div>}
+        {locations && "error" in locations && <div className="mw-pop-foot err" role="alert">{locations.error}</div>}
+        {ready?.folders.map((f) => row(f.location, f.label, f.location.slice("folder:".length), <Folder size={15} />))}
+      </div>
     </div>
   );
 }

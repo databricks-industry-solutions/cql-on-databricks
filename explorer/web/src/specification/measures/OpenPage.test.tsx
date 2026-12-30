@@ -201,24 +201,21 @@ describe("matchSnippet", () => {
 
 describe("the Open page's sources (DOC-OPEN-SAVE)", () => {
   const LOCATIONS = {
-    stores: [{ location: "store:k.other", catalog: "k", schema: "other" }],
+    knowledge: { catalog: "k", schema: "knowledge" },
     folders: [{ location: `folder:${HOME}`, label: "My folder" }],
   };
   const record = (location: string, title: string) => ({ id: { name: "Measure", version: "1.0.0" }, location,
     kind: "measure", status: "draft", title, metadata: { description: "", tags: [], author: "" }, updated: "" });
 
-  it("names the environment, and browses a store without opening anything", async () => {
-    serve({
-      "/api/explorer/locations": LOCATIONS,
-      "/api/explorer/libraries/discover?location=store%3Ak.other": [record("store:k.other", "Store measure")],
-    });
-    const { onOpen } = page({ environment: "uat" });
+  it("names the environment by its knowledge schema when the schema has no comment, and lists no store of its own", async () => {
+    serve({ "/api/explorer/locations": LOCATIONS });
+    page({ environment: "uat" });
     fireEvent.click(screen.getByRole("button", { name: /uat environment/ }));
-    fireEvent.click(await screen.findByRole("option", { name: /k\.other/ }));
-    expect(await screen.findByRole("button", { name: /Store measure/ })).toBeInTheDocument();
-    expect(onOpen).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: /Store measure/ }));
-    expect(onOpen).toHaveBeenCalledWith("store:k.other", "Measure@1.0.0");
+    const env = await screen.findByRole("group", { name: "Environment" });
+    await waitFor(() => expect(within(env).getByRole("option", { name: /uat environment/ })).toHaveTextContent("k.knowledge"));
+    expect(screen.queryByRole("option", { name: /^k\.knowledge/ })).toBeNull();
+    expect(within(screen.getByRole("group", { name: "Workspace folders" })).getByRole("option", { name: /My folder/ }))
+      .toBeInTheDocument();
   });
 
   it("browses a folder one level at a time and opens a library at that folder", async () => {
