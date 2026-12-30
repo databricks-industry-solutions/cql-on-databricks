@@ -17,7 +17,18 @@
 
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { metricSet, renderNavPane } from "./__fixtures__/navHarness.tsx";
+import { metricSet, metricSetWith, renderNavPane } from "./__fixtures__/navHarness.tsx";
+
+/** The figure cell of the nav row with this label: its number, its bar, and its title. */
+function metricCell(container: HTMLElement, label: string): Element | null {
+  const row = [...container.querySelectorAll(".mw-node")].find((r) => r.querySelector(".lab")?.textContent === label);
+  return row?.querySelector(".mw-node-met") ?? null;
+}
+
+/** The bar's width as a percentage of the row's track. */
+function barWidth(container: HTMLElement, label: string): number {
+  return parseFloat((metricCell(container, label)?.querySelector("i") as HTMLElement).style.width);
+}
 
 /** The row labels inside ONE library's group, in render order.
  *
@@ -96,13 +107,38 @@ describe("the Outline Libraries grouping (APP-SPEC-MODEL)", () => {
     expect(rows).toContainEqual(["Numerator", "560"]);
   });
 
-  it("scales a population's bar to its share of the stage before it", () => {
-    // SPEC-POPULATION-CASCADE — a population is counted within the ones before it, so the Numerator's base
-    // is the Denominator it was counted among: 560 of 800 is 70%, not 56% of the 1,000 evaluated.
+  it("draws every row's bar on one log scale of the evaluated subjects, so equal counts draw equal bars", () => {
+    // APP-NAV-METRIC — the rows stack, so the bars are read down the column. Against each row's own base the
+    // Denominator (800 of an 800 Initial Population) drew a full bar beside the Initial Population's shorter
+    // one for the same count. On one scale both are 800 of the 1,000 evaluated: ln(801) / ln(1001) is 96.8%
+    // of the track, and the Numerator's 560 is ln(561) / ln(1001), 91.6%.
     const { container } = renderNavPane({ metrics: metricSet() });
-    const numerator = [...container.querySelectorAll(".mw-node")]
-      .find((r) => r.querySelector(".lab")?.textContent === "Numerator");
-    expect(parseFloat((numerator?.querySelector(".mw-node-met > i") as HTMLElement).style.width)).toBeCloseTo(70);
+    expect(barWidth(container, "Initial Population")).toBeCloseTo(96.8, 1);
+    expect(barWidth(container, "Denominator")).toBeCloseTo(96.8, 1);
+    expect(barWidth(container, "Numerator")).toBeCloseTo(91.6, 1);
+  });
+
+  it("gives a figure of one a visible bar, and a figure of zero none", () => {
+    // APP-NAV-METRIC — the log scale is there so a criterion that finds a handful of patients still shows
+    // beside one counted among nearly everyone. On a linear scale one of 1,000 is a tenth of a percent of a
+    // 58px track; on the log scale it is ln(2) / ln(1001), 10.0%. Zero patients is no bar, not a sliver.
+    const one = renderNavPane({ metrics: metricSetWith({ "Has Screening": 1, Numerator: 0 }) });
+    expect(barWidth(one.container, "Has Screening")).toBeCloseTo(10.0, 1);
+    expect(metricCell(one.container, "Numerator")?.querySelector("i")).toBeNull();
+  });
+
+  it("says in the row's title what the bar is drawn against", () => {
+    // A log bar read as a linear one overstates every small figure, so the title states the scale and its top.
+    const { container } = renderNavPane({ metrics: metricSet() });
+    expect(metricCell(container, "Numerator")?.getAttribute("title"))
+      .toContain("Bar on a log scale of 1,000 evaluated.");
+  });
+
+  it("keeps the share of the row's own base in the row's title", () => {
+    // SPEC-ATTRITION — the bar moved to one scale; the share of the cohort a figure was counted among did not
+    // go away. The Numerator is still 70% of the Denominator it was counted among.
+    const { container } = renderNavPane({ metrics: metricSet() });
+    expect(metricCell(container, "Numerator")?.getAttribute("title")).toContain("70.0% of");
   });
 
   it("gives the root library a group header like any other library's", () => {

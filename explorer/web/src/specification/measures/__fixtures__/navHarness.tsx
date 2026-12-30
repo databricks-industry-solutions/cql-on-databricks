@@ -120,18 +120,24 @@ export function renderNavPane(opts: HarnessOptions = {}): Harness {
 
 /** A coherent chain over the fixture's own population names, as the metrics endpoint would serve it.
  *  DECLARED A PROPORTION — the base every row's share is taken against is a function of the scoring
- *  type, and with none declared a row carries its count and no bar (SPEC-SCORING-METHODOLOGY). */
+ *  type (SPEC-SCORING-METHODOLOGY). */
 export function metricSet(): MetricSet {
+  return metricSetWith({});
+}
+
+/** The same chain with some defines' counts replaced, for a row whose figure is the point of the test. */
+export function metricSetWith(counts: Record<string, number>): MetricSet {
+  const row = (define: string, n: number, cohortSubjects: number) =>
+    ({ define, library: "Demo", subjects: counts[define] ?? n, counted: counts[define] ?? n, cohortSubjects });
   return buildMetricSet({
     library: "Demo", version: "1.0.0", provenance: "sample", generated: "2026-08-02T00:00:00Z",
     subjects: 1000,
     // SPEC-POPULATION-CASCADE — counted equals met: the fixture's populations already nest.
     defines: [
-      { define: "Initial Population", library: "Demo", subjects: 800, counted: 800, cohortSubjects: 1000 },
-      { define: "Denominator", library: "Demo", subjects: 800, counted: 800, cohortSubjects: 800 },
-      { define: "Numerator", library: "Demo", subjects: 560, counted: 560, cohortSubjects: 800 },
-      { define: "Has Screening", library: "Demo", subjects: 600, counted: 600, cohortSubjects: 1000,
-        elements: 1500 },
+      row("Initial Population", 800, 1000),
+      row("Denominator", 800, 800),
+      row("Numerator", 560, 800),
+      { ...row("Has Screening", 600, 1000), elements: 1500 },
     ],
   }, "proportion", new Map())!;
 }

@@ -108,6 +108,25 @@ export function buildNavRowKit({ graph, selected, onSelect, metrics, doc, define
   const figureOf = (e: SpecEntry): ResolvedMetric | null =>
     resolveMetric(metrics, doc.byDefine[e.key]?.metric ?? null, e.library);
 
+  /** APP-NAV-METRIC — the bar's length, on ONE scale for every row: the figure on a log scale of the evaluated
+   *  subjects, so equal figures draw equal bars and a larger figure always draws a longer one.
+   *
+   *  ONE SCALE, not the figure's share of its own base: the rows stack and are read down the column, and
+   *  against per-row bases a Denominator equal to its Initial Population drew a full bar beside a shorter one
+   *  for the same count. LOG, not linear: one column holds an encounter define counted among nearly everyone
+   *  beside criteria that find a handful, so on a linear scale every population was a sliver. The cost is
+   *  that the length is a magnitude rather than a proportion; the share of the base stays in the row's title
+   *  and on the page. Zero draws no bar, and so does a set with no evaluated subjects. */
+  const barOf = (figure: ResolvedMetric, set: MetricSet): number | null =>
+    set.subjects > 0 && figure.subjects > 0
+      ? Math.min(Math.log1p(figure.subjects) / Math.log1p(set.subjects), 1)
+      : null;
+
+  /** The row's title: the figure's own facts, then what its bar is drawn against, because a log bar read as a
+   *  linear one would overstate every small figure. */
+  const titleOf = (figure: ResolvedMetric, set: MetricSet, define: string): string =>
+    `${metricTitle(figure, define)}. Bar on a log scale of ${set.subjects.toLocaleString()} evaluated.`;
+
   // Render one ENTRY as a nav row (APP-SPEC-MODEL: one row per entry, however many declarations it
   // has — the variant count rides on the row so the nav and the page agree at a glance).
   //
@@ -115,7 +134,7 @@ export function buildNavRowKit({ graph, selected, onSelect, metrics, doc, define
   // the same `resolveMetric` the page calls. Two surfaces computing one number independently is how a
   // nav row comes to say 8,204 beside a heading saying 8,207.
   //
-  // The share is a DATA BAR BEHIND THE FIGURE, right-aligned and growing leftwards from it — the table
+  // The bar (`barOf`) is a DATA BAR BEHIND THE FIGURE, right-aligned and growing leftwards from it — the table
   // idiom, where the bar and the number it scales are one cell. A hairline on the row's bottom
   // edge would be wrong in a way worth recording: a full-width rule under a label reads as an
   // UNDERLINE, so every row would look like a link and the longest bars would look like the selected row. Behind
@@ -133,6 +152,7 @@ export function buildNavRowKit({ graph, selected, onSelect, metrics, doc, define
   const entryContent = (e: SpecEntry, opts?: RowOpts) => {
     const st = defineStatuses?.[e.name] as DefineStatusValue | undefined;
     const figure = figureOf(e);
+    const bar = figure && metrics ? barOf(figure, metrics) : null;
     return (
       <>
         <span className={"k " + chipClass(e.kind)}>{TYPE_CHIP[e.kind]}</span>
@@ -144,12 +164,10 @@ export function buildNavRowKit({ graph, selected, onSelect, metrics, doc, define
           </span>
         )}
         {st && <span className={`mw-define-st ${STATUS_CLASS[st]}`} title={STATUS_TITLE[st]} aria-label={STATUS_TITLE[st]} />}
-        {figure && (
+        {figure && metrics && (
           <span className={"mw-node-met tnum" + (figure.removes ? " removes" : "")}
-            title={metricTitle(figure, e.name)}>
-            {figure.share != null && (
-              <i style={{ width: `${Math.min(figure.share * 100, 100)}%` }} aria-hidden="true" />
-            )}
+            title={titleOf(figure, metrics, e.name)}>
+            {bar != null && <i style={{ width: `${bar * 100}%` }} aria-hidden="true" />}
             <b>{figure.subjects.toLocaleString()}</b>
           </span>
         )}

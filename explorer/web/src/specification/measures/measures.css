@@ -642,9 +642,10 @@
 .mw-node.eliminated .lab { color: var(--tink-2); }
 
 /* ── APP-NAV-METRIC — the row carries the same figure as the section it scrolls to ──────────────
-   The number is right-aligned mono so the column of figures reads down the pane, and the share is a
-   DATA BAR BEHIND IT, growing leftwards from the figure — the table idiom, where the bar and the number
-   it scales are one cell. Down the populations, which lead in reporting order, the bars taper.
+   The number is right-aligned mono so the column of figures reads down the pane, and the figure on a
+   log scale of the evaluated subjects is a DATA BAR BEHIND IT, growing leftwards from the figure — the
+   table idiom, where the bar and the number it scales are one cell. Down the populations, which lead in
+   reporting order, the bars taper.
 
    A hairline on the row's bottom edge would read as an UNDERLINE: every row would look like a link, and the longest bars would look like a selected row. A bar behind a figure cannot be read as
    anything but a magnitude. Layout is unaffected either way — the bar is absolute within the figure's
@@ -991,8 +992,11 @@
 /* APP-WAIT-INDICATOR — the breathing arc, the one mark for a wait with no measured progress (`Wait.tsx`).
    A lava arc on a faint track turns, and its length grows and shrinks while it turns. Two sizes: `inline` (14px)
    before words in a line, `page` (30px) above the words of a wait that fills a page or pane. The stroke is wider
-   in the viewBox at the small size, so both draw a line of about the same visual weight. */
-.mw-spinner { display: inline-block; flex: none; vertical-align: middle; animation: mw-wait-turn 1.6s linear infinite; }
+   in the viewBox at the small size, so both draw a line of about the same visual weight.
+   The ARC turns, inside the svg, and the svg's box never does. A turning box is √2 wider at 45°, and that
+   overflow counts toward its scroller: in the reference lens, which is as tall as its content, a wait line
+   last in the body pushed a scrollbar in and out four times a turn and resized every box above it. */
+.mw-spinner { display: inline-block; flex: none; vertical-align: middle; }
 .mw-spinner.inline { width: 14px; height: 14px; }
 .mw-spinner.page { width: 30px; height: 30px; }
 .mw-spinner circle { fill: none; stroke-width: 3.2; }
@@ -1000,7 +1004,8 @@
 .mw-spinner .track { stroke: var(--tline); }
 /* The circumference of r=20 is about 125.7, so a dash of 85 is two thirds of the ring at its longest. */
 .mw-spinner .arc { stroke: var(--tacc); stroke-linecap: round; stroke-dasharray: 1 150;
-  animation: mw-wait-breathe 1.4s ease-in-out infinite; }
+  transform-box: view-box; transform-origin: center;
+  animation: mw-wait-breathe 1.4s ease-in-out infinite, mw-wait-turn 1.6s linear infinite; }
 .mw-page-wait { display: flex; flex-direction: column; align-items: center; gap: 12px; }
 @keyframes mw-wait-turn { to { transform: rotate(360deg); } }
 @keyframes mw-wait-breathe {
