@@ -37,6 +37,7 @@ from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
+from .in_flight import InFlight
 from .data import SchemaDataResolver, TableDataResolver
 from .interfaces import CallSite, Overlay, Relation, Resolvers, TableRelation
 from .knowledge import TableKnowledgeResolver
@@ -565,8 +566,8 @@ class EnvironmentCache:
     each sees only what Unity Catalog shows them. It holds environments, never a runner: a forwarded token expires.
 
     A list is found again when it is older than ``max_age`` seconds, when :meth:`drop` drops it, and once when a
-    resolver from :meth:`resolver` cannot find a name or a single default in it. An object retagged is seen at the
-    latest after ``max_age``. ``require`` refuses environments while their tags are not governed (`DEPLOY-SANDBOX`)."""
+    resolver from :meth:`resolver` cannot find a name or a single default in it. Calls for one caller while their
+    list is being found share that one lookup. An object retagged is seen at the latest after ``max_age``. ``require`` refuses environments while their tags are not governed (`DEPLOY-SANDBOX`)."""
 
     def __init__(self, *, max_age: float = CACHE_MAX_AGE_SECONDS, clock: Callable[[], float] = time.monotonic,
                  require: bool = False) -> None:
@@ -575,6 +576,8 @@ class EnvironmentCache:
         self._require = require
         self._lock = threading.Lock()
         self._held: dict[str, tuple[list[Environment], float]] = {}
+        #: Each caller's lookup in flight, which their other calls wait on.
+        self._finding: InFlight[list[Environment]] = InFlight()
         self._generation = 0
 
     @property
@@ -598,14 +601,19 @@ class EnvironmentCache:
 
     def reload(self, caller: str, run) -> list[Environment]:
         """Find ``caller``'s list through ``run`` and hold it. The lookup runs outside the lock: it takes seconds, and
-        another caller's must not wait on it."""
-        found = find_environments(run, require=self._require)
-        with self._lock:
-            before = self._held.get(caller)
-            self._held[caller] = (found, self._clock())
-            if before is None or before[0] != found:
-                self._generation += 1
-        return list(found)
+        another caller's must not wait on it. A call for ``caller`` while one of theirs is finding waits for that
+        lookup's list, or its error, instead of running another: a page's reads arrive together, and each would
+        otherwise find the list again on the user's one session."""
+        def find() -> list[Environment]:
+            found = find_environments(run, require=self._require)
+            with self._lock:
+                before = self._held.get(caller)
+                self._held[caller] = (found, self._clock())
+                if before is None or before[0] != found:
+                    self._generation += 1
+            return found
+
+        return list(self._finding.run(caller, find))
 
     def drop(self, caller: str) -> None:
         """Forget ``caller``'s list; the next read finds it again."""

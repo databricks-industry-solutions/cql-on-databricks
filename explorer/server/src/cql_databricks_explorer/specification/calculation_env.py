@@ -19,7 +19,7 @@ from cql_databricks_common.environments import user_environments
 from cql_databricks_common.warehouse import user_session
 from cql_databricks_common.workspace import forwarded_identity, user_client
 
-from .data_bindings import app_sql_runner
+from .data_bindings import EnvironmentContents, app_sql_runner
 from .routes.runs import CalculationEnv, CalculationSettings
 from .run_log import RunContext, RunLog, RunLogEntry
 
@@ -64,9 +64,12 @@ def _no_run_log(entry: RunLogEntry) -> None:
     """APP-RUN-LOG, DEPLOY-SANDBOX — a sandbox keeps no run log: its ``explorer`` schema stays empty."""
 
 
-def calculation_env() -> CalculationEnv:
-    """RUN-CLIENT-DRAFT-RESULTS — deployment config only; results go to the picked environment's draft schema."""
+def calculation_env(contents: EnvironmentContents) -> CalculationEnv:
+    """RUN-CLIENT-DRAFT-RESULTS — deployment config only; results go to the picked environment's draft schema.
+
+    KNOWLEDGE-LAKE-DIRECT — a run reads the user's held content, ``contents``, which the knowledge routes hold too."""
     submit = RunLog(app_sql_runner, config.explorer_catalog).submit if config.run_log_on() else _no_run_log
     return CalculationEnv(user_session=lambda warehouse=None: user_session(_chosen(warehouse)),
                           settings=_settings, warehouses=_warehouses,
-                          run_context=_run_context, run_log=submit, environments=user_environments)
+                          run_context=_run_context, run_log=submit, environments=user_environments,
+                          content=lambda environment, _: contents.get(environment.name))

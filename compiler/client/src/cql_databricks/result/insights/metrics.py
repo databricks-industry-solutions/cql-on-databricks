@@ -34,8 +34,9 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from ..relation import SUBJECT_ID, met_expr, patient_rows, value_column
-from ..results import Execute, PinnedRelation, count_relations, relation_columns, result_relation
+from ..relation import SUBJECT_ID, met_expr, patient_describe_sql, patient_rows_of, value_column
+from ..results import (Execute, PinnedRelation, count_relations_sql, counted_relations, relation_columns,
+                       result_relation, run_together)
 from .evaluation import ClosureSource, MetricsUnavailable, locate
 from .model import PROVENANCE_RUN, DefineMetric, MeasureMetrics
 
@@ -117,13 +118,25 @@ def measure_metrics(
         if ref is not None:
             located[(define_library, name)] = ref
 
+    if not patient_relation:
+        raise MetricsUnavailable(
+            "the environment has no Patient view, so the evaluated-subject total the shares "
+            "are taken against cannot be stated (SPEC-METRIC requires the base be stated)")
     columns = relation_columns(results_catalog, located.values())
-    counts = count_relations(execute, columns, eval_id=suffix)
-    evaluated = _evaluated_subjects(patient_relation, execute=execute)
+    # RUN-CLIENT-SESSION-REUSE — two rounds of reads run side by side: the counts and the Patient view's columns,
+    # then the evaluated total and the cohort counts, which need them.
+    described, *counted = run_together(execute, [patient_describe_sql(patient_relation),
+                                                 *([count_relations_sql(columns, eval_id=suffix)] if columns else [])])
+    counts = counted_relations(counted[0], columns) if columns else {}
 
     present = [(lib, name) for lib, name, _ in defines
                if (lib, name) in located and located[(lib, name)] in counts]
-    within = _counted_within(present, cohorts, located, columns, suffix, execute=execute)
+    cohort_read = _counted_within_sql(present, cohorts, located, columns, suffix)
+    evaluated_rows, *within_rows = run_together(execute, [
+        _evaluated_sql(patient_rows_of(patient_relation, described)),
+        *([cohort_read[0]] if cohort_read else [])])
+    evaluated = _evaluated_of(evaluated_rows, patient_relation)
+    within = _counted_within_of(within_rows[0], *cohort_read[1:]) if cohort_read else {}
 
     out: list[DefineMetric] = []
     for define_library, name, _ in defines:
@@ -144,17 +157,15 @@ def measure_metrics(
     )
 
 
-def _counted_within(
+def _counted_within_sql(
     present: list[DefineKey],
     cohorts: dict[DefineKey, Cohort],
     located: dict[DefineKey, PinnedRelation],
     columns: dict[PinnedRelation, dict[str, str]],
     eval_id: str,
-    *,
-    execute: Execute,
-) -> dict[DefineKey, tuple[int, int]]:
-    """SPEC-POPULATION-CASCADE — ``{define: (counted, cohort size)}`` for every present define whose cohort
-    is not everyone, in ONE statement.
+) -> tuple[str, list[DefineKey], list[tuple[int, int]]] | None:
+    """SPEC-POPULATION-CASCADE — the ONE statement that counts every present define whose cohort is not everyone,
+    with the defines it counts and their ``(cohort, define)`` targets, or None when every cohort is everyone.
 
     A cohort naming a population with no result relation RAISES. Counting a Numerator without the
     Denominator Exclusions it must leave out is the wrong number, not a missing one, so it is not
@@ -162,7 +173,7 @@ def _counted_within(
     """
     scoped = [key for key in present if not cohorts[key].everyone]
     if not scoped:
-        return {}
+        return None
     distinct = list(dict.fromkeys(cohorts[key] for key in scoped))
     members = [m for c in distinct for m in (*c.all_of, *c.none_of)]
     unread = sorted({m for m in members if m not in located})
@@ -181,14 +192,19 @@ def _counted_within(
                             f"FROM {result_relation(ref, eval_id)} WHERE {met} IS NOT NULL")
     index = {key: i for i, key in enumerate(subject_sql)}
     targets = [(distinct.index(cohorts[key]), index[key]) for key in scoped]
-    rows = execute(cohort_count_sql(
+    sql = cohort_count_sql(
         list(subject_sql.values()),
         [([index[k] for k in c.all_of], [index[k] for k in c.none_of]) for c in distinct],
-        targets)) or []
+        targets)
+    return sql, scoped, targets
 
+
+def _counted_within_of(rows: list[tuple] | None, scoped: list[DefineKey],
+                       targets: list[tuple[int, int]]) -> dict[DefineKey, tuple[int, int]]:
+    """``{define: (counted, cohort size)}``, from the rows of :func:`_counted_within_sql`."""
     sizes: dict[int, int] = {}
     counted: dict[tuple[int, int], int] = {}
-    for row in rows:
+    for row in rows or []:
         cohort, define, n = int(row[0]), int(row[1]), int(row[2] or 0)
         if define < 0:
             sizes[cohort] = n
@@ -245,8 +261,9 @@ def _cohort_ctes(subjects: list[str], cohorts: list[tuple[list[int], list[int]]]
     return ctes
 
 
-def _evaluated_subjects(patient_relation: str | None, *, execute: Execute) -> int:
-    """The EVALUATED total — every subject the measure ran against, before any criterion (`SPEC-METRIC`).
+def _evaluated_sql(patients: str) -> str:
+    """The statement for the EVALUATED total — every subject the measure ran against, before any criterion
+    (`SPEC-METRIC`) — over ``patients``, the environment's Patient view as :func:`patient_rows_of` reads it.
 
     **Read from the environment's Patient view, and only from there** (`BIND-PUBLISHED-VIEW`). This is the
     decision the metric set waited on, and the reason it is the binding rather than a result table: a
@@ -265,14 +282,11 @@ def _evaluated_subjects(patient_relation: str | None, *, execute: Execute) -> in
     resolves but yields no subjects is the same absence for the same reason: a document cannot take
     shares against an empty cohort, and rendering "0 → 67" is a base that is not a base.
     """
-    if not patient_relation:
-        raise MetricsUnavailable(
-            "the environment has no Patient view, so the evaluated-subject total the shares "
-            "are taken against cannot be stated (SPEC-METRIC requires the base be stated)")
+    return f"SELECT COUNT(DISTINCT {SUBJECT_ID}) AS subjects FROM {patients}"
 
-    sql = (f"SELECT COUNT(DISTINCT {SUBJECT_ID}) AS subjects "
-           f"FROM {patient_rows(patient_relation, execute)}")
-    rows = execute(sql)
+
+def _evaluated_of(rows: list[tuple] | None, patient_relation: str) -> int:
+    """The evaluated total, from the rows of :func:`_evaluated_sql`."""
     if not rows or not rows[0]:
         raise MetricsUnavailable(
             f"the Patient binding {patient_relation} returned no count for the evaluated-subject total")

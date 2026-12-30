@@ -7,6 +7,7 @@ import re
 from datetime import datetime, timezone
 from threading import Lock
 from types import SimpleNamespace
+from unittest import mock
 
 import pytest
 from fastapi import FastAPI
@@ -45,6 +46,8 @@ def setup(monkeypatch):
                             results=None,
                             provisioned=False, warehouses=[], unusable=set(), logged=[], log_fails=False,
                             changed=None)
+    #: KNOWLEDGE-LAKE-DIRECT — the user's content of an environment, as the App's held store gives it.
+    state.content = lambda environment, environments: environments.content(environment)
     owner = "synthetic-user"
     lock = Lock()
 
@@ -134,21 +137,36 @@ def setup(monkeypatch):
     class Runner:
         """A runner over the held session, with its ``Execute`` (``rows``)."""
 
-        def __init__(self, session, execute):
-            self.session, self.execute = session, execute
+        def __init__(self, session, send):
+            self.session, self.send = session, send
 
         def __call__(self, sql, params=None):
             assert not self.session.closed, "statement after the session closed"
-            return self.execute(sql, params)
+            return self.send(sql, params)
 
         def rows(self, sql):
             return reader(sql)
+
+        @property
+        def execute(self):
+            """As ``SessionRunner.execute``: one statement's rows, or several statements' together."""
+            return Execute(self)
+
+    class Execute:
+        def __init__(self, runner):
+            self.runner = runner
+
+        def __call__(self, sql):
+            return self.runner.rows(sql)
+
+        def together(self, statements):
+            return [self.runner.rows(sql) for sql in statements]
 
     class Session:
         """RUN-CLIENT-SESSION-REUSE — as the user's held warehouse session: one per warehouse, never closed by a route."""
 
         def __init__(self, warehouse):
-            self.warehouse, self.closed, self.runs = warehouse, False, 0
+            self.warehouse, self.closed, self.runs, self.reads = warehouse, False, 0, 0
 
         def observed(self, observer):
             self.runs += 1
@@ -169,6 +187,16 @@ def setup(monkeypatch):
                                                state="SUCCEEDED", started_at=started,
                                                ended_at=datetime.now(timezone.utc)))
             return Runner(self, observed)
+
+        @property
+        def background(self):
+            """RUN-CLIENT-SESSION-REUSE — the session's side connections, which a read runs on."""
+            self.reads += 1
+            if self.warehouse in state.unusable:
+                def refuse(sql, params=None):
+                    raise RuntimeError(f"PERMISSION_DENIED: no CAN_USE on warehouse {self.warehouse}")
+                return Runner(self, refuse)
+            return Runner(self, run)
 
         def close(self):
             self.closed = True
@@ -193,10 +221,10 @@ def setup(monkeypatch):
         warehouses=lambda: state.listing, files=lambda: state.files,
         run_context=lambda warehouse: RunContext(user="synthetic-user", warehouse_id=warehouse or "wh-default",
                                                  app_version="synthetic-build"),
-        run_log=run_log)
+        run_log=run_log, content=lambda environment, environments: state.content(environment, environments))
     app = FastAPI()
     app.include_router(runs.router(compiler=SimpleNamespace(resource_types=lambda: ["Patient"]), env=env))
-    state.run, state.prepare = run, prepare
+    state.run, state.prepare, state.env = run, prepare, env
     return TestClient(app), state
 
 
@@ -226,14 +254,15 @@ def test_stream_executes_as_caller_and_reports_completed_empty_result(setup):
 @pytest.mark.parametrize("fails", [False, True])
 def test_runs_and_reads_share_the_users_held_session_and_never_close_it(setup, route, fails):
     """RUN-CLIENT-SESSION-REUSE — every run and result read uses the user's one held session, however a run
-    ends, so the runtime functions' sandbox starts once per user, not once per run."""
+    ends, so the runtime functions' sandbox starts once per user, not once per run. A run uses its main
+    connection, and a read its side connections, so a page's reads never wait on a run or on each other."""
     client, state = setup
     state.failed = fails
     client.post(route, json=BODY, headers=TAB)
     client.post(route, json=BODY, headers=TAB)
     client.post("/api/explorer/reopen", json=REOPEN, headers=TAB)
     [session] = state.sessions.values()
-    assert session.runs == 3 and not session.closed
+    assert (session.runs, session.reads) == (2, 1) and not session.closed
     assert state.writes
 
 
@@ -380,6 +409,83 @@ def test_all_derivation_routes_receive_one_current_closure(setup, monkeypatch):
     for suffix in ("metrics", "flow", "defines/Output/profile"):
         assert client.post(f"/api/explorer/libraries/Synthetic/1/{suffix}", json=request).status_code == 200
     assert len(captured) == 3 and len(state.writes) == 1
+
+
+def test_runs_and_reopens_read_the_users_held_content(setup):
+    """KNOWLEDGE-LAKE-DIRECT — every request resolves its libraries over the one content the App holds for the user
+    and environment, so a page's requests load the corpus once, not once each."""
+    client, state = setup
+    held = object()
+    asked = []
+    state.content = lambda environment, environments: asked.append(environment.name) or held
+    client.post("/api/explorer/run", json=BODY, headers=TAB)
+    assert state.preparation["content"] is held
+    state.preparation = None
+    client.post("/api/explorer/reopen", json=REOPEN, headers=TAB)
+    assert state.preparation["content"] is held
+    assert asked == ["synthetic", "synthetic"]
+
+
+def test_figure_reads_that_arrive_together_share_one_reopen_of_their_selection(setup, monkeypatch):
+    """RUN-CLIENT-REQUEST-REOPEN — a page's metrics, flow and profile reads of one selection reach a process that holds
+    no record of it together: one reopen serves all three, and a read after it reopens again."""
+    import threading
+
+    from cql_databricks.resolvers import in_flight
+
+    client, state = setup
+    request = result_request(client.post("/api/explorer/run", json=BODY).json())
+    # A fresh router, as a restarted App: it holds no record of the run, so each read reopens the selection.
+    app = FastAPI()
+    app.include_router(runs.router(compiler=SimpleNamespace(resource_types=lambda: ["Patient"]), env=state.env))
+    fresh = TestClient(app)
+    for builder in ("build_measure_metrics", "build_cohort_flow", "build_define_profile"):
+        monkeypatch.setattr(runs, builder, lambda **kwargs: SimpleNamespace(to_dict=lambda: {"ok": True}))
+    started, release, waiting = threading.Event(), threading.Event(), threading.Semaphore(0)
+    real, opened = runs.open_selection, []
+
+    def slow(*args, **kwargs):
+        opened.append(1)
+        if not started.is_set():
+            started.set()
+            release.wait(5)
+        else:
+            waiting.release()
+        return real(*args, **kwargs)
+
+    class _Shared(in_flight.Future):
+        def result(self, timeout=None):
+            waiting.release()
+            return super().result(timeout)
+
+    monkeypatch.setattr(runs, "open_selection", slow)
+    statuses: list = []
+    post = lambda suffix: statuses.append(
+        fresh.post(f"/api/explorer/libraries/Synthetic/1/{suffix}", json=request).status_code)
+    first = threading.Thread(target=post, args=("metrics",))
+    with mock.patch.object(in_flight, "Future", _Shared):
+        first.start()
+        assert started.wait(5)
+        others = [threading.Thread(target=post, args=(suffix,)) for suffix in ("flow", "defines/Output/profile")]
+        for thread in others:
+            thread.start()
+        for _ in others:
+            assert waiting.acquire(timeout=5)
+    release.set()
+    for thread in (first, *others):
+        thread.join(5)
+    assert statuses == [200, 200, 200] and len(opened) == 1
+    assert fresh.post("/api/explorer/libraries/Synthetic/1/metrics", json=request).status_code == 200
+    assert len(opened) == 2
+
+
+def test_the_apps_runs_read_the_content_its_knowledge_routes_hold(monkeypatch):
+    """KNOWLEDGE-LAKE-DIRECT — the App's runs take the user's content from the store its knowledge routes read."""
+    from cql_databricks_explorer.specification import calculation_env
+    held = {"synthetic": object()}
+    contents = SimpleNamespace(get=lambda name: held[name])
+    env = calculation_env.calculation_env(contents)
+    assert env.content(SimpleNamespace(name="synthetic"), None) is held["synthetic"]
 
 
 def test_analytics_routes_read_one_current_closure_and_pass_the_question_through(setup, monkeypatch):

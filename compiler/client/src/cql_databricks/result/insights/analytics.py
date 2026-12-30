@@ -17,14 +17,14 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..relation import ORDINAL, SUBJECT_ID, literal, met_expr, patient_rows, quote, value_column
-from ..results import Execute, PinnedRelation, relation_columns, result_relation
+from ..results import Execute, PinnedRelation, relation_columns, result_relation, run_together
 from .evaluation import ClosureSource, MetricsUnavailable, locate
 from .metrics import cohort_count_sql
 from .extractors import UNKNOWN_BIN
 from .profile import AGE_BANDS, PATIENT_RESOURCE, _band_label, subject_cuts
 from .shapes import PATH, struct_fields
 from .score import (CASCADES, DENOMINATOR, EXCEPTIONS, EXCLUSIONS, INITIAL, NUMERATOR, POPULATIONS, StratumScore,
-                    stratified_scores, subjects_sql)
+                    stratified_scores_of, stratified_scores_sql, subjects_sql)
 
 #: APP-MEMBER-LIST — the most patients one page of the list returns.
 MAX_PAGE = 200
@@ -73,11 +73,16 @@ def selection_strata(*, library: str, data_source_id: str, eval_id: str, draft: 
     columns = relation_columns(results_catalog, located.values())
     subjects = {name: subjects_sql(result_relation(ref, eval_id), columns[ref]) for name, ref in located.items()}
     patients = patient_rows(patient_relation, execute)
+    cuts = subject_cuts(period_start)
+    # RUN-CLIENT-SESSION-REUSE — every cut reads the same relations and none needs another's answer.
+    statements = [stratified_scores_sql(
+        scoring=scoring, declared=declared, subjects=subjects,
+        bins_sql=f"SELECT p.{SUBJECT_ID}, {expression.replace(PATIENT_RESOURCE, 'p.__resource')} AS bin FROM {patients} p")
+        for _, _, _, expression, _ in cuts]
     out = []
-    for cut_id, label, _, expression, note in subject_cuts(period_start):
-        bins_sql = f"SELECT p.{SUBJECT_ID}, {expression.replace(PATIENT_RESOURCE, 'p.__resource')} AS bin FROM {patients} p"
-        bins = stratified_scores(scoring=scoring, declared=declared, subjects=subjects, bins_sql=bins_sql,
-                                 execute=execute)
+    for (cut_id, label, _, _, note), (_, present), rows in zip(
+            cuts, statements, run_together(execute, [sql for sql, _ in statements])):
+        bins = stratified_scores_of(rows, scoring=scoring, present=present)
         out.append(StratifiedCut(id=cut_id, label=label, note=note, bins=sorted(bins, key=_bin_order(cut_id))))
     return out
 

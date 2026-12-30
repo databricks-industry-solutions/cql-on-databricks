@@ -37,8 +37,10 @@ import logging
 from dataclasses import replace
 from datetime import datetime, timezone
 
-from ..relation import SUBJECT_ID, literal, met_expr, patient_rows, quote, value_column
-from ..results import Execute, PinnedRelation, count_relations, relation_columns, result_relation
+from ..relation import (SUBJECT_ID, literal, met_expr, patient_describe_sql, patient_rows_of, quote,
+                        value_column)
+from ..results import (Execute, PinnedRelation, count_relations_sql, counted_relations, relation_columns,
+                       result_relation, run_together)
 from .evaluation import ClosureSource, MetricsUnavailable, locate
 from .model import (
     BLOCK_SAMPLE, BLOCK_TEMPORAL, BLOCK_VALUE_SETS,
@@ -96,19 +98,27 @@ def define_profile(
 
     columns = relation_columns(results_catalog, [ref])
     relation_cols = columns[ref]
-    subjects, elements = count_relations(execute, columns, eval_id=suffix)[ref]
+    # RUN-CLIENT-SESSION-REUSE — the reads that need no other read's answer run side by side, then the strata, which
+    # need the Patient view's columns.
+    nulls = _null_rate_sql(ref, relation_cols, eval_id=suffix)
+    top_sql = _top_values_sql(ref, relation_cols, eval_id=suffix)
+    first = [count_relations_sql(columns, eval_id=suffix), *(sql for sql in (nulls, top_sql) if sql)]
+    if patient_relation:
+        first.append(patient_describe_sql(patient_relation))
+    answers = iter(run_together(execute, first))
+    subjects, elements = counted_relations(next(answers), columns)[ref]
 
     values = ValueProfile(
         subjects=subjects,
         elements=elements,
-        null_rate=_null_rate(ref, relation_cols, eval_id=suffix, execute=execute),
+        null_rate=_null_rate_of(next(answers)) if nulls else 0.0,
         # Deliberately empty — see the module docstring. `__ordinal` carries no values yet.
         cardinality=[],
     )
-    top = _top_values(ref, relation_cols, eval_id=suffix, execute=execute)
-    strata = _subject_strata(
-        ref, relation_cols, patient_relation=patient_relation, period_start=period_start, eval_id=suffix,
-        execute=execute)
+    top = _top_values_of(next(answers)) if top_sql else []
+    patient = patient_rows_of(patient_relation, next(answers)) if patient_relation else None
+    strata = _subject_strata(ref, relation_cols, patient=patient, period_start=period_start, eval_id=suffix,
+                             execute=execute)
 
     # The profile is WHOLLY DERIVED. `provenance` reflects that without qualification, so the pane
     # reads without checking a mark: `SPEC-TERMINOLOGY-EXTRACT` reads real codes off the define's own
@@ -175,8 +185,9 @@ def _generated() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
-def _null_rate(ref: PinnedRelation, columns: dict[str, str], *, eval_id: str, execute: Execute) -> float:
-    """The share of the relation's subjects whose value is null or empty.
+def _null_rate_sql(ref: PinnedRelation, columns: dict[str, str], *, eval_id: str) -> str | None:
+    """The statement for the share of the relation's subjects whose value is null or empty, or None for a relation
+    carrying only keys, which has no value that could be null.
 
     Over SUBJECTS, not rows, for the same reason every other figure here is: the relation is not one row
     per subject, and a row-level rate on a table carrying 66 million join rows for 2,713 subjects
@@ -185,20 +196,23 @@ def _null_rate(ref: PinnedRelation, columns: dict[str, str], *, eval_id: str, ex
 
     col = value_column(columns)
     if col is None:
-        return 0.0  # a relation carrying only keys has no value that could be null
-    sql = (f"SELECT COUNT(DISTINCT CASE WHEN {quote(col)} IS NULL THEN {SUBJECT_ID} END) AS nulls, "
-           f"COUNT(DISTINCT {SUBJECT_ID}) AS subjects "
-           f"FROM {result_relation(ref, eval_id)}")
-    rows = execute(sql)
+        return None
+    return (f"SELECT COUNT(DISTINCT CASE WHEN {quote(col)} IS NULL THEN {SUBJECT_ID} END) AS nulls, "
+            f"COUNT(DISTINCT {SUBJECT_ID}) AS subjects "
+            f"FROM {result_relation(ref, eval_id)}")
+
+
+def _null_rate_of(rows: list[tuple] | None) -> float:
+    """The null rate, from the rows of :func:`_null_rate_sql`."""
     if not rows or not rows[0]:
         return 0.0
     nulls, subjects = int(rows[0][0] or 0), int(rows[0][1] or 0)
     return nulls / subjects if subjects else 0.0
 
 
-def _top_values(ref: PinnedRelation, columns: dict[str, str], *, eval_id: str,
-                execute: Execute) -> list[ValueSample]:
-    """The top-N returned values by how many SUBJECTS returned them.
+def _top_values_sql(ref: PinnedRelation, columns: dict[str, str], *, eval_id: str) -> str | None:
+    """The statement for the top-N returned values by how many SUBJECTS returned them, or None for a relation
+    carrying only keys.
 
     STRUCT values are rendered as JSON rather than projected to a field. A scalar define returns a CQL
     Quantity (`{"value": 139, "unit": "mm[Hg]"}`) and a list-valued one returns a resource, so there is
@@ -209,13 +223,17 @@ def _top_values(ref: PinnedRelation, columns: dict[str, str], *, eval_id: str,
 
     col = value_column(columns)
     if col is None:
-        return []
+        return None
     rendered = (f"to_json({quote(col)})" if columns.get(col, "").upper().startswith("STRUCT")
                 else f"CAST({quote(col)} AS STRING)")
-    sql = (f"SELECT {rendered} AS v, COUNT(DISTINCT {SUBJECT_ID}) AS n "
-           f"FROM {result_relation(ref, eval_id)} WHERE {quote(col)} IS NOT NULL "
-           f"GROUP BY 1 ORDER BY n DESC, v LIMIT {TOP_VALUES}")
-    rows = execute(sql) or []
+    return (f"SELECT {rendered} AS v, COUNT(DISTINCT {SUBJECT_ID}) AS n "
+            f"FROM {result_relation(ref, eval_id)} WHERE {quote(col)} IS NOT NULL "
+            f"GROUP BY 1 ORDER BY n DESC, v LIMIT {TOP_VALUES}")
+
+
+def _top_values_of(rows: list[tuple] | None) -> list[ValueSample]:
+    """The top values, from the rows of :func:`_top_values_sql`."""
+    rows = rows or []
     total = sum(int(r[1] or 0) for r in rows)
     if not total:
         return []
@@ -223,7 +241,7 @@ def _top_values(ref: PinnedRelation, columns: dict[str, str], *, eval_id: str,
             for r in rows]
 
 
-def _subject_strata(ref: PinnedRelation, columns: dict[str, str], *, patient_relation: str | None,
+def _subject_strata(ref: PinnedRelation, columns: dict[str, str], *, patient: str | None,
                     period_start: str | None,
                     eval_id: str, execute: Execute) -> list[Stratum]:
     """Sex and age band over the subjects this define is TRUE of.
@@ -239,23 +257,23 @@ def _subject_strata(ref: PinnedRelation, columns: dict[str, str], *, patient_rel
     selected.
     """
 
-    if not patient_relation:
+    if not patient:
         return []
-    patient_relation = patient_rows(patient_relation, execute)
     col = value_column(columns)
     met = met_expr(col, columns.get(col) if col else None)
     subjects_sql = (f"SELECT DISTINCT {met} AS {SUBJECT_ID} FROM {result_relation(ref, eval_id)}")
 
     cuts = subject_cuts(period_start)
 
+    # RUN-CLIENT-SESSION-REUSE — every cut reads the same two relations and none needs another's answer.
+    statements = [(f"SELECT {expression.replace(PATIENT_RESOURCE, 'p.__resource')} AS bin, "
+                   f"COUNT(DISTINCT p.{SUBJECT_ID}) AS n "
+                   f"FROM {patient} p "
+                   f"JOIN ({subjects_sql}) d ON d.{SUBJECT_ID} = p.{SUBJECT_ID} "
+                   f"GROUP BY 1 ORDER BY n DESC") for _, _, _, expression, _ in cuts]
     out: list[Stratum] = []
-    for sid, label, dimension, expression, note in cuts:
-        expression = expression.replace(PATIENT_RESOURCE, "p.__resource")
-        sql = (f"SELECT {expression} AS bin, COUNT(DISTINCT p.{SUBJECT_ID}) AS n "
-               f"FROM {patient_relation} p "
-               f"JOIN ({subjects_sql}) d ON d.{SUBJECT_ID} = p.{SUBJECT_ID} "
-               f"GROUP BY 1 ORDER BY n DESC")
-        rows = execute(sql) or []
+    for (sid, label, dimension, _, note), rows in zip(cuts, run_together(execute, statements)):
+        rows = rows or []
         total = sum(int(r[1] or 0) for r in rows)
         if not total:
             continue

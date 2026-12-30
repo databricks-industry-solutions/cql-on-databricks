@@ -85,7 +85,7 @@ def _build(_subject_rows=((("2713"),),), **overrides):
     )
     kwargs.update(overrides)
     kwargs.setdefault("cohorts", _everyone(kwargs["defines"]))
-    with patch("cql_databricks.result.insights.metrics.count_relations", return_value=COUNTS), \
+    with patch("cql_databricks.result.insights.metrics.counted_relations", return_value=COUNTS), \
          patch(f"{__name__}._warehouse",
                return_value=[list(r) for r in _subject_rows]):
         return measure_metrics(**kwargs)
@@ -93,7 +93,7 @@ def _build(_subject_rows=((("2713"),),), **overrides):
 
 def _captured_sql() -> str:
     """The SQL the cohort read actually issued — the only warehouse call this module makes directly."""
-    with patch("cql_databricks.result.insights.metrics.count_relations", return_value=COUNTS), \
+    with patch("cql_databricks.result.insights.metrics.counted_relations", return_value=COUNTS), \
          patch(f"{__name__}._warehouse",
                return_value=[["2713"]]) as execute:
         measure_metrics(
@@ -102,8 +102,9 @@ def _captured_sql() -> str:
             defines=DEFINES, cohorts=_everyone(DEFINES), closure=CLOSURE,
             patient_relation=PATIENT_VIEW,
             results_catalog=CATALOG, execute=_execute())
-    execute.assert_called_once()
-    return execute.call_args.args[1]
+    # The counts come from `count_relations`'s own statement; the evaluated total is the one other read.
+    [total] = [c.args[1] for c in execute.call_args_list if " AS d, " not in c.args[1]]
+    return total
 
 
 def test_provenance_is_run():
@@ -171,7 +172,7 @@ def test_one_define_name_in_two_libraries_resolves_to_two_relations():
     defines = [("ExampleMeasure", "Numerator", "Boolean"),
                ("ExampleMeasureVariant", "Numerator", "Boolean")]
     counts = {**COUNTS, VARIANT_NUMERATOR: (91, None)}
-    with patch("cql_databricks.result.insights.metrics.count_relations", return_value=counts), \
+    with patch("cql_databricks.result.insights.metrics.counted_relations", return_value=counts), \
          patch(f"{__name__}._warehouse", return_value=[["2713"]]):
         m = measure_metrics(
             library="ExampleMeasure", version="1.0.0",
@@ -244,7 +245,7 @@ def _scored_build(cohorts, rows):
     def warehouse(_wh, sql):
         return [["2713"]] if "data.patient" in sql else rows
     defines = DEFINES[:2]
-    with patch("cql_databricks.result.insights.metrics.count_relations", return_value=COUNTS), \
+    with patch("cql_databricks.result.insights.metrics.counted_relations", return_value=COUNTS), \
          patch(f"{__name__}._warehouse", side_effect=warehouse) as execute:
         m = measure_metrics(
             library="ExampleMeasure", version="1.0.0",
@@ -274,7 +275,8 @@ def test_a_scored_define_reports_met_counted_and_its_cohort():
 
 def test_everyone_needs_no_cascade_statement():
     m, statements = _scored_build(_everyone(DEFINES[:2]), [])
-    assert len(statements) == 1 and "data.patient" in statements[0]
+    others = [s for s in statements if " AS d, " not in s]
+    assert len(others) == 1 and "data.patient" in others[0]
     assert all(d.counted == d.subjects and d.cohort_subjects == 2713 for d in m.defines)
 
 
@@ -296,3 +298,39 @@ def test_every_define_needs_a_cohort():
 def test_a_cohort_that_only_removes_is_refused():
     with pytest.raises(ValueError, match="cohort it removes them from"):
         Cohort(none_of=(("ExampleMeasure", "Numerator"),))
+
+
+def test_the_metric_reads_run_together_in_two_rounds():
+    """RUN-CLIENT-SESSION-REUSE — on a warehouse session the metric set's reads run side by side in two rounds: the
+    Patient view's columns and the counts, then the evaluated total and the cohort counts, which need them. The
+    figures are the ones the statements give when each runs alone."""
+    ipp = ("ExampleMeasure", "Initial Population")
+    cohorts = {ipp: Cohort(), ("ExampleMeasure", "Numerator"): Cohort(all_of=(ipp,))}
+    rounds: list[list[str]] = []
+
+    def rows(sql):
+        if sql.startswith("DESCRIBE "):
+            return PATIENT_VIEW_COLUMNS
+        return [["2713"]] if "data.patient" in sql else [[0, -1, 0], [0, 0, 0]]
+
+    class Together:
+        def __call__(self, sql):
+            return rows(sql)
+
+        def together(self, statements):
+            rounds.append(list(statements))
+            return [rows(sql) for sql in statements]
+
+    def build(execute):
+        with patch("cql_databricks.result.insights.metrics.counted_relations", return_value=COUNTS):
+            return measure_metrics(
+                library="ExampleMeasure", version="1.0.0", data_source_id=DATA_SOURCE, period_start=PERIOD[0],
+                period_end=PERIOD[1], eval_id=SELECTION_ID, draft="", defines=DEFINES[:2], cohorts=cohorts,
+                closure=CLOSURE, patient_relation=PATIENT_VIEW, results_catalog=CATALOG, execute=execute)
+
+    together, alone = build(Together()), build(rows)
+    (describe, counts), (total, cascade) = rounds
+    assert describe == f"DESCRIBE {PATIENT_VIEW}" and " AS d, " in counts
+    assert total.startswith("SELECT COUNT(DISTINCT __subject_id) AS subjects FROM (SELECT CAST(patient_id")
+    assert "k_0" in cascade
+    assert together.to_dict() | {"generated": None} == alone.to_dict() | {"generated": None}

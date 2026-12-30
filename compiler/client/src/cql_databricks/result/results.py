@@ -12,7 +12,7 @@ immune and ``COUNT(*)`` is banned**: the rules are ``relation``'s.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 
 from ._catalog_runtime import CurrentArtifact
@@ -22,6 +22,14 @@ from .relation import ORDINAL, element_count_expr, element_grain_available, lite
 
 #: SQL in, rows out (each a sequence of column values), or None for no rows.
 Execute = Callable[[str], "list[tuple] | None"]
+
+
+def run_together(execute: Execute, statements: Sequence[str]) -> list[list[tuple] | None]:
+    """RUN-CLIENT-SESSION-REUSE — each of ``statements``' rows, in order. A warehouse session's ``Execute``
+    (``SessionRunner.execute``) runs them side by side; any other runs them one after another, as a Spark session's
+    ``Execute`` does."""
+    together = getattr(execute, "together", None)
+    return together(list(statements)) if together is not None else [execute(statement) for statement in statements]
 
 
 @dataclass(frozen=True)
@@ -95,15 +103,23 @@ def count_relations(execute: Execute,
     """
     if not relations:
         return {}
+    return counted_relations(execute(count_relations_sql(relations, eval_id=eval_id)), relations)
 
+
+def count_relations_sql(relations: dict[PinnedRelation, dict[str, str]], *, eval_id: str) -> str:
+    """:func:`count_relations`'s one statement, for a caller that runs it beside others (:func:`run_together`)."""
     by_label = {_label(ref): ref for ref in relations}
     if len(by_label) != len(relations):
         raise ValueError("duplicate result relation labels")
-    branches = [_count_branch(ref, relations[ref], eval_id) for _, ref in sorted(by_label.items())]
-    rows = execute("\nUNION ALL\n".join(branches)) or []
+    return "\nUNION ALL\n".join(_count_branch(ref, relations[ref], eval_id) for _, ref in sorted(by_label.items()))
 
+
+def counted_relations(rows: list[tuple] | None, relations: dict[PinnedRelation, dict[str, str]],
+                      ) -> dict[PinnedRelation, tuple[int, int | None]]:
+    """:func:`count_relations`'s counts, from the rows of :func:`count_relations_sql`."""
+    by_label = {_label(ref): ref for ref in relations}
     counts: dict[PinnedRelation, tuple[int, int | None]] = {}
-    for row in rows:
+    for row in rows or []:
         ref = by_label[str(row[0])]
         subjects = int(row[1] or 0)
         elements = int(row[2]) if row[2] is not None else None

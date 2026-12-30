@@ -351,6 +351,14 @@ def stratified_scores(*, scoring: str | None, declared: Iterable[str], subjects:
     same arithmetic (:func:`_score_from_counts`). A bin holds the patients the cut puts there; a patient the cut
     has no value for falls in the ``Unknown`` bin. Proportion, ratio and cohort scores are stratified. A
     continuous-variable score is not, and asking raises."""
+    sql, present = stratified_scores_sql(scoring=scoring, declared=declared, subjects=subjects, bins_sql=bins_sql)
+    return stratified_scores_of(execute(sql), scoring=scoring, present=present)
+
+
+def stratified_scores_sql(*, scoring: str | None, declared: Iterable[str], subjects: Mapping[str, str],
+                          bins_sql: str) -> tuple[str, list[str]]:
+    """:func:`stratified_scores`'s statement and the populations it counts, for a caller that runs several cuts'
+    statements side by side (``run_together``)."""
     if scoring not in SCORING_KINDS:
         raise ValueError(f"a score needs a declared scoring type, one of {sorted(SCORING_KINDS)}; got {scoring!r}")
     if scoring == "continuous-variable":
@@ -369,9 +377,13 @@ def stratified_scores(*, scoring: str | None, declared: Iterable[str], subjects:
         all_of, none_of = rules[name]
         cohorts.append(([index[p] for p in (*all_of, name) if p in index],
                         [index[p] for p in none_of if p in index]))
-    rows = execute(cohort_count_by_sql([subjects[name] for name in present], cohorts, bins_sql)) or []
+    return cohort_count_by_sql([subjects[name] for name in present], cohorts, bins_sql), present
+
+
+def stratified_scores_of(rows: list[tuple] | None, *, scoring: str, present: list[str]) -> list[StratumScore]:
+    """:func:`stratified_scores`'s scores, from the rows of :func:`stratified_scores_sql`."""
     by_bin: dict[str, dict[str, int]] = {}
-    for row in rows:
+    for row in rows or []:
         label = str(row[1]) if row[1] is not None else UNKNOWN_BIN
         counts = by_bin.setdefault(label, {})
         name = present[int(row[0])]

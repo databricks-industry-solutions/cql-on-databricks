@@ -15,7 +15,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Callable, Iterator, Mapping, Protocol
+from typing import Any, Callable, Iterator, Mapping, Protocol, Sequence
 from urllib.parse import urlparse
 
 log = logging.getLogger(__name__)
@@ -67,14 +67,23 @@ READ_ONLY_WAREHOUSE_TYPES = frozenset({"REALTIME"})
 #: its next statement: the warehouse may have ended its session meanwhile (idle expiry, a stop).
 CHECK_AFTER_IDLE_SECONDS = 60.0
 
+#: RUN-CLIENT-SESSION-REUSE — how many side connections a session lends out at once. A statement that needs one
+#: while all are borrowed waits for one to come back.
+SIDE_CONNECTIONS = 4
+
+#: RUN-CLIENT-SESSION-REUSE — how many of one :meth:`SessionRunner.together` call's statements run at once.
+TOGETHER_IN_FLIGHT = 4
+
 
 class _Connections:
     """RUN-CLIENT-SESSION-REUSE — a session's connections: one main connection, and side connections.
 
     The connector's connections are not thread-safe (DB-API ``threadsafety = 1``), so the main one serves one
     statement at a time, whichever thread sends it. It is the one that keeps the runtime functions' sandbox
-    warm. Side connections serve statements off the run's thread (``RUN-CLIENT-ASYNC-CHECKPOINTS``): each is
-    borrowed for one statement and returned, so those statements never wait on the main one.
+    warm. Side connections serve statements off the run's thread (``RUN-CLIENT-ASYNC-CHECKPOINTS``) and reads that
+    are not part of a run: each is borrowed for one statement, or one :meth:`SessionRunner.together` call, and
+    returned, so those statements never wait on the main one. At most :data:`SIDE_CONNECTIONS` are borrowed at once,
+    and one whose statement failed is closed instead of returned, since the failure may mean its session ended.
     """
 
     def __init__(self, connect: Callable[[], Any]) -> None:
@@ -85,6 +94,7 @@ class _Connections:
         self._main: Any = None
         self._used_at = 0.0
         self._idle: list[tuple[Any, float]] = []
+        self._side_slots = threading.BoundedSemaphore(SIDE_CONNECTIONS)
         self._open: list[Any] = []
         self._closed = False
 
@@ -106,22 +116,25 @@ class _Connections:
 
     @contextmanager
     def side(self, statement: str) -> Iterator[Any]:
-        stale, connection = [], None
-        with self._side_lock:
-            self._refuse_if_closed(statement)
-            while self._idle and connection is None:
-                candidate, used_at = self._idle.pop()
-                # A side connection keeps no warm sandbox, so a new one is cheaper than checking an old one.
-                if time.monotonic() - used_at > CHECK_AFTER_IDLE_SECONDS:
-                    stale.append(candidate)
-                else:
-                    connection = candidate
-        for candidate in stale:
-            self._discard(candidate)
-        connection = connection or self._opened()
-        try:
-            yield connection
-        finally:
+        with self._side_slots:
+            stale, connection = [], None
+            with self._side_lock:
+                self._refuse_if_closed(statement)
+                while self._idle and connection is None:
+                    candidate, used_at = self._idle.pop()
+                    # A side connection keeps no warm sandbox, so a new one is cheaper than checking an old one.
+                    if time.monotonic() - used_at > CHECK_AFTER_IDLE_SECONDS:
+                        stale.append(candidate)
+                    else:
+                        connection = candidate
+            for candidate in stale:
+                self._discard(candidate)
+            connection = connection or self._opened()
+            try:
+                yield connection
+            except BaseException:
+                self._discard(connection)
+                raise
             with self._side_lock:
                 closed = self._closed
                 if not closed:
@@ -207,6 +220,55 @@ class SessionRunner:
         """RUN-CLIENT-ASYNC-CHECKPOINTS — this runner on side connections, for statements off the run's thread."""
         return SessionRunner(self._connections, self._observer, side=True)
 
+    @property
+    def execute(self) -> SessionExecute:
+        """RUN-CLIENT-SESSION-REUSE — this runner's :meth:`rows` as the results' ``Execute``, whose ``together``
+        runs a read's independent statements side by side."""
+        return SessionExecute(self)
+
+    def together(self, statements: Sequence[str]) -> list[list[tuple] | None]:
+        """RUN-CLIENT-SESSION-REUSE — each statement's rows, in order, as :meth:`rows` gives them, from statements
+        that run side by side on one side connection.
+
+        Up to :data:`TOGETHER_IN_FLIGHT` are submitted with ``execute_async`` before any is asked its state, then
+        each is asked in turn. The warehouse holds a status request until the statement's state changes or about
+        5 s pass, so asking is also the wait, and a statement that finished meanwhile answers at once. The first
+        failure cancels the others still running and raises :class:`ResolverError` with its statement's text. The
+        observer receives each statement once it settles."""
+        if not statements:
+            return []
+        from databricks.sql.backend.types import CommandState
+
+        rows: list[list[tuple] | None] = [None] * len(statements)
+        waiting = list(enumerate(statements))
+        running: list[_Submitted] = []
+        with self._connections.side(statements[0]) as connection:
+            try:
+                while waiting or running:
+                    while waiting and len(running) < TOGETHER_IN_FLIGHT:
+                        index, statement = waiting.pop(0)
+                        running.append(_Submitted(connection, index, statement))
+                    submitted = running.pop(0)
+                    try:
+                        state = submitted.state()
+                    except ResolverError:
+                        submitted.settle(self._observer, "FAILED")
+                        raise
+                    if state in (CommandState.PENDING, CommandState.RUNNING):
+                        running.append(submitted)
+                        continue
+                    if state != CommandState.SUCCEEDED:
+                        submitted.settle(self._observer, state.name)
+                        raise ResolverError(f"statement {state.name}: {submitted.statement[:120]}")
+                    rows[submitted.index] = submitted.fetched(self._observer)
+            except BaseException as error:
+                for submitted in running:
+                    submitted.cancel(self._observer)
+                if isinstance(error, ResolverError) or not isinstance(error, Exception):
+                    raise
+                raise ResolverError(f"statement FAILED: {error}: {statements[0][:120]}") from error
+        return rows
+
     def start(self, statement: str) -> RunningStatement:
         """RUN-CLIENT-PARALLEL-DEFINES — submit ``statement`` on the main connection and return without waiting.
 
@@ -236,6 +298,80 @@ class SessionRunner:
         except Exception as error:  # the connector's errors, a failed download, a failed connect: all reported
             raise ResolverError(f"statement FAILED: {error}: {statement[:120]}") from error
         return columns, rows
+
+
+class SessionExecute:
+    """RUN-CLIENT-SESSION-REUSE — a session runner's ``Execute``: called, one statement's rows by position, as
+    :meth:`SessionRunner.rows`; :meth:`together`, several statements' rows from statements that run side by side."""
+
+    def __init__(self, runner: SessionRunner) -> None:
+        self._runner = runner
+
+    def __call__(self, statement: str) -> list[tuple] | None:
+        return self._runner.rows(statement)
+
+    def together(self, statements: Sequence[str]) -> list[list[tuple] | None]:
+        return self._runner.together(statements)
+
+
+class _Submitted:
+    """RUN-CLIENT-SESSION-REUSE — one statement of a :meth:`SessionRunner.together` call, submitted on its
+    connection. A failed submit or status request raises with this statement's text."""
+
+    def __init__(self, connection: Any, index: int, statement: str) -> None:
+        self.index, self.statement = index, statement
+        self._started = datetime.now(timezone.utc)
+        self._cursor = connection.cursor()
+        self._settled = False
+        try:
+            self._cursor.execute_async(statement)
+        except Exception as error:
+            self._close()
+            raise ResolverError(f"statement FAILED: {error}: {statement[:120]}") from error
+
+    def state(self) -> Any:
+        try:
+            return self._cursor.get_query_state()
+        except Exception as error:
+            raise ResolverError(f"statement FAILED: {error}: {self.statement[:120]}") from error
+
+    def fetched(self, observer: StatementObserver | None) -> list[tuple] | None:
+        """The rows of a statement that succeeded."""
+        try:
+            self._cursor.get_async_execution_result()
+            columns = self._cursor.description or ()
+            found = [tuple(row) for row in self._cursor.fetchall()] if columns else []
+        except Exception as error:
+            self.settle(observer, "FAILED")
+            raise ResolverError(f"statement FAILED: {error}: {self.statement[:120]}") from error
+        self.settle(observer, "SUCCEEDED")
+        return found or None
+
+    def cancel(self, observer: StatementObserver | None) -> None:
+        """Stop the statement if it still runs. Never raises."""
+        if self._settled:
+            return
+        try:
+            self._cursor.cancel()
+        except Exception as error:  # noqa: BLE001 — cancelling is best effort; the read already failed
+            log.info("RUN-CLIENT-SESSION-REUSE: cancelling a statement failed: %s", error)
+        self.settle(observer, "CANCELLED")
+
+    def settle(self, observer: StatementObserver | None, state: str) -> None:
+        if self._settled:
+            return
+        self._settled = True
+        query_id = self._cursor.query_id
+        self._close()
+        if observer is not None and query_id is not None:
+            observer(ExecutedStatement(statement=self.statement, statement_id=query_id, state=state,
+                                       started_at=self._started, ended_at=datetime.now(timezone.utc)))
+
+    def _close(self) -> None:
+        try:
+            self._cursor.close()
+        except Exception as error:  # noqa: BLE001 — the statement's own outcome is what is reported
+            log.info("RUN-CLIENT-SESSION-REUSE: closing a statement's cursor failed: %s", error)
 
 
 class RunningStatement(Protocol):
