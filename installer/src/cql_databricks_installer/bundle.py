@@ -42,7 +42,8 @@ def sandbox_variables(bundle: dict, *, user: str, catalog: str, sandbox_name: st
     """DEPLOY-SANDBOX — every variable: the bundle's defaults, with a sandbox's answers over them, as
     ``scripts/deploy/install.py`` writes them into ``databricks.local.yml``. Then every ``${var.*}`` is filled in."""
     values = {k: (v or {}).get("default") for k, v in (bundle.get("variables") or {}).items()}
-    values.update(audience="sandbox", sandbox_name=sandbox_name, schema_prefix=f"{sandbox_name}_", uc_catalog=catalog,
+    values.update(audience="sandbox", sandbox_name=sandbox_name,
+                  schema_prefix=f"{sandbox_name}_" if sandbox_name else "", uc_catalog=catalog,
                   warehouse_id=warehouse, environment_readers=user, run_log_readers=user,
                   maintenance_run_as={"user_name": user}, client_wheel_version=version)
     for _ in range(len(values) + 1):

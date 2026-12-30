@@ -26,7 +26,8 @@ targets:
       profile: <profile-name>
     variables:
       # DEPLOY-SANDBOX — shared: the groups below use the deploy, and you deploy as a workspace admin. sandbox: you
-      # alone, with no group set here at all, and a sandbox_name (scripts/install.sh writes one). Shared by default.
+      # alone, with no group set here at all, and an optional sandbox_name that prefixes its schemas (scripts/install.sh
+      # writes it). Shared by default.
       # A shared deploy sets no sandbox_name or schema_prefix, so its schemas keep their names.
       audience: "shared"
       # SVC-CATALOG-LAYOUT, DEPLOY-DEFAULT-ENVIRONMENT — must exist. The deploy creates the `runtime` schema and

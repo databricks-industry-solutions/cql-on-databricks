@@ -1,6 +1,8 @@
 """DEPLOY-WORKSPACE-INSTALLER — install a CQL on Databricks sandbox from a Databricks notebook, as its user.
 
 ``install(catalog=, sandbox_name=, warehouse=)`` takes the answers a sandbox needs (`DEPLOY-SANDBOX`), each optional.
+``sandbox_name`` is None until it is answered, and ``""`` is a sandbox with no name, which keeps the plain schema
+names.
 It runs the preflight (`DEPLOY-PREFLIGHT`) first. A missing answer comes back as data with its choices, as
 ``scripts/install.sh --json`` prints it, and nothing is changed: whoever runs it asks the user to pick one, and runs it
 again. A failed check comes back the same way. Otherwise it runs the deploy's steps, in ``deploy.sh``'s order, each
@@ -48,17 +50,21 @@ def _context(payload: Path | None):
     return WorkspaceClient(), work, release_version, bundle_mod.load(work)
 
 
-def answers_missing(report, *, catalog: str, sandbox_name: str, warehouse: str, suggested: str) -> list[dict]:
+def answers_missing(report, *, catalog: str, sandbox_name: str | None, warehouse: str,
+                    suggested: str) -> list[dict]:
     """Each answer not given, with the choices the workspace offers. Never one picked: the user picks."""
     missing = []
     if not catalog:
         missing.append({"answer": "catalog", "choices": report.catalogs,
                         "question": "Which catalog? You own or manage these."})
-    if not sandbox_name:
-        missing.append({"answer": "sandbox_name", "choices": [suggested],
-                        "question": f"Your sandbox's name. Every schema it makes starts with it, as {suggested}_data. "
-                                    f"Confirm {suggested} or give another: lower-case letters, digits and "
-                                    f"underscores, starting with a letter."})
+    if sandbox_name is None:
+        missing.append({"answer": "sandbox_name", "choices": [suggested, ""],
+                        "question": f"Optional: a name for your sandbox. It keeps the sandbox apart from any other "
+                                    f"install in the catalog: every schema it makes starts with it, as "
+                                    f"{suggested}_data. Confirm {suggested}, give another (lower-case letters, digits "
+                                    f"and underscores, starting with a letter), or give \"\" for no name, which uses "
+                                    f"the plain schema names (data, knowledge, ...) and works only where they are free "
+                                    f"or yours."})
     if not warehouse:
         missing.append({"answer": "warehouse", "choices": [w["id"] for w in report.warehouses],
                         "names": {w["id"]: w["name"] for w in report.warehouses},
@@ -66,12 +72,19 @@ def answers_missing(report, *, catalog: str, sandbox_name: str, warehouse: str, 
     return missing
 
 
+def install_folder(sandbox_name: str) -> str:
+    """The folder under ``~/.cql_databricks`` that holds an install's files: its sandbox's name, or ``_unnamed`` for a
+    sandbox with no name, which no name can collide with because a name starts with a letter."""
+    return sandbox_name or "_unnamed"
+
+
 def _say_missing(missing: list[dict]) -> None:
     print("!!! Nothing was changed. Ask the user for each answer below, from its choices, then run install() again "
           "with every answer. Never pick one for the user.")
     for m in missing:
         names = m.get("names") or {}
-        shown = ", ".join(f"{c} ({names[c]})" if c in names else c for c in m["choices"]) or "none found"
+        shown = ", ".join(f"{c} ({names[c]})" if c in names else (c or '"" (none)') for c in m["choices"]) \
+            or "none found"
         print(f"    {m['answer']}: {m['question']} Choices: {shown}")
 
 
@@ -120,7 +133,7 @@ def _spark():
     return spark
 
 
-def install(catalog: str = "", sandbox_name: str = "", warehouse: str = "", *, plan: bool = False,
+def install(catalog: str = "", sandbox_name: str | None = None, warehouse: str = "", *, plan: bool = False,
             payload: Path | None = None) -> dict:
     """DEPLOY-WORKSPACE-INSTALLER — see the module's docstring. Returns ``{"missing": [...]}``, ``{"failed": report}``,
     ``{"plan": [...]}``, or the installed sandbox: its counts, the seconds the first run took and the welcome link."""
@@ -137,7 +150,7 @@ def install(catalog: str = "", sandbox_name: str = "", warehouse: str = "", *, p
     if missing:
         _say_missing(missing)
         return {"missing": missing}
-    if not cli_install.SANDBOX_NAME.match(sandbox_name):
+    if sandbox_name and not cli_install.SANDBOX_NAME.match(sandbox_name):
         raise InstallError(f"the sandbox name {sandbox_name!r} must be lower-case letters, digits and underscores, "
                            f"starting with a letter (DEPLOY-SANDBOX)")
     print(preflight.render(report))
@@ -147,7 +160,7 @@ def install(catalog: str = "", sandbox_name: str = "", warehouse: str = "", *, p
         return {"failed": report.to_dict()}
     if plan:
         print(f"==> plan: a sandbox of CQL on Databricks {release_version} in catalog {catalog}, sandbox "
-              f"{sandbox_name}, warehouse {warehouse}")
+              f"{sandbox_name or '(no name)'}, warehouse {warehouse}")
         for line in cli_install.PLAN["sandbox"]:
             print(f"    - {line}")
         print("    Nothing was changed. Run again without plan=True to install.")
@@ -169,7 +182,7 @@ def _deploy(workspace, work: Path, release_version: str, bundle: dict, *, user: 
                                              warehouse=warehouse, version=release_version)
     plan = bundle_mod.plan(bundle, variables)
     volume = f"/Volumes/{variables['uc_catalog']}/{variables['uc_schema']}/{variables['runtime_volume']}"
-    files_root = f"/Workspace/Users/{user}/.cql_databricks/{sandbox_name}/files"
+    files_root = f"/Workspace/Users/{user}/.cql_databricks/{install_folder(sandbox_name)}/files"
     release = work / "build/release"
     app_names = {key: plan.resolved("apps", key)["name"] for key in plan.resources["apps"]}
     started = time.monotonic()
@@ -244,14 +257,22 @@ def _deploy(workspace, work: Path, release_version: str, bundle: dict, *, user: 
             "counts": measure, "seconds": round(seconds), "welcome": welcome}
 
 
-def uninstall(sandbox_name: str = "", catalog: str = "", *, yes: bool = False, payload: Path | None = None) -> dict:
+def uninstall(sandbox_name: str | None = None, catalog: str = "", *, yes: bool = False,
+              payload: Path | None = None) -> dict:
     """DEPLOY-UNINSTALL — what ``install`` made with these answers, removed with ``yes``; else only listed."""
     workspace, work, release_version, bundle = _context(payload)
     import uninstall as cli_uninstall
 
-    if not sandbox_name or not catalog:
-        raise InstallError("uninstall needs the sandbox_name and the catalog the install used")
+    if sandbox_name is None or not catalog:
+        raise InstallError('uninstall needs the sandbox_name the install used ("" for none) and its catalog')
     user = workspace.current_user.me().user_name
+    if not sandbox_name:
+        # DEPLOY-SANDBOX — with no name the schemas below have the plain names a shared deploy uses, and this removes
+        # them by name, so it first refuses any that are not this install's own, as the install's preflight did.
+        import preflight
+        owned = preflight.check_schema_names(workspace, user, catalog, preflight.own_environments(""))
+        if owned.ok is not True:
+            raise InstallError(f"nothing was removed: {owned.detail}")
     variables = bundle_mod.sandbox_variables(bundle, user=user, catalog=catalog, sandbox_name=sandbox_name,
                                              warehouse="", version=release_version)
     plan = bundle_mod.plan(bundle, variables)
@@ -288,7 +309,7 @@ def uninstall(sandbox_name: str = "", catalog: str = "", *, yes: bool = False, p
                 print(f"    schema {full}: already gone")
         root = f"/Users/{user}/.cql_databricks"
         try:
-            workspace.workspace.delete(f"{root}/{sandbox_name}", recursive=True)
+            workspace.workspace.delete(f"{root}/{install_folder(sandbox_name)}", recursive=True)
         except NotFound:
             pass
         try:  # the folder goes with its last sandbox

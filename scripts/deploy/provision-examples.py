@@ -47,9 +47,12 @@ def provision(spark, files, *, catalog: str, examples: Path, sandbox_name: str =
     from shipped_sources.examples import load_examples, publish_example_files
     from shipped_sources.sources import earlier_environment_name, environment_name
 
-    shared = not sandbox_name
-    if shared != bool(users_group and maintenance_principal):
+    # DEPLOY-SANDBOX — a shared deploy is the one that grants: a sandbox, named or not, grants nobody.
+    shared = bool(users_group or maintenance_principal)
+    if shared and not (users_group and maintenance_principal):
         raise ValueError("a shared deploy needs users_group and maintenance_principal, and a sandbox grants nobody")
+    if shared and sandbox_name:
+        raise ValueError("a shared deploy keeps its schema names, so it takes no sandbox name")
     prefix = f"{sandbox_name}_" if sandbox_name else ""
     name = environment_name(sandbox_name)
     # DEPLOY-DEFAULT-ENVIRONMENT — the files before the tables, so the tags are still written last.
@@ -72,7 +75,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--maintenance-principal", default="",
                         help="the maintenance Job's principal: MANAGE on the draft schema (RUN-CLIENT-MAINTENANCE)")
     parser.add_argument("--audience", choices=("sandbox", "shared"), default="shared", help="DEPLOY-SANDBOX")
-    parser.add_argument("--sandbox-name", default="", help="a sandbox's name (DEPLOY-SANDBOX)")
+    parser.add_argument("--sandbox-name", default="",
+                        help="a sandbox's name, which prefixes its schemas; none for a sandbox with no name "
+                             "(DEPLOY-SANDBOX)")
     parser.add_argument("--examples", type=Path, default=Path(__file__).resolve().parents[2] / "examples")
     args = parser.parse_args(argv)
     grantees = (args.users_group, args.maintenance_principal)
@@ -80,8 +85,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("a shared deploy needs --users-group and --maintenance-principal")
     if args.audience == "sandbox" and any(grantees):
         parser.error("a sandbox grants nobody: pass neither --users-group nor --maintenance-principal")
-    if (args.audience == "sandbox") != bool(args.sandbox_name):
-        parser.error("a sandbox needs --sandbox-name, and a shared deploy takes none")
+    if args.audience == "shared" and args.sandbox_name:
+        parser.error("a shared deploy takes no --sandbox-name: it keeps its schema names")
     logging.basicConfig(level=logging.INFO, format="    %(message)s")
 
     from databricks.connect import DatabricksSession

@@ -40,8 +40,8 @@ SANDBOX_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 #: DEPLOY-SANDBOX — what each audience deploys, and what it leaves out, for ``--plan``.
 PLAN = {
     "sandbox": [
-        "Creates the runtime and default environment schemas in your catalog, each named after your sandbox name, "
-        "and the Volume.",
+        "Creates the runtime and default environment schemas in your catalog, each starting with your sandbox name "
+        "when it has one, and the Volume.",
         "Uploads the compiler, runtime functions and client, and publishes the base environment.",
         "Deploys the three Apps (compiler, the Explorer App, agent). Only you can use them.",
         "Loads the example measures and the synthetic patients into the default environment.",
@@ -63,13 +63,14 @@ PLAN = {
 
 @dataclass
 class Answers:
-    """The answers a sandbox needs. Empty means not given yet."""
+    """The answers a sandbox needs. Empty means not given yet, except ``sandbox_name``: None is not given yet, and
+    empty is a sandbox with no name, which keeps the plain schema names (`DEPLOY-SANDBOX`)."""
 
     profile: str = ""
     catalog: str = ""
     warehouse: str = ""
     host: str = ""
-    sandbox_name: str = ""
+    sandbox_name: str | None = None
 
     def as_variables(self) -> dict[str, str]:
         return {"uc_catalog": self.catalog, "warehouse_id": self.warehouse}
@@ -102,20 +103,22 @@ def from_config(target: dict[str, Any]) -> Answers:
     workspace, variables = target.get("workspace") or {}, target.get("variables") or {}
     return Answers(profile=str(workspace.get("profile") or ""), host=str(workspace.get("host") or ""),
                    catalog=str(variables.get("uc_catalog") or ""), warehouse=str(variables.get("warehouse_id") or ""),
-                   sandbox_name=str(variables.get("sandbox_name") or ""))
+                   sandbox_name=None if variables.get("sandbox_name") is None else str(variables["sandbox_name"]))
 
 
 def conflicts(given: Answers, held: Answers) -> list[str]:
     """Each answer given on the command line that differs from the one ``databricks.local.yml`` holds."""
+    def answered(a: Answers, name: str) -> bool:
+        return getattr(a, name) is not None if name == "sandbox_name" else bool(getattr(a, name))
     return [f"{name}: databricks.local.yml has {getattr(held, name)!r}, you gave {getattr(given, name)!r}"
             for name in ("profile", "catalog", "warehouse", "sandbox_name")
-            if getattr(given, name) and getattr(held, name) and getattr(given, name) != getattr(held, name)]
+            if answered(given, name) and answered(held, name) and getattr(given, name) != getattr(held, name)]
 
 
 def merged(given: Answers, held: Answers) -> Answers:
     return Answers(profile=given.profile or held.profile, catalog=given.catalog or held.catalog,
                    warehouse=given.warehouse or held.warehouse, host=held.host,
-                   sandbox_name=given.sandbox_name or held.sandbox_name)
+                   sandbox_name=held.sandbox_name if given.sandbox_name is None else given.sandbox_name)
 
 
 def suggested_name(user: str) -> str:
@@ -143,7 +146,7 @@ def sandbox_config(answers: Answers, user: str) -> str:
         "    variables:\n"
         '      audience: "sandbox"\n'
         f"      sandbox_name: {q(answers.sandbox_name)}\n"
-        f"      schema_prefix: {q(answers.sandbox_name + '_')}\n"
+        f"      schema_prefix: {q(f'{answers.sandbox_name}_' if answers.sandbox_name else '')}\n"
         f"      uc_catalog: {q(answers.catalog)}\n"
         f"      warehouse_id: {q(answers.warehouse)}\n"
         f"      environment_readers: {q(user)}\n"
@@ -215,14 +218,16 @@ def gather(answers: Answers, *, interactive: bool, list_profiles: Callable[[], l
             answers.catalog = prompt("Which catalog? Type the name of one you own or hold MANAGE on.", [])
         else:
             missing.append(Missing("--catalog", report.catalogs))
-    if sandbox and not answers.sandbox_name:
+    if sandbox and answers.sandbox_name is None:
         suggested = suggested_name(report.user)
         if interactive and answers.catalog:
-            reply = prompt(f"Your sandbox's schemas go in catalog {answers.catalog}, each named after the sandbox "
-                           f"name, as {suggested}_data. Press Enter for {suggested}, or type another name:", [])
-            answers.sandbox_name = reply or suggested
+            reply = prompt(f"A sandbox name is optional. It keeps your sandbox apart from any other install in catalog "
+                           f"{answers.catalog}: every schema starts with it, as {suggested}_data. Press Enter for "
+                           f"{suggested}, type another name, or type - for no name and the plain schema names "
+                           f"(data, knowledge, ...), which must not belong to someone else:", [])
+            answers.sandbox_name = "" if reply == "-" else reply or suggested
         elif not interactive:
-            missing.append(Missing("--sandbox-name", [suggested]))
+            missing.append(Missing("--sandbox-name", [suggested, ""]))
     if sandbox and answers.sandbox_name and not SANDBOX_NAME.match(answers.sandbox_name):
         raise InstallError(f"the sandbox name {answers.sandbox_name!r} must be lower-case letters, digits and "
                            f"underscores, starting with a letter (DEPLOY-SANDBOX)")
@@ -248,7 +253,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--profile", default="")
     parser.add_argument("--catalog", default="")
     parser.add_argument("--warehouse", default="")
-    parser.add_argument("--sandbox-name", default="", help="the sandbox's name, which prefixes its schemas")
+    parser.add_argument("--sandbox-name", default=None,
+                        help="the sandbox's name, which prefixes its schemas; '' for no name and the plain schema names")
     parser.add_argument("--audience", choices=("sandbox", "shared"), default="")
     parser.add_argument("--plan", action="store_true", help="print what the deploy will do, and change nothing")
     parser.add_argument("--yes", action="store_true", help="ask nothing: stop on a missing answer (for an agent)")
@@ -313,7 +319,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     if args.plan:
-        named = f", sandbox {answers.sandbox_name}" if audience == "sandbox" else ""
+        named = (f", sandbox {answers.sandbox_name or '(no name)'}" if audience == "sandbox" else "")
         print(f"\n==> plan: a {audience} deploy of CQL on Databricks to {answers.host}, catalog {answers.catalog}"
               f"{named}, warehouse {answers.warehouse}")
         for line in PLAN["sandbox"] if audience == "sandbox" else PLAN["shared"]:
@@ -324,7 +330,7 @@ def main(argv: list[str] | None = None) -> int:
     if audience == "sandbox" and not LOCAL_CONFIG.is_file():
         LOCAL_CONFIG.write_text(sandbox_config(answers, report.user))
         print(f"==> wrote {LOCAL_CONFIG.name} (gitignored)")
-    elif audience == "sandbox" and (not held.catalog or not held.warehouse or not held.sandbox_name):
+    elif audience == "sandbox" and (not held.catalog or not held.warehouse or held.sandbox_name is None):
         print("!!! databricks.local.yml is missing uc_catalog, warehouse_id or sandbox_name. Add them, or remove the "
               "file and run the installer again.", file=sys.stderr)
         return 2

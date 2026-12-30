@@ -94,15 +94,19 @@ case "$_audience" in
   *) echo "!!! audience must be sandbox or shared; got '$_audience'"; exit 1;;
 esac
 _var() { jqpy "import json;v=d.get('variables') or {};x=(v.get('$1') or {}).get('value');print(json.dumps(x) if isinstance(x,list) else (x or ''))"; }
-# DEPLOY-SANDBOX — a sandbox's name prefixes every schema the deploy makes. schema_prefix is derived from it, so a
-# prefix that does not match the name, or either one in a shared deploy, stops the deploy here.
+# DEPLOY-SANDBOX — a sandbox's name, when it has one, prefixes every schema the deploy makes, and a sandbox with no
+# name keeps the plain schema names. schema_prefix is derived from the name, so a prefix that does not match it, or
+# either one in a shared deploy, stops the deploy here.
 _sandbox_name="$(_var sandbox_name)"; _schema_prefix="$(_var schema_prefix)"
-if [ "$_audience" = "sandbox" ]; then
+if [ "$_audience" = "sandbox" ] && [ -n "$_sandbox_name" ]; then
   [[ "$_sandbox_name" =~ ^[a-z][a-z0-9_]*$ ]] || {
-    echo "!!! sandbox_name is '$_sandbox_name'. A sandbox needs one: lower-case letters, digits and underscores,"
-    echo "!!! starting with a letter. scripts/install.sh suggests your user name."; exit 1; }
+    echo "!!! sandbox_name is '$_sandbox_name'. A sandbox's name is lower-case letters, digits and underscores,"
+    echo "!!! starting with a letter. Or leave it empty for the plain schema names."; exit 1; }
   [ "$_schema_prefix" = "${_sandbox_name}_" ] || {
     echo "!!! schema_prefix is '$_schema_prefix'. In the sandbox $_sandbox_name it must be '${_sandbox_name}_'."; exit 1; }
+elif [ "$_audience" = "sandbox" ]; then
+  [ -z "$_schema_prefix" ] || {
+    echo "!!! schema_prefix is '$_schema_prefix', and this sandbox has no name. Leave both empty, or set both."; exit 1; }
 else
   [ -z "$_sandbox_name" ] && [ -z "$_schema_prefix" ] || {
     echo "!!! sandbox_name or schema_prefix is set, and a shared deploy keeps its schema names. Remove both, or set"

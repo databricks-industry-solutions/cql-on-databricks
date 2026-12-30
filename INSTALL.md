@@ -35,18 +35,18 @@ install()
 The first `install()` changes nothing. It prints each answer it needs, with the choices this workspace offers, and returns them as `{"missing": [...]}`. Ask the user for each one. Never pick one for the user. Then run it with every answer:
 
 ```python
-install(catalog="<catalog>", sandbox_name="<sandbox name>", warehouse="<warehouse id>")
+install(catalog="<catalog>", sandbox_name="<sandbox name, or empty for none>", warehouse="<warehouse id>")
 ```
 
 | Answer | What to ask |
 |---|---|
 | `catalog=` | Which catalog to install into. The choices are the catalogs the user owns or manages |
-| `sandbox_name=` | The sandbox's name. Every schema it makes starts with it. Offer the suggested name for the user to confirm |
+| `sandbox_name=` | Optional, and tell the user so. The name isolates the sandbox: every schema it makes starts with it (`<name>_data`, `<name>_knowledge`, ...), so it stays apart from any other install in the catalog. Offer the suggested name to confirm, another name, or none (`sandbox_name=""`). With none, the sandbox uses the plain schema names (`data`, `knowledge`, ...), and the install stops if any of them already belongs to someone else |
 | `warehouse=` | Which serverless SQL warehouse to use. Show each choice's name with its ID |
 
 If it returns `{"failed": ...}`, a check failed and nothing changed: show the user each failed check and its note for the workspace admin. Any other error names the step that failed. Running `install(...)` again with the same answers is safe once the cause is fixed. Add `plan=True` to see what it will do without changing anything.
 
-It takes about 15 minutes and ends with the example measure's counts and a link. Show the user both, and tell them what it created: three Apps, schemas named after the sandbox and a Volume in their catalog, the example notebooks under `/Shared/cql_databricks/examples`, and the skills in their Genie Code skills folder.
+It takes about 15 minutes and ends with the example measure's counts and a link. Show the user both, and tell them what it created: three Apps, the schemas (named after the sandbox, if it has a name) and a Volume in their catalog, the example notebooks under `/Shared/cql_databricks/examples`, and the skills in their Genie Code skills folder.
 
 ## Install
 
@@ -65,7 +65,7 @@ git checkout "$(git describe --tags --abbrev=0)"   # the latest release
 scripts/install.sh
 ```
 
-The installer asks for the CLI profile, the catalog, the sandbox's name and the warehouse, and offers the choices the workspace has. It suggests your user name as the sandbox's name, and you confirm it with the catalog. Every schema the install makes starts with that name. It checks the workspace, writes `databricks.local.yml` and deploys. Add `--plan` to see what it will do without changing anything.
+The installer asks for the CLI profile, the catalog, the sandbox's name and the warehouse, and offers the choices the workspace has. The sandbox's name is optional. It isolates the sandbox: every schema the install makes starts with it, so the sandbox stays apart from any other install in the catalog. The installer suggests your user name, and you confirm it with the catalog, type another, or type `-` for no name. With no name, the sandbox uses the plain schema names (`data`, `knowledge`, ...), and the install stops if any of them already belongs to someone else. It checks the workspace, writes `databricks.local.yml` and deploys. Add `--plan` to see what it will do without changing anything.
 
 It takes about 15 minutes. It ends like this:
 
@@ -82,18 +82,18 @@ Open that link. The welcome tour walks you through the product, and each step op
 Run the installer without prompts, and give it each answer as you get it from the user:
 
 ```bash
-scripts/install.sh --yes --json [--profile <p>] [--catalog <c>] [--sandbox-name <name>] [--warehouse <id>]
+scripts/install.sh --yes --json [--profile <p>] [--catalog <c>] [--sandbox-name <name, or '' for none>] [--warehouse <id>]
 ```
 
 | Exit | Meaning | What to do |
 |---|---|---|
 | 0 | Installed | Show the user the measure's counts and the welcome link |
-| 3 | An answer is missing | The JSON lists each missing answer and its choices. Ask the user to pick one, then run it again with that answer. Never pick a profile, catalog, sandbox name or warehouse for the user |
+| 3 | An answer is missing | The JSON lists each missing answer and its choices. Ask the user to pick one, then run it again with that answer. The sandbox name is optional, and its choice `""` is no name: tell the user what the name is for, as in the table above. Never pick a profile, catalog, sandbox name or warehouse for the user |
 | 1 | A check failed | Show the user each failed check and the note for their workspace admin. Don't retry until it is fixed |
 | 2 | A usage or config problem | Show the message. If `databricks.local.yml` holds other answers, ask the user before changing it |
 | Other | The deploy failed | Show the error output. Running the installer again is safe once the cause is fixed |
 
-Tell the user what you ran and what it created: three Apps, schemas named after the sandbox and a Volume in their catalog, the example notebooks under `/Shared/cql_databricks/examples`, and the skills in their Genie Code skills folder.
+Tell the user what you ran and what it created: three Apps, the schemas (named after the sandbox, if it has a name) and a Volume in their catalog, the example notebooks under `/Shared/cql_databricks/examples`, and the skills in their Genie Code skills folder.
 
 ## After You Install
 
@@ -110,6 +110,8 @@ from cql_databricks_installer import uninstall
 uninstall(sandbox_name="<sandbox name>", catalog="<catalog>")             # prints what it removes, and changes nothing
 uninstall(sandbox_name="<sandbox name>", catalog="<catalog>", yes=True)   # removes it
 ```
+
+For a sandbox with no name, pass `sandbox_name=""`. The uninstall then removes the plain-named schemas only if they're the sandbox's own.
 
 From a terminal:
 

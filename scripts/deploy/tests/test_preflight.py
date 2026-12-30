@@ -28,12 +28,19 @@ class _Workspace:
 
     def __init__(self, *, apps_error=None, existing_apps=None, user_auth=True, user_auth_error=None, catalogs=(), privileges=(),
                  grants_error=None, groups=("users",), catalog_tags=None, policies=None, assigners=None,
-                 rules_error=None):
-        """``catalog_tags`` are the chosen catalog's tags, ``policies`` the governed keys, and ``assigners`` the
-        principals each policy's assigner role holds."""
+                 rules_error=None, schemas=None):
+        """``catalog_tags`` are the chosen catalog's tags, ``policies`` the governed keys, ``assigners`` the
+        principals each policy's assigner role holds, and ``schemas`` each existing schema's full name with its owner
+        and tags."""
         def _tags(entity_type, name):
-            assert entity_type == "catalogs"
-            return [NS(tag_key=k, tag_value=v) for k, v in (catalog_tags or {}).items()]
+            held = (catalog_tags or {}) if entity_type == "catalogs" else (schemas or {})[name][1]
+            return [NS(tag_key=k, tag_value=v) for k, v in held.items()]
+
+        def _schema(full_name):
+            from databricks.sdk.errors import NotFound
+            if full_name not in (schemas or {}):
+                raise NotFound(full_name)
+            return NS(owner=schemas[full_name][0])
 
         def _policy(key):
             from databricks.sdk.errors import NotFound
@@ -81,6 +88,7 @@ class _Workspace:
         self.catalogs = NS(list=lambda: [NS(name=n, owner=o, catalog_type=NS(value="MANAGED_CATALOG"))
                                          for n, o in catalogs])
         self.grants = NS(get_effective=_effective)
+        self.schemas = NS(get=_schema)
 
 
 def _check(report, name):
@@ -260,3 +268,59 @@ def test_a_shared_deploy_does_not_check_tag_assignment():
     ws = _Workspace(catalogs=[("mine", ME)], groups=("users", "admins"), policies={"cql_databricks_role"})
     report = preflight.preflight(ws, audience="shared", catalog="mine", warehouse="w-pro")
     assert "environment_tags" not in [c.name for c in report.checks]
+
+
+def _unnamed(schemas):
+    ws = _Workspace(catalogs=[("mine", ME)], schemas=schemas)
+    return preflight.preflight(ws, audience="sandbox", catalog="mine", warehouse="w-pro", sandbox_name="")
+
+
+def test_the_plain_schema_names_are_checked_only_for_a_sandbox_with_no_name():
+    """DEPLOY-SANDBOX — a named sandbox prefixes its schemas, and one whose name is not answered yet has no schema
+    names to check."""
+    for name in (None, "dev"):
+        ws = _Workspace(catalogs=[("mine", ME)])
+        report = preflight.preflight(ws, audience="sandbox", catalog="mine", warehouse="w-pro", sandbox_name=name)
+        assert "schema_names" not in [c.name for c in report.checks]
+    report = _unnamed({})
+    assert report.ok and _check(report, "schema_names").ok is True
+
+
+def test_a_sandbox_with_no_name_may_run_again_over_its_own_schemas():
+    """DEPLOY-SANDBOX — schemas the deployer owns, tagged with this install's environment or with none, are its own."""
+    from cql_databricks.resolvers.environment import NAME_TAG
+    report = _unnamed({"mine.data": (ME, {NAME_TAG: "synthetic-population"}), "mine.runtime": (ME, {})})
+    assert _check(report, "schema_names").ok is True
+
+
+def test_a_sandbox_with_no_name_stops_on_a_schema_someone_else_owns():
+    """DEPLOY-SANDBOX — the plain names are a shared deploy's, and a sandbox would write into its schemas."""
+    report = _unnamed({"mine.results": ("admin@example.com", {})})
+    check = _check(report, "schema_names")
+    assert check.ok is False and not report.ok
+    assert "mine.results (owned by admin@example.com)" in check.detail
+    assert "give my sandbox a name" in check.admin_note
+
+
+def test_a_sandbox_with_no_name_stops_on_another_environments_schema():
+    """DEPLOY-SANDBOX — a schema the deployer owns that belongs to another environment is not this install's."""
+    from cql_databricks.resolvers.environment import NAME_TAG
+    report = _unnamed({"mine.knowledge": (ME, {NAME_TAG: "prod"})})
+    assert _check(report, "schema_names").ok is False
+    assert "environment 'prod'" in _check(report, "schema_names").detail
+
+
+def test_the_plain_schema_names_are_the_bundles_with_no_prefix():
+    """DEPLOY-SANDBOX — the preflight checks exactly the schemas the bundle makes when schema_prefix is empty."""
+    import re
+    import yaml
+    bundle = yaml.safe_load((_ROOT / "databricks.yml").read_text())
+    defaults = {k: str((v or {}).get("default") or "") for k, v in bundle["variables"].items()}
+    defaults["schema_prefix"] = ""
+
+    def fill(text):
+        while "${var." in text:
+            text = re.sub(r"\$\{var\.([a-z_]+)\}", lambda m: defaults[m.group(1)], text)
+        return text
+    made = sorted(fill(s["name"]) for s in bundle["resources"]["schemas"].values())
+    assert made == sorted(preflight.unprefixed_schemas())
