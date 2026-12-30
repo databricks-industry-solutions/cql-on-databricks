@@ -23,32 +23,32 @@ parameter "Measurement Period" Interval<DateTime>
 context Patient
 
 /*
-@description: A [visit to the emergency department](#`Emergency Department Visit`) that is [finished](#L2).
-@guidance: A visit still in progress does not count. The run finds #`Emergency Department Visits`{element} visits.
+@description: A [visit to the emergency department](<#Emergency Department Visit>) that is [finished](#L2).
+@guidance: A visit still in progress does not count. The run finds ![](<#Emergency Department Visits?unit=records>) visits.
 */
 define "Emergency Department Visits":
   [Encounter: "Emergency Department Visit"] Visit
     where Visit.status = 'finished'
 
 /*
-@description: An [emergency department visit](#`Emergency Department Visits`) that [ended](#L2) during the [](#`Measurement Period`) measurement period.
-@guidance: A visit that ended before the period starts, or after it ends, does not count. The run finds #`Emergency Department Visits In Period`{element} visits.
+@description: An [emergency department visit](<#Emergency Department Visits>) that [ended](#L2) during the ![](<#Measurement Period>) measurement period.
+@guidance: A visit that ended before the period starts, or after it ends, does not count. The run finds ![](<#Emergency Department Visits In Period?unit=records>) visits.
 */
 define "Emergency Department Visits In Period":
   "Emergency Department Visits" Visit
     where Visit.departure() during "Measurement Period"
 
 /*
-@description: An [inpatient admission](#`Inpatient Admission`) that is [finished](#L2).
-@guidance: An admission still in progress does not count. The run finds #`Inpatient Admissions`{element} admissions.
+@description: An [inpatient admission](<#Inpatient Admission>) that is [finished](#L2).
+@guidance: An admission still in progress does not count. The run finds ![](<#Inpatient Admissions?unit=records>) admissions.
 */
 define "Inpatient Admissions":
   [Encounter: "Inpatient Admission"] Stay
     where Stay.status = 'finished'
 
 /*
-@description: An [outpatient visit](#`Outpatient Visit`) that is [finished](#L2).
-@guidance: Follow-up visits after an emergency visit are picked from these. The run finds #`Outpatient Visits`{element} visits.
+@description: An [outpatient visit](<#Outpatient Visit>) that is [finished](#L2).
+@guidance: Follow-up visits after an emergency visit are picked from these. The run finds ![](<#Outpatient Visits?unit=records>) visits.
 */
 define "Outpatient Visits":
   [Encounter: "Outpatient Visit"] Visit

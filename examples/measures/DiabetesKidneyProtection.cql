@@ -10,7 +10,7 @@
   inhibitors slow the loss of kidney function. Regular checks of kidney function, urine albumin and potassium
   show whether the treatment works and is safe.
 @scope: Adults aged 18 to 80 inclusive at the end of the period, with diabetes, chronic kidney disease and a
-  qualifying visit in the [](#`Measurement Period`) measurement period. The measure reads QI-Core 6.0.0
+  qualifying visit in the ![](<#Measurement Period>) measurement period. The measure reads QI-Core 6.0.0
   resources.
 @nonGoal: This is not a published measure, and it is not clinical guidance.
 @nonGoal: Doses are not checked against kidney function.
@@ -62,9 +62,9 @@ define "Kidney Review Window":
   Interval[end of "Measurement Period" - 2 years, end of "Measurement Period"]
 
 /*
-@description: A [diabetes diagnosis](#[ConditionProblemsHealthConcerns]) on the problem list or in an
-  [encounter diagnosis](#[ConditionEncounterDiagnosis]) that is [not refuted](#L3) and is [present on some day
-  of the period](#L4). #`Has Diabetes` patients have diabetes in the period.
+@description: A [diabetes diagnosis](#ConditionProblemsHealthConcerns?kind=retrieve) on the problem list or in an
+  [encounter diagnosis](#ConditionEncounterDiagnosis?kind=retrieve) that is [not refuted](#L3) and is [present on some day
+  of the period](#L4). ![](<#Has Diabetes>) patients have diabetes in the period.
 */
 define "Has Diabetes":
   exists (([ConditionProblemsHealthConcerns: "Diabetes"]
@@ -73,9 +73,8 @@ define "Has Diabetes":
         and DiabetesDiagnosis.prevalenceInterval() overlaps day of "Measurement Period")
 
 /*
-@description: [Outpatient, telehealth or preventive visits](#[Encounter]) that are [finished](#L2) and whose
-  period falls within the measurement period, [compared by day](#L3). The period holds #`Qualifying
-  Visits`{element} visits.
+@description: [Outpatient, telehealth or preventive visits](#Encounter?kind=retrieve) that are [finished](#L2) and whose
+  period falls within the measurement period, [compared by day](#L3). The period holds ![](<#Qualifying Visits?unit=records>) visits.
 */
 define "Qualifying Visits":
   [Encounter: "Outpatient Visit"] Visit
@@ -83,9 +82,9 @@ define "Qualifying Visits":
       and Visit.period during day of "Measurement Period"
 
 /*
-@description: [Urine albumin creatinine ratio results](#[LaboratoryResultObservation]) that are [final,
+@description: [Urine albumin creatinine ratio results](#LaboratoryResultObservation?kind=retrieve) that are [final,
   amended or corrected](#L2) and are [dated in the period](#L3), whatever their value. The period holds
-  #`Albumin Results In Period`{element} results.
+  ![](<#Albumin Results In Period?unit=records>) results.
 */
 define "Albumin Results In Period":
   [LaboratoryResultObservation: "Urine Albumin Creatinine Ratio"] Result
@@ -93,9 +92,9 @@ define "Albumin Results In Period":
       and Result.resultTime() during day of "Measurement Period"
 
 /*
-@description: [Urine albumin creatinine ratio results](#[LaboratoryResultObservation]) that are [final,
+@description: [Urine albumin creatinine ratio results](#LaboratoryResultObservation?kind=retrieve) that are [final,
   amended or corrected](#L2) and are [30 mg/g or more](#L4). Each is [dated in the two years that end at the
-  end of the period](#`Kidney Review Window`). The window holds #`Elevated Albumin Results`{element} results.
+  end of the period](<#Kidney Review Window>). The window holds ![](<#Elevated Albumin Results?unit=records>) results.
 @guidance: Both results must fall in the two years that end at the end of the period, not only the later one.
 */
 define "Elevated Albumin Results":
@@ -105,8 +104,8 @@ define "Elevated Albumin Results":
       and (Result.value as Quantity) >= 30 'mg/g'
 
 /*
-@description: Two [elevated albumin results](#`Elevated Albumin Results`) at least [90 days apart](#L4).
-  #`Persistent Albuminuria` patients have it.
+@description: Two [elevated albumin results](<#Elevated Albumin Results>) at least [90 days apart](#L4).
+  ![](<#Persistent Albuminuria>) patients have it.
 @guidance: The later result must come at least 90 days after the earlier one. A pair in the opposite order
   does not count.
 */
@@ -117,9 +116,8 @@ define "Persistent Albuminuria":
     where days between FirstResult.resultTime() and LaterResult.resultTime() >= 90)
 
 /*
-@description: [Estimated glomerular filtration rate results](#[LaboratoryResultObservation]) that are [final,
-  amended or corrected](#L2) and are [dated in the period](#L3). The period holds #`eGFR Results In
-  Period`{element} results.
+@description: [Estimated glomerular filtration rate results](#LaboratoryResultObservation?kind=retrieve) that are [final,
+  amended or corrected](#L2) and are [dated in the period](#L3). The period holds ![](<#eGFR Results In Period?unit=records>) results.
 */
 define "eGFR Results In Period":
   [LaboratoryResultObservation: "Estimated Glomerular Filtration Rate"] Result
@@ -127,7 +125,7 @@ define "eGFR Results In Period":
       and Result.resultTime() during day of "Measurement Period"
 
 /*
-@description: The last eGFR result in the period, by the time of the result. #`Most Recent eGFR Result`
+@description: The last eGFR result in the period, by the time of the result. ![](<#Most Recent eGFR Result>)
   patients have one.
 */
 define "Most Recent eGFR Result":
@@ -135,16 +133,16 @@ define "Most Recent eGFR Result":
     sort by $this.resultTime())
 
 /*
-@description: The value of the [most recent eGFR result](#`Most Recent eGFR Result`). #`Most Recent eGFR`
+@description: The value of the [most recent eGFR result](<#Most Recent eGFR Result>). ![](<#Most Recent eGFR>)
   patients have a value.
 */
 define "Most Recent eGFR":
   "Most Recent eGFR Result".value as Quantity
 
 /*
-@description: A [stage 3 or 4 chronic kidney disease diagnosis](#[ConditionProblemsHealthConcerns]) on the
-  problem list or in an [encounter diagnosis](#[ConditionEncounterDiagnosis]) that is [not refuted](#L3). It
-  is [present on some day of the period](#L4). #`Has Stage 3 Or 4 Diagnosis` patients have one.
+@description: A [stage 3 or 4 chronic kidney disease diagnosis](#ConditionProblemsHealthConcerns?kind=retrieve) on the
+  problem list or in an [encounter diagnosis](#ConditionEncounterDiagnosis?kind=retrieve) that is [not refuted](#L3). It
+  is [present on some day of the period](#L4). ![](<#Has Stage 3 Or 4 Diagnosis>) patients have one.
 */
 define "Has Stage 3 Or 4 Diagnosis":
   exists (([ConditionProblemsHealthConcerns: "Chronic Kidney Disease Stage 3 Or 4"]
@@ -154,11 +152,11 @@ define "Has Stage 3 Or 4 Diagnosis":
 
 /*
 @description: The patient has chronic kidney disease when any one of these holds:
-  {include any}
-  - [Persistent albuminuria](#`Persistent Albuminuria`)
-  - A [stage 3 or 4 diagnosis](#`Has Stage 3 Or 4 Diagnosis`)
+@include:
+  - [Persistent albuminuria](<#Persistent Albuminuria>)
+  - A [stage 3 or 4 diagnosis](<#Has Stage 3 Or 4 Diagnosis>)
   - A most recent eGFR [below 60 mL/min per 1.73 m2](#L3)
-  #`Has Chronic Kidney Disease` patients meet one of these.
+  ![](<#Has Chronic Kidney Disease>) patients meet one of these.
 */
 define "Has Chronic Kidney Disease":
   "Persistent Albuminuria"
@@ -166,9 +164,7 @@ define "Has Chronic Kidney Disease":
     or "Most Recent eGFR" < 60 'mL/min/{1.73_m2}'
 
 /*
-@description: Adults who are [18 to 80 inclusive at the end of the period](#L1), with [diabetes](#`Has
-  Diabetes`), [chronic kidney disease](#`Has Chronic Kidney Disease`), and a [qualifying visit](#`Qualifying
-  Visits`) in the period. #`Initial Population` patients meet all three conditions.
+@description: Adults who are [18 to 80 inclusive at the end of the period](#L1), with [diabetes](<#Has Diabetes>), [chronic kidney disease](<#Has Chronic Kidney Disease>), and a [qualifying visit](<#Qualifying Visits>) in the period. ![](<#Initial Population>) patients meet all three conditions.
 */
 define "Initial Population":
   Exclusions."Age At End Of Period" in Interval[18, 80]
@@ -178,14 +174,14 @@ define "Initial Population":
 
 /*
 @description: Adults aged 18 to 80 inclusive at the end of the period with diabetes, chronic kidney disease
-  and a qualifying visit in the period. #`Denominator` patients fall in this group.
+  and a qualifying visit in the period. ![](#Denominator) patients fall in this group.
 */
 define "Denominator":
   "Initial Population"
 
 /*
 @description: The most recent eGFR is [below 20 mL/min per 1.73 m2](#L1). A value of exactly 20 does not
-  count. #`Advanced Kidney Failure By eGFR` patients meet this.
+  count. ![](<#Advanced Kidney Failure By eGFR>) patients meet this.
 @rationale: These therapies are no longer started at this level of kidney function.
 */
 define "Advanced Kidney Failure By eGFR":
@@ -193,12 +189,12 @@ define "Advanced Kidney Failure By eGFR":
 
 /*
 @description: The patient is left out when any one of these holds:
-  {exclude any}
-  - [The standard exclusions](#Exclusions.`Standard Exclusions`): hospice services, palliative care, or frailty with advanced illness at age 66 or older
-  - [Kidney failure, dialysis or a kidney transplant](#Exclusions.`Has End Stage Kidney Disease`) that starts on or before the last day of the period
-  - A [pregnancy](#Exclusions.`Pregnant During Period`) during the period
-  - An [eGFR below 20](#`Advanced Kidney Failure By eGFR`)
-  #`Denominator Exclusions` patients are left out.
+@exclude:
+  - [The standard exclusions](<#Exclusions.Standard Exclusions>): hospice services, palliative care, or frailty with advanced illness at age 66 or older
+  - [Kidney failure, dialysis or a kidney transplant](<#Exclusions.Has End Stage Kidney Disease>) that starts on or before the last day of the period
+  - A [pregnancy](<#Exclusions.Pregnant During Period>) during the period
+  - An [eGFR below 20](<#Advanced Kidney Failure By eGFR>)
+  ![](<#Denominator Exclusions>) patients are left out.
 @rationale: Each of these changes whether the therapies are appropriate for the patient.
 */
 define "Denominator Exclusions":
@@ -209,7 +205,7 @@ define "Denominator Exclusions":
 
 /*
 @description: [Renin angiotensin blocker](#L1) orders that are [ordered](#L2) and whose [supply overlaps the
-  period](#L3). The period holds #`Renin Angiotensin Blocker Orders`{element} orders.
+  period](#L3). The period holds ![](<#Renin Angiotensin Blocker Orders?unit=records>) orders.
 */
 define "Renin Angiotensin Blocker Orders":
   [MedicationRequest: "Renin Angiotensin Blocker"] Order
@@ -217,16 +213,13 @@ define "Renin Angiotensin Blocker Orders":
       and Order.supplyPeriod() overlaps "Measurement Period Dates"
 
 /*
-@description: The days in the period covered by a [renin angiotensin blocker](#`Renin Angiotensin Blocker
-  Orders`), with each day counted once where orders overlap. The days are counted for #`Renin Angiotensin
-  Blocker Days` patients.
+@description: The days in the period covered by a [renin angiotensin blocker](<#Renin Angiotensin Blocker Orders>), with each day counted once where orders overlap. The days are counted for ![](<#Renin Angiotensin Blocker Days>) patients.
 */
 define "Renin Angiotensin Blocker Days":
   Coverage.daysCovered(Coverage.supplyPeriods("Renin Angiotensin Blocker Orders"), "Measurement Period Dates")
 
 /*
-@description: Covered by a renin angiotensin blocker for [at least 180 days](#L1) of the period. #`On Renin
-  Angiotensin Blocker` patients meet this.
+@description: Covered by a renin angiotensin blocker for [at least 180 days](#L1) of the period. ![](<#On Renin Angiotensin Blocker>) patients meet this.
 @guidance: Days from overlapping orders count once, so two orders do not add their days together. A course
   that stops early in the period does not meet this.
 */
@@ -235,7 +228,7 @@ define "On Renin Angiotensin Blocker":
 
 /*
 @description: [SGLT2 inhibitor](#L1) orders that are [ordered](#L2) and whose [supply overlaps the
-  period](#L3). The period holds #`SGLT2 Inhibitor Orders`{element} orders.
+  period](#L3). The period holds ![](<#SGLT2 Inhibitor Orders?unit=records>) orders.
 */
 define "SGLT2 Inhibitor Orders":
   [MedicationRequest: "SGLT2 Inhibitor"] Order
@@ -243,15 +236,15 @@ define "SGLT2 Inhibitor Orders":
       and Order.supplyPeriod() overlaps "Measurement Period Dates"
 
 /*
-@description: The patient had at least one [SGLT2 inhibitor order](#`SGLT2 Inhibitor Orders`) whose supply
-  overlaps the period. #`On SGLT2 Inhibitor` patients meet this.
+@description: The patient had at least one [SGLT2 inhibitor order](<#SGLT2 Inhibitor Orders>) whose supply
+  overlaps the period. ![](<#On SGLT2 Inhibitor>) patients meet this.
 */
 define "On SGLT2 Inhibitor":
   exists "SGLT2 Inhibitor Orders"
 
 /*
-@description: [Serum potassium results](#[LaboratoryResultObservation]) that are [final, amended or
-  corrected](#L2) and are [dated in the period](#L3). The period holds #`Potassium Results In Period`{element}
+@description: [Serum potassium results](#LaboratoryResultObservation?kind=retrieve) that are [final, amended or
+  corrected](#L2) and are [dated in the period](#L3). The period holds ![](<#Potassium Results In Period?unit=records>)
   results.
 */
 define "Potassium Results In Period":
@@ -260,9 +253,9 @@ define "Potassium Results In Period":
       and Result.resultTime() during day of "Measurement Period"
 
 /*
-@description: The patient had all three checks in the period: an [eGFR result](#`eGFR Results In Period`), an
-  [albumin result](#`Albumin Results In Period`), and a [potassium result](#`Potassium Results In Period`).
-  #`Kidney Monitoring Complete` patients had all three.
+@description: The patient had all three checks in the period: an [eGFR result](<#eGFR Results In Period>), an
+  [albumin result](<#Albumin Results In Period>), and a [potassium result](<#Potassium Results In Period>).
+  ![](<#Kidney Monitoring Complete>) patients had all three.
 */
 define "Kidney Monitoring Complete":
   exists "eGFR Results In Period"
@@ -271,11 +264,11 @@ define "Kidney Monitoring Complete":
 
 /*
 @description: Patients who meet all of these:
-  {include all}
-  - [Covered by a renin angiotensin blocker for at least 180 days](#`On Renin Angiotensin Blocker`) of the period
-  - [On an SGLT2 inhibitor](#`On SGLT2 Inhibitor`)
-  - [Monitored](#`Kidney Monitoring Complete`), with kidney function, urine albumin and potassium checked in the period
-  Of the patients counted, #`Numerator`{progress} meet all three.
+@include:
+  - [Covered by a renin angiotensin blocker for at least 180 days](<#On Renin Angiotensin Blocker>) of the period
+  - [On an SGLT2 inhibitor](<#On SGLT2 Inhibitor>)
+  - [Monitored](<#Kidney Monitoring Complete>), with kidney function, urine albumin and potassium checked in the period
+  Of the patients counted, ![](#Numerator?show=progress) meet all three.
 */
 define "Numerator":
   "On Renin Angiotensin Blocker"
@@ -283,8 +276,8 @@ define "Numerator":
     and "Kidney Monitoring Complete"
 
 /*
-@description: A [potassium result](#`Potassium Results In Period`) in the period of [5.5 mmol/L or more](#L2).
-  #`Has High Potassium` patients had one.
+@description: A [potassium result](<#Potassium Results In Period>) in the period of [5.5 mmol/L or more](#L2).
+  ![](<#Has High Potassium>) patients had one.
 @rationale: A high potassium can make these therapies unsafe to continue.
 */
 define "Has High Potassium":
@@ -293,9 +286,8 @@ define "Has High Potassium":
 
 /*
 @description: A recorded intolerance to a renin angiotensin blocker, such as angioedema, on the [problem
-  list](#[ConditionProblemsHealthConcerns]) or in an [encounter diagnosis](#[ConditionEncounterDiagnosis]).
-  The intolerance must be [not refuted](#L3) and [start on or before the last day of the period](#L4). #`Has
-  Blocker Intolerance` patients have one.
+  list](#ConditionProblemsHealthConcerns?kind=retrieve) or in an [encounter diagnosis](#ConditionEncounterDiagnosis?kind=retrieve).
+  The intolerance must be [not refuted](#L3) and [start on or before the last day of the period](#L4). ![](<#Has Blocker Intolerance>) patients have one.
 */
 define "Has Blocker Intolerance":
   exists (([ConditionProblemsHealthConcerns: "Renin Angiotensin Blocker Intolerance"]
@@ -305,7 +297,7 @@ define "Has Blocker Intolerance":
 
 /*
 @description: A [renin angiotensin blocker](#L1) that was [not ordered in the period](#L2), for a medical
-  reason or at the patient's request. #`Blocker Not Ordered For A Reason` patients had one.
+  reason or at the patient's request. ![](<#Blocker Not Ordered For A Reason>) patients had one.
 */
 define "Blocker Not Ordered For A Reason":
   exists ([MedicationNotRequested: "Renin Angiotensin Blocker"] NotOrdered
@@ -315,11 +307,11 @@ define "Blocker Not Ordered For A Reason":
 
 /*
 @description: The patient meets any one of these:
-  {include any}
-  - [A high potassium](#`Has High Potassium`) in the period
-  - [A recorded blocker intolerance](#`Has Blocker Intolerance`)
-  - [A blocker not ordered for a reason](#`Blocker Not Ordered For A Reason`)
-  #`Denominator Exceptions` patients meet one of these.
+@include:
+  - [A high potassium](<#Has High Potassium>) in the period
+  - [A recorded blocker intolerance](<#Has Blocker Intolerance>)
+  - [A blocker not ordered for a reason](<#Blocker Not Ordered For A Reason>)
+  ![](<#Denominator Exceptions>) patients meet one of these.
 */
 define "Denominator Exceptions":
   "Has High Potassium"
@@ -328,27 +320,27 @@ define "Denominator Exceptions":
 
 /*
 @description: Patients [aged 18 to 64 inclusive at the end of the period](#L1), shown as their own group in
-  the results. #`Stratum Age 18 To 64` patients are in this group.
+  the results. ![](<#Stratum Age 18 To 64>) patients are in this group.
 */
 define "Stratum Age 18 To 64":
   Exclusions."Age At End Of Period" in Interval[18, 64]
 
 /*
 @description: Patients [aged 65 to 80 inclusive at the end of the period](#L1), shown as their own group in
-  the results. #`Stratum Age 65 To 80` patients are in this group.
+  the results. ![](<#Stratum Age 65 To 80>) patients are in this group.
 */
 define "Stratum Age 65 To 80":
   Exclusions."Age At End Of Period" in Interval[65, 80]
 
 /*
-@description: The kidney function stage from the [most recent eGFR](#`Most Recent eGFR`), in these bands:
+@description: The kidney function stage from the [most recent eGFR](<#Most Recent eGFR>), in these bands:
   - `G1-G2` when the most recent eGFR is [60 or above](#L3) mL/min per 1.73 m2
   - `G3a` when it is [45 or above](#L4) and below 60
   - `G3b` when it is [30 or above](#L5) and below 45
   - `G4` when it is [15 or above](#L6) and below 30
   - `G5` when it is below 15
   - `Unknown` when the patient has no eGFR result
-  #`Kidney Function Stage` patients fall in one of these bands.
+  ![](<#Kidney Function Stage>) patients fall in one of these bands.
 */
 define "Kidney Function Stage":
   case
@@ -361,9 +353,9 @@ define "Kidney Function Stage":
   end
 
 /*
-@description: The patient's [payer category](#Payer.`Payer`) in the period, from the coverage active in the
+@description: The patient's [payer category](#Payer.Payer) in the period, from the coverage active in the
   period. When more than one active coverage applies, Medicaid comes first, then Medicare, then commercial.
-  #`Payer Category` patients fall in one of these categories.
+  ![](<#Payer Category>) patients fall in one of these categories.
 */
 define "Payer Category":
   Payer."Payer"

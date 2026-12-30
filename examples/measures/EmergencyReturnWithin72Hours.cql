@@ -27,12 +27,12 @@ context Patient
 
 /*
 @description: An emergency visit is in the initial population when all of these are true:
-  {include all}
-  - [a visit that ended in the period](#Emergency.`Emergency Department Visits In Period`)
+@include:
+  - [a visit that ended in the period](<#Emergency.Emergency Department Visits In Period>)
   - [aged 18 or older at arrival](#L2)
   - [the patient went home or left against medical advice](#L3)
 
-Sex of the adults in this group: #`Initial Population`{histogram by=sex}
+Sex of the adults in this group: ![](<#Initial Population?show=histogram&by=sex>)
 @guidance: Age is taken on the day of arrival. A visit with no discharge disposition recorded counts as going home, unless an inpatient admission starts within an hour of the visit's end, before or after it.
 */
 define "Initial Population":
@@ -41,18 +41,18 @@ define "Initial Population":
       and (Visit.wentHome() or Visit.leftAgainstAdvice())
 
 /*
-@description: Each visit in [the initial population](#`Initial Population`) is an index visit, the visit whose returns are counted. Index visits before any exclusion: #`Denominator`{element}
+@description: Each visit in [the initial population](<#Initial Population>) is an index visit, the visit whose returns are counted. Index visits before any exclusion: ![](#Denominator?unit=records)
 */
 define "Denominator":
   "Initial Population"
 
 /*
 @description: An index visit is set aside when any one of these is true:
-  {exclude any}
-  - [a planned return visit was ordered during the visit](#L2-4)
-  - [the patient had hospice services in the period](#Exclusions.`Has Hospice Services`)
+@exclude:
+  - [a planned return visit was ordered during the visit](#L2-L4)
+  - [the patient had hospice services in the period](<#Exclusions.Has Hospice Services>)
 
-Index visits set aside: #`Denominator Exclusions`{element}
+Index visits set aside: ![](<#Denominator Exclusions?unit=records>)
 @rationale: A return the clinician planned does not show a problem the visit missed. Hospice care changes the goals of care, so a return does not measure the same thing for these patients.
 @guidance: The planned return order must be written during the visit itself, not before or after it. Hospice services count from anywhere in the period, not only around the visit.
 */
@@ -64,7 +64,7 @@ define "Denominator Exclusions":
       or Exclusions."Has Hospice Services"
 
 /*
-@description: A return is an emergency visit or an inpatient admission that arrives after an index visit ends, and [no later than 72 hours after it ends](#L2). Returns counted: #`Numerator`{element}
+@description: A return is an emergency visit or an inpatient admission that arrives after an index visit ends, and [no later than 72 hours after it ends](#L2). Returns counted: ![](#Numerator?unit=records)
 @guidance: A return counts once, even when it follows two index visits. The index visit's own admission does not count as a return.
 */
 define "Numerator":
@@ -72,9 +72,9 @@ define "Numerator":
     return Visit.returnsWithin(72))
 
 /*
-@description: A return is set aside from the numerator when [one of its diagnoses is an injury](#L2-3).
+@description: A return is set aside from the numerator when [one of its diagnoses is an injury](#L2-L3).
 
-Returns set aside: #`Numerator Exclusions`{element}
+Returns set aside: ![](<#Numerator Exclusions?unit=records>)
 @rationale: An injury is less likely to come from the problem treated at the index visit, so the measure shows these returns apart.
 @guidance: Only encounter diagnoses on the return count, and a diagnosis marked as refuted or entered in error does not.
 */
@@ -84,21 +84,21 @@ define "Numerator Exclusions":
       where Diagnosis.code in "Injury")
 
 /*
-@description: Index visits by adults [aged 18 to 64 inclusive at arrival](#L2): #`Stratum Age 18 To 64`{element}
+@description: Index visits by adults [aged 18 to 64 inclusive at arrival](#L2): ![](<#Stratum Age 18 To 64?unit=records>)
 */
 define "Stratum Age 18 To 64":
   "Denominator" Visit
     where Visit.ageAtArrival() in Interval[18, 64]
 
 /*
-@description: Index visits by adults [aged 65 or older at arrival](#L2): #`Stratum Age 65 And Older`{element}
+@description: Index visits by adults [aged 65 or older at arrival](#L2): ![](<#Stratum Age 65 And Older?unit=records>)
 */
 define "Stratum Age 65 And Older":
   "Denominator" Visit
     where Visit.ageAtArrival() >= 65
 
 /*
-@description: Returns admitted to hospital: [a return that is an inpatient admission](#L2), or [a return that ended in an admission](#L3). Returns admitted: #`Returns Admitted`{element}
+@description: Returns admitted to hospital: [a return that is an inpatient admission](#L2), or [a return that ended in an admission](#L3). Returns admitted: ![](<#Returns Admitted?unit=records>)
 @guidance: An admission ends a return when it starts within an hour of the return's end, before or after it.
 */
 define "Returns Admitted":
@@ -109,7 +109,7 @@ define "Returns Admitted":
 /*
 @description: One row for each index visit and each of its returns. Each row gives [the return](#L4) and [the hours from the index visit's end to the return's arrival](#L8).
 
-Rows in this list: #`Return Pairs`{element}
+Rows in this list: ![](<#Return Pairs?unit=records>)
 */
 define "Return Pairs":
   from

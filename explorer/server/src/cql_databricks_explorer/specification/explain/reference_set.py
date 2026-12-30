@@ -62,7 +62,7 @@ class Read:
     code_property: str | None
     line: int | None
     #: SPEC-NARRATIVE-NOTATION — the type name as the CQL writes it (`ConditionProblemsHealthConcerns`), read
-    #: off the translator's source annotation for this retrieve. What a `#[...]` read reference names.
+    #: off the translator's source annotation for this retrieve. What a `kind=retrieve` reference names.
     written: str | None = None
     #: The value set as written in the retrieve (`[MedicationRequest: "SGLT2 Inhibitor"]`). The ELM loses it
     #: for a QI-Core medication read, whose filter moves into the expansion the translator builds.

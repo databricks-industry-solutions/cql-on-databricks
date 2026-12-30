@@ -25,7 +25,7 @@
   carries it — `@intent` → Overview/Intent/Statement, `@guidance` → Rule/Guidance — and each declares
   that tag in `sourceTag`. The static instances CQL on Databricks ships today and the ELM-derived instances it
   will generate later therefore produce the SAME document, because they populate the same elements
-  from the same named tags. The vocabulary is explorer/docs/design.md#narrative-tags.
+  from the same named tags. The vocabulary is explorer/docs/authoring.md.
 
   TWO SOURCES OF AUTHORED PROSE (SPEC-MEASURE-METADATA). A CQL annotation tag is one; a field of the
   measure's published FHIR `Measure` resource is the other. Both are `authored` — a named organisation
@@ -302,6 +302,9 @@
     </xs:annotation>
     <xs:sequence>
       <xs:element name="Narrative" type="NarratedTextType" minOccurs="0"/>
+      <xs:element name="Include" type="NarratedTextType" minOccurs="0"/>
+      <xs:element name="Exclude" type="NarratedTextType" minOccurs="0"/>
+      <xs:element name="Criteria" type="NarratedTextType" minOccurs="0"/>
       <xs:element name="Rationale" type="NarratedTextType" minOccurs="0"/>
       <xs:element name="Guidance" type="NarratedTextType" minOccurs="0"/>
       <xs:element name="Metric" type="MetricType" minOccurs="0"/>
@@ -330,6 +333,9 @@
     <xs:sequence>
       <xs:element name="Title" type="NarratedTextType" minOccurs="0"/>
       <xs:element name="Narrative" type="NarratedTextType" minOccurs="0"/>
+      <xs:element name="Include" type="NarratedTextType" minOccurs="0"/>
+      <xs:element name="Exclude" type="NarratedTextType" minOccurs="0"/>
+      <xs:element name="Criteria" type="NarratedTextType" minOccurs="0"/>
       <xs:element name="Rationale" type="NarratedTextType" minOccurs="0"/>
       <xs:element name="Guidance" type="NarratedTextType" minOccurs="0"/>
       <xs:element name="Metric" type="MetricType" minOccurs="0"/>
@@ -375,6 +381,9 @@
     </xs:annotation>
     <xs:sequence>
       <xs:element name="Text" type="NarratedTextType" minOccurs="0"/>
+      <xs:element name="Include" type="NarratedTextType" minOccurs="0"/>
+      <xs:element name="Exclude" type="NarratedTextType" minOccurs="0"/>
+      <xs:element name="Criteria" type="NarratedTextType" minOccurs="0"/>
       <xs:element name="Rationale" type="NarratedTextType" minOccurs="0">
         <xs:annotation>
           <xs:documentation>
@@ -651,6 +660,11 @@
     </xs:attribute>
     <xs:attribute name="grain" type="MetricGrain" use="optional" default="subject"/>
     <xs:attribute name="as" type="MetricRendering" use="optional" default="count"/>
+    <xs:attribute name="alt" type="xs:string" use="optional">
+      <xs:annotation>
+        <xs:documentation>The embed's alt text, shown in place of the value when the run has none.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
   </xs:complexType>
 
   <xs:simpleType name="MetricGrain">
@@ -776,7 +790,8 @@
         <xs:documentation>
           SPEC-NARRATIVE-TAGS — the CQL annotation tag this prose belongs in: `intent`,
           `clinicalRationale`, `clinicalRecommendation`, `scope`, `nonGoal`, `guidance`, `howToRead`
-          at library level; `title`, `description`, `rationale`, `guidance` on a define. A tag name
+          at library level; `title`, `description`, `include`, `exclude`, `criteria`, `rationale`,
+          `guidance` on a define. A tag name
           is recorded even for prose read from the FHIR resource rather than the CQL: it is the slot
           the prose occupies, which is what makes the two sources comparable. Naming the tag in the
           instance is what makes the
@@ -938,6 +953,11 @@
         <xs:documentation>The CQL parameter's declared name — `Measurement Period`.</xs:documentation>
       </xs:annotation>
     </xs:attribute>
+    <xs:attribute name="alt" type="xs:string" use="optional">
+      <xs:annotation>
+        <xs:documentation>The embed's alt text, shown in place of the value when the run has none.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
   </xs:complexType>
 
   <xs:complexType name="ReadRefType" mixed="true">
@@ -1003,9 +1023,9 @@
   <xs:complexType name="NarratedListType">
     <xs:annotation>
       <xs:documentation>
-        SPEC-NARRATIVE-DEVICES — a rule set, as a list. `kind` carries the device: `include` and
-        `exclude` are a measure's Include/Exclude blocks, kept as two lists rather than one paragraph
-        alternating between them, because two blocks show a reader there are two decisions.
+        SPEC-NARRATIVE-DEVICES — a rule set, as a list. Whether it includes or excludes is the element it
+        sits in (`Include`, `Exclude`, `Criteria`, from the `@include`, `@exclude` and `@criteria` tags),
+        so the author states a list's polarity once, in the tag, and the list itself is plain markdown.
 
         Each `Item` may cite its own lines. That is what makes the list countable: a list of three
         items citing three of a define's five clauses is a coverage gap a test can find, where the
@@ -1015,15 +1035,6 @@
     <xs:sequence>
       <xs:element name="Item" type="ListItemType" maxOccurs="unbounded"/>
     </xs:sequence>
-    <xs:attribute name="kind" use="optional" default="plain">
-      <xs:simpleType>
-        <xs:restriction base="xs:string">
-          <xs:enumeration value="include"/>
-          <xs:enumeration value="exclude"/>
-          <xs:enumeration value="plain"/>
-        </xs:restriction>
-      </xs:simpleType>
-    </xs:attribute>
     <xs:attribute name="title" type="xs:string" use="optional"/>
   </xs:complexType>
 
@@ -1085,7 +1096,7 @@
         A CQL annotation tag name: "a valid, unquoted identifier" per the CQL specification. The tag
         set is deliberately OPEN — APP-NARRATIVE-TAGS reads standard and custom tags alike — so
         this constrains the lexical form and not the vocabulary. The vocabulary CQL on Databricks gives meaning
-        to is enumerated in explorer/docs/design.md#narrative-tags; an unrecognised tag is carried, never guessed at.
+        to is enumerated in explorer/docs/authoring.md; an unrecognised tag is carried, never guessed at.
       </xs:documentation>
     </xs:annotation>
     <xs:restriction base="xs:string">

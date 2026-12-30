@@ -5,7 +5,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { LibraryNarrative, NarratedText, SpecBlock, SpecificationOverlay } from "../library-client.ts";
-import { axisOrder, HistogramChart, lineChip, listLabel, Segments } from "./MeasureNarrative.tsx";
+import { axisOrder, HistogramChart, lineChip, Segments } from "./MeasureNarrative.tsx";
 import { withRootTags } from "./specDocument.ts";
 import type { MetricSet } from "./specMetrics.ts";
 
@@ -58,12 +58,18 @@ describe("root-level tags reach the Overview (SPEC-NARRATIVE-TAGS)", () => {
   });
 });
 
-describe("list markers state kind and quantifier (SPEC-NARRATIVE-NOTATION)", () => {
-  it("labels each marker in the reader's words", () => {
-    expect(listLabel({ kind: "include", quantifier: "all" })).toBe("Include: all of these");
-    expect(listLabel({ kind: "exclude", quantifier: "any" })).toBe("Exclude: any one of these");
-    expect(listLabel({ kind: "plain", quantifier: "any" })).toBe("Any one of these");
-    expect(listLabel({ kind: "plain" })).toBe("");
+describe("an embed's alt text stands in for a value the run did not produce (SPEC-METRIC-REF)", () => {
+  it("shows the alt text in place of the absence mark for a figure and a chart", () => {
+    const figure = { kind: "metric", library: "Doc", define: "Has Dx", grain: "subject", as: "count", alt: "not run yet" } as const;
+    const chart = { kind: "chart", chart: "progress", library: "Doc", define: "Has Dx", grain: "subject", alt: "no bar yet" } as const;
+    const { container } = render(<p><Segments segments={[figure, { kind: "text", text: " / " }, chart]} metrics={null} /></p>);
+    expect(container.textContent).toBe("not run yet / no bar yet");
+  });
+
+  it("shows the alt text for a parameter with no value, and nothing without one", () => {
+    const { container } = render(<p><Segments metrics={null}
+      segments={[{ kind: "parameter", name: "Measurement Period", alt: "the chosen" }, { kind: "parameter", name: "Other" }]} /></p>);
+    expect(container.textContent).toBe("the chosen");
   });
 });
 
@@ -156,6 +162,6 @@ describe("line links keep their words (SPEC-INLINE-ANCHOR)", () => {
 const _blocks: SpecBlock[] = [
   { block: "paragraph", segments: [{ kind: "text", text: "A later paragraph." }] },
   { block: "code", text: "Interval[18, 85]" },
-  { block: "list", kind: "include", quantifier: "all", items: [{ text: "one" }] },
+  { block: "list", items: [{ text: "one" }] },
 ];
 void _blocks;

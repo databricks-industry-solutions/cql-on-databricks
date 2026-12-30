@@ -26,7 +26,7 @@ import { createPortal } from "react-dom";
 import type { Definition } from "../catalog.ts";
 import type { ElmLibraryInfo } from "../authoring/elmDefines.ts";
 import { overlayKey, type NarratedText, type SpecBlock, type SpecChartRef, type SpecDefineRef,
-  type SpecListBlock, type SpecificationOverlay, type SpecMetricRef, type SpecReadRef,
+  type SpecificationOverlay, type SpecMetricRef, type SpecReadRef,
   type SpecParameterRef, type SpecSegment, type SpecSpanRef, type SpecTerminologyRef } from "../library-client.ts";
 import type { SpecRetrieve } from "./specRetrieves.ts";
 import { terminologyAnchor as termAnchor, useSpecLens, type ReadLens, type TermLens }
@@ -1061,7 +1061,10 @@ function NarrationBody({ narration, lede, metrics, reads, cite }: {
             return (
               <div key={field} className={`mw-narr-block ${lane.cls}`}>
                 <span className="mw-narr-label">{lane.label}</span>
-                <p><ProseText prose={prose} metrics={metrics} reads={reads} cite={cite} />{cite(prose.sourceSpan)}</p>
+                {/* A rule-set tag may be its list alone, with no lead sentence. */}
+                {prose.text && (
+                  <p><ProseText prose={prose} metrics={metrics} reads={reads} cite={cite} />{cite(prose.sourceSpan)}</p>
+                )}
                 <Devices blocks={prose.blocks} cite={cite} metrics={metrics} reads={reads} />
               </div>
             );
@@ -1437,7 +1440,7 @@ function TerminologyPhrase({ ref_, reads, cite }: {
  *  always resolves (it is a selection with a default), so this is the degradation rather than the case. */
 function CitedParameter({ ref_, reads }: { ref_: SpecParameterRef; reads?: ReadLens }) {
   const value = reads?.params[ref_.name];
-  if (!value) return null;
+  if (!value) return ref_.alt ? <>{ref_.alt}</> : null;
   return <span className="mw-pref tnum" title={ref_.name}>{value}</span>;
 }
 
@@ -1472,9 +1475,7 @@ function CitedFigure({ ref_, metrics, reads }: {
   const text = ref_.as === "share"
     ? (share != null ? formatShare(share) : null)
     : (value != null ? value.toLocaleString() : null);
-  if (text == null) {
-    return <span className="mw-mref absent" title={`${ref_.define} — not computed`}>—</span>;
-  }
+  if (text == null) return absentFigure(ref_);
   const entry = reads?.defineEntry(ref_.define);
   if (!reads || !entry) {
     return <span className="mw-mref tnum" title={`${ref_.define} · ${ref_.grain} grain`}>{text}</span>;
@@ -1503,17 +1504,19 @@ function CitedChart({ ref_, metrics, reads }: {
   return <CitedProgress ref_={ref_} metrics={metrics} />;
 }
 
-const absentChart = (define: string) => (
-  <span className="mw-mref absent" title={`${define} — not computed`}>—</span>
+/** A figure or chart the run did not compute: the embed's alt text when the author wrote one, else the
+ *  absence mark. */
+const absentFigure = (ref_: { define: string; alt?: string }) => (
+  <span className="mw-mref absent" title={`${ref_.define} — not computed`}>{ref_.alt ?? "—"}</span>
 );
 
 /** SPEC-INLINE-CHART — `progress`: the define's figure against its base, sized to sit in a line of text.
- *  The share is the one a cited `{share}` figure reads, so the bar and the number beside it cannot differ.
+ *  The share is the one a cited `show=share` figure reads, so the bar and the number beside it cannot differ.
  *  Hovering or focusing it opens a card that names the two counts and the base. */
 function CitedProgress({ ref_, metrics }: { ref_: SpecChartRef; metrics: MetricSet | null }) {
   const cited = citedFraction(metrics, {
     kind: "metric", library: ref_.library, define: ref_.define, grain: ref_.grain, as: "share" });
-  if (!cited) return absentChart(ref_.define);
+  if (!cited) return absentFigure(ref_);
   const pct = Math.max(0, Math.min(1, cited.share)) * 100;
   return (
     <span className="mw-chart mw-chart-progress" role="img" tabIndex={0}
@@ -1550,7 +1553,7 @@ function CitedHistogram({ ref_, reads }: { ref_: SpecChartRef; reads?: ReadLens 
   const ctx = reads?.inspector;
   const { profile } = useDefineProfile(ctx?.definitionId ?? "", entry, ctx?.scope ?? null);
   const cut = profile?.strata?.find((s) => s.id === ref_.by || s.dimension === ref_.by) ?? null;
-  if (!cut || cut.bins.length === 0) return absentChart(ref_.define);
+  if (!cut || cut.bins.length === 0) return absentFigure(ref_);
   return <HistogramChart define={ref_.define} cut={cut} />;
 }
 
@@ -1684,9 +1687,13 @@ function SampleFigures({ metrics }: { metrics: MetricSet | null }) {
 
 /** SPEC-NARRATIVE-TAGS — the body fields, in reporting order. `title` is absent deliberately: it
  *  renders as the element's heading, not as a paragraph, so it is not part of any run. */
-const NARRATION_FIELDS = ["text", "comment", "rationale", "guidance"] as const;
+const NARRATION_FIELDS = ["text", "include", "exclude", "criteria", "comment", "rationale", "guidance"] as const;
 
 /** SPEC-NARRATIVE-TAGS — the labelled lanes under the lede, and the word each one is called.
+ *
+ *  `@include`, `@exclude` and `@criteria` come first, because they finish answering "what is this": the
+ *  rule set the description introduces. Each is labelled by its tag, so the page never reads a list's
+ *  polarity off the wording of the sentence above it.
  *
  *  `@comment` SITS DIRECTLY UNDER THE DESCRIPTION IT CONTINUES, before the why and the how. It is the
  *  same author still answering "what is this" — a helper's interval function gives one line of
@@ -1698,6 +1705,9 @@ const NARRATION_FIELDS = ["text", "comment", "rationale", "guidance"] as const;
  *  inventing one for it would describe prose we did not read. "Author's note" is what it is, and the
  *  darker ink of `.mw-narr-authored` around it is already saying whose. */
 const NARRATION_LANES = {
+  include: { cls: "rules", label: "Include" },
+  exclude: { cls: "rules", label: "Exclude" },
+  criteria: { cls: "rules", label: "Criteria" },
   comment: { cls: "note", label: "Author's note" },
   rationale: { cls: "why", label: "Why this matters" },
   guidance: { cls: "how", label: "How to read it" },
@@ -1894,8 +1904,8 @@ function Devices({ blocks, cite, metrics = null, reads }: {
       ) : b.block === "code" ? (
         <pre key={i} className="mw-narr-code"><code>{b.text}</code></pre>
       ) : b.block === "list" ? (
-        <div key={i} className={`mw-dev-list ${b.kind}`}>
-          {(b.title || b.quantifier) && <span className="mw-narr-label">{b.title ?? listLabel(b)}</span>}
+        <div key={i} className="mw-dev-list">
+          {b.title && <span className="mw-narr-label">{b.title}</span>}
           <ul>
             {b.items.map((item, j) => (
               <li key={j}>
@@ -1937,16 +1947,6 @@ function Devices({ blocks, cite, metrics = null, reads }: {
       ))}
     </>
   );
-}
-
-/** SPEC-NARRATIVE-NOTATION — the label a list marker states: the list's kind and its quantifier, in the
- *  reader's words. Both come from the marker the author wrote (`{include all}`), never from the wording of
- *  the sentence above the list. */
-export function listLabel(b: Pick<SpecListBlock, "kind" | "quantifier">): string {
-  const q = b.quantifier === "all" ? "all of these" : b.quantifier === "any" ? "any one of these" : null;
-  if (b.kind === "include") return q ? `Include: ${q}` : "Include";
-  if (b.kind === "exclude") return q ? `Exclude: ${q}` : "Exclude";
-  return q ? q[0]!.toUpperCase() + q.slice(1) : "";
 }
 
 /** APP-NARRATIVE-PROVENANCE — a run of adjacent prose sharing one provenance (`proseRuns`).

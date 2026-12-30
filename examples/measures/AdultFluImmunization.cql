@@ -31,8 +31,8 @@ define function "Flu Season"(period Interval<DateTime>):
   Interval[start of period - 5 months, start of period + 3 months)
 
 /*
-@description: [Outpatient, telehealth or preventive visits](#Common.`Outpatient Visit`) that are [finished](#L2) and whose whole period falls [inside the flu season](#L3). A visit with any other status does not count.
-@guidance: For a calendar-year period, a visit that ends on or after April 1 does not count, even by a few hours. The run counts visits, not patients, and finds #`Flu Season Encounters`{element} of them.
+@description: [Outpatient, telehealth or preventive visits](<#Common.Outpatient Visit>) that are [finished](#L2) and whose whole period falls [inside the flu season](#L3). A visit with any other status does not count.
+@guidance: For a calendar-year period, a visit that ends on or after April 1 does not count, even by a few hours. The run counts visits, not patients, and finds ![](<#Flu Season Encounters?unit=records>) of them.
 */
 define "Flu Season Encounters":
   [Encounter: Common."Outpatient Visit"] Visit
@@ -41,11 +41,11 @@ define "Flu Season Encounters":
 
 /*
 @description: Adults who meet both of these:
-  {include all}
+@include:
   - [aged 18 or older](#L1) on the first day of the flu season
-  - with a [qualifying visit](#`Flu Season Encounters`) in the flu season
+  - with a [qualifying visit](<#Flu Season Encounters>) in the flu season
 
-The chart spreads the population by age at the start of the measurement period, not on the first day of the season: #`Initial Population`{histogram by=age}.
+The chart spreads the population by age at the start of the measurement period, not on the first day of the season: ![](<#Initial Population?show=histogram&by=age>).
 @guidance: Age is taken on the first day of the season, not on the day of the visit. A patient who turns 18 during the season is not in the population.
 */
 define "Initial Population":
@@ -53,19 +53,19 @@ define "Initial Population":
     and exists "Flu Season Encounters"
 
 /*
-@description: Everyone [in the initial population](#`Initial Population`). The run finds #`Denominator` patients.
+@description: Everyone [in the initial population](<#Initial Population>). The run finds ![](#Denominator) patients.
 */
 define "Denominator":
   "Initial Population"
 
 /*
-@description: Patients who are [in hospice care](#Common.`In Hospice Care`) during the measurement period. The run finds #`Denominator Exclusions` such patients.
+@description: Patients who are [in hospice care](<#Common.In Hospice Care>) during the measurement period. The run finds ![](<#Denominator Exclusions>) such patients.
 */
 define "Denominator Exclusions":
   Common."In Hospice Care"
 
 /*
-@description: Patients with an [immunization record](#[Immunization: `Influenza Vaccine`]) for an [influenza vaccine](#`Influenza Vaccine`) that is [completed](#L2) and [given in the flu season](#L3). #`Numerator`{progress} of the eligible patients had a vaccine in the season.
+@description: Patients with an [immunization record](<#Immunization?kind=retrieve&valueset=Influenza Vaccine>) for an [influenza vaccine](<#Influenza Vaccine>) that is [completed](#L2) and [given in the flu season](#L3). ![](#Numerator?show=progress) of the eligible patients had a vaccine in the season.
 @guidance: A vaccine given before the flu season starts does not count, even if the patient was vaccinated only a few months earlier.
 */
 define "Numerator":
@@ -74,12 +74,12 @@ define "Numerator":
       and (Vaccine.occurrence as DateTime) during day of "Flu Season"("Measurement Period"))
 
 /*
-@description: Patients whose [influenza vaccine](#`Influenza Vaccine`) is recorded as [not done](#L2) [in the flu season](#L5), for one of these reasons:
-  {exclude any}
-  - a [patient objection](#`Patient Objection`)
-  - a [medical reason](#`Medical Reason Not Given`)
+@description: Patients whose [influenza vaccine](<#Influenza Vaccine>) is recorded as [not done](#L2) [in the flu season](#L5), for one of these reasons:
+@exclude:
+  - a [patient objection](<#Patient Objection>)
+  - a [medical reason](<#Medical Reason Not Given>)
 
-The run finds #`Denominator Exceptions` patients with such a record.
+The run finds ![](<#Denominator Exceptions>) patients with such a record.
 @rationale: A patient who declines a vaccine, or for whom a medical reason rules it out, has not been missed for lack of care.
 @guidance: The reason goes in the status reason of the record. A vaccine recorded as not done for any other reason is not an exception.
 */

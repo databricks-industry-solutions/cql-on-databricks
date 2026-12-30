@@ -28,17 +28,17 @@ parameter "Measurement Period" Interval<DateTime>
 context Patient
 
 /*
-@description: The patient's age in whole years on the last day of the [](#`Measurement Period`) measurement period.
-@rationale: Measures apply age limits. Anchoring the age to the last day gives each patient one age per period. The run finds #`Age At End Of Period` patients with an age.
+@description: The patient's age in whole years on the last day of the ![](<#Measurement Period>) measurement period.
+@rationale: Measures apply age limits. Anchoring the age to the last day gives each patient one age per period. The run finds ![](<#Age At End Of Period>) patients with an age.
 @guidance: A birthday on the last day of the period counts, so that patient has the higher age. A patient with no birth date has no age, so an age limit does not count them.
 */
 define "Age At End Of Period":
   AgeInYearsAt(date from end of "Measurement Period")
 
 /*
-@description: [Finished](#L2) [outpatient, telehealth or preventive visits](#`Outpatient Visit`) that [fall wholly within](#L3) the [](#`Measurement Period`) measurement period.
+@description: [Finished](#L2) [outpatient, telehealth or preventive visits](<#Outpatient Visit>) that [fall wholly within](#L3) the ![](<#Measurement Period>) measurement period.
 @rationale: A visit still open, or one that runs past the period, does not show completed care in the period.
-@guidance: Visits are compared by day, not by time. Times on the first and last days still count. A visit that starts in the period and ends after it does not count. The run finds #`Qualifying Encounters`{element} visits.
+@guidance: Visits are compared by day, not by time. Times on the first and last days still count. A visit that starts in the period and ends after it does not count. The run finds ![](<#Qualifying Encounters?unit=records>) visits.
 */
 define "Qualifying Encounters":
   [Encounter: "Outpatient Visit"] Visit
@@ -46,12 +46,12 @@ define "Qualifying Encounters":
       and Visit.period during day of "Measurement Period"
 
 /*
-@description: The patient had either of these in the [](#`Measurement Period`) measurement period:
-  {include any}
-  - a [completed](#L2) [hospice care](#`Hospice Care`) procedure that [overlaps](#L3) the period
-  - a [finished](#L5) encounter that [ends](#L7) in the period, with a [discharge to hospice](#`Discharge To Hospice`)
+@description: The patient had either of these in the ![](<#Measurement Period>) measurement period:
+@include:
+  - a [completed](#L2) [hospice care](<#Hospice Care>) procedure that [overlaps](#L3) the period
+  - a [finished](#L5) encounter that [ends](#L7) in the period, with a [discharge to hospice](<#Discharge To Hospice>)
 @rationale: Hospice care changes the goals of care, so a routine measure target may not fit the patient.
-@guidance: A procedure that is not completed does not count, and neither does an encounter that is not finished. The run finds #`In Hospice Care` patients who meet this rule.
+@guidance: A procedure that is not completed does not count, and neither does an encounter that is not finished. The run finds ![](<#In Hospice Care>) patients who meet this rule.
 */
 define "In Hospice Care":
   exists ([Procedure: "Hospice Care"] Hospice
@@ -63,12 +63,12 @@ define "In Hospice Care":
         and end of Discharge.period during day of "Measurement Period")
 
 /*
-@description: The patient has a [palliative care](#`Palliative Care`) diagnosis, on the [problem list](#[ConditionProblemsHealthConcerns: `Palliative Care`]) or as an [encounter diagnosis](#[ConditionEncounterDiagnosis: `Palliative Care`]). It meets both of these:
-  {include all}
+@description: The patient has a [palliative care](<#Palliative Care>) diagnosis, on the [problem list](<#ConditionProblemsHealthConcerns?kind=retrieve&valueset=Palliative Care>) or as an [encounter diagnosis](<#ConditionEncounterDiagnosis?kind=retrieve&valueset=Palliative Care>). It meets both of these:
+@include:
   - it is [neither refuted nor entered in error](#L3)
   - its span [overlaps](#L4) the period, by day
 @rationale: Palliative care focuses on comfort and quality of life. A routine measure target may not fit a patient whose goals of care have changed.
-@guidance: A condition with no abatement has no end, so it counts from its onset onward. The run finds #`Has Palliative Care` patients.
+@guidance: A condition with no abatement has no end, so it counts from its onset onward. The run finds ![](<#Has Palliative Care>) patients.
 */
 define "Has Palliative Care":
   exists (([ConditionEncounterDiagnosis: "Palliative Care"]

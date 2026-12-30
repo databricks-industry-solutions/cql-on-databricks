@@ -46,14 +46,14 @@ define fluent function prescribingWindow(Visit Encounter):
 
 /*
 @description: An emergency visit is in the initial population when all of these are true:
-  {include all}
-  - [a visit that ended in the period](#Emergency.`Emergency Department Visits In Period`)
+@include:
+  - [a visit that ended in the period](<#Emergency.Emergency Department Visits In Period>)
   - [aged 5 to 17 inclusive at arrival](#L2)
   - [ended no later than 14 days before the end of the period](#L3)
   - [the child went home](#L4)
   - [a diagnosis of asthma on the visit](#L5)
 
-Sex of the children in this group: #`Initial Population`{histogram by=sex}
+Sex of the children in this group: ![](<#Initial Population?show=histogram&by=sex>)
 @rationale: An emergency visit for asthma shows that the child's asthma needed urgent care. The measure asks what happened next.
 @guidance: Age is taken on the day of arrival, not at the end of the period. A visit with no discharge disposition recorded counts as going home, unless an inpatient admission starts within an hour of the visit's end, before or after it.
 */
@@ -65,7 +65,7 @@ define "Initial Population":
       and Visit.isForAsthma()
 
 /*
-@description: Asthma emergency visits in [the initial population](#`Initial Population`), before any exclusion: #`Denominator`{element}
+@description: Asthma emergency visits in [the initial population](<#Initial Population>), before any exclusion: ![](#Denominator?unit=records)
 */
 define "Denominator":
   "Initial Population"
@@ -81,11 +81,11 @@ define fluent function hasChronicLungDisease(Visit Encounter):
 
 /*
 @description: A visit is set aside when any one of these is true:
-  {exclude any}
+@exclude:
   - [the child has a chronic lung disease other than asthma, such as cystic fibrosis, on the day of the visit](#L2)
-  - [the child had hospice services in the period](#Exclusions.`Has Hospice Services`)
+  - [the child had hospice services in the period](<#Exclusions.Has Hospice Services>)
 
-Visits set aside: #`Denominator Exclusions`{element}
+Visits set aside: ![](<#Denominator Exclusions?unit=records>)
 @rationale: Another lung disease changes the plan of care, so the asthma steps in this measure do not fit those children. Hospice care changes the goals of care, so the same steps do not fit those children either.
 @guidance: A diagnosis marked as refuted or entered in error does not count. Hospice services count from anywhere in the period, not only around the visit.
 */
@@ -125,11 +125,11 @@ define fluent function hasFollowUp(Visit Encounter):
 
 /*
 @description: A visit is in the numerator when both of these are true:
-  {include all}
+@include:
   - [a controller medicine was ordered at or just after the visit, or was already supplied](#L2)
   - [a follow-up visit within 14 days](#L3)
 
-Visits that met both: #`Numerator`{progress element}
+Visits that met both: ![](#Numerator?show=progress&unit=records)
 @rationale: A controller lowers the chance of another attack. An early follow-up visit lets the clinician check the plan.
 @guidance: An order counts only when it was written from arrival until one day after the visit ends, or when its supply still covered the day the visit ended. Telehealth and preventive visits count as follow-up.
 */
@@ -140,12 +140,12 @@ define "Numerator":
 
 /*
 @description: A visit has an exception when all of these are true:
-  {include all}
+@include:
   - [a controller was recorded as not requested](#L2)
   - [the request was written from arrival until one day after the visit ends](#L3)
-  - [the reason was a medical reason, or a patient objection](#L4-5)
+  - [the reason was a medical reason, or a patient objection](#L4-L5)
 
-Visits with an exception: #`Denominator Exceptions`{element}
+Visits with an exception: ![](<#Denominator Exceptions?unit=records>)
 @rationale: A clinician may decide that a controller is not right for a child. The measure records these reasons, so a missing controller is not read as a missed step.
 @guidance: A not-requested order with no reason recorded is not an exception.
 */
@@ -157,21 +157,21 @@ define "Denominator Exceptions":
           or NotPrescribed.reasonCode in "Patient Objection"))
 
 /*
-@description: Visits in [the initial population](#`Initial Population`) by children [aged 5 to 11 inclusive at arrival](#L2): #`Stratum Age 5 To 11`{element}
+@description: Visits in [the initial population](<#Initial Population>) by children [aged 5 to 11 inclusive at arrival](#L2): ![](<#Stratum Age 5 To 11?unit=records>)
 */
 define "Stratum Age 5 To 11":
   "Initial Population" Visit
     where Visit.ageAtArrival() in Interval[5, 11]
 
 /*
-@description: Visits in [the initial population](#`Initial Population`) by children [aged 12 to 17 inclusive at arrival](#L2): #`Stratum Age 12 To 17`{element}
+@description: Visits in [the initial population](<#Initial Population>) by children [aged 12 to 17 inclusive at arrival](#L2): ![](<#Stratum Age 12 To 17?unit=records>)
 */
 define "Stratum Age 12 To 17":
   "Initial Population" Visit
     where Visit.ageAtArrival() in Interval[12, 17]
 
 /*
-@description: Visits in [the initial population](#`Initial Population`) where the [payer category](#Payer.Payer) in the period is Medicaid: #`Stratum Medicaid`{element}
+@description: Visits in [the initial population](<#Initial Population>) where the [payer category](#Payer.Payer) in the period is Medicaid: ![](<#Stratum Medicaid?unit=records>)
 @guidance: Any Medicaid coverage active in the period makes the child Medicaid, even when other coverage is also active.
 */
 define "Stratum Medicaid":
@@ -179,9 +179,9 @@ define "Stratum Medicaid":
     where Payer."Payer" = 'Medicaid'
 
 /*
-@description: One row for each visit in [the initial population](#`Initial Population`). Each row shows [whether a controller was prescribed or still supplied](#L4) and [whether a follow-up visit followed](#L5).
+@description: One row for each visit in [the initial population](<#Initial Population>). Each row shows [whether a controller was prescribed or still supplied](#L4) and [whether a follow-up visit followed](#L5).
 
-Rows in this list: #`Visit Outcomes`{element}
+Rows in this list: ![](<#Visit Outcomes?unit=records>)
 */
 define "Visit Outcomes":
   "Initial Population" Visit

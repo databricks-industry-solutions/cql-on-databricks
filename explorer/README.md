@@ -78,5 +78,6 @@ The server tests run with pytest from `explorer/server` in the root venv. `scrip
 | File | What It Covers |
 |---|---|
 | [Explorer Design](docs/design.md) | The Specification's screen, document, Analytics tab, narrative tags, run log, and links |
+| [Authoring Narrative Tags](docs/authoring.md) | How to write the tags in a measure's CQL that become the Specification's prose: tag names, markdown, links, embeds, and translator limits |
 | [Explorer Style Guide](docs/style-guide.md) | Tokens and component rules. Read it before changing the UI |
 | [Explorer Requirements](docs/requirements.md) | The Explorer's requirements, including the App's, the modules', and the tour's |

@@ -1,8 +1,9 @@
 """SPEC-NARRATIVE-NOTATION: a CQL annotation tag's text, parsed once, into the Specification's prose model.
 
 An author writes the Specification's prose as annotation tags in the `.cql` source (`SPEC-NARRATIVE-TAGS`).
-A tag's text is markdown in the app's one dialect (`explorer/web/src/specification/markdown.tsx`) plus `#` references to the
-library's own declarations. `explorer/docs/design.md#narrative-tags` defines the notation. This module reads it.
+A tag's text is markdown in the app's one dialect (`explorer/web/src/specification/markdown.tsx`), whose
+fragment links (`[words](#Name)`) and embeds (`![](#Name)`) reference the library's own declarations.
+`explorer/docs/authoring.md` defines the notation. This module reads it.
 
 ONE PARSER, ON THE SERVER. The translate route builds every library's narrative here and sends it with the
 ELM it came from (`APP-SPEC-MODEL`). The client renders the segments and blocks and never parses a tag.
@@ -14,8 +15,8 @@ since the translator attaches the comment block above a declaration whatever it 
 (`SPEC-COMMENT-NARRATION`).
 
 NOTHING IS GUESSED. A reference resolves against the declarations the ELM states, the way CQL resolves the
-same name. One that does not resolve keeps its words (a bare figure keeps the absence mark), and the parse
-reports it as a `Diagnostic`, which the check turns into a failure.
+same name. One that does not resolve keeps its words (an embed keeps its alt text or the absence mark), and
+the parse reports it as a `Diagnostic`, which the check turns into a failure.
 """
 from __future__ import annotations
 
@@ -33,28 +34,27 @@ from .reference_set import ReferenceSet, _grain, _has_metric, build_reference_se
 #: SPEC-NARRATIVE-TAGS: the tags read above `library`, in Overview order. `nonGoal` repeats.
 ROOT_TAGS = ("description", "intent", "clinicalRationale", "clinicalRecommendation", "scope", "nonGoal",
              "guidance", "howToRead")
-#: The tags read above a `define`.
-ELEMENT_TAGS = ("title", "description", "comment", "rationale", "guidance")
+#: The tags read above a `define`. `include`, `exclude` and `criteria` each hold one rule set.
+ELEMENT_TAGS = ("title", "description", "include", "exclude", "criteria", "comment", "rationale", "guidance")
 
 #: The mark a figure leaves in the plain-text projection, and in place of a figure that does not resolve.
 ABSENT = "—"
 
-#: SPEC-INLINE-CHART: the chart kinds a reference may ask for, and the ones built.
-CHART_KINDS = ("progress", "sparkline", "histogram")
-BUILT_CHARTS = ("progress", "histogram")
+#: SPEC-INLINE-CHART: what an embedded define may show. `count` and `share` are figures, the rest charts.
+SHOW = ("count", "share", "progress", "histogram")
+#: SPEC-METRIC: the unit an embedded figure counts, by the grain each one means.
+UNITS = {"patients": "subject", "records": "element"}
+#: The `kind` a target may name. Without one, a name resolves the way CQL resolves it.
+KINDS = ("define", "valueset", "code", "parameter", "retrieve")
 
-_IDENT = r"(?:[A-Za-z_][A-Za-z0-9_]*|`[^`\n]+`)"
-_NAME = rf"{_IDENT}(?:\.{_IDENT})?"
-_READ = rf"\[{_IDENT}(?:\s*:\s*{_IDENT})?\]"
-_LINE = r"L\d+(?:-\d+)?"
-_PARAMS = r"(?:\{[^{}\n]*\})?"
-#: A link `[words](#target){params}` or a bare `#target{params}`, leftmost first. A bare `#` needs a name
-#: or a read right after it, so `#1` and `# heading` stay text, and `\#` is a literal `#`.
+#: A link `[words](#target)` or an embed `![alt](#target)`, leftmost first. A target with a space goes in
+#: angle brackets, `(<#Has Hypertension>)`, which is CommonMark's form for a destination with spaces. A
+#: link to anything but a fragment (`https://`) is markdown, not a reference.
 _REFERENCE = re.compile(
-    rf"\[(?P<ltext>[^\]\n]*)\]\(#(?P<ltarget>{_READ}|{_LINE}|{_NAME})\)(?P<lparams>{_PARAMS})"
-    rf"|(?<![\\\w])#(?P<btarget>{_READ}|{_NAME})(?P<bparams>{_PARAMS})")
-_LINE_TARGET = re.compile(r"^L(\d+)(?:-(\d+))?$")
-_LIST_MARKER = re.compile(r"^\{\s*(?:(include|exclude)\s+)?(all|any)\s*\}$")
+    r"(?P<embed>!)?\[(?P<text>[^\]\n]*)\]\((?:<#(?P<angled>[^<>\n]+)>|#(?P<plain>[^\s()<>]+))\)")
+#: SPEC-INLINE-ANCHOR: GitHub's line anchors, `#L3` and `#L3-L5`.
+_LINE_TARGET = re.compile(r"^L(\d+)(?:-L(\d+))?$")
+_QUALIFIED = re.compile(r"^(?P<alias>[A-Za-z_][A-Za-z0-9_]*)\.(?P<name>.+)$")
 
 # The block grammar of `markdown.tsx`'s `blocks()`, line for line. `narrative-dialect.json` holds cases
 # both parsers run, so the two cannot drift apart unnoticed.
@@ -147,7 +147,7 @@ def build_narratives(elms: list[dict[str, Any]]) -> list[LibraryNarrative]:
     """SPEC-NARRATIVE-NOTATION: every library's narrative, resolved against the whole closure.
 
     `elms` is the closure as compiled: the root and its includes. A qualified reference
-    (`Common.`Qualifying Encounters``) resolves into the included library through the ELM's own include
+    (`<#Common.Qualifying Encounters>`) resolves into the included library through the ELM's own include
     table, never by assuming an alias and a library name match.
     """
     indexes = [index_library(e) for e in elms]
@@ -215,21 +215,15 @@ class _Block:
     text: str = ""
     items: list[str] = field(default_factory=list)
     numbered: bool = False
-    marker: tuple[str, str] | None = None
     head: list[str] = field(default_factory=list)
     rows: list[list[str]] = field(default_factory=list)
     lang: str = ""
 
 
 def blocks(lines: list[str]) -> list[_Block]:
-    """The block structure, as `markdown.tsx` `blocks()` reads it, plus the list marker.
-
-    A list marker is a line holding only `{include all}`, `{include any}`, `{exclude all}`,
-    `{exclude any}`, `{all}` or `{any}`, directly above a list. It is part of the tag notation, not of
-    the markdown dialect, since a FHIR markdown field has no use for it."""
+    """The block structure, as `markdown.tsx` `blocks()` reads it."""
     out: list[_Block] = []
     prose: list[str] = []
-    marker: tuple[str, str] | None = None
 
     def flush() -> None:
         nonlocal prose
@@ -253,13 +247,6 @@ def blocks(lines: list[str]) -> list[_Block]:
             out.append(_Block("code", text="\n".join(body), lang=fence.group(1).strip()))
             i += 1
             continue
-        m = _LIST_MARKER.match(line.strip())
-        if m:
-            flush()
-            marker = (m.group(1) or "plain", m.group(2))
-            out.append(_Block("marker"))
-            i += 1
-            continue
         pattern = _BULLET if _BULLET.match(line) else _NUMBERED if _NUMBERED.match(line) else None
         if pattern:
             flush()
@@ -274,11 +261,7 @@ def blocks(lines: list[str]) -> list[_Block]:
                     i += 1
                     continue
                 break
-            own = marker if out and out[-1].kind == "marker" else None
-            if own is not None:
-                out.pop()
-            out.append(_Block("list", items=items, numbered=pattern is _NUMBERED, marker=own))
-            marker = None
+            out.append(_Block("list", items=items, numbered=pattern is _NUMBERED))
             continue
         if "|" in line and i + 1 < len(lines) and _is_delimiter(lines[i + 1]):
             flush()
@@ -304,6 +287,14 @@ def _cells(line: str) -> list[str]:
     return [c.strip() for c in re.sub(r"\|$", "", re.sub(r"^\|", "", line.strip())).split("|")]
 
 
+@dataclass
+class _Target:
+    """A fragment, `#name?key=value&key=value`, split into its name and its parameters."""
+
+    name: str
+    params: dict[str, str]
+
+
 class _Parser:
     """One tag value, parsed and resolved in the library and the declaration it belongs to."""
 
@@ -320,15 +311,12 @@ class _Parser:
         self.diagnostics.append(Diagnostic(self.index.name, self.define_name, self.tag, message))
 
     def parse(self, value: str) -> NarratedText | None:
-        if "" in value:
+        if "\ue000" in value:
             self.report("tag text holds a private-use character")
         parsed = blocks(dedent(value))
         lead: list[Segment] = []
         out_blocks: list[Any] = []
         for n, b in enumerate(parsed):
-            if b.kind == "marker":
-                self.report("a list marker must sit directly above a list")
-                continue
             if b.kind == "p":
                 segments = self.inline(b.text)
                 if n == 0:
@@ -336,9 +324,8 @@ class _Parser:
                 else:
                     out_blocks.append(NarratedParagraph(segments=segments))
             elif b.kind == "list":
-                kind, quantifier = b.marker if b.marker else ("plain", None)
                 out_blocks.append(NarratedList(
-                    kind=kind, quantifier=quantifier, numbered=b.numbered,
+                    numbered=b.numbered,
                     items=[ListItem(text=plain(segs), segments=segs) for segs in (self.inline(t) for t in b.items)]))
             elif b.kind == "table":
                 for cell in [*b.head, *(c for r in b.rows for c in r)]:
@@ -357,124 +344,136 @@ class _Parser:
         last = 0
         for m in _REFERENCE.finditer(text):
             if m.start() > last:
-                out.append(TextRun(_unescape(text[last:m.start()])))
+                out.append(TextRun(text[last:m.start()]))
             out.append(self.reference(m))
             last = m.end()
         if last < len(text):
-            out.append(TextRun(_unescape(text[last:])))
+            out.append(TextRun(text[last:]))
         return _merge(out)
 
     def reference(self, m: re.Match[str]) -> Segment:
-        bare = m.group("btarget") is not None
-        target = m.group("btarget") if bare else m.group("ltarget")
-        words = "" if bare else m.group("ltext")
-        params = _params(m.group("bparams") if bare else m.group("lparams"))
-        fallback: Segment = TextRun(ABSENT if bare else words)
+        embed = m.group("embed") is not None
+        words = m.group("text")
+        target = _target(m.group("angled") if m.group("angled") is not None else m.group("plain"))
+        fallback: Segment = TextRun((words or ABSENT) if embed else words)
+        kind = target.params.get("kind")
+        if kind is not None and kind not in KINDS:
+            self.report(f"unknown kind={kind} on #{target.name}. Use one of {', '.join(KINDS)}")
+            return fallback
 
-        line = _LINE_TARGET.match(target)
-        if line:
-            return self.line_link(line, words, params, bare, fallback)
-        if target.startswith("["):
-            return self.read(target, words, params, bare, fallback)
+        line = _LINE_TARGET.match(target.name)
+        if line and kind is None:
+            return self.line_link(line, words, target.params, embed, fallback)
+        if kind == "retrieve":
+            return self.read(target, words, embed, fallback)
+        if "valueset" in target.params:
+            self.report(f"valueset= applies to kind=retrieve only, on #{target.name}")
 
-        found = self.resolve(target)
+        found = self.resolve(target.name, kind)
         if found is None:
             return fallback
-        library, name, kind = found
-        if kind == "parameter":
-            if words:
-                self.report(f"a parameter reference has no link text: [{words}]")
-            if params:
-                self.report(f"a parameter reference takes no parameters: {sorted(params)}")
-            return ParameterReference(name=name)
-        if kind in ("valueset", "code"):
-            if bare:
-                self.report(f"a value set or code needs link text: #{target}")
-                return fallback
-            if params:
-                self.report(f"a value set or code takes no parameters: {sorted(params)}")
-            return TerminologyReference(text=words, library=library, name=name,
-                                        source_span=self.site(library, name, kind))
-        if kind == "function":
-            self.report(f"a function is not an element: {target}")
-            return fallback
-        # A define.
-        if bare:
-            return self.figure(library, name, params, fallback)
-        if params:
-            self.report(f"a bound phrase takes no parameters: {sorted(params)}")
+        library, name, declared = found
+        if embed:
+            return self.embed(library, name, declared, words, target.params, fallback)
+        self.allow(target, ("kind", "valueset"))
         if not words.strip():
-            self.report(f"a define reference needs link text: {target}")
+            self.report(f"a link needs text: [words](#{target.name})")
+            return fallback
+        if declared == "parameter":
+            self.report(f"a parameter's value is embedded, not linked: ![](#{name})")
+            return fallback
+        if declared in ("valueset", "code"):
+            return TerminologyReference(text=words, library=library, name=name,
+                                        source_span=self.site(library, name, declared))
+        if declared == "function":
+            self.report(f"a function is not an element: {target.name}")
             return fallback
         return DefineReference(text=words, library=library, define=name, kind="concept",
                                source_span=self.site(library, name, "define"))
 
-    def resolve(self, target: str) -> tuple[str, str, str] | None:
-        """`(declaring library, declared name, kind)` for a name, as CQL resolves it from this library."""
-        parts = _split_name(target)
-        if parts is None:
-            self.report(f"not a CQL identifier: {target}")
-            return None
-        alias, name = parts
-        if alias is None:
-            lib = self.index
-        else:
-            path = self.index.aliases.get(alias)
-            lib = self.closure.get(path) if path else None
-            if lib is None:
-                self.report(f"no include called {alias} in {self.index.name}")
-                return None
-        if name in lib.defines:
-            return lib.name, name, "function" if lib.defines[name].is_function else "define"
-        if name in lib.value_sets:
-            return lib.name, name, "valueset"
-        if name in lib.codes:
-            return lib.name, name, "code"
-        if name in lib.parameters:
-            return lib.name, name, "parameter"
-        self.report(f"{target} does not resolve in {lib.name}")
-        return None
+    def allow(self, target: _Target, keys: tuple[str, ...]) -> None:
+        for key in target.params:
+            if key not in keys:
+                self.report(f"unknown parameter {key} on #{target.name}")
 
-    def figure(self, library: str, name: str, params: dict[str, str], fallback: Segment) -> Segment:
-        lib = self.closure[library]
-        d = lib.defines[name]
-        rendering, grain, chart, by = "count", "subject", None, None
-        for key, value in params.items():
-            if key in ("count", "share") and value == "":
-                rendering = key
-            elif key in ("subject", "element") and value == "":
-                grain = key
-            elif key in CHART_KINDS and value == "":
-                chart = key
-            elif key == "by" and value:
-                by = value
-            else:
-                self.report(f"unknown parameter {key}{'=' + value if value else ''} on #{name}")
+    def resolve(self, target: str, kind: str | None) -> tuple[str, str, str] | None:
+        """`(declaring library, declared name, kind)` for a name, as CQL resolves it from this library.
+
+        A name that starts with an include's alias and a dot is qualified (`Common.Qualifying Encounters`).
+        `kind` keeps the lookup to one kind of declaration, for a name two kinds share."""
+        lib, name = self.index, target
+        qualified = _QUALIFIED.match(target)
+        if qualified and qualified.group("alias") in self.index.aliases:
+            lib = self.closure.get(self.index.aliases[qualified.group("alias")])
+            name = qualified.group("name")
+            if lib is None:
+                self.report(f"the include called {qualified.group('alias')} is not in the closure")
+                return None
+        found: list[tuple[str, str]] = []
+        if name in lib.defines:
+            found.append(("define", "function" if lib.defines[name].is_function else "define"))
+        if name in lib.value_sets:
+            found.append(("valueset", "valueset"))
+        if name in lib.codes:
+            found.append(("code", "code"))
+        if name in lib.parameters:
+            found.append(("parameter", "parameter"))
+        matches = [declared for k, declared in found if kind is None or k == kind]
+        if not matches:
+            self.report(f"{target} does not resolve in {lib.name}" + (f" as a {kind}" if kind else ""))
+            return None
+        if len(matches) > 1:
+            self.report(f"{target} names {len(matches)} declarations in {lib.name}. Add kind=")
+            return None
+        return lib.name, name, matches[0]
+
+    def embed(self, library: str, name: str, declared: str, alt: str, params: dict[str, str],
+              fallback: Segment) -> Segment:
+        """SPEC-METRIC-REF / SPEC-INLINE-CHART / SPEC-PARAMETER-REF: a value from the run, in the sentence."""
+        alt_text = alt or None
+        if declared == "parameter":
+            for key in params:
+                if key != "kind":
+                    self.report(f"a parameter takes no parameter {key}, on #{name}")
+            return ParameterReference(name=name, alt=alt_text)
+        if declared != "define":
+            self.report(f"only a define or a parameter is embedded, not #{name}")
+            return fallback
+        for key in params:
+            if key not in ("kind", "show", "unit", "by"):
+                self.report(f"unknown parameter {key} on #{name}")
+        show = params.get("show", "count")
+        unit = params.get("unit", "patients")
+        by = params.get("by")
+        if show not in SHOW:
+            self.report(f"unknown show={show} on #{name}. Use one of {', '.join(SHOW)}")
+            return fallback
+        if unit not in UNITS:
+            self.report(f"unknown unit={unit} on #{name}. Use patients or records")
+            return fallback
+        grain = UNITS[unit]
+        d = self.closure[library].defines[name]
         if not _has_metric(d.returns):
             self.report(f"{name} has no figure (its result is a date or an interval)")
             return fallback
         if grain == "element" and _grain(d.returns) != "element":
-            self.report(f"{name} has no element grain")
-        if chart is None:
-            if by is not None:
-                self.report(f"by= applies to a histogram only, on #{name}")
-            return MetricReference(library=library, define=name, grain=grain, rendering=rendering)
-        if chart not in BUILT_CHARTS:
-            self.report(f"the {chart} chart is unsupported (explorer/docs/design.md#narrative-tags)")
+            self.report(f"{name} has no records to count, only patients")
+        if show == "histogram" and not by:
+            self.report(f"a histogram names its cut: ![](#{name}?show=histogram&by=age)")
             return fallback
-        if rendering != "count":
-            self.report(f"a chart takes no share parameter, on #{name}")
-        if chart == "histogram" and not by:
-            self.report(f"a histogram names its cut: #{name}{{histogram by=age}}")
-            return fallback
-        if chart == "progress" and by is not None:
-            self.report(f"by= applies to a histogram only, on #{name}")
-        return ChartReference(chart=chart, library=library, define=name, grain=grain, by=by)
+        if by is not None and show != "histogram":
+            self.report(f"by= applies to show=histogram only, on #{name}")
+        if show in ("count", "share"):
+            return MetricReference(library=library, define=name, grain=grain, rendering=show, alt=alt_text)
+        return ChartReference(chart=show, library=library, define=name, grain=grain, by=by, alt=alt_text)
 
-    def line_link(self, line: re.Match[str], words: str, params: dict[str, str], bare: bool,
+    def line_link(self, line: re.Match[str], words: str, params: dict[str, str], embed: bool,
                   fallback: Segment) -> Segment:
-        if bare:
-            self.report("a line link needs link text: [words](#L3)")
+        if embed:
+            self.report("a line is linked, not embedded: [words](#L3)")
+            return fallback
+        if not words.strip():
+            self.report("a line link needs text: [words](#L3)")
             return fallback
         if self.define is None:
             self.report("a line link belongs in a define's tags, not above the library")
@@ -484,35 +483,37 @@ class _Parser:
         start = int(line.group(1))
         end = int(line.group(2) or start)
         if start < 1 or end < start or end > self.define.body_lines:
-            self.report(f"#L{start}{'-' + str(end) if end != start else ''} is outside "
+            self.report(f"#L{start}{'-L' + str(end) if end != start else ''} is outside "
                         f"{self.define_name}, whose body has {self.define.body_lines} lines")
             return TextRun(words)
         return SpanReference(text=words, source_span=str(start) if start == end else f"{start}-{end}")
 
-    def read(self, target: str, words: str, params: dict[str, str], bare: bool, fallback: Segment) -> Segment:
-        inner = target[1:-1]
-        written, _, filt = inner.partition(":")
-        written = _unquote(written.strip())
-        value_set = _unquote(filt.strip()) if filt else None
-        if bare:
-            self.report(f"a read needs link text: [words](#{target})")
+    def read(self, target: _Target, words: str, embed: bool, fallback: Segment) -> Segment:
+        """SPEC-READ-REF: `[words](#Type?kind=retrieve&valueset=Name)`, bound to a retrieve the define makes."""
+        written = target.name
+        value_set = target.params.get("valueset")
+        if embed:
+            self.report(f"a retrieve is linked, not embedded: [words](#{written}?kind=retrieve)")
             return fallback
-        if params:
-            self.report(f"a read takes no parameters: {sorted(params)}")
+        if not words.strip():
+            self.report(f"a link needs text: [words](#{written}?kind=retrieve)")
+            return fallback
+        self.allow(target, ("kind", "valueset"))
         pool = self.define.reads if self.define is not None else [
             r for d in self.index.defines.values() for r in d.reads]
         matches = [r for r in pool if r.written == written
                    and (value_set is None or value_set in (r.value_set, r.written_filter))]
         if not matches:
             where = self.define_name or self.index.name
-            self.report(f"{target} is not a read {where} makes")
+            filt = f" with valueset {value_set}" if value_set else ""
+            self.report(f"{written}{filt} is not a retrieve {where} makes")
             return TextRun(words)
         # A QI-Core medication read expands into helper retrieves with no location of their own. The one
         # the author wrote is the located one.
         matches = [r for r in matches if r.line is not None] or matches
         profiles = {r.profile for r in matches}
         if len(profiles) > 1:
-            self.report(f"{target} matches reads of {len(profiles)} profiles")
+            self.report(f"{written} matches retrieves of {len(profiles)} profiles")
         r = matches[0]
         span = str(r.line) if self.define is not None and r.line is not None else None
         return ReadReference(text=words, profile=r.profile, resource_type=r.resource_type, source_span=span)
@@ -534,27 +535,14 @@ class _Parser:
         return None
 
 
-def _split_name(target: str) -> tuple[str | None, str] | None:
-    m = re.fullmatch(rf"(?:(?P<alias>{_IDENT})\.)?(?P<name>{_IDENT})", target)
-    if not m:
-        return None
-    return (_unquote(m.group("alias")) if m.group("alias") else None), _unquote(m.group("name"))
-
-
-def _unquote(ident: str) -> str:
-    return ident[1:-1] if len(ident) >= 2 and ident[0] == "`" and ident[-1] == "`" else ident
-
-
-def _params(raw: str | None) -> dict[str, str]:
-    out: dict[str, str] = {}
-    for token in (raw or "").strip("{}").split():
-        key, _, value = token.partition("=")
-        out[key] = value
-    return out
-
-
-def _unescape(text: str) -> str:
-    return text.replace("\\#", "#")
+def _target(fragment: str) -> _Target:
+    """`Name?key=value&key=value` as a name and its parameters. A key without `=` has an empty value."""
+    name, _, query = fragment.partition("?")
+    params: dict[str, str] = {}
+    for pair in query.split("&") if query else []:
+        key, _, value = pair.partition("=")
+        params[key.strip()] = value.strip()
+    return _Target(name=name.strip(), params=params)
 
 
 def _merge(segments: list[Segment]) -> list[Segment]:
@@ -571,16 +559,17 @@ _INLINE_MARKUP = re.compile(r"\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\((?:https?:
 
 
 def plain(segments: list[Segment]) -> str:
-    """The plain-text projection: a nav row, a title, a tooltip. A figure or chart reads as the absence
-    mark, a parameter as nothing, a bound phrase as its words, and inline markup as its text."""
+    """The plain-text projection: a nav row, a title, a tooltip. An embed reads as its alt text, else a figure
+    or chart as the absence mark and a parameter as nothing. A link reads as its words, and inline markup
+    as its text."""
     parts: list[str] = []
     for s in segments:
         if isinstance(s, TextRun):
             parts.append(s.text)
         elif isinstance(s, (MetricReference, ChartReference)):
-            parts.append(ABSENT)
+            parts.append(s.alt or ABSENT)
         elif isinstance(s, ParameterReference):
-            continue
+            parts.append(s.alt or "")
         else:
             parts.append(getattr(s, "text", ""))
     text = "".join(parts)
