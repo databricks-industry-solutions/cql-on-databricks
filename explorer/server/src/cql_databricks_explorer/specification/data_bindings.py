@@ -11,7 +11,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 
-from cql_databricks.resolvers.environment import Environment, EnvironmentResolver
+from cql_databricks.resolvers.environment import Environment, EnvironmentResolver, quoted
 from cql_databricks.compiler.libraries import LibraryFiles
 from cql_databricks.data_bindings import ContentResolver, SqlRunner
 
@@ -81,6 +81,18 @@ class EnvironmentContents:
     def environment(self, name: str | None) -> Environment:
         """The environment ``name`` as the signed-in user sees it; None is the default."""
         return self._environments(self._runner()).resolve(name)
+
+    def knowledge_schema(self, name: str | None) -> tuple[str, str, str | None]:
+        """DOC-OPEN-SAVE — ``(catalog, schema, comment)`` of the environment ``name``'s knowledge schema, the one its
+        ``library`` table sits in. The comment is the schema's Unity Catalog comment, which describes the
+        environment's knowledge to a reader, or None when it has none."""
+        catalog, schema, _ = self.environment(name).knowledge_table("library")
+        rows = self._runner()(f"SELECT comment FROM {quoted(catalog, 'information_schema', 'schemata')} "
+                              "WHERE schema_name = :schema", {"schema": schema})
+        if not rows:
+            raise LookupError(f"{catalog}.{schema} is not in {catalog}.information_schema.schemata")
+        comment = (rows[0]["comment"] or "").strip()
+        return catalog, schema, comment or None
 
     def get(self, name: str | None) -> ContentResolver:
         """The signed-in user's held content of the environment ``name``; None is the default's."""

@@ -120,10 +120,10 @@ export async function fetchCurrentVersion(name: string, location?: string | null
   });
 }
 
-/** DOC-OPEN-SAVE — where a library can be opened from: the picked environment's knowledge, and folders to browse
- *  from. */
+/** DOC-OPEN-SAVE — where a library can be opened from: the picked environment's knowledge, with its schema and that
+ *  schema's comment when it has one, and folders to browse from. */
 export interface Locations {
-  stores: { location: string; catalog: string; schema: string }[];
+  knowledge: { catalog: string; schema: string; description?: string };
   folders: { location: string; label: string }[];
 }
 

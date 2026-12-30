@@ -30,10 +30,11 @@ log = logging.getLogger("shipped_sources.environment")
 #: ``cql_databricks.resolvers.environment_rows.SCHEMAS``, which the shipped sources' tests check.
 SCHEMA_NAMES: dict[str, str] = {DATA: "data", KNOWLEDGE: "knowledge", OFFICIAL: "results", DRAFT: "draft_results"}
 
-#: DATA-ENVIRONMENT-LAYOUT — every schema of an environment, by name before the prefix, and what each holds.
+#: DATA-ENVIRONMENT-LAYOUT — every schema of an environment, by name before the prefix, and what each holds. The
+#: knowledge schema's describes the environment's knowledge in the Explorer's Open menu (`DOC-OPEN-SAVE`).
 SCHEMAS: dict[str, str] = {
     "data": "Data: one table or view per FHIR type holding resource and patient_id (BIND-CONTRACT), and change_log",
-    "knowledge": "Knowledge: the library, measure and valueset tables",
+    "knowledge": "Example measures, with their libraries and value sets",
     "results": "Published results, written by their publishers",
     "draft_results": "Each user's own results, one table per result, owned by its writer",
 }

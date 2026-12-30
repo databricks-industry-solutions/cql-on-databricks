@@ -46,14 +46,16 @@ def router(*, contents: EnvironmentContents) -> APIRouter:
 
     @router.get("/api/explorer/locations")
     def locations(environment: str | None = None) -> dict[str, Any]:
-        """DOC-OPEN-SAVE — where a library can be opened from: the environment's knowledge, and the signed-in user's
-        own and the shared workspace folders to browse from."""
-        content = contents.get(environment)
+        """DOC-OPEN-SAVE — where a library can be opened from: the environment's knowledge, with its schema and that
+        schema's comment, and the signed-in user's own and the shared workspace folders to browse from."""
+        catalog, schema, comment = contents.knowledge_schema(environment)
         identity = forwarded_identity()
         email = identity[1] if identity and identity[1] else user_client().current_user.me().user_name
+        knowledge = {"catalog": catalog, "schema": schema}
+        if comment is not None:
+            knowledge["description"] = comment
         return {
-            "stores": [{"location": f"store:{s.catalog}.{s.schema}", "catalog": s.catalog, "schema": s.schema}
-                       for s in content.knowledge_sources()],
+            "knowledge": knowledge,
             "folders": [{"location": f"folder:/Workspace/Users/{email}", "label": "My folder"},
                         {"location": "folder:/Workspace/Shared", "label": "Shared"}],
         }

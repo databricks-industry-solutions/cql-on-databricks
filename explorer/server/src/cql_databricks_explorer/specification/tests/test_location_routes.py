@@ -67,27 +67,31 @@ class _Content:
     def corpus(self):
         return self._corpus
 
-    def knowledge_sources(self):
-        return self.stores
 
-
-def _client(monkeypatch):
+def _client(monkeypatch, comment: str | None = "Example measures"):
     monkeypatch.setattr(knowledge, "user_workspace_files", lambda: FILES)
     monkeypatch.setattr(knowledge, "files_for", lambda location: FILES)
     monkeypatch.setattr(specification_document, "files_for", lambda location: FILES)
     monkeypatch.setattr(knowledge, "forwarded_identity", lambda: ("token", "a@example.org"))
     app = FastAPI()
     content = _Content()
-    contents = SimpleNamespace(get=lambda name: content, reload=lambda: None)
+    contents = SimpleNamespace(get=lambda name: content, reload=lambda: None,
+                               knowledge_schema=lambda name: ("k", "knowledge", comment))
     app.include_router(knowledge.router(contents=contents))
     app.include_router(explorer.router(contents=contents))
     return TestClient(app)
 
 
-def test_locations_list_every_store_and_the_users_folders(monkeypatch):
+def test_locations_give_the_environments_knowledge_with_its_comment_and_the_users_folders(monkeypatch):
     body = _client(monkeypatch).get("/api/explorer/locations").json()
-    assert [s["location"] for s in body["stores"]] == ["store:k.first", "store:k.second"]
+    assert body["knowledge"] == {"catalog": "k", "schema": "knowledge", "description": "Example measures"}
+    assert "stores" not in body
     assert body["folders"][0] == {"location": "folder:/Workspace/Users/a@example.org", "label": "My folder"}
+
+
+def test_locations_omit_the_description_of_knowledge_with_no_comment(monkeypatch):
+    body = _client(monkeypatch, comment=None).get("/api/explorer/locations").json()
+    assert body["knowledge"] == {"catalog": "k", "schema": "knowledge"}
 
 
 def test_discover_at_a_folder_lists_its_libraries_with_their_kind(monkeypatch):

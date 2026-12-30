@@ -24,7 +24,7 @@ vi.mock("../library-client.ts", async (orig) => ({
   fetchSpecification: async () => null,
   fetchDataRequirements: async () => [],
   fetchFolder: async () => ({ entries: [] }),
-  fetchLocations: async () => ({ stores: [], folders: [] }),
+  fetchLocations: async () => ({ knowledge: { catalog: "k", schema: "knowledge" }, folders: [] }),
 }));
 
 vi.mock("../run-client.ts", () => ({
