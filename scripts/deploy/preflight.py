@@ -248,6 +248,48 @@ def check_workspace_admin(groups: list[str]) -> Check:
                  "Run the shared deploy as a workspace admin, or make me one. Or I use a sandbox.")
 
 
+def unprefixed_schemas() -> tuple[str, ...]:
+    """DEPLOY-SANDBOX — every schema a deploy with no schema prefix makes in its catalog: the default environment's,
+    the data model's, the runtime's and the run log's. ``test_deploy_requirements`` checks the bundle declares the
+    same."""
+    from shipped_sources.data_model import MODEL_SCHEMA
+    from shipped_sources.environment import SCHEMA_NAMES
+    return (*SCHEMA_NAMES.values(), MODEL_SCHEMA, "runtime", "explorer")
+
+
+def check_schema_names(workspace, user: str, catalog: str, own: set[str]) -> Check:
+    """DEPLOY-SANDBOX — a sandbox with no name makes its schemas under their plain names, the names a shared deploy
+    uses, so none of them may already be someone else's. A schema that exists is this install's own when the deployer
+    owns it and any environment name it carries is one of ``own``: an install run again finds its own schemas.
+    Unknown when a schema can't be read."""
+    from databricks.sdk.errors import NotFound
+    if not catalog:
+        return Check("schema_names", None, "no catalog chosen yet")
+    taken, unknown = [], []
+    for name in unprefixed_schemas():
+        full = f"{catalog}.{name}"
+        try:
+            owner = workspace.schemas.get(full).owner or ""
+            tags = {t.tag_key: t.tag_value or "" for t in workspace.entity_tag_assignments.list("schemas", full)}
+        except NotFound:
+            continue
+        except Exception as e:  # noqa: BLE001 — a refused read can't tell; the deploy fails loud on a collision
+            unknown.append(f"{full} ({e})")
+            continue
+        environment = tags.get(NAME_TAG)
+        if owner != user or (environment and environment not in own):
+            taken.append(f"{full} (owned by {owner or 'unknown'}"
+                         + (f", environment {environment!r})" if environment else ")"))
+    if taken:
+        return Check("schema_names", False,
+                     "a sandbox with no name uses the plain schema names, and these are already someone else's: "
+                     + ", ".join(taken),
+                     "Give me a catalog where these schemas are free, or I give my sandbox a name.")
+    if unknown:
+        return Check("schema_names", None, "can't tell whether these schemas are free: " + "; ".join(unknown))
+    return Check("schema_names", True, f"the plain schema names in {catalog} are free or yours")
+
+
 def own_environments(sandbox_name: str) -> set[str]:
     """DEPLOY-DEFAULT-ENVIRONMENT — the names this deploy's default environment has had: the one it builds, the name an
     earlier release gave the same schemas, and the shared name that release gave every deploy's, whose catalog tags
@@ -257,8 +299,9 @@ def own_environments(sandbox_name: str) -> set[str]:
 
 
 def preflight(workspace, *, audience: str, catalog: str = "", warehouse: str = "",
-              app_names: list[str] | None = None, sandbox_name: str = "") -> Report:
-    """DEPLOY-PREFLIGHT — every check, in order. Raises only when the deployer is not signed in."""
+              app_names: list[str] | None = None, sandbox_name: str | None = None) -> Report:
+    """DEPLOY-PREFLIGHT — every check, in order. ``sandbox_name`` is None while a sandbox's name is not answered yet,
+    and empty for a sandbox with no name. Raises only when the deployer is not signed in."""
     if audience not in AUDIENCES:
         raise ValueError(f"audience must be one of {', '.join(AUDIENCES)}, not {audience!r}")
     me = workspace.current_user.me()
@@ -271,9 +314,11 @@ def preflight(workspace, *, audience: str, catalog: str = "", warehouse: str = "
     report.checks = [check_apps(workspace), check_user_authorization(workspace),
                      check_warehouse(report.warehouses, warehouse),
                      check_catalog(workspace, user, catalog, report.catalogs),
-                     check_catalog_tags(workspace, catalog, own_environments(sandbox_name))]
+                     check_catalog_tags(workspace, catalog, own_environments(sandbox_name or ""))]
     if audience == "sandbox":
         report.checks.append(check_tag_assignment(workspace, user, groups))
+    if audience == "sandbox" and sandbox_name == "":
+        report.checks.append(check_schema_names(workspace, user, catalog, own_environments("")))
     if app_names and audience == "sandbox":
         report.checks.append(check_app_names(workspace, user, app_names))
     if audience == "shared":
@@ -297,7 +342,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--audience", choices=AUDIENCES, required=True)
     parser.add_argument("--catalog", default="")
     parser.add_argument("--warehouse", default="")
-    parser.add_argument("--sandbox-name", default="", help="a sandbox's name (DEPLOY-SANDBOX)")
+    parser.add_argument("--sandbox-name", default=None,
+                        help="a sandbox's name (DEPLOY-SANDBOX); an empty one is a sandbox with no name")
     parser.add_argument("--app", action="append", default=[], help="an App name the deploy creates; repeatable")
     parser.add_argument("--json", action="store_true", help="print the report as JSON, for an agent")
     args = parser.parse_args(argv)

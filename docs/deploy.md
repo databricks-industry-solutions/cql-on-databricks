@@ -4,7 +4,7 @@ Everything deploys as one Asset Bundle, `databricks.yml`, with one command, `scr
 
 | Kind | For | Needs |
 |---|---|---|
-| `sandbox` | You alone, to try it. Nothing in it is official | A catalog you own or hold `MANAGE` on, a name for the sandbox, and a serverless SQL warehouse. No admin and no groups |
+| `sandbox` | You alone, to try it. Nothing in it is official | A catalog you own or hold `MANAGE` on, a serverless SQL warehouse, and optionally a name for the sandbox. No admin and no groups |
 | `shared` (the default) | The groups you name | A workspace admin, the groups, and an account admin to connect Genie One |
 
 ## Sandbox
@@ -66,8 +66,8 @@ The installer writes all of these, and `deploy.sh` stops when one differs from t
 | Setting | Value in a sandbox |
 |---|---|
 | `audience` | `sandbox` |
-| `sandbox_name` | The sandbox's name: lower-case letters, digits, and underscores, starting with a letter |
-| `schema_prefix` | `<sandbox_name>_`, the start of every schema the deploy makes |
+| `sandbox_name` | Optional. The sandbox's name, which isolates it from other installs in the catalog: lower-case letters, digits, and underscores, starting with a letter. Empty for a sandbox that uses the plain schema names, which the preflight checks are free or yours |
+| `schema_prefix` | `<sandbox_name>_`, the start of every schema the deploy makes, or empty when the sandbox has no name |
 | `environment_readers`, `run_log_readers` | You, the deployer. The default environment's and the run log's Unity Catalog grants go to you alone |
 | `maintenance_run_as` | `{user_name: <you>}`, so the maintenance Job runs as you, because a sandbox creates no service principal |
 

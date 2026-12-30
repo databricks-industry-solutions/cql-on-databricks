@@ -17,10 +17,25 @@ REPORT = SimpleNamespace(catalogs=["synthetic_catalog"], warehouses=[{"id": "012
 
 
 def test_each_missing_answer_comes_back_with_the_choices_the_workspace_offers():
-    missing = deploy.answers_missing(REPORT, catalog="", sandbox_name="", warehouse="", suggested="pat_lee")
+    missing = deploy.answers_missing(REPORT, catalog="", sandbox_name=None, warehouse="", suggested="pat_lee")
     assert [m["answer"] for m in missing] == list(deploy.ANSWERS)
-    assert [m["choices"] for m in missing] == [["synthetic_catalog"], ["pat_lee"], ["0123456789abcdef"]]
+    assert [m["choices"] for m in missing] == [["synthetic_catalog"], ["pat_lee", ""], ["0123456789abcdef"]]
     assert deploy.answers_missing(REPORT, catalog="c", sandbox_name="s", warehouse="w", suggested="pat_lee") == []
+
+
+def test_the_sandbox_name_is_optional_and_its_question_says_what_it_is_for():
+    """DEPLOY-SANDBOX, DEPLOY-WORKSPACE-INSTALLER — "" answers the question with no name; None leaves it unanswered."""
+    assert deploy.answers_missing(REPORT, catalog="c", sandbox_name="", warehouse="w", suggested="pat_lee") == []
+    (asked,) = [m for m in deploy.answers_missing(REPORT, catalog="c", sandbox_name=None, warehouse="w",
+                                                 suggested="pat_lee")]
+    assert asked["question"].startswith("Optional:")
+    assert "apart from any other install" in asked["question"] and "plain schema names" in asked["question"]
+
+
+def test_a_sandbox_with_no_name_keeps_its_files_where_no_name_can_collide():
+    """DEPLOY-SANDBOX — a name starts with a letter, so ``_unnamed`` is never a named sandbox's folder."""
+    assert deploy.install_folder("pat_lee") == "pat_lee"
+    assert deploy.install_folder("") == "_unnamed"
 
 
 def test_the_install_runs_only_in_a_databricks_notebook(monkeypatch):

@@ -44,7 +44,7 @@ def test_an_agent_with_a_profile_gets_the_catalogs_and_warehouses_to_choose_from
     (answers, _, missing), asked = _gather(install.Answers(profile="dev"), interactive=False)
     assert answers.host == "https://dev.example.com"
     assert [m.to_dict() for m in missing] == [{"answer": "--catalog", "choices": ["mine"]},
-                                               {"answer": "--sandbox-name", "choices": ["dev_person"]},
+                                               {"answer": "--sandbox-name", "choices": ["dev_person", ""]},
                                                {"answer": "--warehouse", "choices": ["w1"]}]
     assert asked == []
 
@@ -77,7 +77,35 @@ def test_a_person_may_type_another_sandbox_name_and_a_bad_one_stops():
 def test_a_shared_install_asks_no_sandbox_name():
     (answers, _, missing), asked = _gather(install.Answers(profile="dev", catalog="mine", warehouse="w1"),
                                            interactive=False, sandbox=False)
+    assert missing == [] and answers.sandbox_name is None
+
+
+def test_a_person_may_choose_no_sandbox_name_and_an_agent_may_pass_an_empty_one():
+    """DEPLOY-SANDBOX — "-" at the prompt and --sandbox-name '' both mean no name, and neither is asked again."""
+    (answers, _, missing), _ = _gather(install.Answers(profile="dev", catalog="mine", warehouse="w1"),
+                                       interactive=True, replies=["-"])
     assert missing == [] and answers.sandbox_name == ""
+    (answers, _, missing), asked = _gather(install.Answers(profile="dev", catalog="mine", warehouse="w1",
+                                                           sandbox_name=""), interactive=False)
+    assert missing == [] and asked == [] and answers.sandbox_name == ""
+
+
+def test_the_sandbox_name_prompt_says_it_is_optional_and_what_it_is_for():
+    """DEPLOY-SANDBOX."""
+    _, asked = _gather(install.Answers(profile="dev", catalog="mine", warehouse="w1"), interactive=True,
+                       replies=[""])
+    assert asked[0][0].startswith("A sandbox name is optional")
+    assert "apart from any other install" in asked[0][0] and "type - for no name" in asked[0][0]
+
+
+def test_a_sandbox_with_no_name_writes_no_schema_prefix():
+    """DEPLOY-SANDBOX — and its config reads back as answered with no name, not as unanswered."""
+    text = install.sandbox_config(install.Answers(profile="dev", host="https://dev.example.com", catalog="mine",
+                                                  warehouse="w1", sandbox_name=""), "dev@example.com")
+    variables = yaml.safe_load(text)["targets"]["default"]["variables"]
+    assert (variables["sandbox_name"], variables["schema_prefix"]) == ("", "")
+    assert install.from_config(yaml.safe_load(text)["targets"]["default"]).sandbox_name == ""
+    assert install.from_config({"variables": {}}).sandbox_name is None
 
 
 def test_the_suggested_name_is_the_users_name_as_a_schema_prefix():

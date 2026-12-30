@@ -10,7 +10,7 @@ OMOP can't be that model. The OMOP CDM 5.4 holds exactly 17 of the 557 columns t
 
 ## What the Deploy Builds
 
-The environment has one schema per role, named for the role, after the deploy's schema prefix in a sandbox:
+The environment has one schema per role, named for the role, after the schema prefix of a sandbox with a name:
 
 | Role | Schema |
 |---|---|

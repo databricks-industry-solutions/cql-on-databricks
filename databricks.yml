@@ -101,16 +101,18 @@ variables:
     default: "shared"
   sandbox_name:
     description: >-
-      DEPLOY-SANDBOX — a sandbox's name: lower-case letters, digits and underscores, starting with a letter. It names
-      the sandbox's environment (<sandbox_name>-synthetic-population) and, through schema_prefix,
-      every schema the deploy makes. scripts/install.sh suggests the deployer's user name. Required in a sandbox and
-      refused in a shared deploy.
+      DEPLOY-SANDBOX — a sandbox's name, which is optional: lower-case letters, digits and underscores, starting with
+      a letter. It keeps the sandbox apart from other installs in its catalog: it names the sandbox's environment
+      (<sandbox_name>-synthetic-population) and, through schema_prefix, every schema the deploy makes. Empty in a
+      sandbox with no name, which keeps the plain schema names, as a shared deploy does. scripts/install.sh suggests
+      the deployer's user name. Refused in a shared deploy.
     default: ""
   schema_prefix:
     description: >-
-      DEPLOY-SANDBOX — what every schema the deploy makes in uc_catalog starts with: <sandbox_name>_ in a sandbox,
-      empty in a shared deploy, so a shared deploy keeps its schema names and the results kept in them. Derived from
-      sandbox_name: scripts/install.sh writes it, and scripts/deploy/deploy.sh refuses one that does not match.
+      DEPLOY-SANDBOX — what every schema the deploy makes in uc_catalog starts with: <sandbox_name>_ in a sandbox with
+      a name, and empty in one with none and in a shared deploy, so a shared deploy keeps its schema names and the
+      results kept in them. Derived from sandbox_name: scripts/install.sh writes it, and scripts/deploy/deploy.sh
+      refuses one that does not match.
     default: ""
   uc_catalog:
     description: >-
