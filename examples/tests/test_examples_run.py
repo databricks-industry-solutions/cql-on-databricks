@@ -39,12 +39,13 @@ EXAMPLES_DIR = pathlib.Path(__file__).resolve().parents[1]
 # one markdown cell with nothing to run, and is the one source notebook. Every example is at the top of `examples/`.
 NOTEBOOKS = sorted(p.name for p in EXAMPLES_DIR.glob("*.ipynb"))
 
-# The libraries the notebooks read (SVC-EXAMPLE-KNOWLEDGE): the `.cql` files of `examples/measures`, and nothing else
-# from it. The notebooks derive the folder's path from their OWN notebook location, as the folder beside them, so it
-# must be staged beside them in the temp folder — the same files `scripts/deploy/publish-examples.sh` lands in
-# /Shared. Staging the notebooks alone would fail every notebook that reads it, which is the correct failure but a
-# useless test.
-LIBRARIES = sorted((EXAMPLES_DIR / "measures").glob("*.cql"))
+# The folder the notebooks read (SVC-EXAMPLE-KNOWLEDGE): the `.cql` files and `.measure.json` files of
+# `examples/measures`, and nothing else from it. The notebooks derive the folder's path from their OWN notebook
+# location, as the folder beside them, so it must be staged beside them in the temp folder — the same files
+# `scripts/deploy/publish-examples.sh` lands in /Shared. Staging the notebooks alone would fail every notebook that
+# reads it, which is the correct failure but a useless test.
+MEASURES_FOLDER = (sorted((EXAMPLES_DIR / "measures").glob("*.cql"))
+                   + sorted((EXAMPLES_DIR / "measures").glob("*.measure.json")))
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("CQL_DATABRICKS_LIVE", "").strip().lower() not in {"1", "true", "yes", "on"},
@@ -66,10 +67,10 @@ def dest_dir(ws):
     path = f"/Users/{me}/_cql_databricks_nb_test"
     ws.workspace.mkdirs(path)
 
-    # Stage the libraries beside where the notebooks will land. AUTO format keeps every file byte-identical as a
+    # Stage the measures folder beside where the notebooks will land. AUTO format keeps every file byte-identical as a
     # workspace FILE, which is what a notebook's plain open() reads.
     ws.workspace.mkdirs(f"{path}/measures")
-    for f in LIBRARIES:
+    for f in MEASURES_FOLDER:
         ws.workspace.import_(
             path=f"{path}/measures/{f.name}",
             content=base64.b64encode(f.read_bytes()).decode(),

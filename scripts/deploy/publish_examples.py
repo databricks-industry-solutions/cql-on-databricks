@@ -1,12 +1,14 @@
-"""SVC-EXAMPLE-NOTEBOOKS, SVC-EXAMPLE-INDEX, SVC-EXAMPLE-KNOWLEDGE — publish the example notebooks, their masthead and the
-measure libraries they read to ``/Shared/cql_databricks/examples``, the every-user copy, and remove what an earlier
-publish left there.
+"""SVC-EXAMPLE-NOTEBOOKS, SVC-EXAMPLE-INDEX, SVC-EXAMPLE-KNOWLEDGE — publish the example notebooks, their masthead, the
+measure libraries they read and the measures' FHIR ``Measure`` resources to ``/Shared/cql_databricks/examples``, the
+every-user copy, and remove what an earlier publish left there.
 
 The index (``00_start_here.py``, a source notebook) and every ``.ipynb`` go to the top of the folder under their own
-names, each ``.png`` beside them, and each ``examples/measures/*.cql`` into ``measures/``, file by file, so no other file
-in ``examples/measures`` is published. A file that holds a ``__CQL_*__`` placeholder stops the step: nothing fills one
-in. Each publish overwrites in place, so a deploy restores the published copy to what the release says it is. The
-laptop deploy (``publish-examples.sh``) and the workspace installer (`DEPLOY-WORKSPACE-INSTALLER`) run this one step.
+names, each ``.png`` beside them, and each ``examples/measures/*.cql`` and ``*.measure.json`` into ``measures/``, file
+by file, so no other file in ``examples/measures`` is published. A ``Measure`` beside the library it names makes the
+Explorer open that library from the folder as a measure (`DOC-OPEN-SAVE`). A file that holds a ``__CQL_*__`` placeholder
+stops the step: nothing fills one in. Each publish overwrites in place, so a deploy restores the published copy to what
+the release says it is. The laptop deploy (``publish-examples.sh``) and the workspace installer
+(`DEPLOY-WORKSPACE-INSTALLER`) run this one step.
 
     DATABRICKS_CONFIG_PROFILE=<profile> python scripts/deploy/publish_examples.py [--examples examples]
 """
@@ -30,6 +32,7 @@ def plan(examples: Path) -> list[tuple[str, Path, str, str | None]]:
     libraries = sorted((examples / "measures").glob("*.cql"))
     if not libraries:
         raise ValueError(f"no CQL library in {examples / 'measures'}: the notebooks cannot run without them")
+    measures = sorted((examples / "measures").glob("*.measure.json"))
     out = []
     for f in notebooks:
         if _PLACEHOLDER.search(f.read_bytes()):
@@ -37,7 +40,7 @@ def plan(examples: Path) -> list[tuple[str, Path, str, str | None]]:
         out.append((f"{ROOT_FOLDER}/{f.stem}", f, "SOURCE" if f.suffix == ".py" else "JUPYTER",
                     "PYTHON" if f.suffix == ".py" else None))
     out += [(f"{ROOT_FOLDER}/{f.name}", f, "AUTO", None) for f in sorted(examples.glob("*.png"))]
-    out += [(f"{MEASURES}/{f.name}", f, "AUTO", None) for f in libraries]
+    out += [(f"{MEASURES}/{f.name}", f, "AUTO", None) for f in libraries + measures]
     return out
 
 
