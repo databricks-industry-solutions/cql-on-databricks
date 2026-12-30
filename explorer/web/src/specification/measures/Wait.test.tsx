@@ -28,6 +28,16 @@ describe("breathing arc (APP-WAIT-INDICATOR)", () => {
     expect(css).toMatch(/\.mw-spinner\.page \{ width: 30px; height: 30px; \}/);
   });
 
+  it("turns the arc inside the svg, never the svg's own box", () => {
+    // A turned box is √2 wider at 45°, and that overflow reaches its scroller: a wait line last in the
+    // reference lens toggled a scrollbar four times a turn and resized every box above it.
+    const rule = (selector: string) => css.match(new RegExp(`^${selector} \\{[^}]*\\}`, "m"))?.[0] ?? "";
+    expect(rule("\\.mw-spinner")).not.toMatch(/animation|transform/);
+    const arc = rule("\\.mw-spinner \\.arc");
+    expect(arc).toMatch(/mw-wait-turn 1\.6s linear infinite/);
+    expect(arc).toMatch(/transform-box: view-box; transform-origin: center;/);
+  });
+
   it("stops turning and fades with reduced motion, over the workspace's blanket rule", () => {
     const block = css.slice(css.indexOf("@keyframes mw-wait-fade"));
     expect(block).toMatch(/\.mw \.mw-spinner \{ animation: mw-wait-fade [^}]*!important; \}/);
