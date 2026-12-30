@@ -169,8 +169,8 @@ def execute(plan: PreparedPlan, targets: Sequence[str], *, results: ResultResolv
     starts a new refresh; no hidden session index remembers it.
     APP-RUN-LOG — ``on_step`` receives a ``StepRecord`` per definition as it is decided or finishes: the reused
     ones, then each computed one in the order it finished, the failed one, and each one cancelled because of it.
-    RUN-PROGRESS-TASKS — ``on_plan`` receives every planned definition key, in plan order, once, before any of
-    them runs; ``on_start`` receives a key each time its statement starts.
+    RUN-PROGRESS-TASKS — ``on_plan`` receives every planned definition key, in plan order, once, after the result
+    lookup and before any of them runs; ``on_start`` receives a key each time its statement starts.
     """
     if not read_only and not isinstance(results, ResultStore):
         raise TypeError(f"writing results needs a ResultStore, not {type(results).__name__}")
@@ -187,10 +187,11 @@ def execute(plan: PreparedPlan, targets: Sequence[str], *, results: ResultResolv
     elif mode == "recompute":
         computed_since = datetime.now(timezone.utc)
     planned = _selected(plan.definitions, targets)
-    if on_plan is not None:
-        on_plan(tuple(definition.key for definition in planned))
     keys = {definition.key: result_key(definition) for definition in planned}
     found = results.find(list(keys.values()), computed_since=computed_since)
+    # RUN-PROGRESS-TASKS: after the lookup, so a caller can tell the lookup from the compute.
+    if on_plan is not None:
+        on_plan(tuple(definition.key for definition in planned))
     destination = getattr(results, "destination", None)
     outcomes: dict[str, Outcome] = {}
     artifacts: dict[str, CurrentArtifact] = {}

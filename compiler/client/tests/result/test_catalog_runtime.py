@@ -313,13 +313,16 @@ def test_each_step_reports_its_decision_statement_and_wall_clock():
         ("reused", "matching completed result", None, None)] * 2
 
 
-def test_the_plan_is_reported_once_before_any_step_in_step_order():
-    """RUN-PROGRESS-TASKS — the plan names every definition the steps will report, before the first runs."""
+def test_the_plan_is_reported_once_after_the_lookup_and_before_any_step_in_step_order():
+    """RUN-PROGRESS-TASKS — the plan names every definition the steps will report, after the result lookup and before
+    the first runs, so the caller can show the lookup apart from the compute."""
     run, events = CatalogRunner(), []
+    lookups = lambda: sum(sql.startswith(("SELECT 'own' AS layer", "SELECT 'official' AS layer"))
+                          for sql, _ in run.calls)
     run_on(prepared(), ("output",), destination=DESTINATION, run=run,
-            on_plan=lambda keys: events.append(("plan", keys, len(run.writes))),
+            on_plan=lambda keys: events.append(("plan", keys, len(run.writes), lookups())),
             on_step=lambda step: events.append(("step", step.definition)))
-    assert events == [("plan", ("base", "output"), 0), ("step", "base"), ("step", "output")]
+    assert events == [("plan", ("base", "output"), 0, 1), ("step", "base"), ("step", "output")]
 
 
 def test_a_failed_step_is_reported_before_the_error_is_raised():

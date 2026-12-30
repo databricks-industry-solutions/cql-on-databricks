@@ -80,7 +80,8 @@ def materialize(query: CqlQuery | PreparedCalculation, *targets: str, results: R
     Recompute without a cutoff starts a new refresh; no hidden index saves request context.
     An explicit cutoff refreshes only results older than it. It is not a source-data snapshot.
     APP-RUN-LOG — ``on_step`` receives what was done for each definition (``StepRecord``), as it is done.
-    RUN-PROGRESS-TASKS — ``on_plan`` receives the keys of every definition ``on_step`` will report, once, first;
+    RUN-PROGRESS-TASKS — ``on_plan`` receives the keys of every definition ``on_step`` will report, once, after the
+    result lookup and before any step;
     ``on_start`` receives a key when its statement starts.
     RUN-CLIENT-PARALLEL-DEFINES — up to ``parallelism`` define statements run at once, each as soon as the defines
     it reads are done; on a warehouse session they share its one session. The first failure cancels the rest.

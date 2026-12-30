@@ -167,7 +167,7 @@
    changing never moves the controls beside it. A head ("Running", "Last Data Refresh") is an eyebrow over
    one line; a status without one may take two lines. The full words are in the trigger's tooltip.
    Tabular digits, so "computing 9/12" to "10/12" does not jitter. */
-.mw-exec-status { display: inline-flex; align-items: center; gap: 6px; width: 150px; text-align: left; }
+.mw-exec-status { display: inline-flex; align-items: center; gap: 6px; width: 136px; text-align: left; }
 .mw-exec-status .d { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--tfaint); }
 .mw-exec-status[data-tone="good"] .d { background: var(--tgood); }
 .mw-exec-status[data-tone="running"] .d { background: var(--fun-3); }
