@@ -108,12 +108,24 @@ export function buildNavRowKit({ graph, selected, onSelect, metrics, doc, define
   const figureOf = (e: SpecEntry): ResolvedMetric | null =>
     resolveMetric(metrics, doc.byDefine[e.key]?.metric ?? null, e.library);
 
-  /** APP-NAV-METRIC — the bar's length, on ONE scale for every row: the figure over the evaluated subjects.
-   *  Not the figure's share of its own base. The rows stack, so a reader compares the bars down the column,
-   *  and against per-row bases a Denominator equal to its Initial Population drew a full bar beside a
-   *  shorter one for the same count. The share of the base stays in the row's title and on the page. */
-  const barOf = (figure: ResolvedMetric): number | null =>
-    metrics && metrics.subjects > 0 ? Math.min(figure.subjects / metrics.subjects, 1) : null;
+  /** APP-NAV-METRIC — the bar's length, on ONE scale for every row: the figure on a log scale of the evaluated
+   *  subjects, so equal figures draw equal bars and a larger figure always draws a longer one.
+   *
+   *  ONE SCALE, not the figure's share of its own base: the rows stack and are read down the column, and
+   *  against per-row bases a Denominator equal to its Initial Population drew a full bar beside a shorter one
+   *  for the same count. LOG, not linear: one column holds an encounter define counted among nearly everyone
+   *  beside criteria that find a handful, so on a linear scale every population was a sliver. The cost is
+   *  that the length is a magnitude rather than a proportion; the share of the base stays in the row's title
+   *  and on the page. Zero draws no bar, and so does a set with no evaluated subjects. */
+  const barOf = (figure: ResolvedMetric, set: MetricSet): number | null =>
+    set.subjects > 0 && figure.subjects > 0
+      ? Math.min(Math.log1p(figure.subjects) / Math.log1p(set.subjects), 1)
+      : null;
+
+  /** The row's title: the figure's own facts, then what its bar is drawn against, because a log bar read as a
+   *  linear one would overstate every small figure. */
+  const titleOf = (figure: ResolvedMetric, set: MetricSet, define: string): string =>
+    `${metricTitle(figure, define)}. Bar on a log scale of ${set.subjects.toLocaleString()} evaluated.`;
 
   // Render one ENTRY as a nav row (APP-SPEC-MODEL: one row per entry, however many declarations it
   // has — the variant count rides on the row so the nav and the page agree at a glance).
@@ -140,7 +152,7 @@ export function buildNavRowKit({ graph, selected, onSelect, metrics, doc, define
   const entryContent = (e: SpecEntry, opts?: RowOpts) => {
     const st = defineStatuses?.[e.name] as DefineStatusValue | undefined;
     const figure = figureOf(e);
-    const bar = figure ? barOf(figure) : null;
+    const bar = figure && metrics ? barOf(figure, metrics) : null;
     return (
       <>
         <span className={"k " + chipClass(e.kind)}>{TYPE_CHIP[e.kind]}</span>
@@ -152,9 +164,9 @@ export function buildNavRowKit({ graph, selected, onSelect, metrics, doc, define
           </span>
         )}
         {st && <span className={`mw-define-st ${STATUS_CLASS[st]}`} title={STATUS_TITLE[st]} aria-label={STATUS_TITLE[st]} />}
-        {figure && (
+        {figure && metrics && (
           <span className={"mw-node-met tnum" + (figure.removes ? " removes" : "")}
-            title={metricTitle(figure, e.name)}>
+            title={titleOf(figure, metrics, e.name)}>
             {bar != null && <i style={{ width: `${bar * 100}%` }} aria-hidden="true" />}
             <b>{figure.subjects.toLocaleString()}</b>
           </span>

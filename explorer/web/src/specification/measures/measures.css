@@ -642,9 +642,10 @@
 .mw-node.eliminated .lab { color: var(--tink-2); }
 
 /* ── APP-NAV-METRIC — the row carries the same figure as the section it scrolls to ──────────────
-   The number is right-aligned mono so the column of figures reads down the pane, and the figure over the
-   evaluated subjects is a DATA BAR BEHIND IT, growing leftwards from the figure — the table idiom, where the bar and the number
-   it scales are one cell. Down the populations, which lead in reporting order, the bars taper.
+   The number is right-aligned mono so the column of figures reads down the pane, and the figure on a
+   log scale of the evaluated subjects is a DATA BAR BEHIND IT, growing leftwards from the figure — the
+   table idiom, where the bar and the number it scales are one cell. Down the populations, which lead in
+   reporting order, the bars taper.
 
    A hairline on the row's bottom edge would read as an UNDERLINE: every row would look like a link, and the longest bars would look like a selected row. A bar behind a figure cannot be read as
    anything but a magnitude. Layout is unaffected either way — the bar is absolute within the figure's
