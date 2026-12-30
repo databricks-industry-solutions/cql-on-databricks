@@ -108,6 +108,13 @@ export function buildNavRowKit({ graph, selected, onSelect, metrics, doc, define
   const figureOf = (e: SpecEntry): ResolvedMetric | null =>
     resolveMetric(metrics, doc.byDefine[e.key]?.metric ?? null, e.library);
 
+  /** APP-NAV-METRIC — the bar's length, on ONE scale for every row: the figure over the evaluated subjects.
+   *  Not the figure's share of its own base. The rows stack, so a reader compares the bars down the column,
+   *  and against per-row bases a Denominator equal to its Initial Population drew a full bar beside a
+   *  shorter one for the same count. The share of the base stays in the row's title and on the page. */
+  const barOf = (figure: ResolvedMetric): number | null =>
+    metrics && metrics.subjects > 0 ? Math.min(figure.subjects / metrics.subjects, 1) : null;
+
   // Render one ENTRY as a nav row (APP-SPEC-MODEL: one row per entry, however many declarations it
   // has — the variant count rides on the row so the nav and the page agree at a glance).
   //
@@ -115,7 +122,7 @@ export function buildNavRowKit({ graph, selected, onSelect, metrics, doc, define
   // the same `resolveMetric` the page calls. Two surfaces computing one number independently is how a
   // nav row comes to say 8,204 beside a heading saying 8,207.
   //
-  // The share is a DATA BAR BEHIND THE FIGURE, right-aligned and growing leftwards from it — the table
+  // The bar (`barOf`) is a DATA BAR BEHIND THE FIGURE, right-aligned and growing leftwards from it — the table
   // idiom, where the bar and the number it scales are one cell. A hairline on the row's bottom
   // edge would be wrong in a way worth recording: a full-width rule under a label reads as an
   // UNDERLINE, so every row would look like a link and the longest bars would look like the selected row. Behind
@@ -133,6 +140,7 @@ export function buildNavRowKit({ graph, selected, onSelect, metrics, doc, define
   const entryContent = (e: SpecEntry, opts?: RowOpts) => {
     const st = defineStatuses?.[e.name] as DefineStatusValue | undefined;
     const figure = figureOf(e);
+    const bar = figure ? barOf(figure) : null;
     return (
       <>
         <span className={"k " + chipClass(e.kind)}>{TYPE_CHIP[e.kind]}</span>
@@ -147,9 +155,7 @@ export function buildNavRowKit({ graph, selected, onSelect, metrics, doc, define
         {figure && (
           <span className={"mw-node-met tnum" + (figure.removes ? " removes" : "")}
             title={metricTitle(figure, e.name)}>
-            {figure.share != null && (
-              <i style={{ width: `${Math.min(figure.share * 100, 100)}%` }} aria-hidden="true" />
-            )}
+            {bar != null && <i style={{ width: `${bar * 100}%` }} aria-hidden="true" />}
             <b>{figure.subjects.toLocaleString()}</b>
           </span>
         )}

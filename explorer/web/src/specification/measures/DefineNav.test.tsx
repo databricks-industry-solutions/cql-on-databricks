@@ -96,13 +96,28 @@ describe("the Outline Libraries grouping (APP-SPEC-MODEL)", () => {
     expect(rows).toContainEqual(["Numerator", "560"]);
   });
 
-  it("scales a population's bar to its share of the stage before it", () => {
-    // SPEC-POPULATION-CASCADE — a population is counted within the ones before it, so the Numerator's base
-    // is the Denominator it was counted among: 560 of 800 is 70%, not 56% of the 1,000 evaluated.
+  it("scales every row's bar against the evaluated subjects, so equal counts draw equal bars", () => {
+    // APP-NAV-METRIC — the rows stack, so the bars are read down the column. Against each row's own base the
+    // Denominator (800 of an 800 Initial Population) drew a full bar beside the Initial Population's 80%
+    // for the same count. On one scale both are 800 of the 1,000 evaluated, and the Numerator is 560.
+    const { container } = renderNavPane({ metrics: metricSet() });
+    const bar = (label: string) => {
+      const row = [...container.querySelectorAll(".mw-node")]
+        .find((r) => r.querySelector(".lab")?.textContent === label);
+      return parseFloat((row?.querySelector(".mw-node-met > i") as HTMLElement).style.width);
+    };
+    expect(bar("Initial Population")).toBeCloseTo(80);
+    expect(bar("Denominator")).toBeCloseTo(80);
+    expect(bar("Numerator")).toBeCloseTo(56);
+  });
+
+  it("keeps the share of the row's own base in the row's title", () => {
+    // SPEC-ATTRITION — the bar moved to one scale; the share of the cohort a figure was counted among did not
+    // go away. The Numerator is still 70% of the Denominator it was counted among.
     const { container } = renderNavPane({ metrics: metricSet() });
     const numerator = [...container.querySelectorAll(".mw-node")]
       .find((r) => r.querySelector(".lab")?.textContent === "Numerator");
-    expect(parseFloat((numerator?.querySelector(".mw-node-met > i") as HTMLElement).style.width)).toBeCloseTo(70);
+    expect(numerator?.querySelector(".mw-node-met")?.getAttribute("title")).toContain("70.0% of");
   });
 
   it("gives the root library a group header like any other library's", () => {
