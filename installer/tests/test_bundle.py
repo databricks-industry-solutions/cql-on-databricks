@@ -42,8 +42,8 @@ def test_the_installer_makes_every_resource_kind_and_key_the_bundle_declares():
 
 def test_a_key_the_installer_does_not_make_stops_it():
     declared = bundle.load(ROOT)
-    declared["resources"]["schemas"]["nested_environment_data"]["properties"] = {"x": "y"}
-    with pytest.raises(bundle.BundleError, match="nested_environment_data has keys the installer does not make: properties"):
+    declared["resources"]["schemas"]["environment_data"]["properties"] = {"x": "y"}
+    with pytest.raises(bundle.BundleError, match="environment_data has keys the installer does not make: properties"):
         bundle.plan(declared, _variables())
     declared["resources"]["pipelines"] = {"p": {}}
     with pytest.raises(bundle.BundleError, match="resources the installer does not make: pipelines"):
@@ -71,7 +71,7 @@ def test_every_reference_is_filled_once_the_apps_are_made():
     for kind, items in plan.resources.items():
         for key in items:
             assert "${" not in json.dumps(plan.resolved(kind, key)), (kind, key)
-    assert plan.resolved("schemas", "nested_environment_data")["name"] == "pat_lee_nested_data"
+    assert plan.resolved("schemas", "environment_data")["name"] == "pat_lee_data"
     explorer = plan.resolved("apps", "cql_databricks_explorer")
     assert {r["name"]: r for r in explorer["resources"]}["runtime_artifacts"]["uc_securable"]["securable_full_name"] == \
         "synthetic_catalog.pat_lee_runtime.artifacts"

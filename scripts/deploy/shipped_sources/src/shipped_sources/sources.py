@@ -1,26 +1,18 @@
-"""CLIENT-ENVIRONMENT — the environments this repository ships, by name, and the prefix of each one's schemas.
+"""CLIENT-ENVIRONMENT — the environment this repository ships, by name.
 
-Two, both over the example patients and measures: **Synthetic Population Nested** (``DATA-SYNTH-EXAMPLE``), the default
-environment, which stores each FHIR resource nested, as one row per resource in a table per type; and **Synthetic
-Population Normalized** (``DEPLOY-NORMALIZED-ENVIRONMENT``), which stores the same patients as normalized tables in a
-schema of its own and gives the engine views over them. The deploy builds both in ``uc_catalog``. An environment's name is the value of
-its schemas' ``cql_databricks_environment`` tag (`CLIENT-ENVIRONMENT`), and each environment's schemas are its four
-roles' schemas after its prefix (`DATA-ENVIRONMENT-LAYOUT`): ``nested_data``, ``normalized_data``, and so on. A sandbox
-puts its own name before both (`DEPLOY-SANDBOX`).
+One environment over the example patients and measures, **Synthetic Population** (``DATA-SYNTH-EXAMPLE``), the
+default. Its data is stored as normalized tables in the data model schema, and its data schema holds one materialized
+view per FHIR type that rebuilds the data contract from them (`DEPLOY-DATA-MODEL`). The deploy builds it in
+``uc_catalog``. An environment's name is the value of its schemas' ``cql_databricks_environment`` tag
+(`CLIENT-ENVIRONMENT`), and its schemas are its four roles' schemas, ``data``, ``knowledge``, ``results`` and
+``draft_results`` (`DATA-ENVIRONMENT-LAYOUT`). A sandbox puts its own name before each (`DEPLOY-SANDBOX`).
 """
 from __future__ import annotations
 
-NESTED_ENVIRONMENT = "synthetic-population-nested"
+ENVIRONMENT = "synthetic-population"
 
-#: DEPLOY-NORMALIZED-ENVIRONMENT — the example patients, stored as normalized tables.
-NORMALIZED_ENVIRONMENT = "synthetic-population-normalized"
-
-#: DATA-ENVIRONMENT-LAYOUT — what each environment's schemas start with, after a sandbox's own prefix.
-NESTED_PREFIX = "nested_"
-NORMALIZED_PREFIX = "normalized_"
-
-#: DEPLOY-PREFLIGHT — the name an earlier release gave the default environment, so the deploy still recognizes the
-#: catalog tags that release left.
+#: DEPLOY-PREFLIGHT — the name an earlier release gave the same schemas, so the deploy still recognizes the tags that
+#: release left and tags those schemas again.
 EARLIER_DEFAULT_ENVIRONMENT = "synthetic-population-small"
 
 
@@ -28,13 +20,13 @@ def _named(sandbox_name: str, name: str) -> str:
     return f"{sandbox_name}-{name}" if sandbox_name else name
 
 
-def nested_environment(sandbox_name: str = "") -> str:
-    """DEPLOY-SANDBOX — the default environment's name: ``synthetic-population-nested`` in a shared deploy, and
-    ``<sandbox_name>-synthetic-population-nested`` in a sandbox, so two sandboxes' environments never share a name."""
-    return _named(sandbox_name, NESTED_ENVIRONMENT)
+def environment_name(sandbox_name: str = "") -> str:
+    """DEPLOY-SANDBOX — the default environment's name: ``synthetic-population`` in a shared deploy, and
+    ``<sandbox_name>-synthetic-population`` in a sandbox, so two sandboxes' environments never share a name."""
+    return _named(sandbox_name, ENVIRONMENT)
 
 
-def normalized_environment(sandbox_name: str = "") -> str:
-    """DEPLOY-NORMALIZED-ENVIRONMENT, DEPLOY-SANDBOX — the normalized environment's name, after the sandbox's name as
-    :func:`nested_environment` puts it."""
-    return _named(sandbox_name, NORMALIZED_ENVIRONMENT)
+def earlier_environment_name(sandbox_name: str = "") -> str:
+    """DEPLOY-PREFLIGHT — the name an earlier release gave the same schemas, after the sandbox's name as
+    :func:`environment_name` puts it."""
+    return _named(sandbox_name, EARLIER_DEFAULT_ENVIRONMENT)

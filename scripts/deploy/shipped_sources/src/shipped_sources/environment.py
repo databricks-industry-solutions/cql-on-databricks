@@ -2,10 +2,9 @@
 
 An environment is a set of tagged schemas (`CLIENT-ENVIRONMENT`). The deploy gives each environment it builds four
 schemas in one catalog, one per role, each named for its role after the environment's prefix: ``data``,
-``knowledge``, ``results`` (official) and ``draft_results`` (draft), so ``nested_data``, ``normalized_results``
-(``sources.NESTED_PREFIX``, ``sources.NORMALIZED_PREFIX``), after ``schema_prefix`` in a sandbox (`DEPLOY-SANDBOX`).
-The deploy's environments are in ``uc_catalog``: their schemas and grants are bundle resources (``databricks.yml``),
-and the deploy fills them with :func:`fill`. :func:`build` also makes the schemas and grants, for an environment
+``knowledge``, ``results`` (official) and ``draft_results`` (draft), after ``schema_prefix`` in a sandbox
+(`DEPLOY-SANDBOX`). The deploy's environment is in ``uc_catalog``: its schemas and grants are bundle resources
+(``databricks.yml``), and the deploy fills them with :func:`fill`. :func:`build` also makes the schemas and grants, for an environment
 landed outside the bundle under a prefix its caller names:
 
 1. the schemas (:func:`build` only), then the tables the content is written to, in the data and knowledge schemas
@@ -33,7 +32,7 @@ SCHEMA_NAMES: dict[str, str] = {DATA: "data", KNOWLEDGE: "knowledge", OFFICIAL: 
 
 #: DATA-ENVIRONMENT-LAYOUT — every schema of an environment, by name before the prefix, and what each holds.
 SCHEMAS: dict[str, str] = {
-    "data": "Data: one table per FHIR type holding resource and patient_id (BIND-CONTRACT), and change_log",
+    "data": "Data: one table or view per FHIR type holding resource and patient_id (BIND-CONTRACT), and change_log",
     "knowledge": "Knowledge: the library, measure and valueset tables",
     "results": "Published results, written by their publishers",
     "draft_results": "Each user's own results, one table per result, owned by its writer",
@@ -144,12 +143,14 @@ def other_defaults(run, names: set[str]) -> list[str]:
 
 
 def fill(sql: Callable[[str], object], run, *, catalog: str, name: str, default: bool,
-         load: Callable[[], Mapping[str, int]], prefix: str = "") -> dict[str, int]:
+         load: Callable[[], Mapping[str, int]], prefix: str = "", earlier_name: str = "") -> dict[str, int]:
     """DEPLOY-DEFAULT-ENVIRONMENT — fill the environment ``name`` in ``catalog``, whose schemas exist: ``load`` (which
     writes the data and knowledge tables) and the tags. ``sql`` runs a statement and ``run`` is a SQL runner
     (``spark_runner``) for the tag queries. With ``default``, the schemas are tagged the default only when no other
-    environment the deployer can see is. A catalog tagged by an earlier release has those tags removed. A catalog
-    whose own name tag names another environment fails: its schemas would belong to two. Returns ``load``'s counts."""
+    environment the deployer can see is. ``earlier_name`` is the name an earlier release tagged the same schemas
+    with, so it is no other default: the tags replace it. A catalog tagged by an earlier release has those tags
+    removed. A catalog whose own name tag names another environment fails: its schemas would belong to two. Returns
+    ``load``'s counts."""
     held = catalog_tags(run, catalog)
     old = OLD_VERSION_TAG in held
     if held.get(NAME_TAG) and not old and held[NAME_TAG] != name:
@@ -157,7 +158,8 @@ def fill(sql: Callable[[str], object], run, *, catalog: str, name: str, default:
                            f"belongs to that environment; {name!r} cannot be built there (CLIENT-ENVIRONMENT)")
     counts = dict(load())
     # The environment the old catalog tags made is this deploy's own, so it is no other default.
-    others = other_defaults(run, {name, held.get(NAME_TAG, "")} if old else {name}) if default else []
+    own = {name, earlier_name} - {""} | ({held.get(NAME_TAG, "")} if old else set())
+    others = other_defaults(run, own) if default else []
     if others:
         log.warning("%s is not tagged the default environment: %s already is (CLIENT-ENVIRONMENT-RESOLVER)",
                     name, ", ".join(others))

@@ -14,8 +14,9 @@ deploy's prefix (``DATA-ENVIRONMENT-LAYOUT``, ``DEPLOY-DEFAULT-ENVIRONMENT``, ``
   (``CONTENT-MEASURE-LIBRARY-LINK``), so each one names its library's canonical URL.
 - ``examples/valuesets/*.ndjson`` — value-set expansion rows ``{valueset_id, system, code, display}``, in
   ``knowledge.valueset``. Every value set a library declares must have codes here.
-- ``examples/data/<Type>.ndjson`` — the example patients (``DATA-SYNTH-EXAMPLE``), in ``data``
-  (``population.land``).
+- ``examples/data/<Type>.ndjson`` — the example patients (``DATA-SYNTH-EXAMPLE``), stored as the data model's tables
+  in ``data_model`` and rebuilt as one materialized view per type in ``data`` (``data_model.load``,
+  ``DEPLOY-DATA-MODEL``).
 
 The same content also lands as files, in each schema's ``files`` volume (``DATA-ENVIRONMENT-LAYOUT``), for a run that
 reads files instead of tables (:func:`volume_files`, :func:`sync_volume`): ``data/files/fhir/<Type>.ndjson``,
@@ -123,16 +124,20 @@ def import_example_measures(spark, *, catalog: str, examples: Path, prefix: str 
 
 def load_examples(spark, *, catalog: str, examples: Path, valid_from: str, valid_to: str,
                   prefix: str = "") -> dict[str, int]:
-    """Write ``examples/`` into the environment in ``catalog`` (see the module docstring): its knowledge and its
-    patients' data tables. Returns row counts."""
-    from .population import land
+    """Write ``examples/`` into the environment in ``catalog`` (see the module docstring): its knowledge, and its
+    patients as the data model's tables and the data schema's views over them. ``valid_from`` and ``valid_to`` are
+    the period the patients' data covers (`DATA-CONTRACT`). Returns row counts."""
+    from . import data_model
+    from .population import contract_frames
+    from .seed_fhir import contract
 
     content = read_examples(examples)
     counts = import_example_measures(spark, catalog=catalog, examples=examples, prefix=prefix)
     raw = {fhir_type: spark.createDataFrame([(line,) for line in lines], "value STRING")
            for fhir_type, lines in content.patients.items()}
-    counts.update(land(spark, catalog=catalog, raw_by_type=raw, valid_from=valid_from, valid_to=valid_to,
-                       prefix=prefix))
+    counts.update(data_model.load(
+        spark, catalog=catalog, frames=contract_frames(spark, raw), prefix=prefix,
+        properties=lambda t: contract.cql_tblproperties(t, valid_from=valid_from, valid_to=valid_to)))
     return counts
 
 
@@ -171,11 +176,14 @@ def volume_files(examples: Path) -> dict[str, dict[str, bytes]]:
 def sync_volume(files, root: str, contents: dict[str, bytes]) -> dict[str, int]:
     """DEPLOY-DEFAULT-ENVIRONMENT — make the volume folder ``root`` hold exactly ``contents``, through ``files`` (the
     SDK's Files API): every file written, overwriting, and every other file under ``root`` deleted, so the files match
-    the tables. Returns how many were written and deleted."""
+    the tables. The files go up side by side, since an upload's time is mostly a request's fixed cost. Returns how many
+    were written and deleted."""
     import io
+    from concurrent.futures import ThreadPoolExecutor
 
-    for path, body in sorted(contents.items()):
-        files.upload(f"{root}/{path}", io.BytesIO(body), overwrite=True)
+    with ThreadPoolExecutor(16) as pool:
+        list(pool.map(lambda item: files.upload(f"{root}/{item[0]}", io.BytesIO(item[1]), overwrite=True),
+                      sorted(contents.items())))
     stale = [path for path in _listed(files, root) if path[len(root) + 1:] not in contents]
     for path in stale:
         files.delete(path)

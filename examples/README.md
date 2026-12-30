@@ -90,7 +90,7 @@ No CPT code is used, because it needs a license. Visit types and CT colonography
 
 ## Synthetic Data
 
-The example patients (`DATA-SYNTH-EXAMPLE`): FHIR NDJSON, one file per resource type. The deploy loads them into the default environment's `nested_data` schema, as one table per type, and as NDJSON files in a `files` volume. The client reads those tables like any other data in an environment, or reads the files with `VolumeDataResolver` ([Resolvers](../docs/getting-started.md#resolvers)).
+The example patients (`DATA-SYNTH-EXAMPLE`): FHIR NDJSON, one file per resource type. The deploy stores them in the default environment as normalized tables in `data_model`, with one materialized view per type in `data` that rebuilds them, and as NDJSON files in the `files` volume of `data`. The client reads those views like any other data in an environment, or reads the files with `VolumeDataResolver` ([Resolvers](../docs/getting-started.md#resolvers)).
 
 - `Patient.ndjson`: 10,000 synthetic patients
 - `Observation.ndjson`: 16,975 blood pressure readings, laboratory results and screening scores

@@ -62,7 +62,7 @@ def test_a_person_is_asked_each_missing_answer_from_the_workspace_choices():
     assert (answers.profile, answers.catalog, answers.warehouse) == ("dev", "mine", "w1")
     assert [choices for _, choices in asked] == [["dev", "other"], ["mine"], [], ["Starter (w1)"]]
     # DEPLOY-SANDBOX: the sandbox name is confirmed together with the catalog, the user name suggested.
-    assert "catalog mine" in asked[2][0] and "dev_person_nested_data" in asked[2][0]
+    assert "catalog mine" in asked[2][0] and "dev_person_data" in asked[2][0]
     assert answers.sandbox_name == "dev_person"
 
 

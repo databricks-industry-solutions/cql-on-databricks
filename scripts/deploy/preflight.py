@@ -249,10 +249,11 @@ def check_workspace_admin(groups: list[str]) -> Check:
 
 
 def own_environments(sandbox_name: str) -> set[str]:
-    """DEPLOY-DEFAULT-ENVIRONMENT — the names this deploy's default environment has had: the one it builds, and the
-    shared name an earlier release gave every deploy's, whose catalog tags the deploy removes."""
-    from shipped_sources.sources import EARLIER_DEFAULT_ENVIRONMENT, nested_environment
-    return {nested_environment(sandbox_name), EARLIER_DEFAULT_ENVIRONMENT}
+    """DEPLOY-DEFAULT-ENVIRONMENT — the names this deploy's default environment has had: the one it builds, the name an
+    earlier release gave the same schemas, and the shared name that release gave every deploy's, whose catalog tags
+    the deploy removes."""
+    from shipped_sources.sources import EARLIER_DEFAULT_ENVIRONMENT, earlier_environment_name, environment_name
+    return {environment_name(sandbox_name), earlier_environment_name(sandbox_name), EARLIER_DEFAULT_ENVIRONMENT}
 
 
 def preflight(workspace, *, audience: str, catalog: str = "", warehouse: str = "",
