@@ -149,7 +149,7 @@ function Overview({ funnel, readout, flow, scope, loading, ...rest }: Scoped & {
         <Tile label="Initial Population" value={count("Initial Population") === null ? "—" : fmt(count("Initial Population")!)}
           detail={funnel ? <>of <b>{fmt(funnel.total)}</b> patients evaluated</> : null} />
         <Tile label="Exclusions" value={count("Denominator Exclusions") === null ? "—" : fmt(count("Denominator Exclusions")!)}
-          detail="Counted as written, before the cascade" />
+          detail="Within the Denominator" />
         <Tile label="Days left" value={left === null ? "Closed" : fmt(left)}
           detail={left === null ? "The measurement period has ended" : "In the measurement period"} />
       </div>
@@ -161,7 +161,7 @@ function Overview({ funnel, readout, flow, scope, loading, ...rest }: Scoped & {
         <RateAtRiskBody risk={risk} />
       </Card>
       <Card wide id={cardAnchor("overview", "cascade")} title="Where patients stop"
-        sub={<>Each bar is a population, counted as written. Under each gate, the criterion that alone stopped a patient
+        sub={<>Each bar is a population, counted within the populations before it. Under each gate, the criterion that alone stopped a patient
           leads, and patients stopped by two or more are counted together. Those parts add up to everyone who
           entered. A decisive count is about its own gate: those patients would pass there, which does not mean they
           would reach the Numerator.</>}>

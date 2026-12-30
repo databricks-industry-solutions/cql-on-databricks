@@ -96,14 +96,13 @@ describe("the Outline Libraries grouping (APP-SPEC-MODEL)", () => {
     expect(rows).toContainEqual(["Numerator", "560"]);
   });
 
-  it("scales a population's bar to its share of every evaluated subject", () => {
-    // SPEC-POPULATION-CASCADE — a population is counted as written, so its base is
-    // the evaluated total: 560 of 1,000 is 56%. A share of the Denominator would mix two definitions'
-    // subjects; the cascade belongs to the score (RUN-CLIENT-MEASURE-SCORE).
+  it("scales a population's bar to its share of the stage before it", () => {
+    // SPEC-POPULATION-CASCADE — a population is counted within the ones before it, so the Numerator's base
+    // is the Denominator it was counted among: 560 of 800 is 70%, not 56% of the 1,000 evaluated.
     const { container } = renderNavPane({ metrics: metricSet() });
     const numerator = [...container.querySelectorAll(".mw-node")]
       .find((r) => r.querySelector(".lab")?.textContent === "Numerator");
-    expect(parseFloat((numerator?.querySelector(".mw-node-met > i") as HTMLElement).style.width)).toBeCloseTo(56);
+    expect(parseFloat((numerator?.querySelector(".mw-node-met > i") as HTMLElement).style.width)).toBeCloseTo(70);
   });
 
   it("gives the root library a group header like any other library's", () => {

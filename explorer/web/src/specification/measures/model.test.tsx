@@ -46,9 +46,9 @@ describe("funnelFromCounts (SPEC-POPULATION-CASCADE, RUN-CLIENT-MEASURE-SCORE)",
   const counts = { "Initial Population": 100, "Denominator": 80, "Denominator Exclusions": 5, "Numerator": 40 };
   const rate = { kind: "rate" as const, value: 38 / 75, numerator: 38, base: 75 };
 
-  it("draws every population as a plain bar, counted as written", () => {
-    // Raw Denominator Exclusions can hold patients who were never in the Denominator, so drawing them
-    // inside the Denominator's bar would subtract two unrelated sets. Every population is its own bar.
+  it("draws every population as a plain bar, from the counts it is given", () => {
+    // Every population is its own bar, and nothing is subtracted from another's bar here: the cascade is
+    // already in the counts (SPEC-POPULATION-CASCADE).
     const f = funnelFromCounts(counts, 128, rate)!;
     expect(f.stages.map((s) => s.name)).toEqual([
       ALL_PATIENTS, "Initial Population", "Denominator", "Denominator Exclusions", "Numerator",
@@ -59,7 +59,7 @@ describe("funnelFromCounts (SPEC-POPULATION-CASCADE, RUN-CLIENT-MEASURE-SCORE)",
 
   it("carries the client's score on the Numerator and never divides again", () => {
     // SPEC-REPORTED-RESULT — the score's numerator and base are the client's cascaded counts (38 of 75),
-    // not the raw Numerator over anything shown here.
+    // never divided again here.
     const f = funnelFromCounts(counts, 128, rate)!;
     const num = f.stages.find((s) => s.name === "Numerator")!;
     expect(num).toMatchObject({ count: 40, rate: 38 / 75, rateBase: 75 });

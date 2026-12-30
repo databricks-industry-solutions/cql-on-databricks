@@ -4,11 +4,10 @@
 // --tfail and exceptions on --twarn. When a patient is selected in the Patient Lens, a lava pin marks each
 // stage they reach.
 //
-// EVERY POPULATION IS ITS OWN BAR, COUNTED AS WRITTEN (`SPEC-POPULATION-CASCADE`).
-// Raw Denominator Exclusions can hold patients who were never in the Denominator, so drawing them as a
-// segment inside the Denominator's bar would subtract two unrelated sets. The cascade belongs to the
-// score, which the client computes (`RUN-CLIENT-MEASURE-SCORE`); the Numerator's figure is that score,
-// with its own base named beside it.
+// EVERY POPULATION IS ITS OWN BAR, COUNTED WITHIN THE ONES BEFORE IT (`SPEC-POPULATION-CASCADE`), so
+// each bar is a subset of the bar its cascade names. The Numerator's bar carries the score, which the client
+// computes (`RUN-CLIENT-MEASURE-SCORE`), with its own base named beside it: that base also removes the
+// Exceptions.
 //
 // WIDTHS ARE ALL COHORT SHARES, so there is ONE axis and one base for every bar. Nothing is floored in
 // JS: `.mw-fbar` carries a 3px `min-width`, so a near-zero population stays visible.

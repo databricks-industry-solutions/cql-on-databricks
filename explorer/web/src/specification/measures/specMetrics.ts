@@ -12,16 +12,18 @@
 // here would be a second opinion able to disagree with the first.
 //
 // THE BASE IS NEVER GUESSED. `SPEC-METRIC` requires a percentage to state what it is a percentage OF,
-// because a bare "149,882 patients" invites comparison against the wrong denominator. Two rules, and
-// nothing else: a population's base is the stage above it in the reporting chain, and every other
-// define's base is the population it sits under (`SpecMetric.base`, derived from placement). A define
-// with neither — the Initial Population at the head of the chain, and every COMMON define reached from
-// more than one population — is measured against the evaluated total, which is stated rather than
-// inferred and is named `ALL_PATIENTS`: the same words the funnel's first bar carries, because it is
-// the same number.
+// because a bare "149,882 patients" invites comparison against the wrong denominator. Every define's base
+// is the cohort it was counted among (`SPEC-POPULATION-CASCADE`): a population's is the stage before it in
+// the cascade, and a criterion's is the patients entering the population it sits under. A define with
+// neither — the Initial Population at the head of the chain, and every COMMON define reached from more
+// than one population — is measured against the evaluated total, which is stated rather than inferred and
+// is named `ALL_PATIENTS`: the same words the funnel's first bar carries, because it is the same number.
+// The one exception is the scored Numerator, whose share is the reported rate (`SPEC-REPORTED-RESULT`).
 
-import { ALL_PATIENTS, POPULATIONS, type Funnel, funnelFromCounts } from "./model.ts";
-import { cascadeOf, parseScoring, readoutFromScore, type MeasureScoreDto, type Readout } from "./specScoring.ts";
+import { ALL_PATIENTS, type Funnel, funnelFromCounts } from "./model.ts";
+import {
+  NUMERATOR, cascadeOf, parseScoring, readoutFromScore, type MeasureScoreDto, type Readout,
+} from "./specScoring.ts";
 import type { SpecDocument, SpecMetric } from "./specDocument.ts";
 
 /** The wire payload: what the run (or the sample generator) produced. Mirrors `insights/model.py`. */
@@ -66,18 +68,20 @@ export interface MetricCohort {
 
 const EVERYONE: MetricCohort = { name: ALL_PATIENTS, allOf: [], noneOf: [] };
 
-/** The population names a metric's base rule recognizes (`baseOf`). */
-const POPULATION_NAMES: ReadonlySet<string> = new Set(POPULATIONS);
+/** The name a scored Numerator's base is stated by: the Denominator less every population the score
+ *  removes from it. */
+export const RATE_BASE = "the Denominator after removals";
 
 /** SPEC-POPULATION-CASCADE — every define's cohort, keyed like the metric set (`metricKey`).
  *
- *  A population is counted AS WRITTEN, among every evaluated subject: only the
- *  score is cascaded, and the client computes it (`RUN-CLIENT-MEASURE-SCORE`). A criterion is counted among
- *  the patients ENTERING the population it sits under, which is the same cascade — so `No HbA1c In
- *  Period` under the Numerator is counted among the Denominator less its Exclusions, and its share
- *  reads as what that step did to the patients who reached it. Placement decides which population a
- *  criterion sits under (`SPEC-PLACEMENT`); a COMMON define, any define no population reaches, and every
- *  define of a measure with no declared scoring are counted among every evaluated subject. */
+ *  A population is counted within the populations before it (HL7 CQF Measures: each population is a
+ *  subset of the one before it), because a Numerator define need not repeat the Denominator's criteria:
+ *  counted as written, it holds patients the measure never had. A criterion is counted among the patients
+ *  ENTERING the population it sits under, which is the same cascade — so `No HbA1c In Period` under the
+ *  Numerator is counted among the Denominator less its Exclusions, and its share reads as what that step
+ *  did to the patients who reached it. Placement decides which population a criterion sits under
+ *  (`SPEC-PLACEMENT`); a COMMON define, any define no population reaches, and every define of a measure
+ *  with no declared scoring are counted among every evaluated subject. */
 export function buildMetricCohorts(
   doc: SpecDocument | null, scoring: string | null | undefined,
 ): Map<string, MetricCohort> {
@@ -106,10 +110,10 @@ export function buildMetricCohorts(
     for (const rule of scope.rules) out.set(metricKey(rule.library, rule.define), cohort);
   }
   // Populations LAST: one population can sit under another as a Concept (a Denominator written as
-  // `"Initial Population"`), and it is counted as written, not in the cohort it sits under.
+  // `"Initial Population"`), and it is counted in its own cascade, not in the cohort it sits under.
   for (const scope of doc.populations) {
     const entry = scope.population;
-    if (entry) out.set(metricKey(entry.library, entry.name), EVERYONE);
+    if (entry) out.set(metricKey(entry.library, entry.name), cohortOfScope(scope.name));
   }
   return out;
 }
@@ -199,33 +203,27 @@ export function resolveMetric(
   const own = set.byKey.get(metricKey(library, metric.countOf));
   if (!own) return null;
 
-  const base = baseOf(set, metric, own);
+  // SPEC-REPORTED-RESULT — the scored Numerator's share is the reported rate, so its heading, its nav row
+  // and every sentence citing it state the figure the document's header states. Its base also removes
+  // the Exceptions, which its counting cohort does not.
+  const rate = metric.countOf === NUMERATOR && set.readout?.kind === "rate" ? set.readout : null;
+  if (rate) {
+    return { subjects: rate.numerator, met: own.met, elements: own.elements,
+      base: { name: RATE_BASE, subjects: rate.base }, share: rate.value, removes: false };
+  }
+  // SPEC-ATTRITION — the base is the cohort the define was COUNTED among (`SPEC-POPULATION-CASCADE`).
+  const base = own.cohort;
   return {
     subjects: own.subjects,
     met: own.met,
     elements: own.elements,
     base,
     // Guarded against a zero base rather than rendering Infinity or NaN into a clinical document.
-    share: base && base.subjects > 0 ? own.subjects / base.subjects : null,
-    // A population is counted as written, so nothing it shows is "removed from" a stage above it: the
-    // removal happens inside the score (`RUN-CLIENT-MEASURE-SCORE`), not in the figure.
+    share: base.subjects > 0 ? own.subjects / base.subjects : null,
+    // Every figure is counted within its cohort, which narrows forward: an exclusion's figure is the
+    // patients it found in the Denominator, and the score is what subtracts them.
     removes: false,
   };
-}
-
-/** The two base rules, and no third.
- *
- *  A POPULATION is counted as written, so its base is every evaluated subject (`ALL_PATIENTS`), whatever
- *  the scoring (`SPEC-POPULATION-CASCADE`). Its share of the stage above it would mix
- *  two definitions' subjects: a raw Numerator can hold patients the Denominator never had.
- *
- *  SPEC-ATTRITION — every other define's base is the cohort it was COUNTED among: the patients entering
- *  the population it sits under. */
-function baseOf(
-  set: MetricSet, metric: SpecMetric, own: DefineFigure,
-): { name: string; subjects: number } | null {
-  if (POPULATION_NAMES.has(metric.countOf)) return { name: ALL_PATIENTS, subjects: set.subjects };
-  return own.cohort;
 }
 
 /** One share, one format, everywhere: `58.8%`.
