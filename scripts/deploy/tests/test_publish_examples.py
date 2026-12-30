@@ -18,7 +18,7 @@ _spec.loader.exec_module(publish_examples)
 EXAMPLES = ROOT / "examples"
 ROOT_FOLDER = "/Shared/cql_databricks/examples"
 MEASURES = f"{ROOT_FOLDER}/measures"
-#: What an earlier publish left in the folder: one library, and two files that are not libraries.
+#: What an earlier publish left in the folder: one library, its measure, and a file that is neither.
 LEFT = ["ColorectalScreening.cql", "ColorectalScreening.measure.json", "ColorectalScreening.synth.json"]
 #: What an earlier publish left at the top: a notebook and the masthead this one writes again, the `measures` folder, an
 #: index and a notebook under names since retired, and the group folders of an earlier layout.
@@ -62,24 +62,39 @@ def _imported_under(calls, folder):
     return sorted(c[2][len(folder) + 1:] for c in calls if c[:2] == ["workspace", "import"] and c[2].startswith(f"{folder}/"))
 
 
-def test_beside_the_notebooks_are_the_libraries_the_knowledge_volume_holds(calls):
-    """SVC-EXAMPLE-KNOWLEDGE: the same `.cql` files as the default environment's knowledge volume, `libraries/`."""
+def test_beside_the_notebooks_are_the_libraries_the_knowledge_volume_holds_and_their_measures(calls):
+    """SVC-EXAMPLE-KNOWLEDGE: the same `.cql` files as the default environment's knowledge volume, `libraries/`, and
+    each example measure's `.measure.json`, a FHIR `Measure` naming its library."""
     from shipped_sources.examples import volume_files
 
     in_volume = sorted(p[len("libraries/"):] for p in volume_files(EXAMPLES)["knowledge"] if p.startswith("libraries/"))
+    measures = sorted(p.name for p in (EXAMPLES / "measures").glob("*.measure.json"))
     assert in_volume, "the knowledge volume holds no libraries"
-    assert _imported_under(calls, MEASURES) == in_volume
+    assert measures, "examples/measures holds no Measure resource"
+    assert _imported_under(calls, MEASURES) == sorted(in_volume + measures)
     assert not any(c[:2] == ["workspace", "import-dir"] for c in calls), "a whole directory would bring its other files"
+
+
+def test_each_published_measure_names_a_published_library():
+    """SVC-EXAMPLE-KNOWLEDGE, DOC-OPEN-SAVE: the folder reader opens a library as a measure when a `Measure` beside it
+    names it, so each published `Measure` names a library published beside it."""
+    import json
+
+    published = {path.rsplit("/", 1)[-1] for path, *_ in publish_examples.plan(EXAMPLES) if path.startswith(f"{MEASURES}/")}
+    for name in (n for n in published if n.endswith(".measure.json")):
+        measure = json.loads((EXAMPLES / "measures" / name).read_text())
+        assert measure["resourceType"] == "Measure", name
+        (library,) = measure["library"]
+        assert f"{library.rsplit('/', 1)[-1]}.cql" in published, name
 
 
 def _deleted(calls):
     return sorted((c[2], "--recursive" in c) for c in calls if c[:2] == ["workspace", "delete"])
 
 
-def test_a_file_an_earlier_publish_left_that_is_not_a_library_is_removed(calls):
+def test_a_file_an_earlier_publish_left_that_is_neither_a_library_nor_a_measure_is_removed(calls):
     deleted = [d for d in _deleted(calls) if d[0].startswith(f"{MEASURES}/")]
-    assert deleted == [(f"{MEASURES}/ColorectalScreening.measure.json", False),
-                       (f"{MEASURES}/ColorectalScreening.synth.json", False)]
+    assert deleted == [(f"{MEASURES}/ColorectalScreening.synth.json", False)]
 
 
 def test_a_notebook_or_folder_an_earlier_layout_left_at_the_top_is_removed(calls):

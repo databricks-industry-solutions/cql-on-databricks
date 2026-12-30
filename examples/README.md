@@ -23,7 +23,7 @@ valuesets/    the example value sets the measures use
 data/         a FHIR NDJSON dataset of 10,000 synthetic patients
 ```
 
-The deploy loads all three into the default environment, as tables and as files in its `files` volumes (`CONTENT-EXAMPLE-PRELOAD`). Only the `.cql` libraries in `measures/` are also published beside the notebooks, which read them as a workspace folder of libraries (`SVC-EXAMPLE-KNOWLEDGE`).
+The deploy loads all three into the default environment, as tables and as files in its `files` volumes (`CONTENT-EXAMPLE-PRELOAD`). Only the `.cql` libraries and `.measure.json` files in `measures/` are also published beside the notebooks. The notebooks read the libraries as a workspace folder, and the Explorer opens each library that a `Measure` names as a measure (`SVC-EXAMPLE-KNOWLEDGE`).
 
 ## Measures
 
