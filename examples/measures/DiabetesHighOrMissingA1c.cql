@@ -5,7 +5,7 @@
   missing test counts against the patient, so the numerator is the gap in care.
 @clinicalRationale: Poorly controlled blood sugar raises the risk of diabetes complications, and a missing
   test is a gap in care.
-@scope: Adults with a diabetes diagnosis and a qualifying outpatient visit in the [](#`Measurement Period`)
+@scope: Adults with a diabetes diagnosis and a qualifying outpatient visit in the ![](<#Measurement Period>)
   measurement period. The measure reads QI-Core 6.0.0 resources.
 @nonGoal: This is not a published measure. It is an example, written for this repository.
 @nonGoal: Glucose management indicator readings are not counted.
@@ -31,9 +31,9 @@ parameter "Measurement Period" Interval<DateTime>
 context Patient
 
 /*
-@description: A diabetes diagnosis on the [problem list](#[ConditionProblemsHealthConcerns]) or in an
-  [encounter diagnosis](#[ConditionEncounterDiagnosis]) that is [not refuted](#L3) and is [present on some day
-  of the period](#L4). #`Has Diabetes` patients have diabetes in the period.
+@description: A diabetes diagnosis on the [problem list](#ConditionProblemsHealthConcerns?kind=retrieve) or in an
+  [encounter diagnosis](#ConditionEncounterDiagnosis?kind=retrieve) that is [not refuted](#L3) and is [present on some day
+  of the period](#L4). ![](<#Has Diabetes>) patients have diabetes in the period.
 */
 define "Has Diabetes":
   exists (([ConditionProblemsHealthConcerns: "Diabetes"]
@@ -42,9 +42,8 @@ define "Has Diabetes":
         and Diabetes.prevalencePeriod() overlaps day of "Measurement Period")
 
 /*
-@description: Adults who are [18 to 75 inclusive at the end of the period](#L1), with [diabetes](#`Has
-  Diabetes`) and a [qualifying visit](#Common.`Qualifying Encounters`) in the period. Sex of the patients in
-  this group: #`Initial Population`{histogram by=sex}
+@description: Adults who are [18 to 75 inclusive at the end of the period](#L1), with [diabetes](<#Has Diabetes>) and a [qualifying visit](<#Common.Qualifying Encounters>) in the period. Sex of the patients in
+  this group: ![](<#Initial Population?show=histogram&by=sex>)
 @guidance: Age for the limit is taken on the last day of the period. A patient who turns 76 during the period
   does not count.
 */
@@ -54,18 +53,18 @@ define "Initial Population":
     and exists Common."Qualifying Encounters"
 
 /*
-@description: Adults aged 18 to 75 inclusive at the end of the period who have [diabetes](#`Has Diabetes`) and
-  a qualifying visit in the period. #`Denominator` patients fall in this group.
+@description: Adults aged 18 to 75 inclusive at the end of the period who have [diabetes](<#Has Diabetes>) and
+  a qualifying visit in the period. ![](#Denominator) patients fall in this group.
 */
 define "Denominator":
   "Initial Population"
 
 /*
 @description: The patient is left out when any one of these holds:
-  {exclude any}
-  - [Hospice care](#Common.`In Hospice Care`) during the period, or a discharge to hospice in the period
-  - A [palliative care diagnosis](#Common.`Has Palliative Care`) that overlaps the period
-  #`Denominator Exclusions` patients are left out.
+@exclude:
+  - [Hospice care](<#Common.In Hospice Care>) during the period, or a discharge to hospice in the period
+  - A [palliative care diagnosis](<#Common.Has Palliative Care>) that overlaps the period
+  ![](<#Denominator Exclusions>) patients are left out.
 @rationale: Care goals change in hospice and palliative care, so a glucose target may not fit the patient.
 */
 define "Denominator Exclusions":
@@ -73,8 +72,8 @@ define "Denominator Exclusions":
     or Common."Has Palliative Care"
 
 /*
-@description: [HbA1c tests](#[LaboratoryResultObservation]) that are [final, amended or corrected](#L2) and
-  have a [result dated in the period](#L3). The period holds #`HbA1c Tests In Period`{element} tests.
+@description: [HbA1c tests](#LaboratoryResultObservation?kind=retrieve) that are [final, amended or corrected](#L2) and
+  have a [result dated in the period](#L3). The period holds ![](<#HbA1c Tests In Period?unit=records>) tests.
 */
 define "HbA1c Tests In Period":
   [LaboratoryResultObservation: "HbA1c Lab Test"] Test
@@ -82,8 +81,7 @@ define "HbA1c Tests In Period":
       and Test.latestResult() during day of "Measurement Period"
 
 /*
-@description: The last HbA1c test in the period, the one with [no later test in the period](#L2-3). #`Most
-  Recent HbA1c` patients have one.
+@description: The last HbA1c test in the period, the one with [no later test in the period](#L2-L3). ![](<#Most Recent HbA1c>) patients have one.
 @guidance: If two tests share the latest time, the one with the lower id is taken.
 */
 define "Most Recent HbA1c":
@@ -93,15 +91,14 @@ define "Most Recent HbA1c":
     sort by id)
 
 /*
-@description: The most recent HbA1c result is [above 9%](#L1). A result of exactly 9% does not count. #`Most
-  Recent HbA1c Above 9 Percent` patients meet this.
+@description: The most recent HbA1c result is [above 9%](#L1). A result of exactly 9% does not count. ![](<#Most Recent HbA1c Above 9 Percent>) patients meet this.
 */
 define "Most Recent HbA1c Above 9 Percent":
   ("Most Recent HbA1c".value as Quantity) > 9 '%'
 
 /*
-@description: The patient had an [HbA1c test](#`Most Recent HbA1c`) in the period, and that test has no
-  result. #`Most Recent HbA1c Has No Result` patients meet this.
+@description: The patient had an [HbA1c test](<#Most Recent HbA1c>) in the period, and that test has no
+  result. ![](<#Most Recent HbA1c Has No Result>) patients meet this.
 @rationale: A test with no result cannot show that glucose is under control, so the measure counts it as poor
   control.
 */
@@ -110,19 +107,19 @@ define "Most Recent HbA1c Has No Result":
     and "Most Recent HbA1c".value is null
 
 /*
-@description: The patient had no [HbA1c test](#`HbA1c Tests In Period`) in the period, with or without a
-  result. #`No HbA1c In Period` patients had none.
+@description: The patient had no [HbA1c test](<#HbA1c Tests In Period>) in the period, with or without a
+  result. ![](<#No HbA1c In Period>) patients had none.
 */
 define "No HbA1c In Period":
   not exists "HbA1c Tests In Period"
 
 /*
 @description: Patients with a gap in HbA1c care, meaning any one of these holds:
-  {include any}
-  - Their [most recent HbA1c is above 9%](#`Most Recent HbA1c Above 9 Percent`)
-  - Their [most recent test has no result](#`Most Recent HbA1c Has No Result`)
-  - They had [no HbA1c test in the period](#`No HbA1c In Period`)
-  Of the patients counted, #`Numerator`{progress} have a gap in care.
+@include:
+  - Their [most recent HbA1c is above 9%](<#Most Recent HbA1c Above 9 Percent>)
+  - Their [most recent test has no result](<#Most Recent HbA1c Has No Result>)
+  - They had [no HbA1c test in the period](<#No HbA1c In Period>)
+  Of the patients counted, ![](#Numerator?show=progress) have a gap in care.
 */
 define "Numerator":
   "Most Recent HbA1c Above 9 Percent"

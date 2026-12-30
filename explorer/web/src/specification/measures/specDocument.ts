@@ -55,8 +55,8 @@
 
 import { elmReferenceData } from "../authoring/elmDefines.ts";
 import { closureOf, type LogicGraph } from "../authoring/logicGraph.ts";
-import { overlayKey, type LibraryNarrative, type NarratedText, type SpecBlock, type SpecSegment,
-  type SpecificationOverlay } from "../library-client.ts";
+import { overlayKey, type ElementTag, type LibraryNarrative, type NarratedText, type SpecBlock,
+  type SpecSegment, type SpecificationOverlay } from "../library-client.ts";
 import { POPULATIONS } from "./model.ts";
 import type { SpecEntry, SpecModel } from "./specModel.ts";
 
@@ -154,6 +154,11 @@ export interface SpecNarration {
   title: SpecProse | null;
   /** `@description` — WHAT this element is. */
   text: SpecProse | null;
+  /** `@include`, `@exclude` and `@criteria` — the rule sets under the description, each labelled by its
+   *  tag, so whether a list includes or excludes is stated by the author and never read off its words. */
+  include: SpecProse | null;
+  exclude: SpecProse | null;
+  criteria: SpecProse | null;
   /** `@comment` — the author's own elaboration on the description, in their own words.
    *
    *  NOT one of the three questions, and that is why it is a field of its own rather than folded into
@@ -175,8 +180,8 @@ export interface SpecNarration {
 /** True when an element has nothing narrated at all — it then renders under its define name:
  *  degraded, never wrong, and never filled in with a guess. */
 export function isNarrated(n: SpecNarration | null): n is SpecNarration {
-  return n != null && (n.title != null || n.text != null || n.comment != null
-    || n.rationale != null || n.guidance != null);
+  return n != null && (n.title != null || n.text != null || n.include != null || n.exclude != null
+    || n.criteria != null || n.comment != null || n.rationale != null || n.guidance != null);
 }
 
 /** APP-NARRATIVE-PROVENANCE — a maximal run of adjacent prose sharing one provenance. */
@@ -775,12 +780,14 @@ function narrationIndex(
   for (const [name, entry] of entries) {
     const tags = byLibrary.get(entry.library)?.elements[name];
     const narrated = overlay?.elements[overlayKey(entry.library, name)];
-    const pick = (tag: "title" | "description" | "comment" | "rationale" | "guidance",
-                  fallback?: NarratedText): SpecProse | null =>
+    const pick = (tag: ElementTag, fallback?: NarratedText): SpecProse | null =>
       prose(tags?.[tag]) ?? prose(fallback);
     const narration: SpecNarration = {
       title: pick("title", narrated?.title),
       text: pick("description", narrated?.description),
+      include: pick("include"),
+      exclude: pick("exclude"),
+      criteria: pick("criteria"),
       // No overlay counterpart, by design: the XSD carries the triple, so `@comment` comes from tags alone.
       comment: pick("comment"),
       rationale: pick("rationale", narrated?.rationale),

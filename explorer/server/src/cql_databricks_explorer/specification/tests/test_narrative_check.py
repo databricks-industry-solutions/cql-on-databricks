@@ -11,7 +11,7 @@ from ..explain.narrative_check import BANNED_WORDS, check, tag_text_findings
 from .translator import EXAMPLES, requires_translator, translate_folder, translate_sources
 
 MEASURE = """/*
-@description: Adults counted, #`Initial Population`.
+@description: Adults counted, ![](<#Initial Population>).
 @intent: The query decides it.
 */
 library CheckProbe version '1.0.0'
@@ -25,14 +25,14 @@ parameter "Measurement Period" Interval<DateTime>
 context Patient
 
 /*
-@description: Has a condition in the period: #`Has Condition`.
+@description: Has a condition in the period: ![](<#Has Condition>).
 */
 define "Has Condition":
   exists [Condition] C
     where C.recordedDate during "Measurement Period"
 
 /*
-@description: Everyone with [a condition](#`Has Condition`).
+@description: Everyone with [a condition](<#Has Condition>).
 */
 define "Initial Population":
   "Has Condition"
@@ -60,8 +60,9 @@ def test_each_rule_fires_where_it_should(findings):
         "a measure library writes @scope", "a measure library writes @howToRead"}
     # A decision line (the `where` and its `during`) with no link in the define's prose.
     assert [f.message for f in findings if f.define == "Has Condition"] == ["no link covers decision line 2"]
-    # The population cites no figure of its own.
-    assert [f.rule for f in findings if f.define == "Initial Population"] == ["figure"]
+    # The population cites no figure of its own, and the finding gives the embed to write.
+    assert [f.message for f in findings if f.define == "Initial Population"] == [
+        "embed its own figure once: ![](<#Initial Population>)"]
     # No @description at all, and no figure.
     assert _rules(findings, "Numerator") == ["description", "figure"]
 

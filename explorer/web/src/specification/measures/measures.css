@@ -2467,10 +2467,7 @@
 .mw-dev-list { margin: 6px 0 4px; max-width: 68ch; }
 .mw-dev-list ul { margin: 3px 0 0; padding-left: 18px; list-style: none; }
 .mw-dev-list li { position: relative; font-size: 13px; line-height: 1.6; color: var(--tink-2); margin-bottom: 4px; }
-.mw-dev-list li::before { position: absolute; left: -16px; color: var(--tink-2); }
-.mw-dev-list.plain li::before { content: "·"; }
-.mw-dev-list.include li::before { content: "+"; color: var(--tgood); font-weight: 700; }
-.mw-dev-list.exclude li::before { content: "−"; color: var(--tfail); font-weight: 700; }
+.mw-dev-list li::before { position: absolute; left: -16px; color: var(--tink-2); content: "·"; }
 
 /* SPEC-NARRATIVE-NOTATION — a paragraph after the lead, and a fenced block, inside a narrated field. */
 .mw-narr-para { margin: 6px 0 4px; }

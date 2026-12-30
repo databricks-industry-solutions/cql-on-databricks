@@ -5,7 +5,7 @@ description: "How to write a measure's narrative tags in its CQL source, so a cl
 
 <!--
   SPEC-EXPLAIN-VOICE: authored narrative tags follow this contract. The tag names and the notation are
-  defined in explorer/docs/design.md#narrative-tags (SPEC-NARRATIVE-TAGS, SPEC-NARRATIVE-NOTATION). The check
+  defined in explorer/docs/authoring.md (SPEC-NARRATIVE-TAGS, SPEC-NARRATIVE-NOTATION). The check
   is SPEC-NARRATIVE-CHECK.
 -->
 
@@ -89,6 +89,9 @@ write them even when the resource has them. Reuse the steward's text only if it 
 |---|---|---|
 | `@title` | A gloss on the define's name, when the name does not say enough. It never replaces the name. | A one-line gloss under the heading |
 | `@description` | What counts: whether a given patient qualifies. The check requires it on every define. | The lede |
+| `@include` | The rule set a patient or record must meet to count. | Include |
+| `@exclude` | The rule set that leaves a patient or record out. | Exclude |
+| `@criteria` | A rule set that neither includes nor excludes. | Criteria |
 | `@rationale` | Why it matters: what goes wrong if the rule is dropped. | Why this matters |
 | `@guidance` | Where a reader would get it wrong: one specific mistake. | How to read it |
 | `@comment` | Anything else the author wrote. It has no Specification element. | An author's note under the description |
@@ -171,38 +174,38 @@ consequence for one measure belongs in that measure's own population criterion.
 
 ## Structure: Include and Exclude
 
-Use this shape for any criterion. Reach for it before prose.
+Use this shape for any criterion. Reach for it before prose. The description states the quantifier, and
+the list goes in the tag that says whether it includes or excludes.
 
 ```cql
 @description: Patients in the initial population who meet all of these:
-  {include all}
-  - [a qualifying visit](#Common.`Qualifying Encounters`) during the measurement period
-  - [a hypertension diagnosis](#`Has Hypertension`) that starts on or before June 30 of the period
-  {exclude any}
-  - [a hospice stay](#`Has Hospice Care`) at any time in the period
+@include:
+  - [a qualifying visit](<#Common.Qualifying Encounters>) during the measurement period
+  - [a hypertension diagnosis](<#Has Hypertension>) that starts on or before June 30 of the period
+@exclude:
+  - [a hospice stay](<#Has Hospice Care>) at any time in the period
 ```
 
-| Marker | Kind | The reader sees |
-|---|---|---|
-| `{include all}` | Include | All of these |
-| `{include any}` | Include | Any one of these |
-| `{exclude all}` | Exclude | All of these |
-| `{exclude any}` | Exclude | Any one of these |
-| `{all}`, `{any}` | Plain list | All of these, or any one of these |
+| Tag | The reader sees |
+|---|---|
+| `@include` | The list under the label Include |
+| `@exclude` | The list under the label Exclude |
+| `@criteria` | The list under the label Criteria |
 
 Rules:
 
-- Put the marker on its own line, directly above the list. Every criterion list has one.
-- Use two blocks, never one paragraph that alternates between them. Two blocks show two decisions.
-- Name the quantifier, all of these or any one of these, for every list. A list without it is
-  ambiguous, and the ambiguity changes the meaning.
+- Start the tag on its own line, at the left margin, with its list on the lines below. Everything up to
+  the next tag belongs to it, including a paragraph after the list.
+- Use two tags, never one paragraph that alternates between them. Two tags show two decisions.
+- Name the quantifier, all of these or any one of these, in the sentence that introduces every list. A
+  list without it is ambiguous, and the ambiguity changes the meaning.
 - Put one condition on each line. A line with an "and" in it is two lines.
 - Use a table when a fact has more than one dimension, such as two pathways with different intervals.
-- Use prose only for what a list cannot hold: why the rule exists, and the mistake people make.
 
 ## Notation
 
-A tag value is markdown with `#` references. Use this subset:
+A tag value is markdown. It references the CQL only through markdown links to a fragment, `#` and a
+target. Use this subset:
 
 - A blank line starts a new paragraph. A single line break is a space.
 - `**bold**`, `` `inline code` `` (quoted CQL, not checked for vocabulary) and `[text](https://...)` links
@@ -219,58 +222,65 @@ The CQL translator cuts tag text in four ways. The check reads the raw source an
 
 | In tag text | What happens | Write instead |
 |---|---|---|
-| a double quote | The tag keeps only the text from the quote to the end of that line. | A backtick name: `` `Has Hypertension` `` |
+| a double quote | The tag keeps only the text from the quote to the end of that line. | The name without quotes: `<#Has Hypertension>` |
 | an `@` | The tag ends at the `@`. | The word "at" |
 | a line that starts with `*` | The `*` is dropped as comment decoration. | A `- ` bullet |
 | `*/` | The comment ends. | Nothing. Do not write it in a tag. |
 
-Single quotes, braces, brackets, backticks, `#`, backslashes, pipes, blank lines and continuation lines
-survive as written.
+Single quotes, braces, brackets, backticks, `#`, `!`, `?`, `&`, `=`, `<`, `>`, backslashes, pipes, blank
+lines and continuation lines survive as written.
 
 ### Devices
+
+A link, `[words](#Target)`, shows the words bound to the target. An embed, `![alt](#Target)`, puts a value
+from the run in the sentence. A target with a space goes in angle brackets: `(<#Has Hypertension>)`.
+Parameters follow the target as a URL query, `?key=value&key=value`.
 
 Each device has one example. The Write column shows the text to type. The Reader sees column shows the
 result.
 
 | Device | Write | The reader sees |
 |---|---|---|
-| Figure | ``#`Numerator` `` | The count of patients from the run |
-| Share | ``#`Numerator`{share} `` | The count as a percentage of its base |
-| Element grain | ``#Common.`Qualifying Encounters`{element} `` | The count of records, not patients |
-| Progress | ``#`Numerator`{progress} `` | A small bar showing the share against its base |
-| Histogram | ``#`Denominator`{histogram by=age} `` | A small distribution of the patients by age at the start of the period |
-| Bound phrase | ``[a hypertension diagnosis](#`Has Hypertension`)`` | The words, linked to the define |
-| Terminology | ``[essential hypertension](#`Essential Hypertension`)`` | The words, linked to the code list or code |
-| Parameter | ``the [](#`Measurement Period`) measurement period`` | The current value, such as the period's label |
-| Read | ``[the problem list](#[ConditionProblemsHealthConcerns])`` | The words, linked to the read |
-| Read with a filter | ``[the problem list](#[ConditionProblemsHealthConcerns: `Essential Hypertension`])`` | The words, linked to that read |
-| Line link | ``[readings in the period](#L3-5)`` | The words, linked to lines 3 to 5 of the define's body |
+| Figure | `![](#Numerator)` | The count of patients from the run |
+| Share | `![](#Numerator?show=share)` | The count as a percentage of its base |
+| Record count | `![](<#Common.Qualifying Encounters?unit=records>)` | The count of records, not patients |
+| Progress | `![](#Numerator?show=progress)` | A small bar showing the share against its base |
+| Histogram | `![](#Denominator?show=histogram&by=age)` | A small distribution of the patients by age at the start of the period |
+| Bound phrase | `[a hypertension diagnosis](<#Has Hypertension>)` | The words, linked to the define |
+| Terminology | `[essential hypertension](<#Essential Hypertension>)` | The words, linked to the code list or code |
+| Parameter | `the ![](<#Measurement Period>) measurement period` | The current value, such as the period's label |
+| Retrieve | `[the problem list](#ConditionProblemsHealthConcerns?kind=retrieve)` | The words, linked to the retrieve |
+| Retrieve with a filter | `[the problem list](<#ConditionProblemsHealthConcerns?kind=retrieve&valueset=Essential Hypertension>)` | The words, linked to that retrieve |
+| Line link | `[readings in the period](#L3-L5)` | The words, linked to lines 3 to 5 of the define's body |
 
 Rules for references:
 
 - **Names resolve as in CQL.** An unqualified name means the library the tag is in. `Common.` means the
   library included under the alias `Common`. A tag always belongs to one library.
 - **The kind comes from the declaration.** Write the name. Do not say whether it is a define, a code
-  list, a code or a parameter.
-- **A bare reference is only for figures, charts and a parameter's value.** A phrase that names something
-  uses the link form, so the reader sees the words and not the declared name.
-- **Braces follow the reference.** Use `share` or `count` (the default). Use `element` or `subject` (the
-  default). Use a chart kind, `progress` or `histogram`. Use `key=value` for anything else, such as
-  `by=age` or `by=sex`. An unknown parameter is an authoring error.
-- **A read uses the retrieve form, with the type name the CQL uses.** It must match a retrieve that the
-  define makes. In an Overview tag, it must match a retrieve that the library makes. Add the terminology
-  filter only when the define reads one profile twice with two filters.
+  list, a code or a parameter. Add `kind=define`, `kind=valueset`, `kind=code` or `kind=parameter` only
+  when two declarations share the name.
+- **Embed only figures, charts and a parameter's value.** A phrase that names something uses a link, so
+  the reader sees the words and not the declared name. A parameter is always embedded, never linked.
+- **Parameters are named.** `show` is `count` (the default), `share`, `progress` or `histogram`. `unit`
+  is `patients` (the default) or `records`. `by=age` or `by=sex` names a histogram's cut, and a histogram
+  needs one. An unknown key or value is an authoring error.
+- **A retrieve takes `kind=retrieve`, with the type name the CQL uses.** It must match a retrieve that
+  the define makes. In an Overview tag, it must match a retrieve that the library makes. Add `valueset=`
+  only when the define reads one profile twice with two value sets.
 - **A line link counts lines in the define's own body.** Line 1 is the first line after the `define`
-  line. One link gives one line or one contiguous range. Two places need two links. A line link needs
+  line. Write one line as `#L3` and a range as `#L3-L5`. Two places need two links. A line link needs
   link text.
-- **The server adds a line for a bound phrase.** A phrase bound to a define, a code list or a read that
-  the define uses directly has the line of that use. It needs no line link of its own.
+- **The server adds a line for a bound phrase.** A phrase bound to a define, a code list or a retrieve
+  that the define uses directly has the line of that use. It needs no line link of its own.
 - **A reference cannot sit inside bold, inline code or a table cell.**
-- **A `\#` is a literal `#`.** A `#` followed by a space or a digit is text, so "#1 cause" stays as it is.
+- **A `#` outside a link is text.** "#1 cause" stays as it is.
 - **Bind a phrase once per element.** Bind it where the sentence first names the thing. The phrase is the
   prose, not the declared name.
-- **Never type a volume for a read.** Readers cannot see how much data sits behind a read. Put a volume on
-  an element as a figure, where the run supplies it.
+- **Alt text stands in for a missing value.** `![no run yet](#Numerator)` shows "no run yet" until a run
+  computes the figure. Leave it empty to show the absence mark.
+- **Never type a volume for a retrieve.** Readers cannot see how much data sits behind a retrieve. Put a
+  volume on an element as a figure, where the run supplies it.
 
 ### Figures
 
@@ -278,29 +288,28 @@ Rules for references:
   moves it.
 - **Cite the define the sentence is about.** A figure for the numerator must not sit in a sentence about
   the exclusions.
-- **Use `element` only for a define that returns a list.** On a Boolean, `element` resolves to nothing.
+- **Use `unit=records` only for a define that returns a list.** On a Boolean, it resolves to nothing.
 - **Never state the base beside a share.** The renderer shows the base. Writing "of the 11,154 in the
   denominator" types the number the reference exists to avoid.
 - **Cite each figure once.** Every define that returns a count cites its own figure or chart once, in the
   sentence the figure supports. A figure in every sentence is clutter. An `Interval` or a `DateTime`
   define has no figure.
-- **Write around a missing figure.** A figure with no run shows an absence mark. "Of the #`Numerator`{share}
-  patients, most have a reading below 140/90" reads when the figure is missing. "The result is #`Numerator`"
-  does not.
-- **Never type a year.** Cite a parameter with `#` and its name, for example ``the [](#`Measurement Period`)
-  measurement period``. Write around it, so the sentence reads with the parameter empty.
+- **Write around a missing figure.** A figure with no run shows an absence mark. "Of the
+  ![](#Numerator?show=share) patients, most have a reading below 140/90" reads when the figure is missing.
+  "The result is ![](#Numerator)" does not.
+- **Never type a year.** Embed the parameter, for example `the ![](<#Measurement Period>) measurement
+  period`. Write around it, so the sentence reads with the parameter empty.
 
 ### Charts
 
 A chart earns its place only when it supports the claim in its own sentence. A chart is never decoration.
 
-- **`progress` answers "how much of the base?"** It shows the share against its base. Use it on a define
+- **`show=progress` answers "how much of the base?"** It shows the share against its base. Use it on a define
   that has a base.
-- **`histogram` answers "how is this spread?"** Use `by=age` (age band at the start of the period) or
+- **`show=histogram` answers "how is this spread?"** Use `by=age` (age band at the start of the period) or
   `by=sex`. The bins come from the data profile. With no run, or with a cut the profile does not serve,
   the chart shows an absence mark.
 - **At most one chart per element.**
-- **`sparkline` is not built.** The parser reports it as an authoring error. Do not use it.
 - **Charts have no numbers.** The client fills each chart from the run.
 
 ### Code tables
@@ -400,7 +409,7 @@ Read every tag from top to bottom, as the clinician. Then check each item below.
 3. A measure library has `@description`, `@intent`, `@scope` and `@howToRead`. You checked the steward's
    fields before you wrote over any of them.
 4. A shared library names no measure, no denominator, no rate and no condition that it does not define.
-5. Every list has a marker, and every list names its quantifier.
+5. Every rule set sits in `@include`, `@exclude` or `@criteria`, and every list names its quantifier.
 6. Every date says which end of the period it is anchored to.
 7. Every threshold says inclusive or strict.
 8. Mirrored criteria have the same shape and length.
@@ -434,5 +443,5 @@ message.
 The check does not catch a misspelled tag name, a code table that differs from the CQL, a wrong sentence or
 a missing reference that the logic uses. Read for those.
 
-The notation and tag names are defined in `explorer/docs/design.md#narrative-tags`. If this skill and that
-document disagree, the document is right. Tell the user the two differ.
+The notation and tag names are defined in `explorer/docs/authoring.md`. If this skill and that document
+disagree, the document is right. Tell the user the two differ.

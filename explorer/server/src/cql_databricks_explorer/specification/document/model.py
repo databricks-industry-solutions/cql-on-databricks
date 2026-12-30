@@ -52,24 +52,18 @@ class ListItem:
 
 @dataclass
 class NarratedList:
-    """SPEC-NARRATIVE-DEVICES — Include / Exclude blocks, or a plain rule set."""
+    """SPEC-NARRATIVE-DEVICES — a rule set. Whether it includes or excludes is the tag it sits in
+    (`@include`, `@exclude`, `@criteria`), and whether every item must hold is the author's sentence."""
 
     items: list[ListItem] = field(default_factory=list)
-    kind: str = "plain"
     title: str | None = None
-    #: SPEC-NARRATIVE-NOTATION — `all` or `any`: whether every item must hold or one is enough. Stated by
-    #: the author's list marker (`{include all}`), never read off the wording of a lead-in sentence.
-    quantifier: str | None = None
     #: `ol` when the author numbered the items. Numbers carry no order of evaluation (`SPEC-RULES`).
     numbered: bool = False
 
     def to_dict(self) -> dict[str, Any]:
-        out: dict[str, Any] = {"block": "list", "kind": self.kind,
-                               "items": [i.to_dict() for i in self.items]}
+        out: dict[str, Any] = {"block": "list", "items": [i.to_dict() for i in self.items]}
         if self.title is not None:
             out["title"] = self.title
-        if self.quantifier is not None:
-            out["quantifier"] = self.quantifier
         if self.numbered:
             out["numbered"] = True
         return out
@@ -148,10 +142,15 @@ class MetricReference:
     define: str
     grain: str = "subject"
     rendering: str = "count"
+    #: The embed's alt text, shown in place of the absence mark when the run has no figure.
+    alt: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {"kind": "metric", "library": self.library, "define": self.define,
-                "grain": self.grain, "as": self.rendering}
+        out: dict[str, Any] = {"kind": "metric", "library": self.library, "define": self.define,
+                               "grain": self.grain, "as": self.rendering}
+        if self.alt is not None:
+            out["alt"] = self.alt
+        return out
 
 
 @dataclass
@@ -239,9 +238,14 @@ class ParameterReference:
     """
 
     name: str
+    #: The embed's alt text, shown when the parameter has no value.
+    alt: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {"kind": "parameter", "name": self.name}
+        out: dict[str, Any] = {"kind": "parameter", "name": self.name}
+        if self.alt is not None:
+            out["alt"] = self.alt
+        return out
 
 
 @dataclass
@@ -305,12 +309,15 @@ class ChartReference:
     define: str
     grain: str = "subject"
     by: str | None = None
+    #: The embed's alt text, shown in place of the absence mark when the run has no figure.
+    alt: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"kind": "chart", "chart": self.chart, "library": self.library,
                                "define": self.define, "grain": self.grain}
-        if self.by is not None:
-            out["by"] = self.by
+        for key, value in (("by", self.by), ("alt", self.alt)):
+            if value is not None:
+                out[key] = value
         return out
 
 

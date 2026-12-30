@@ -174,16 +174,12 @@ export async function fetchFolder(path: string): Promise<FolderListing> {
  *  encounter diagnosis"), so the binding has to work inside one and not only in the lead sentence. */
 export interface SpecListItem { text: string; sourceSpan?: string; segments?: SpecSegment[] }
 
-/** Include / Exclude blocks, or a plain rule set. Two lists rather than one paragraph alternating
- *  between them, because two blocks show the reader there are two decisions. */
+/** A rule set. Whether it includes or excludes is the tag it sits in (`@include`, `@exclude`,
+ *  `@criteria`), and whether every item must hold is the author's own sentence. */
 export interface SpecListBlock {
   block: "list";
-  kind: "include" | "exclude" | "plain";
   title?: string;
   items: SpecListItem[];
-  /** SPEC-NARRATIVE-NOTATION — whether every item must hold or one is enough, from the author's list
-   *  marker (`{include all}`). Absent on a plain list with no marker. */
-  quantifier?: "all" | "any";
   /** The author numbered the items. The numbers carry no order of evaluation (`SPEC-RULES`). */
   numbered?: boolean;
 }
@@ -220,6 +216,8 @@ export interface SpecMetricRef {
   grain: "subject" | "element";
   /** `count` is the figure; `share` is it as a percentage of the define's base. */
   as: "count" | "share";
+  /** The embed's alt text, shown in place of the absence mark when the run has no figure. */
+  alt?: string;
 }
 
 /** SPEC-READ-REF — a phrase in the prose that NAMES A READ, bound to the retrieve it names.
@@ -281,6 +279,8 @@ export interface SpecParameterRef {
   kind: "parameter";
   /** The CQL parameter's declared name — `Measurement Period`. */
   name: string;
+  /** The embed's alt text, shown when the parameter has no value. */
+  alt?: string;
 }
 
 /** SPEC-TERMINOLOGY-REF — a phrase in the prose that NAMES A VALUE SET or a DIRECT REFERENCE CODE.
@@ -307,7 +307,7 @@ export interface SpecTerminologyRef {
   sourceSpan?: string;
 }
 
-/** SPEC-INLINE-ANCHOR — a phrase bound to lines of its own define (`[readings in the period](#L3-5)`).
+/** SPEC-INLINE-ANCHOR — a phrase bound to lines of its own define (`[readings in the period](#L3-L5)`).
  *  The words stay prose, and the citation after them opens the define's CQL with those lines marked. */
 export interface SpecSpanRef { kind: "span"; text: string; sourceSpan: string }
 
@@ -321,11 +321,18 @@ export interface SpecChartRef {
   define: string;
   grain: "subject" | "element";
   by?: string;
+  /** The embed's alt text, shown in place of the absence mark when the run has no figure. */
+  alt?: string;
 }
 
 export type SpecSegment =
   SpecTextRun | SpecMetricRef | SpecReadRef | SpecDefineRef | SpecParameterRef | SpecTerminologyRef
   | SpecSpanRef | SpecChartRef;
+
+/** SPEC-NARRATIVE-TAGS — the tags read above a `define`. `include`, `exclude` and `criteria` each hold
+ *  one rule set. */
+export type ElementTag =
+  "title" | "description" | "include" | "exclude" | "criteria" | "comment" | "rationale" | "guidance";
 
 /** SPEC-NARRATIVE-NOTATION — one library's authored prose, parsed on the server from its tags and sent
  *  with the ELM on `/api/explorer/translate`. The client renders it and never parses a tag. */
@@ -335,9 +342,8 @@ export interface LibraryNarrative {
   /** Root tags by tag name (`description`, `intent`, `clinicalRationale`, …), plus `nonGoals`. */
   overview: Partial<Record<"description" | "intent" | "clinicalRationale" | "clinicalRecommendation"
     | "scope" | "guidance" | "howToRead", NarratedText>> & { nonGoals?: NarratedText[] };
-  /** Define name to its element tags (`title`, `description`, `comment`, `rationale`, `guidance`). */
-  elements: Record<string, Partial<Record<"title" | "description" | "comment" | "rationale" | "guidance",
-    NarratedText>>>;
+  /** Define name to its element tags. */
+  elements: Record<string, Partial<Record<ElementTag, NarratedText>>>;
 }
 
 export interface NarratedText {

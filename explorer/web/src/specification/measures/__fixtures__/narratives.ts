@@ -6,7 +6,7 @@ import type { LibraryNarrative, NarratedText } from "../../library-client.ts";
 
 const ROOT = new Set(["description", "intent", "clinicalRationale", "clinicalRecommendation", "scope",
   "guidance", "howToRead"]);
-const ELEMENT = new Set(["title", "description", "comment", "rationale", "guidance"]);
+const ELEMENT = new Set(["title", "description", "include", "exclude", "criteria", "comment", "rationale", "guidance"]);
 
 function tags(annotation: unknown): [string, string][] {
   const out: [string, string][] = [];

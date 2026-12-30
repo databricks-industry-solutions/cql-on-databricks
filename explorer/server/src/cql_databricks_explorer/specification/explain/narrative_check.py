@@ -124,7 +124,8 @@ def library_findings(index: LibraryIndex, narrative: LibraryNarrative) -> list[F
         if _has_metric(define.returns) and not any(
                 isinstance(s, (MetricReference, ChartReference)) and s.define == name and s.library == lib
                 for s in segments):
-            out.append(Finding(lib, name, "figure", f"cite its own figure once: #`{name}`"))
+            target = f"<#{name}>" if " " in name else f"#{name}"
+            out.append(Finding(lib, name, "figure", f"embed its own figure once: ![]({target})"))
     return out
 
 

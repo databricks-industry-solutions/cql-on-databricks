@@ -250,6 +250,30 @@ describe("MeasureNarrative — authored tags (SPEC-NARRATIVE-TAGS)", () => {
     expect(note.textContent).toContain("the timing-valued elements QICore declares");
   });
 
+  it("renders @include, @exclude and @criteria under their own labels, before the author's note", () => {
+    // A rule set's polarity is the tag the author put it in, so each lane says it in its label.
+    const lib = library("Doc", [
+      { name: "Initial Population", body: '"Rules" is not null', expression: ref("Rules") },
+      {
+        name: "Rules", body: "true", expression: literal("true"),
+        tags: {
+          description: "Patients who meet these.",
+          include: "All of these.", exclude: "Any one of these.", criteria: "Both of these.",
+          comment: "A note.",
+        },
+      },
+    ]);
+    const model = buildSpecModel({ root: lib, includes: [] });
+    const { container } = render(<MeasureNarrative definition={DEFINITION} metrics={null} funnel={null} live={false}
+      selected={null} onSelect={() => {}} onNavigate={() => {}} onRunCell={() => {}}
+      spec={sortSpecModel(model, "declared")} elmInfo={lib.info} doc={buildDoc(model, new Map([["Doc", lib.elm]]))}
+      namedTerminology={{ valueSets: new Set(), codes: new Set() }} />);
+    const section = container.querySelector<HTMLElement>('.mw-define[data-crit-name="Rules"]')!;
+    const labels = [...section.querySelectorAll(".mw-narr-block .mw-narr-label")].map((l) => l.textContent);
+    expect(labels).toEqual(["Include", "Exclude", "Criteria", "Author's note"]);
+    expect(section.querySelector(".mw-narr-block.rules")!.textContent).toContain("All of these.");
+  });
+
   it("keeps the CQL CLOSED when the author left prose on the section", () => {
     // SPEC-CQL-VIEW — "a section IS its CQL" reasons from a section that would otherwise say nothing.
     // A define carrying the author's own tags is not that section.

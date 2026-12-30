@@ -57,12 +57,12 @@ define fluent function hadGlucoseBeforeArrival(Visit Encounter):
 
 /*
 @description: An emergency visit is in the initial population when all of these are true:
-  {include all}
-  - [a visit that ended in the period](#Emergency.`Emergency Department Visits In Period`)
+@include:
+  - [a visit that ended in the period](<#Emergency.Emergency Department Visits In Period>)
   - [aged 18 or older at arrival](#L2)
   - [a diagnosis of altered mental status on the visit, or a reason given for it](#L3)
 
-Sex of the adults in this group: #`Initial Population`{histogram by=sex}
+Sex of the adults in this group: ![](<#Initial Population?show=histogram&by=sex>)
 */
 define "Initial Population":
   Emergency."Emergency Department Visits In Period" Visit
@@ -70,20 +70,20 @@ define "Initial Population":
       and Visit.isForAlteredMentalStatus()
 
 /*
-@description: Visits in [the initial population](#`Initial Population`) before any exclusion: #`Measure Population`{element}
+@description: Visits in [the initial population](<#Initial Population>) before any exclusion: ![](<#Measure Population?unit=records>)
 */
 define "Measure Population":
   "Initial Population"
 
 /*
 @description: A visit is set aside when any one of these is true:
-  {exclude any}
+@exclude:
   - [a glucose was drawn in the hour before arrival](#L2)
   - [no glucose result was recorded before departure](#L3)
   - [the patient left against medical advice](#L4)
   - [the visit ended in death less than 30 minutes after arrival](#L5)
 
-Visits set aside: #`Measure Population Exclusions`{element}
+Visits set aside: ![](<#Measure Population Exclusions?unit=records>)
 @rationale: A glucose drawn before arrival was not measured in this visit. A patient who leaves early has no full visit to time.
 @guidance: Set-aside visits leave the median. They are not counted as zero or as a long wait.
 */
@@ -103,7 +103,7 @@ define function "Minutes To First Glucose"(Visit Encounter):
 /*
 @description: One row for each visit left after the exclusions, with [the minutes from arrival to its first glucose](#L4).
 
-Rows in this list: #`Visit Observations`{element}
+Rows in this list: ![](<#Visit Observations?unit=records>)
 */
 define "Visit Observations":
   ("Measure Population" except "Measure Population Exclusions") Visit
@@ -115,27 +115,27 @@ define "Visit Observations":
 /*
 @description: The middle value of the minutes to first glucose, across the rows of the visit observations.
 
-Patients with a median: #`Median Minutes To First Glucose`
+Patients with a median: ![](<#Median Minutes To First Glucose>)
 */
 define "Median Minutes To First Glucose":
   Median("Visit Observations" Observation return Observation.minutesToGlucose)
 
 /*
-@description: Visits in [the initial population](#`Initial Population`) by adults [aged 18 to 64 inclusive at arrival](#L2): #`Stratum Age 18 To 64`{element}
+@description: Visits in [the initial population](<#Initial Population>) by adults [aged 18 to 64 inclusive at arrival](#L2): ![](<#Stratum Age 18 To 64?unit=records>)
 */
 define "Stratum Age 18 To 64":
   "Initial Population" Visit
     where Visit.ageAtArrival() in Interval[18, 64]
 
 /*
-@description: Visits in [the initial population](#`Initial Population`) by adults [aged 65 or older at arrival](#L2): #`Stratum Age 65 And Older`{element}
+@description: Visits in [the initial population](<#Initial Population>) by adults [aged 65 or older at arrival](#L2): ![](<#Stratum Age 65 And Older?unit=records>)
 */
 define "Stratum Age 65 And Older":
   "Initial Population" Visit
     where Visit.ageAtArrival() >= 65
 
 /*
-@description: Visits in [the initial population](#`Initial Population`) by adults with [a diabetes diagnosis that started before arrival](#L2-5): #`Stratum Known Diabetes`{element}
+@description: Visits in [the initial population](<#Initial Population>) by adults with [a diabetes diagnosis that started before arrival](#L2-L5): ![](<#Stratum Known Diabetes?unit=records>)
 @rationale: Low blood sugar is a known cause of altered mental status in people with diabetes. This stratum shows whether their wait differs.
 @guidance: A diabetes diagnosis counts when it is on the problem list or on an encounter, and it is not marked refuted or entered in error.
 */
