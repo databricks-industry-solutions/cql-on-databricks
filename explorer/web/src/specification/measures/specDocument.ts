@@ -145,7 +145,7 @@ export interface SpecProse {
  *  the same shape. `text` alone is the failure this triple exists to fix: a criterion narrated only
  *  by WHAT it is restates its own define name and tells a reviewer nothing they can act on.
  *
- *  TWO SOURCES, ONE PRECEDENCE (explorer/docs/narrative-tags.md). A tag in the CQL wins — it was
+ *  TWO SOURCES, ONE PRECEDENCE (explorer/docs/design.md#narrative-tags). A tag in the CQL wins — it was
  *  published with the artifact and travels to anyone else's CQL tooling. The Specification overlay
  *  supplies prose only where the CQL is silent. That is a stated precedence rule between two
  *  provenances of the same field, and which one is showing is always visible on the page. */
@@ -810,7 +810,7 @@ function prose(field: NarratedText | undefined): SpecProse | null {
 /** SPEC-NARRATIVE-TAGS / SPEC-MEASURE-METADATA — the Overview with the root library's tags applied.
  *
  *  A root tag wins over the measure's FHIR `Measure` field it fills, field by field, and the losing text is
- *  dropped rather than shown beside it (explorer/docs/narrative-tags.md, "Precedence"). With no
+ *  dropped rather than shown beside it (explorer/docs/design.md#where-the-prose-comes-from). With no
  *  resource at all, the tags alone make the overlay, so a library with tags and no `Measure` still has an
  *  Overview. Null only when neither source says anything. */
 export function withRootTags(

@@ -2,7 +2,7 @@
 // is neither of them.
 //
 // The rule: a sentence a clinician reads in the Specification comes from the measure's own CQL
-// annotation tags (`explorer/docs/narrative-tags.md` — `@description`, `@intent`, `@guidance`, …) or from a
+// annotation tags (`explorer/docs/design.md#narrative-tags` — `@description`, `@intent`, `@guidance`, …) or from a
 // Specification instance under `cql_databricks_explorer/specifications/`. Both are reviewed, attributable,
 // filterable by the Explain toggle, and correctable without a deploy. A paragraph written into
 // `MeasureNarrative.tsx` is none of those, and it renders in the same voice, the same column and the

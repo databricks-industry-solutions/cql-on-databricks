@@ -5,7 +5,7 @@ description: "How to write a measure's narrative tags in its CQL source, so a cl
 
 <!--
   SPEC-EXPLAIN-VOICE: authored narrative tags follow this contract. The tag names and the notation are
-  defined in explorer/docs/narrative-tags.md (SPEC-NARRATIVE-TAGS, SPEC-NARRATIVE-NOTATION). The check
+  defined in explorer/docs/design.md#narrative-tags (SPEC-NARRATIVE-TAGS, SPEC-NARRATIVE-NOTATION). The check
   is SPEC-NARRATIVE-CHECK.
 -->
 
@@ -434,5 +434,5 @@ message.
 The check does not catch a misspelled tag name, a code table that differs from the CQL, a wrong sentence or
 a missing reference that the logic uses. Read for those.
 
-The notation and tag names are defined in `explorer/docs/narrative-tags.md`. If this skill and that
+The notation and tag names are defined in `explorer/docs/design.md#narrative-tags`. If this skill and that
 document disagree, the document is right. Tell the user the two differ.

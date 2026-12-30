@@ -163,17 +163,17 @@ The write rules for drafts and experiments are in the agent's [Write Rules](../a
 
 The Explorer ([`explorer/`](../explorer/README.md)) is everything people open in a browser, served by one Databricks App, the Explorer App (`APP-EXPLORER-HOST`). Each visualization is a module of it: the Specification, the welcome tour, and any visualization added later.
 
-Around the modules, the Explorer owns what they share: the module contract (`APP-MODULE-CONTRACT`), the URL layout (`APP-MODULE-URLS`), the App's user API scopes (`APP-EXPLORER-SCOPES`), the routes every module uses (health, the workspace host, the environments, and the cache revision), and the web shell and its intro. It also owns the kit (the top bar, the theme, the icons, the [design tokens](../explorer/docs/design-system.md), and the data cache). The App lists its modules in code, once in its server and once in its web shell, so [adding a module](../explorer/README.md#add-a-module) touches only those lists. A module imports only its own files and the kit.
+Around the modules, the Explorer owns what they share: the module contract (`APP-MODULE-CONTRACT`), the URL layout (`APP-MODULE-URLS`), the App's user API scopes (`APP-EXPLORER-SCOPES`), the routes every module uses (health, the workspace host, the environments, and the cache revision), and the web shell and its intro. It also owns the kit (the top bar, the theme, the icons, the [design tokens](../explorer/docs/style-guide.md), and the data cache). The App lists its modules in code, once in its server and once in its web shell, so [adding a module](../explorer/README.md#add-a-module) touches only those lists. A module imports only its own files and the kit.
 
 A module's paths and routes include its id (`/explorer/...`, `/api/explorer/...`), and one module reaches another only by a URL (`APP-MODULE-LINKS`).
 
 #### Specification
 
-The Specification module is served at `/explorer`. It owns the [Specification document](../explorer/docs/specification.md) (narrative, provenance, lenses, and outline), the [Analytics tab](../explorer/docs/analytics.md), the [run log](../explorer/docs/run-log.md), and the [Genie panel](../explorer/docs/screens.md#genie-panel), and it opens and runs a library [without editing it](decisions/knowledge-layer.md#why-the-explorer-is-read-only) (`APP-READ-ONLY`). It doesn't run measures or derive results itself. It calls the client as the signed-in user, like any other caller (`SEC-OBO`).
+The Specification module is served at `/explorer`. It owns the [Specification document](../explorer/docs/design.md#the-specification-document) (narrative, provenance, lenses, and outline), the [Analytics tab](../explorer/docs/design.md#analytics), the [run log](../explorer/docs/design.md#the-run-log), and the [Genie panel](../explorer/docs/design.md#genie-panel), and it opens and runs a library [without editing it](decisions/knowledge-layer.md#why-the-explorer-is-read-only) (`APP-READ-ONLY`). It doesn't run measures or derive results itself. It calls the client as the signed-in user, like any other caller (`SEC-OBO`).
 
 #### Welcome Tour
 
-The welcome tour ([welcome.md](../explorer/docs/welcome.md)) is a quick tour of the product and the Explorer's intro (`APP-WELCOME`). It's served at `/welcome`, and the deploy prints its link when it finishes (`DEPLOY-FIRST-RUN`). The tour walks a new user through the product one short step at a time (what CQL is, quality management, open medical models, agents, and how it works), and each step ends at a real place to try next: the example measure in the Specification or a published [example notebook](../examples/README.md). It owns no routes and reaches the Specification only by URL (`APP-MODULE-LINKS`).
+The [welcome tour](../explorer/README.md#the-welcome-tour) is a quick tour of the product and the Explorer's intro (`APP-WELCOME`). It's served at `/welcome`, and the deploy prints its link when it finishes (`DEPLOY-FIRST-RUN`). The tour walks a new user through the product one short step at a time (what CQL is, quality management, open medical models, agents, and how it works), and each step ends at a real place to try next: the example measure in the Specification or a published [example notebook](../examples/README.md). It owns no routes and reaches the Specification only by URL (`APP-MODULE-LINKS`).
 
 ### Installer
 
@@ -255,7 +255,7 @@ The compiler service stores nothing, and the Apps keep only in-memory caches, of
 | Session results | Temporary tables, listed in the session's `__cqldatabricks_results` record | The session, and they go when it ends (`CLIENT-SESSION-RESULTS`) |
 | Environment membership | Unity Catalog tags on catalogs, schemas, and tables | The implementer, and only the project's admins in a shared deploy |
 | Result status | Four Unity Catalog tags on each result table | The client |
-| [Run log](../explorer/docs/run-log.md) | `explorer.runs` and `explorer.run_steps` in `<explorer_catalog>`, in a shared deploy only (`APP-RUN-LOG`) | The Explorer |
+| [Run log](../explorer/docs/design.md#the-run-log) | `explorer.runs` and `explorer.run_steps` in `<explorer_catalog>`, in a shared deploy only (`APP-RUN-LOG`) | The Explorer |
 | A user's draft libraries | A `/Workspace` folder of the user's own ([Experiments in Folders](decisions/knowledge-layer.md#experiments-in-folders)) | The user, through Genie Code or the agent's `save_library` (`AGENT-SAVE-DRAFT-LIBRARY`) |
 
 ### Environments
@@ -268,7 +268,7 @@ A run binds each role to its relations by name. When an environment's data is on
 
 ### Library Addresses
 
-A library's address is its location, name, and version (`RUN-ADDRESS-LOCATION`). A link identifies a library by its CQL identifier, as a name or a name and version (`KNOWLEDGE-LINK-IDENTIFIER`). A name and version reads exactly that version. A name alone reads the newest version at the link's location, or in the environment's knowledge when the link gives no location, the same way an unpinned include resolves. The identifier picks the library and the environment supplies its location, so a link includes an environment only when it means one. Every answer includes the version it read. [Identifiers and Links](decisions/knowledge-layer.md#identifiers-and-links) gives the reasons, and the Explorer's [URL grammar](../explorer/README.md#url-grammar) shows a link's parameters.
+A library's address is its location, name, and version (`RUN-ADDRESS-LOCATION`). A link identifies a library by its CQL identifier, as a name or a name and version (`KNOWLEDGE-LINK-IDENTIFIER`). A name and version reads exactly that version. A name alone reads the newest version at the link's location, or in the environment's knowledge when the link gives no location, the same way an unpinned include resolves. The identifier picks the library and the environment supplies its location, so a link includes an environment only when it means one. Every answer includes the version it read. [Identifiers and Links](decisions/knowledge-layer.md#identifiers-and-links) gives the reasons, and the Explorer's [URL grammar](../explorer/docs/design.md#links) shows a link's parameters.
 
 ## Identity and Trust
 
@@ -288,7 +288,7 @@ Membership is governed the same way. In a shared deploy, the role and default ta
 
 ### Logs
 
-The [run log](../explorer/docs/run-log.md) records who ran what and holds no CQL or patient data (`APP-RUN-LOG`), and the Clean Logs rule in [CONTRIBUTING.md](../CONTRIBUTING.md) keeps tokens, credentials, and patient rows out of every log and error.
+The [run log](../explorer/docs/design.md#the-run-log) records who ran what and holds no CQL or patient data (`APP-RUN-LOG`), and the Clean Logs rule in [CONTRIBUTING.md](../CONTRIBUTING.md) keeps tokens, credentials, and patient rows out of every log and error.
 
 ## Contracts and Interfaces
 

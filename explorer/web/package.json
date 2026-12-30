@@ -20,7 +20,6 @@
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "doc:design": "node ../scripts/build-design-doc.mjs",
     "fixtures": "../scripts/build-ui-fixtures.sh"
   },
   "dependencies": {

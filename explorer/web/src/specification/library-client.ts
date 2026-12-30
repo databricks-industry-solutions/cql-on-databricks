@@ -369,7 +369,7 @@ export interface NarratedText {
 }
 
 /** The narration triple (+ title) for one define, whatever role it plays in the document. A reader
- *  asks the same three questions of a population, a Concept and a Rule (explorer/docs/narrative-tags.md). */
+ *  asks the same three questions of a population, a Concept and a Rule (explorer/docs/design.md#narrative-tags). */
 export interface SpecNarrationDto {
   title?: NarratedText;
   /** WHAT it is. */
