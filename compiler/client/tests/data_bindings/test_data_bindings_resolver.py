@@ -578,3 +578,148 @@ def test_a_runner_that_cannot_start_a_statement_runs_it_before_returning():
     ran = []
     running = start_statement(lambda statement, params=None: ran.append(statement) or [], "SELECT 1")
     assert ran == ["SELECT 1"] and running.poll() is True
+
+
+# --- SessionRunner.together (RUN-CLIENT-SESSION-REUSE) -------------------------------------------------
+
+class TogetherConnection:
+    """A connection whose cursors take ``execute_async``. ``plan`` maps a statement to the states its status
+    requests report in turn (the last repeats) and the rows it returns; ``log`` records each call in order."""
+
+    def __init__(self, plan, columns=("n",)):
+        self.plan, self.columns = plan, list(columns)
+        self.log: list[tuple[str, str]] = []
+        self.in_flight = self.most_in_flight = 0
+        self.closed = False
+
+    def cursor(self):
+        from databricks.sql.backend.types import CommandState
+        from databricks.sql.exc import ServerOperationError
+
+        connection = self
+
+        class Cursor:
+            query_id = None
+            description = None
+            statement = None
+
+            def execute_async(self, statement):
+                connection.log.append(("submit", statement))
+                self.statement, self.query_id = statement, f"q{len(connection.log)}"
+                self.states = list(connection.plan[statement][0])
+                connection.in_flight += 1
+                connection.most_in_flight = max(connection.most_in_flight, connection.in_flight)
+
+            def get_query_state(self):
+                connection.log.append(("state", self.statement))
+                name = self.states.pop(0) if len(self.states) > 1 else self.states[0]
+                if name == "FAILED":
+                    raise ServerOperationError(f"DIVIDE_BY_ZERO in {self.statement}")
+                return getattr(CommandState, name)
+
+            def get_async_execution_result(self):
+                connection.log.append(("result", self.statement))
+                self.description = [(c, "string") for c in connection.columns]
+
+            def fetchall(self):
+                return connection.plan[self.statement][1]
+
+            def cancel(self):
+                connection.log.append(("cancel", self.statement))
+
+            def close(self):
+                connection.in_flight -= 1
+
+        return Cursor()
+
+    def close(self):
+        self.closed = True
+
+
+def test_together_submits_its_statements_before_asking_any_and_returns_their_rows_in_order():
+    """RUN-CLIENT-SESSION-REUSE — a read's statements run side by side on one side connection: each is submitted
+    before any is asked its state, a running one is asked again after the others, and the rows come back in the
+    order the statements were given. The main connection is never opened."""
+    plan = {"SELECT a": (("RUNNING", "SUCCEEDED"), [(1,)]), "SELECT b": (("SUCCEEDED",), [(2,), (3,)]),
+            "SELECT c": (("SUCCEEDED",), [])}
+    connections, seen = [], []
+    session = WarehouseSession(lambda: (connections.append(TogetherConnection(plan)), connections[-1])[1],
+                               observer=seen.append)
+    assert session.background.together(["SELECT a", "SELECT b", "SELECT c"]) == [[(1,)], [(2,), (3,)], None]
+    [connection] = connections
+    assert connection.log[:3] == [("submit", "SELECT a"), ("submit", "SELECT b"), ("submit", "SELECT c")]
+    assert connection.log[3:5] == [("state", "SELECT a"), ("state", "SELECT b")]
+    assert sorted(s.statement for s in seen) == ["SELECT a", "SELECT b", "SELECT c"]
+    assert {s.state for s in seen} == {"SUCCEEDED"} and connection.in_flight == 0
+    session.background.together(["SELECT a"])
+    assert len(connections) == 1, "the side connection is returned and reused"
+
+
+def test_together_keeps_at_most_its_limit_of_statements_in_flight():
+    """RUN-CLIENT-SESSION-REUSE — a profile's cuts are submitted four at a time, the next as one finishes."""
+    from cql_databricks.data_bindings import runner
+
+    plan = {f"SELECT {i}": (("RUNNING", "SUCCEEDED"), [(i,)]) for i in range(7)}
+    connection = TogetherConnection(plan)
+    rows = WarehouseSession(lambda: connection).background.together(list(plan))
+    assert rows == [[(i,)] for i in range(7)]
+    assert connection.most_in_flight == runner.TOGETHER_IN_FLIGHT == 4
+
+
+def test_together_raises_the_first_failure_cancels_the_rest_and_closes_its_connection():
+    """RUN-CLIENT-SESSION-REUSE — one failed read fails the call with the warehouse's message and its statement;
+    the statements still running are cancelled and observed so, and the connection is closed, not reused."""
+    plan = {"SELECT a": (("RUNNING",), []), "SELECT b": (("FAILED",), []), "SELECT c": (("RUNNING",), [])}
+    connections, seen = [], []
+    session = WarehouseSession(lambda: (connections.append(TogetherConnection(plan)), connections[-1])[1],
+                               observer=seen.append)
+    with pytest.raises(ResolverError, match="DIVIDE_BY_ZERO in SELECT b"):
+        session.background.together(["SELECT a", "SELECT b", "SELECT c"])
+    [connection] = connections
+    assert ("cancel", "SELECT a") in connection.log and ("cancel", "SELECT c") in connection.log
+    assert sorted((s.statement, s.state) for s in seen) == [("SELECT a", "CANCELLED"), ("SELECT b", "FAILED"),
+                                                          ("SELECT c", "CANCELLED")]
+    assert connection.closed and connection.in_flight == 0
+    plan["SELECT b"] = (("SUCCEEDED",), [(1,)])
+    assert session.background.together(["SELECT b"]) == [[(1,)]]
+    assert len(connections) == 2
+
+
+def test_a_session_borrows_at_most_its_limit_of_side_connections_at_once():
+    """RUN-CLIENT-SESSION-REUSE — a page's reads each borrow a side connection; a fifth waits for one to come back
+    instead of opening another session."""
+    import threading
+
+    from cql_databricks.data_bindings import runner
+
+    inside, release, lock = threading.Semaphore(0), threading.Event(), threading.Lock()
+    opened, busy = [], [0, 0]
+
+    class Held(FakeConnection):
+        def cursor(self):
+            cursor = super().cursor()
+            execute = cursor.execute
+
+            def held(statement, parameters=None):
+                with lock:
+                    busy[0] += 1
+                    busy[1] = max(busy)
+                inside.release()
+                assert release.wait(5)
+                execute(statement, parameters)
+                with lock:
+                    busy[0] -= 1
+            cursor.execute = held
+            return cursor
+
+    session = WarehouseSession(lambda: (opened.append(Held()), opened[-1])[1])
+    reads = [threading.Thread(target=session.background, args=(f"SELECT {i}",)) for i in range(5)]
+    for thread in reads:
+        thread.start()
+    for _ in range(runner.SIDE_CONNECTIONS):
+        assert inside.acquire(timeout=5)
+    assert not inside.acquire(timeout=0.2), "a fifth read ran while four connections were borrowed"
+    release.set()
+    for thread in reads:
+        thread.join(5)
+    assert busy[1] == runner.SIDE_CONNECTIONS and len(opened) == runner.SIDE_CONNECTIONS

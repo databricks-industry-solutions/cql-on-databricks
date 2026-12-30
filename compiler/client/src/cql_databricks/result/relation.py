@@ -50,7 +50,17 @@ def patient_rows(view: str, execute) -> str:
     subject key a result carries and the resource, as a subquery. The key follows the engine's rule: the view's
     ``patient_id`` when it returns one, else ``resource.id``. The view's columns are read once with ``DESCRIBE``; a
     view without ``resource`` fails, naming it."""
-    columns = {str(r[0]) for r in execute(f"DESCRIBE {view}") or [] if r and r[0] and not str(r[0]).startswith("#")}
+    return patient_rows_of(view, execute(patient_describe_sql(view)))
+
+
+def patient_describe_sql(view: str) -> str:
+    """:func:`patient_rows`'s ``DESCRIBE``, for a caller that runs it beside other statements."""
+    return f"DESCRIBE {view}"
+
+
+def patient_rows_of(view: str, described: list[tuple] | None) -> str:
+    """:func:`patient_rows`'s subquery, from the rows of :func:`patient_describe_sql`."""
+    columns = {str(r[0]) for r in described or [] if r and r[0] and not str(r[0]).startswith("#")}
     if "resource" not in columns:
         raise ValueError(f"the Patient view {view} returns no `resource` column; a data view returns the resource "
                          f"as a struct `resource` (BIND-CONTRACT)")

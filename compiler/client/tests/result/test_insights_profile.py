@@ -69,8 +69,14 @@ def _run(define="Initial Population", columns=BOOLEAN,
     relations = {define: pinned(MEASURE_SCHEMA, relation_name, columns)} if present else {}
     closure = FixedClosure({"ExampleMeasure": library("ExampleMeasure", "1.0.0", relations)})
 
-    def count(_run_sql, cols, *, eval_id):
+    from cql_databricks.result.insights import profile as profile_module
+    count_statement = profile_module.count_relations_sql
+
+    def count_sql(cols, *, eval_id):
         assert eval_id == SELECTION_ID  # RUN-CLIENT-RESULT-SETS: the complete selection's identity, per count
+        return count_statement(cols, eval_id=eval_id)
+
+    def count(_rows, cols):
         return {r: counts for r in cols}
 
     def execute(_warehouse_id, sql):
@@ -85,7 +91,8 @@ def _run(define="Initial Population", columns=BOOLEAN,
         results_catalog=CATALOG, execute=_execute(),
     )
     kwargs.update(overrides)
-    with patch("cql_databricks.result.insights.profile.count_relations", side_effect=count), \
+    with patch("cql_databricks.result.insights.profile.count_relations_sql", side_effect=count_sql), \
+         patch("cql_databricks.result.insights.profile.counted_relations", side_effect=count), \
          patch(f"{__name__}._warehouse", side_effect=execute):
         return define_profile(**kwargs), issued
 
@@ -248,3 +255,29 @@ def test_a_define_with_no_relation_here_raises_rather_than_returning_an_empty_pr
     opposite claims, and an empty profile would render as the second."""
     with pytest.raises(MetricsUnavailable, match="no result relation"):
         _run(define="Never Reached", present=False)
+
+
+def test_a_profiles_independent_reads_run_together_then_its_cuts():
+    """RUN-CLIENT-SESSION-REUSE — on a warehouse session the profile's reads run side by side in two rounds: the
+    counts, null rate, top values and the Patient view's columns, which need nothing else, then every cut, which
+    needs the view's columns. The profile is the one it is when each statement runs alone."""
+    rounds: list[list[str]] = []
+
+    class Together:
+        def __call__(self, sql):
+            return PATIENT_VIEW_COLUMNS if sql.startswith("DESCRIBE ") else _default_rows(sql)
+
+        def together(self, statements):
+            rounds.append(list(statements))
+            return [self(sql) for sql in statements]
+
+    together, _ = _run(execute=Together())
+    alone, _ = _run()
+    from cql_databricks.result.insights.profile import subject_cuts
+
+    first, cuts = rounds
+    assert len(first) == 4 and len(cuts) == len(subject_cuts(PERIOD[0]))
+    assert " AS d, " in first[0] and "IS NULL THEN" in first[1] and "ORDER BY n DESC, v" in first[2]
+    assert first[3] == f"DESCRIBE {PATIENT_VIEW}"
+    assert all("FROM (SELECT CAST(patient_id AS STRING) AS __subject_id" in sql for sql in cuts)
+    assert together.to_dict() | {"generated": None} == alone.to_dict() | {"generated": None}

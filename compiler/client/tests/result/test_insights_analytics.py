@@ -347,3 +347,33 @@ def test_selection_strata_cut_by_the_profiles_cuts_one_statement_per_cut():
     assert (female.bin, female.score.numerator, female.score.base) == ("female", 2, 3)
     assert (male.score.numerator, male.score.base) == (1, 2)
     assert (unknown.bin, unknown.score.numerator, unknown.score.base) == ("Unknown", 0, 1)
+
+
+def test_selection_strata_run_their_cuts_together_on_a_warehouse_session():
+    """RUN-CLIENT-SESSION-REUSE — every cut reads the same relations and none needs another's answer, so on a
+    warehouse session the cuts run side by side in one round, after the Patient view's columns, and score as they
+    do one at a time."""
+    from cql_databricks.result.insights.analytics import selection_strata
+    rounds = []
+
+    def rows(sql):
+        if sql.startswith("DESCRIBE "):
+            return [("resource", "struct<id:string,gender:string,birthDate:string>", None)]
+        return [(0, "female", 4), (1, "female", 4), (3, "female", 2), (0, "male", 2), (1, "male", 2)]
+
+    class Together:
+        def __call__(self, sql):
+            return rows(sql)
+
+        def together(self, statements):
+            rounds.append(list(statements))
+            return [rows(sql) for sql in statements]
+
+    def cut(execute):
+        return selection_strata(**_scope(execute), scoring="proportion", declared=DECLARED,
+                                patient_relation="`d`.`patient`", period_start="2026-01-01")
+
+    together, alone = cut(Together()), cut(rows)
+    [statements] = rounds
+    assert len(statements) == len(together) and not any(sql.startswith("DESCRIBE ") for sql in statements)
+    assert [c.to_dict() for c in together] == [c.to_dict() for c in alone]

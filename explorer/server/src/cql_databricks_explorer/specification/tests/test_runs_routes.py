@@ -137,21 +137,36 @@ def setup(monkeypatch):
     class Runner:
         """A runner over the held session, with its ``Execute`` (``rows``)."""
 
-        def __init__(self, session, execute):
-            self.session, self.execute = session, execute
+        def __init__(self, session, send):
+            self.session, self.send = session, send
 
         def __call__(self, sql, params=None):
             assert not self.session.closed, "statement after the session closed"
-            return self.execute(sql, params)
+            return self.send(sql, params)
 
         def rows(self, sql):
             return reader(sql)
+
+        @property
+        def execute(self):
+            """As ``SessionRunner.execute``: one statement's rows, or several statements' together."""
+            return Execute(self)
+
+    class Execute:
+        def __init__(self, runner):
+            self.runner = runner
+
+        def __call__(self, sql):
+            return self.runner.rows(sql)
+
+        def together(self, statements):
+            return [self.runner.rows(sql) for sql in statements]
 
     class Session:
         """RUN-CLIENT-SESSION-REUSE — as the user's held warehouse session: one per warehouse, never closed by a route."""
 
         def __init__(self, warehouse):
-            self.warehouse, self.closed, self.runs = warehouse, False, 0
+            self.warehouse, self.closed, self.runs, self.reads = warehouse, False, 0, 0
 
         def observed(self, observer):
             self.runs += 1
@@ -172,6 +187,16 @@ def setup(monkeypatch):
                                                state="SUCCEEDED", started_at=started,
                                                ended_at=datetime.now(timezone.utc)))
             return Runner(self, observed)
+
+        @property
+        def background(self):
+            """RUN-CLIENT-SESSION-REUSE — the session's side connections, which a read runs on."""
+            self.reads += 1
+            if self.warehouse in state.unusable:
+                def refuse(sql, params=None):
+                    raise RuntimeError(f"PERMISSION_DENIED: no CAN_USE on warehouse {self.warehouse}")
+                return Runner(self, refuse)
+            return Runner(self, run)
 
         def close(self):
             self.closed = True
@@ -229,14 +254,15 @@ def test_stream_executes_as_caller_and_reports_completed_empty_result(setup):
 @pytest.mark.parametrize("fails", [False, True])
 def test_runs_and_reads_share_the_users_held_session_and_never_close_it(setup, route, fails):
     """RUN-CLIENT-SESSION-REUSE — every run and result read uses the user's one held session, however a run
-    ends, so the runtime functions' sandbox starts once per user, not once per run."""
+    ends, so the runtime functions' sandbox starts once per user, not once per run. A run uses its main
+    connection, and a read its side connections, so a page's reads never wait on a run or on each other."""
     client, state = setup
     state.failed = fails
     client.post(route, json=BODY, headers=TAB)
     client.post(route, json=BODY, headers=TAB)
     client.post("/api/explorer/reopen", json=REOPEN, headers=TAB)
     [session] = state.sessions.values()
-    assert session.runs == 3 and not session.closed
+    assert (session.runs, session.reads) == (2, 1) and not session.closed
     assert state.writes
 
 

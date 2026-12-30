@@ -276,14 +276,22 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
 
     def acting(warehouse: str | None, environment: str | None,
                observer: StatementObserver | None = None) -> Acting:
-        """RUN-CLIENT-SESSION-REUSE — the request's runner and ``Execute`` share the user's held session.
+        """RUN-CLIENT-SESSION-REUSE — a run's runner and ``Execute`` share the user's held session.
 
         DOC-ENVIRONMENT-PICKER — the environment is found as the user (`CLIENT-ENVIRONMENT-RESOLVER`), and its content
         is the user's held content (`KNOWLEDGE-LAKE-DIRECT`)."""
-        run = env.user_session(warehouse).observed(observer)
+        return acting_on(warehouse, environment, env.user_session(warehouse).observed(observer))
+
+    def reading(warehouse: str | None, environment: str | None) -> Acting:
+        """RUN-CLIENT-SESSION-REUSE — a read's runner and ``Execute`` are the user's held session's side connections,
+        so a page's reads run beside each other and beside a run, as the user (`SEC-OBO`), and never wait on the main
+        connection's run. A read writes nothing and calls no runtime function, so it needs no warm sandbox."""
+        return acting_on(warehouse, environment, env.user_session(warehouse).background)
+
+    def acting_on(warehouse: str | None, environment: str | None, run) -> Acting:
         environments = env.environments(run)
         picked = environments.resolve(environment)
-        return Acting(env.settings(), run.rows, run, picked, env.content(picked, environments), env.files(),
+        return Acting(env.settings(), run.execute, run, picked, env.content(picked, environments), env.files(),
                       environments, env.run_context(warehouse))
 
     def counts(results, root, handle, execute, counted=None):
@@ -637,7 +645,7 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
         (``found: false``), not an error.
         """
         try:
-            a = acting(req.warehouse_id, req.environment)
+            a = reading(req.warehouse_id, req.environment)
             period = (req.period_start, req.period_end)
             resolvers = a.resolvers()
             prepared = prepare_calculation(content=a.content, run=a.run, compiler=compiler,
@@ -661,7 +669,7 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
         if not (req.library and req.version):
             return JSONResponse(status_code=400, content={"error": "library and version are required"})
         try:
-            a = acting(req.warehouse_id, req.environment)
+            a = reading(req.warehouse_id, req.environment)
             results, _ = evaluation(a, req.library, req.version, req.draft,
                                     (req.period_start, req.period_end), req.result_set)
             return counts(results, req.library, req.draft, a.execute)
@@ -671,7 +679,7 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
     @router.post("/api/explorer/libraries/{name}/{version}/defines/{define}/profile")
     def define_profile(name: str, version: str, define: str, req: ResultReadRequest):
         try:
-            a = acting(req.warehouse_id, req.environment)
+            a = reading(req.warehouse_id, req.environment)
             opts = options(a, name, version, req.draft, (req.period_start, req.period_end), req.result_set)
             return build_define_profile(**opts, define=define, define_library=req.define_library or name,
                                          patient_relation=a.patient).to_dict()
@@ -681,7 +689,7 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
     @router.post("/api/explorer/libraries/{name}/{version}/metrics")
     def measure_metrics(name: str, version: str, req: MetricsBody):
         try:
-            a = acting(req.warehouse_id, req.environment)
+            a = reading(req.warehouse_id, req.environment)
             opts = options(a, name, version, req.draft, (req.period_start, req.period_end), req.result_set)
             metrics = build_measure_metrics(**opts, defines=[(d.library, d.name, d.resultType) for d in req.defines],
                                             cohorts={(d.library, d.name): _cohort(d.cohort) for d in req.defines},
@@ -696,7 +704,7 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
     @router.post("/api/explorer/libraries/{name}/{version}/flow")
     def cohort_flow(name: str, version: str, req: FlowBody):
         try:
-            a = acting(req.warehouse_id, req.environment)
+            a = reading(req.warehouse_id, req.environment)
             opts = options(a, name, version, req.draft, (req.period_start, req.period_end), req.result_set)
             return build_cohort_flow(**opts, gates=[gate_of(g) for g in req.gates], patient_relation=a.patient).to_dict()
         except _REFUSED as error:
@@ -712,7 +720,7 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
         return list(libraries[name].relations) if name in libraries else []
 
     def scoped(name: str, version: str, req):
-        a = acting(req.warehouse_id, req.environment)
+        a = reading(req.warehouse_id, req.environment)
         return a, options(a, name, version, req.draft, (req.period_start, req.period_end), req.result_set)
 
     @router.post("/api/explorer/libraries/{name}/{version}/strata")
@@ -782,7 +790,7 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
     def measure_movement(name: str, version: str, req: MovementRequest):
         """APP-RATE-MOVEMENT — how many patients moved between each pair of landings from one window to a later one."""
         try:
-            a = acting(req.warehouse_id, req.environment)
+            a = reading(req.warehouse_id, req.environment)
             sides = [options(a, name, version, w.draft, (w.period_start, w.period_end), w.result_set)
                      for w in (req.earlier, req.later)]
             moved = movement(earlier=sides[0], later=sides[1], scoring=req.scoring, library=name,
@@ -795,7 +803,7 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
     def measure_member_windows(name: str, version: str, req: MemberWindowsRequest):
         """APP-PATIENT-WINDOWS — one patient's landing in each swept window, as the user."""
         try:
-            a = acting(req.warehouse_id, req.environment)
+            a = reading(req.warehouse_id, req.environment)
             sides = [options(a, name, version, w.draft, (w.period_start, w.period_end), w.result_set)
                      for w in req.windows]
             if not sides:
@@ -841,7 +849,7 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
     def fitness(req: FitnessRequest):
         """APP-DATA-FITNESS — the environment's data for each type the measure reads, as the user."""
         try:
-            a = acting(req.warehouse_id, req.environment)
+            a = reading(req.warehouse_id, req.environment)
             types, history = data_fitness(
                 reads=[TypeRead(type=r.type, elements=tuple(r.elements),
                                 dates=tuple(DateRead(path=d.path, types=tuple(d.types)) for d in r.dates))
@@ -856,7 +864,7 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
     def valueset_hits(req: ValueSetHitsRequest):
         """APP-VALUESET-HITS — the codes the environment's data carries for each value set a measure reads."""
         try:
-            a = acting(req.warehouse_id, req.environment)
+            a = reading(req.warehouse_id, req.environment)
             data = {name: quoted(*address) for name, address in a.environment.data}
             elements = value_set_hits(
                 reads=[ValueSetRead(type=r.type, path=r.path, name=r.name, id=r.id, version=r.version)
