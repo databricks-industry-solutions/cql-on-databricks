@@ -219,7 +219,7 @@ def gather(answers: Answers, *, interactive: bool, list_profiles: Callable[[], l
         suggested = suggested_name(report.user)
         if interactive and answers.catalog:
             reply = prompt(f"Your sandbox's schemas go in catalog {answers.catalog}, each named after the sandbox "
-                           f"name, as {suggested}_nested_data. Press Enter for {suggested}, or type another name:", [])
+                           f"name, as {suggested}_data. Press Enter for {suggested}, or type another name:", [])
             answers.sandbox_name = reply or suggested
         elif not interactive:
             missing.append(Missing("--sandbox-name", [suggested]))

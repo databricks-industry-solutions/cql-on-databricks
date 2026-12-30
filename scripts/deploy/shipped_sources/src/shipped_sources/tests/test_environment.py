@@ -99,6 +99,22 @@ def test_the_default_tag_is_set_only_if_no_other_environment_is_the_default():
     assert all("cql_databricks_environment_default" not in s for s in statements)
 
 
+def test_the_name_an_earlier_release_gave_the_same_schemas_is_no_other_default():
+    """DEPLOY-DEFAULT-ENVIRONMENT, CLIENT-ENVIRONMENT-RESOLVER — a redeploy over a release that tagged these schemas
+    the default under its earlier name tags them the default again, under the new name; any other default still
+    keeps it from being tagged."""
+    earlier = environment_rows("synthetic-population-small", "env_cat", default=True)
+    statements = []
+    environment.fill(statements.append, runner(earlier), catalog="env_cat", name="synthetic-population", default=True,
+                     load=lambda: {}, earlier_name="synthetic-population-small")
+    assert all("cql_databricks_environment_default" in s for s in statements if s.startswith("ALTER SCHEMA"))
+    statements = []
+    environment.fill(statements.append, runner(earlier + environment_rows("other", "other_cat", default=True)),
+                     catalog="env_cat", name="synthetic-population", default=True, load=lambda: {},
+                     earlier_name="synthetic-population-small")
+    assert all("cql_databricks_environment_default" not in s for s in statements)
+
+
 def test_a_catalog_named_for_another_environment_is_refused():
     """CLIENT-ENVIRONMENT: an object belongs to at most one environment."""
     with pytest.raises(RuntimeError, match="tagged cql_databricks_environment = 'other'"):
@@ -140,10 +156,9 @@ def test_filling_makes_no_schema_and_no_grant():
 def test_a_sandbox_fills_its_prefixed_schemas():
     """DEPLOY-SANDBOX: every schema after the sandbox's prefix."""
     statements = []
-    environment.fill(statements.append, runner(), catalog="shared_cat", name="dan-synthetic-population-nested",
-                     default=True, load=lambda: {}, prefix="dan_nested_")
-    assert [s.split("`")[3] for s in statements] == ["dan_nested_data", "dan_nested_knowledge", "dan_nested_results",
-                                                     "dan_nested_draft_results"]
+    environment.fill(statements.append, runner(), catalog="shared_cat", name="dan-synthetic-population",
+                     default=True, load=lambda: {}, prefix="dan_")
+    assert [s.split("`")[3] for s in statements] == ["dan_data", "dan_knowledge", "dan_results", "dan_draft_results"]
     assert environment.maintenance_grant("c", "me", "dan_") == (
         "GRANT USE SCHEMA, MANAGE ON SCHEMA `c`.`dan_draft_results` TO `me`")
     assert environment.data_table("c", "Patient", "dan_") == "`c`.`dan_data`.`patient`"

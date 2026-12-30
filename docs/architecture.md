@@ -249,9 +249,9 @@ The compiler service stores nothing, and the Apps keep only in-memory caches, of
 | State | Where it lives | Who writes it |
 |---|---|---|
 | FHIR data | The environment's data schema: one table or view per FHIR type that meets the [data contract](data-contract.md), and an optional `change_log` | The implementer |
-| Libraries, measures, and value sets | The environment's knowledge schema: `library`, `measure`, and `valueset` | The deploy for the nested and normalized environments, and otherwise whoever the implementer grants |
-| Official results | The environment's official schema (`nested_results` in the default environment) | Whoever the implementer grants, usually a scheduled Job |
-| Draft results | The environment's draft schema (`nested_draft_results` in the default environment) | Each user, as themselves |
+| Libraries, measures, and value sets | The environment's knowledge schema: `library`, `measure`, and `valueset` | The deploy for the default environment, and otherwise whoever the implementer grants |
+| Official results | The environment's official schema (`results` in the default environment) | Whoever the implementer grants, usually a scheduled Job |
+| Draft results | The environment's draft schema (`draft_results` in the default environment) | Each user, as themselves |
 | Session results | Temporary tables, listed in the session's `__cqldatabricks_results` record | The session, and they go when it ends (`CLIENT-SESSION-RESULTS`) |
 | Environment membership | Unity Catalog tags on catalogs, schemas, and tables | The implementer, and only the project's admins in a shared deploy |
 | Result status | Four Unity Catalog tags on each result table | The client |

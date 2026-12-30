@@ -172,58 +172,27 @@ def test_no_wheel_version_is_hard_coded_in_this_repo():
 
 
 def test_the_bundle_makes_the_default_environments_schemas_and_their_grants():
-    """DEPLOY-DEFAULT-ENVIRONMENT, DEPLOY-APP-GRANTS, DATA-ENVIRONMENT-LAYOUT, RUN-CLIENT-DRAFT-RESULTS, DEPLOY-SANDBOX —
-    every schema of the layout is a bundle resource in uc_catalog, after schema_prefix, with its comment; the users
-    read data, knowledge and results and create tables in draft_results; no App principal is granted, since the Apps
-    read as the user; there is no store schema."""
+    """DEPLOY-DEFAULT-ENVIRONMENT, DEPLOY-DATA-MODEL, DEPLOY-APP-GRANTS, DATA-ENVIRONMENT-LAYOUT, RUN-CLIENT-DRAFT-RESULTS,
+    DEPLOY-SANDBOX — every schema of the layout, and the data model's, is a bundle resource in uc_catalog, after
+    schema_prefix, with its comment (the data schema's says it holds views over the data model's tables); the users
+    read data, the data model, knowledge and results, and create tables in draft_results; no App principal is
+    granted, since the Apps read as the user. The keys are an earlier release's, so a redeploy over it keeps them."""
     import yaml
+    from shipped_sources.data_model import MODEL_SCHEMA
     from shipped_sources.environment import SCHEMAS
-    from shipped_sources.sources import NESTED_PREFIX
 
     schemas = yaml.safe_load((_ROOT / "databricks.yml").read_text())["resources"]["schemas"]
-    env = {r["name"]: r for key, r in schemas.items() if key.startswith("nested_environment_")}
-    assert {n: (r["catalog_name"], r["comment"]) for n, r in env.items()} == {
-        "${var.schema_prefix}" + NESTED_PREFIX + n: ("${var.uc_catalog}", c) for n, c in SCHEMAS.items()}
+    env = {r["name"]: r for key, r in schemas.items() if key.startswith("environment_")}
+    assert set(schemas) >= {f"environment_{n}" for n in (*SCHEMAS, MODEL_SCHEMA)}
+    p = "${var.schema_prefix}"
+    assert set(env) == {p + n for n in (*SCHEMAS, MODEL_SCHEMA)}
+    assert all(r["catalog_name"] == "${var.uc_catalog}" for r in env.values())
+    assert all(env[p + n]["comment"] == c for n, c in SCHEMAS.items() if n != "data")
+    assert "materialized view per FHIR type" in env[p + "data"]["comment"] and MODEL_SCHEMA in env[p + "data"]["comment"]
     # DEPLOY-SANDBOX — the grants name environment_readers: app_users_group in a shared deploy, the deployer in a
     # sandbox. The runtime schema takes the prefix too.
     assert 'environment_readers:' in _bundle_text() and 'default: "${var.app_users_group}"' in _bundle_text()
     assert 'default: "${var.schema_prefix}runtime"' in _bundle_text()
-    users = "${var.environment_readers}"
-    grants = {n: {g["principal"]: g["privileges"] for g in r.get("grants", [])} for n, r in env.items()}
-    p = "${var.schema_prefix}" + NESTED_PREFIX
-    assert grants == {
-        p + "data": {users: ["USE_SCHEMA", "SELECT"]},
-        p + "knowledge": {users: ["USE_SCHEMA", "SELECT"]},
-        p + "results": {users: ["USE_SCHEMA", "SELECT"]},
-        p + "draft_results": {users: ["USE_SCHEMA", "CREATE_TABLE"]}}
-    assert "service_principal_client_id" not in str(env)
-    # DATA-ENVIRONMENT-LAYOUT — the content as files: one `files` volume in data and in knowledge, read by the users.
-    volumes = yaml.safe_load((_ROOT / "databricks.yml").read_text())["resources"]["volumes"]
-    files = {r["schema_name"]: r for key, r in volumes.items() if key.startswith("nested_environment_")}
-    assert files == {f"${{resources.schemas.nested_environment_{schema}.name}}": dict(
-        catalog_name="${var.uc_catalog}", schema_name=f"${{resources.schemas.nested_environment_{schema}.name}}",
-        name="files", volume_type="MANAGED",
-        comment=files[f"${{resources.schemas.nested_environment_{schema}.name}}"]["comment"],
-        grants=[{"principal": users, "privileges": ["READ_VOLUME"]}]) for schema in ("data", "knowledge")}
-
-
-def test_the_bundle_makes_the_normalized_environments_schemas_and_their_grants():
-    """DEPLOY-NORMALIZED-ENVIRONMENT, DEPLOY-SANDBOX — the nested environment's four schemas again after `normalized_`,
-    with the same comments (the data schema's says it holds views over the model schema's tables) and grants, and the
-    model schema, which readers read. No App principal is granted, and provision-examples.py builds and tags them after
-    the nested one."""
-    import yaml
-    from shipped_sources.environment import SCHEMAS
-    from shipped_sources.normalized import MODEL_SCHEMA
-    from shipped_sources.sources import NORMALIZED_PREFIX
-
-    schemas = yaml.safe_load((_ROOT / "databricks.yml").read_text())["resources"]["schemas"]
-    env = {r["name"]: r for key, r in schemas.items() if key.startswith("normalized_environment_")}
-    p = "${var.schema_prefix}" + NORMALIZED_PREFIX
-    assert set(env) == {p + n for n in (*SCHEMAS, MODEL_SCHEMA)}
-    assert all(r["catalog_name"] == "${var.uc_catalog}" for r in env.values())
-    assert all(env[p + n]["comment"] == c for n, c in SCHEMAS.items() if n != "data")
-    assert "one view per FHIR type" in env[p + "data"]["comment"] and NORMALIZED_PREFIX + MODEL_SCHEMA in env[p + "data"]["comment"]
     users = "${var.environment_readers}"
     grants = {n: {g["principal"]: g["privileges"] for g in r.get("grants", [])} for n, r in env.items()}
     assert grants == {
@@ -233,11 +202,16 @@ def test_the_bundle_makes_the_normalized_environments_schemas_and_their_grants()
         p + "results": {users: ["USE_SCHEMA", "SELECT"]},
         p + "draft_results": {users: ["USE_SCHEMA", "CREATE_TABLE"]}}
     assert "service_principal_client_id" not in str(env)
+    # DATA-ENVIRONMENT-LAYOUT — the content as files: one `files` volume in data and in knowledge, read by the users.
+    volumes = yaml.safe_load((_ROOT / "databricks.yml").read_text())["resources"]["volumes"]
+    files = {r["schema_name"]: r for key, r in volumes.items() if key.startswith("environment_")}
+    assert files == {f"${{resources.schemas.environment_{schema}.name}}": dict(
+        catalog_name="${var.uc_catalog}", schema_name=f"${{resources.schemas.environment_{schema}.name}}",
+        name="files", volume_type="MANAGED",
+        comment=files[f"${{resources.schemas.environment_{schema}.name}}"]["comment"],
+        grants=[{"principal": users, "privileges": ["READ_VOLUME"]}]) for schema in ("data", "knowledge")}
     provision = (_ROOT / "scripts" / "deploy" / "provision-examples.py").read_text()
-    assert "default=False," in provision and "prefix=prefix + NORMALIZED_PREFIX" in provision
-    assert "for environment_prefix in (nested, prefix + NORMALIZED_PREFIX):" in provision
-    assert provision.index("default=True") < provision.index("default=False")
-
+    assert "default=True" in provision and "default=False" not in provision
 
 def test_the_default_environment_and_its_maintenance_grant_ship_together():
     """DEPLOY-DEFAULT-ENVIRONMENT, RUN-CLIENT-MAINTENANCE, RUN-CLIENT-DRAFT-RESULTS — the deploy builds the default
@@ -426,8 +400,8 @@ def test_the_apps_that_use_the_compiler_are_created_one_after_the_other():
 
 
 def test_the_deploy_deletes_undeclared_schemas_only_when_asked():
-    """DEPLOY-NORMALIZED-ENVIRONMENT — the bundle deploy approves deleting what it no longer declares, such as an
-    earlier release's unprefixed environment schemas and the results in them, only with --auto-approve."""
+    """DEPLOY-DEFAULT-ENVIRONMENT — the bundle deploy approves deleting what it no longer declares, such as an earlier
+    layout's environment schemas and the results in them, only with --auto-approve."""
     deploy = (_ROOT / "scripts" / "deploy" / "deploy.sh").read_text()
     assert 'force_lock=""; auto_approve=""' in deploy
     assert '--auto-approve) auto_approve="--auto-approve"; shift;;' in deploy

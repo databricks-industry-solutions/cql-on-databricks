@@ -1,28 +1,19 @@
-"""DATA-ENVIRONMENT-LAYOUT, DATA-CONTRACT — land a FHIR bulk-data population as an environment's data.
+"""DATA-ENVIRONMENT-LAYOUT, DATA-CONTRACT — a FHIR bulk-data population, reshaped to the data contract.
 
-One path for every population: the example patients (``DATA-SYNTH-EXAMPLE``, from ``examples/data``, the nested
-environment's data), and any other a caller lands as an environment of its own. A caller hands over one raw NDJSON text frame per FHIR type that has data (a ``value`` column, one resource per
-row), and this module:
-
-- reshapes each to the data contract ``(resource, patient_id)`` through the client's reshape
-  (``BIND-RESHAPE``), with the ``resource`` struct taken from this package's ``resource-schemas.json``, the
-  same static model the compiler's ``/resource-schema`` serves (``SVC-RESOURCE-SCHEMA``);
-- lands every bound type as a table ``<catalog>.<prefix>data.<type>`` (``BIND-PUBLISHED-VIEW``), EMPTY when the population
-  has no rows of that type, so a retrieve of any bound type reads a table that exists and returns no rows rather than
-  failing;
-- logs the reload in the change log (``DATA-CHANGE-LOG-PERIODS``).
-
-The environment's schemas, its tags and its grants are ``environment.build``'s.
+A caller hands over one raw NDJSON text frame per FHIR type that has data (a ``value`` column, one resource per row),
+and :func:`contract_frames` reshapes each to the data contract ``(resource, patient_id)`` through the client's
+reshape (``BIND-RESHAPE``), with the ``resource`` struct taken from this package's ``resource-schemas.json``, the same
+static model the compiler's ``/resource-schema`` serves (``SVC-RESOURCE-SCHEMA``). Every bound type gets a frame,
+EMPTY when the population has no rows of that type, so a retrieve of any bound type reads a relation that exists and
+returns no rows rather than failing. The frames are the pre-shredded FHIR that ``data_model.load`` stores as the
+data model's tables and checks the data schema's views against (`DEPLOY-DATA-MODEL`).
 """
 from __future__ import annotations
 
 import json
-import logging
 import os
 
-log = logging.getLogger("shipped_sources.population")
-
-#: The bound type set: every population lands a table for each.
+#: The bound type set: every population has a relation for each.
 RESOURCE_TYPES = ["Patient", "Condition", "Encounter", "Observation", "Procedure",
                   "Coverage", "Medication", "MedicationRequest",
                   "MedicationAdministration", "DeviceRequest", "ServiceRequest", "Immunization",
@@ -45,48 +36,21 @@ def resource_ddl(fhir_type: str) -> str:
     return ddl if ddl.strip().upper().startswith("STRUCT<") else f"STRUCT<{ddl}>"
 
 
-def land(spark, *, catalog: str, raw_by_type: dict, valid_from: str, valid_to: str,
-         prefix: str = "") -> dict[str, int]:
-    """Land ``raw_by_type`` (FHIR type -> raw NDJSON text frame with a ``value`` column) as the data of the
-    environment in ``catalog``, whose schemas, named after ``prefix``, exist (``environment.build``). Every bound
-    type gets a table, empty when
-    the type is absent from ``raw_by_type``. Returns per-type row counts.
-    ``valid_from``/``valid_to`` are the period the population's data covers (`DATA-CONTRACT`)."""
+def contract_frames(spark, raw_by_type: dict) -> dict:
+    """``raw_by_type`` (FHIR type -> raw NDJSON text frame with a ``value`` column) reshaped to the data contract:
+    FHIR type -> a ``(patient_id, resource)`` frame, for every bound type, empty when the type is absent."""
     from cql_databricks.compiler.reshape import json_frame, schema_from_ddl
-
-    from .environment import change_log_all_statement, change_log_statement, data_table
-    from .seed_fhir import contract
 
     unknown = sorted(set(raw_by_type) - set(RESOURCE_TYPES))
     if unknown:
         raise ValueError(f"no table for FHIR types {unknown}; bound types are {RESOURCE_TYPES}")
     if "Patient" not in raw_by_type:
         raise ValueError("a population needs Patient rows")
-
-    counts: dict[str, int] = {}
+    frames = {}
     for fhir_type in RESOURCE_TYPES:
-        ddl = resource_ddl(fhir_type)
         raw = raw_by_type.get(fhir_type)
         if raw is None:
             raw = spark.createDataFrame([], "value STRING")
-        schema = schema_from_ddl(fhir_type, ddl, patient_context=fhir_type != "Patient")
-        frame = json_frame(spark, raw, schema, column="value")
-        table = data_table(catalog, fhir_type, prefix)
-        # DEPLOY-DEFAULT-ENVIRONMENT (idempotent) — a load replaces the table whole, its schema too, so a
-        # redeploy whose resource model changed lands rather than failing on the table an earlier deploy wrote. The
-        # table is dropped first: properties the platform sets on it (predictive optimization's workload-based
-        # statistics columns) name the old columns, and an overwrite that drops those columns fails on them.
-        spark.sql(f"DROP TABLE IF EXISTS {table}")
-        frame.write.mode("overwrite").option("overwriteSchema", "true").saveAsTable(table)
-
-        props = contract.cql_tblproperties(fhir_type, valid_from=valid_from, valid_to=valid_to)
-        kv = ", ".join(f"'{k}' = '{v}'" for k, v in props.items())
-        spark.sql(f"ALTER TABLE {table} SET TBLPROPERTIES ({kv})")
-        counts[fhir_type] = spark.table(table).count()
-        log.info("landed %s (%d rows)", table, counts[fhir_type])
-
-    # DATA-CHANGE-LOG-PERIODS — a load rebuilds every table, so every open evaluation set changed: one row with an
-    # empty map, after the tables, so a refresh that reads it sees the new data.
-    spark.sql(change_log_statement(catalog, prefix))
-    spark.sql(change_log_all_statement(catalog, prefix))
-    return counts
+        schema = schema_from_ddl(fhir_type, resource_ddl(fhir_type), patient_context=fhir_type != "Patient")
+        frames[fhir_type] = json_frame(spark, raw, schema, column="value")
+    return frames

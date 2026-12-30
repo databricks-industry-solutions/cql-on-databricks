@@ -242,7 +242,7 @@ class DefaultEnvironmentIdentityTest(unittest.TestCase):
     stay reusable."""
 
     def test_the_identities_and_result_schemas_are_unchanged(self):
-        env = standard_environment("synthetic-population-nested", "cql_main", default=True)
+        env = standard_environment("synthetic-population", "cql_main", default=True)
         resolver = EnvironmentResolver(_Runner([]))
         # What the catalog-tagged layout bound: <catalog>.data by rule, <catalog>.knowledge.valueset, and the
         # knowledge read by name or from store:<catalog>.knowledge.
@@ -259,7 +259,7 @@ class DefaultEnvironmentIdentityTest(unittest.TestCase):
 
     def test_a_prefixed_sandbox_environment_reads_its_own_schemas(self):
         """DEPLOY-SANDBOX: a sandbox's schemas carry its name as a prefix."""
-        env = standard_environment("dan-synthetic-population-nested", "shared_cat", prefix="dan_")
+        env = standard_environment("dan-synthetic-population", "shared_cat", prefix="dan_")
         resolver = EnvironmentResolver(_Runner([]))
         self.assertEqual(resolver.data(env).rule(), "shared_cat.dan_data")
         self.assertEqual(env.draft, ("shared_cat", "dan_draft_results"))

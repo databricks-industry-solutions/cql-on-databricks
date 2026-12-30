@@ -1,6 +1,6 @@
-# Normalized Environment
+# Data Model
 
-The deploy builds two environments over the same example patients and measures, and they differ only in how the data is stored. The default, `synthetic-population-nested`, stores each FHIR resource nested, as one row per resource in a table per type. The second, `synthetic-population-normalized` (`DEPLOY-NORMALIZED-ENVIRONMENT`), stores the patients as normalized tables and columns, and gives the engine views that rebuild FHIR from them. It's never the default. Pick it in the Explorer's environment picker, or in a notebook with `connect(spark, environment="synthetic-population-normalized")`. A sandbox names it `<sandbox_name>-synthetic-population-normalized`.
+The deploy builds one environment over the example patients and measures, `synthetic-population`, the default. It stores the patients once, as normalized tables and columns, and gives the engine one materialized view per FHIR type that rebuilds FHIR from them (`DEPLOY-DATA-MODEL`). So the same copy serves both uses: analytics reads the plain tables, and the engine reads the views' stored structs, as it would read a table that holds each resource nested. A sandbox names the environment `<sandbox_name>-synthetic-population`.
 
 ## Why Store FHIR Normalized
 
@@ -10,20 +10,20 @@ OMOP can't be that model. The OMOP CDM 5.4 holds exactly 17 of the 557 columns t
 
 ## What the Deploy Builds
 
-The deploy builds the environment right after it fills the default one, from the default environment's `nested_data` tables, so both environments hold exactly the same patients. Each environment has one schema per role, named for the role after the environment's prefix, and after the deploy's schema prefix in a sandbox:
+The environment has one schema per role, named for the role, after the deploy's schema prefix in a sandbox:
 
-| Role | Nested (default) | Normalized |
-|---|---|---|
-| `data` | `nested_data`: one table per FHIR type, `patient_id` and `resource` | `normalized_data`: one view per FHIR type, `patient_id` and `resource` |
-| `knowledge` | `nested_knowledge` | `normalized_knowledge`: the same example measures, libraries, and value sets |
-| `official` | `nested_results` | `normalized_results` |
-| `draft` | `nested_draft_results` | `normalized_draft_results` |
+| Role | Schema |
+|---|---|
+| `data` | `data`: one materialized view per FHIR type, `patient_id` and `resource`, and `change_log` |
+| `knowledge` | `knowledge`: the example measures, libraries, and value sets |
+| `official` | `results` |
+| `draft` | `draft_results` |
 
-In both environments, the data schema holds what the measures read, one table or view per FHIR type. In the nested one those tables are the stored data. In the normalized one the stored data is in a fifth schema, `normalized_model`, which holds the 84 tables the views read, under the model's own names (`observation`, `coding`). The model schema has no role and no environment tag, so no environment reads its tables as data. They can't sit in the data schema, because the engine reads a table there that is named for a FHIR type as that type (`DATA-ENVIRONMENT-LAYOUT`), and the `observation` table would take the `observation` view's name. Readers get `SELECT` on `normalized_model` as well as the default environment's grants, so the one copy also serves analytics. For example, every HbA1c result is one query over a plain table:
+The data schema holds what the measures read, one view per FHIR type. The stored data is in a fifth schema, `data_model`, which holds the 84 tables the views read, under the model's own names (`observation`, `coding`). The model schema has no role and no environment tag, so no environment reads its tables as data. They can't sit in the data schema, because the engine reads a relation there that is named for a FHIR type as that type (`DATA-ENVIRONMENT-LAYOUT`), and the `observation` table would take the `observation` view's name. Readers get `SELECT` on `data_model` as well as the environment's other grants, so the one copy also serves analytics. For example, every HbA1c result is one query over a plain table:
 
 ```sql
 SELECT resource_id, code, display
-FROM normalized_model.coding
+FROM data_model.coding
 WHERE resource_type = 'Observation' AND path = 'code.coding' AND system = 'http://loinc.org' AND code = '4548-4'
 ```
 
@@ -42,33 +42,33 @@ Follow one observation's first coding through the rules. Its row in `observation
 
 The presence marker is what keeps the model lossless. A `CodeableConcept` that holds only an extension (a data-absent reason, say) has no value in any column the model stores, and the engine still counts it as present, so `code is not null` is true. Without `code_present`, the view would rebuild that element as null, and a measure that tests for it would change its answer.
 
-The rules give every element of the struct exactly one home. The 16 types have 12,934 elements, which come to 84 tables (16 resource tables, 14 shared tables, and 54 tables for lists of backbone elements) and 4,709 columns. [normalized-environment-erd.md](normalized-environment-erd.md) has one diagram per type, and `model.json` lists every column.
+The rules give every element of the struct exactly one home. The 16 types have 12,934 elements, which come to 84 tables (16 resource tables, 14 shared tables, and 54 tables for lists of backbone elements) and 4,709 columns. The [data model diagrams](data-model-erd.md) show each type's tables, and `model.json` lists every column.
 
 ## How the Views Rebuild FHIR
 
-Each view in `normalized_data` regroups a type's child rows from `normalized_model` into arrays in `position` order, joins each array to the row it belongs to on `resource_id` and `parent_key`, and builds each complex element only where its presence marker is true. The result has the same columns and the same `resource` struct type as the default environment's table, so the engine reads it by name like any data table (`BIND-PUBLISHED-VIEW`).
+Each view in `data` regroups a type's child rows from `data_model` into arrays in `position` order, joins each array to the row it belongs to on `resource_id` and `parent_key`, and builds each complex element only where its presence marker is true. The result has the data contract's columns and `resource` struct type, so the engine reads it by name like any data table (`BIND-PUBLISHED-VIEW`). Each view is materialized, so a measure reads the stored structs instead of running the rebuild, and a change to the tables reaches the engine when the view refreshes.
 
-The deploy checks the rebuild before it tags the environment. For each type, it compares the view with the data table it came from in both directions with `EXCEPT ALL`, which counts a repeated or missing row, and it compares their column types. Any difference fails the deploy, so a tagged normalized environment always gives back exactly the data it was built from.
+The deploy checks the rebuild before it tags the environment. It reshapes the example patients' NDJSON to the data contract, which gives the pre-shredded FHIR, and keeps that only in its own session, as one temporary view per type. It builds the tables from those views, then the materialized views from the tables. For each type, it compares the materialized view with the pre-shredded FHIR in both directions with `EXCEPT ALL`, which counts a repeated or missing row, and it compares their column types, so both sides are in the same shape. Any difference fails the deploy, so a tagged environment always gives back exactly the data it was built from.
 
 The build does in SQL what ViewDefinitions do: it flattens each resource into the rows and columns the rules give. ViewDefinitions describe only that direction, from FHIR to tables, and they have no form for the rebuild, so the model ships as generated SQL rather than as ViewDefinitions.
 
 ## What It Costs
 
-The same rules, over all 25 modeled types, were measured on a SQL warehouse at 1,000,000 synthetic patients for each of 6 of the example measures, 39,911,800 resources in all. Every row was rebuilt exactly, and every population of every measure agreed for every patient.
+The same rules, over all 25 modeled types, were measured on a SQL warehouse at 1,000,000 synthetic patients for each of 6 of the example measures, 39,911,800 resources in all, with the measures reading plain views over the normalized tables. Every row was rebuilt exactly, and every population of every measure agreed for every patient.
 
 | | Nested tables | Normalized tables | Ratio |
 |---|---|---|---|
 | Measure time, all 6 | 637.0 s | 716.2 s | 1.12 |
 | Space | 213.6 MB | 578.0 MB | 2.71 |
 
-Almost all the extra space is in the list tables, where each entry repeats its key strings (`resource_type`, `resource_id`, `path`, and `element_key`), whereas the FHIR struct stores the same entries nested in one compressed column. The resource tables are about the size of their FHIR tables or smaller.
+Almost all the extra space is in the list tables, where each entry repeats its key strings (`resource_type`, `resource_id`, `path`, and `element_key`), whereas the FHIR struct stores the same entries nested in one compressed column. The resource tables are about the size of their FHIR tables or smaller. The materialized views store the rebuilt structs as well, which should take about the nested tables' space, so the environment holds roughly 791.6 MB at that size, 3.7 times the nested tables alone. In exchange, a measure reads stored structs instead of running the rebuild that the measured time includes.
 
 ## The Generated Files
 
-The model is in `scripts/deploy/shipped_sources/src/shipped_sources/normalized/`, and `shipped_sources/normalized.py` builds it (`DEPLOY-SHIPPED-SOURCES`):
+The model is in `scripts/deploy/shipped_sources/src/shipped_sources/data_model/`, and `shipped_sources/data_model.py` builds it (`DEPLOY-SHIPPED-SOURCES`):
 
 - **`model.json`:** Each table, its kind, its keys, the list paths whose entries are its rows, and each column's type and the struct paths it stores.
-- **`build.json`:** For each table, the queries that fill it from the nested environment's data tables.
+- **`build.json`:** For each table, the queries that fill it from the pre-shredded FHIR.
 - **`views/<Type>.sql`:** The query that rebuilds each type's rows from the tables.
 
 The files are generated from `resource-schemas.json` and aren't edited by hand. A test checks that every element of every landed type's struct has exactly one home in `model.json`, so a change to the struct fails it until the files are generated again.

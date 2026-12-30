@@ -41,8 +41,8 @@ while [[ $# -gt 0 ]]; do case "$1" in
   -t) target="$2"; shift 2;;
   -p) profile_args=(-p "$2"); shift 2;;
   --force-lock) force_lock="--force-lock"; shift;;
-  # DEPLOY-NORMALIZED-ENVIRONMENT — lets [3/7] delete the schemas a bundle no longer declares, such as an earlier
-  # release's unprefixed environment schemas, with their tables. Never the default: deleting kept results is the
+  # DEPLOY-DEFAULT-ENVIRONMENT — lets [3/7] delete the schemas a bundle no longer declares, such as an earlier
+  # layout's environment schemas, with their tables. Never the default: deleting kept results is the
   # deployer's choice to make.
   --auto-approve) auto_approve="--auto-approve"; shift;;
   # An ignored flag deploys somewhere the caller did not ask for (`--target prod` would deploy `default`).

@@ -56,7 +56,7 @@ def answers_missing(report, *, catalog: str, sandbox_name: str, warehouse: str, 
                         "question": "Which catalog? You own or manage these."})
     if not sandbox_name:
         missing.append({"answer": "sandbox_name", "choices": [suggested],
-                        "question": f"Your sandbox's name. Every schema it makes starts with it, as {suggested}_nested_data. "
+                        "question": f"Your sandbox's name. Every schema it makes starts with it, as {suggested}_data. "
                                     f"Confirm {suggested} or give another: lower-case letters, digits and "
                                     f"underscores, starting with a letter."})
     if not warehouse:
