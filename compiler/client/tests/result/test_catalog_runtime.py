@@ -567,6 +567,30 @@ def test_the_first_failure_cancels_every_running_statement_and_starts_nothing_mo
                    if "synthetic_b_" in name or "synthetic_c_" in name)
 
 
+def test_a_stop_cancels_every_running_statement_and_keeps_what_finished(world):
+    """RUN-CLIENT-STOP — a stop set while defines run cancels them on the next pass and raises RunStopped. The result
+    finished before it stays complete, so the next run reuses it and computes the rest."""
+    from threading import Event
+
+    from cql_databricks.result import RunStopped
+
+    world.polls = {"a": 3, "b": 3}
+    run, steps, stop = CatalogRunner(), [], Event()
+    with pytest.raises(RunStopped, match="stopped"):
+        run_on(fan("a", "b"), ("out",), destination=DESTINATION, run=run, stop=stop,
+               on_start=lambda key: stop.set() if key == "b" else None, on_step=steps.append)
+    assert {("cancel", "a"), ("cancel", "b")} <= set(world.events)
+    assert "out" not in {key for key, _ in starts(world)}
+    assert (steps[0].definition, steps[0].decision, steps[0].error) == ("base", "computed", None)
+    assert sorted((s.definition, s.decision, s.error) for s in steps[1:]) == [
+        ("a", "cancelled", "cancelled: the run was stopped"), ("b", "cancelled", "cancelled: the run was stopped")]
+    steps.clear()
+    world.polls = {}
+    run_on(fan("a", "b"), ("out",), destination=DESTINATION, run=run, on_step=steps.append)
+    assert [(s.definition, s.decision) for s in steps] == [
+        ("base", "reused"), ("a", "computed"), ("b", "computed"), ("out", "computed")]
+
+
 def test_each_start_is_reported_as_it_happens(world):
     """RUN-PROGRESS-TASKS — ``on_start`` names each define when its statement starts."""
     events = []

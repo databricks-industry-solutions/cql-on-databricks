@@ -16,8 +16,8 @@ import type { Definition } from "../catalog.ts";
 import { fetchDefinitions, fetchLibrarySource, fetchSpecification, fetchDataRequirements, fetchCurrentVersion,
   type DataRequirement, type SpecificationOverlay } from "../library-client.ts";
 import { useRevision } from "../use-revision.ts";
-import { runMeasureStreaming, fetchEnvironments, fetchWarehouses, reopenResults, sweepWindows, type RunTrigger,
-         type SweepFrame } from "../run-client.ts";
+import { runMeasureStreaming, fetchEnvironments, fetchWarehouses, reopenResults, stopRun, sweepWindows,
+         type RunTrigger, type SweepFrame } from "../run-client.ts";
 import { setCurrentEnvironment } from "../environment.ts";
 import { translate } from "../authoring/diagnostics.ts";
 import { CqlCode } from "../authoring/cqlHighlight.tsx";
@@ -303,6 +303,17 @@ export function MeasureWorkspace({ chrome }: {
   const execParams = useMemo(() => [periodParam(periodYear, setPeriodYear)], [periodYear]);
   const token = useRef(0);
   const busy = useRef(false);
+  // APP-RUN-STOP — this tab's run in progress: the key the server stops it by, and its stream's abort.
+  const active = useRef<{ stopKey: string; abort: AbortController } | null>(null);
+  const stopActive = useCallback(() => {
+    const was = active.current;
+    if (!was) return;
+    active.current = null;
+    busy.current = false;
+    was.abort.abort();
+    stopRun(was.stopKey).catch((e) => console.warn("The run could not be stopped", e));
+  }, []);
+  useEffect(() => stopActive, [stopActive]);
   useEffect(() => {
     fetchEnvironments().then((list) => {
       setEnvironments(list); setEnvironmentError(null); setEnvironmentsRead(true);
@@ -460,10 +471,13 @@ export function MeasureWorkspace({ chrome }: {
     if (!src.trim() || busy.current) return;
     busy.current = true;
     const my = ++token.current;
+    const mine = { stopKey: crypto.randomUUID(), abort: new AbortController() };
+    active.current = mine;
     setRunStage({ stage: "connecting", message: "Starting…" });
     setRunError(null);
     runMeasureStreaming(src, { environment: inEnvironment, periodStart, periodEnd, recompute, trigger,
-                               warehouseId: chosenWarehouse, location: libLocation }, (stage) => {
+                               warehouseId: chosenWarehouse, location: libLocation,
+                               stopKey: mine.stopKey, signal: mine.abort.signal }, (stage) => {
       if (my !== token.current) return;
       setRunStage(stage);
     }).then((r) => {
@@ -474,8 +488,9 @@ export function MeasureWorkspace({ chrome }: {
       if (my !== token.current) return;
       setRunError(e instanceof Error ? e.message : "backend unreachable");
     }).finally(() => {
-      // RUN-CLIENT-REFRESH — changing the displayed scope does not cancel the writer. Wait for it
-      // before starting another operation in this tab. Cross-tab/process serialization is the owner's.
+      // APP-RUN-STOP — a run stopped by a scope change has already released the tab; leave the next run's state.
+      if (active.current !== mine) return;
+      active.current = null;
       busy.current = false;
       setRunStage(null);
     });
@@ -483,8 +498,11 @@ export function MeasureWorkspace({ chrome }: {
 
   // RUN-CLIENT-RESULT-SETS — another scope must not display this selection's figures. A different
   // warehouse re-reads them, so a warehouse the user cannot use fails visibly (APP-COMPUTE-TARGET).
+  // APP-RUN-STOP — a run still going for the scope left is stopped, and the page shows the new scope at once.
   useEffect(() => {
     ++token.current;
+    stopActive();
+    setRunStage(null);
     setRun(null);
     setRunError(null);
   }, [source, runEnvironment, periodStart, periodEnd, definition?.id, warehouseId, libLocation]);

@@ -89,6 +89,7 @@ EXPECTED: dict[tuple[str, str], str] = {
     # --- runs and their results, the Explorer's own (`routes/runs.py`) ----------
     ("/api/explorer/run", "POST"): "run_measure",
     ("/api/explorer/run-stream", "POST"): "run_measure_stream",
+    ("/api/explorer/run-stop", "POST"): "stop_run",
     ("/api/explorer/results", "POST"): "get_results",
     ("/api/explorer/reopen", "POST"): "reopen",
     ("/api/explorer/warehouses", "GET"): "list_warehouses",

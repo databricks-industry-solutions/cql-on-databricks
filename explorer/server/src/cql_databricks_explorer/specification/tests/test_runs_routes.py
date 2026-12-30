@@ -249,6 +249,27 @@ def test_stream_reports_each_definition_as_it_finishes(setup):
                         [{"taskKey": "output", "status": "completed"}]]
 
 
+def test_a_run_sent_with_a_stop_key_stops_when_its_page_stops_it_and_is_logged(setup, monkeypatch):
+    """APP-RUN-STOP, RUN-CLIENT-STOP — the stop route stops the streaming run its key names: the compute raises
+    RunStopped, the stream ends with it, and the run is logged with it. Once the run has ended, the key stops
+    nothing."""
+    client, state = setup
+    stopped = []
+
+    def compute(*args, **kwargs):
+        stopped.append(client.post("/api/explorer/run-stop", json={"stop_key": "page-run-1"}).json())
+        assert kwargs["stop"].is_set()
+        return durable.materialize(*args, **kwargs)
+    monkeypatch.setattr(runs, "materialize", compute)
+    response = client.post("/api/explorer/run-stream", json={**BODY, "stop_key": "page-run-1"})
+    events = [json.loads(line[6:]) for line in response.text.split("\n\n") if line.startswith("data: ")]
+    assert stopped == [{"stopped": True}]
+    assert events[-1]["stage"] == "error" and events[-1]["error"].startswith("RunStopped:")
+    [entry] = state.logged
+    assert entry.run["status"] == "failed" and entry.run["error"].startswith("RunStopped:")
+    assert client.post("/api/explorer/run-stop", json={"stop_key": "page-run-1"}).json() == {"stopped": False}
+
+
 def test_a_failed_step_is_streamed_as_failed_before_the_error(setup):
     """RUN-PROGRESS-TASKS — a failed definition is terminal, so the gauge can reach the end of a stopped run."""
     client, state = setup
