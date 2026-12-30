@@ -19,11 +19,11 @@ The deploy builds the environment right after it fills the default one, from the
 | `official` | `nested_results` | `normalized_results` |
 | `draft` | `nested_draft_results` | `normalized_draft_results` |
 
-In both environments, the data schema holds what the measures read, one table or view per FHIR type. In the nested one those tables are the stored data. In the normalized one the stored data is in a fifth schema, `normalized_model`, which holds the 84 tables the views read, under the model's own names (`observation`, `coding`). The model schema has no role and no environment tag, so no environment reads its tables as data. They can't sit in the data schema, because the engine reads a table there that is named for a FHIR type as that type (`DATA-ENVIRONMENT-LAYOUT`), and the `observation` table would take the `observation` view's name. Readers get `SELECT` on `normalized_model` as well as the default environment's grants, so the one copy also serves analytics. For example, every HbA1c result is one query over a plain table:
+In both environments, the data schema holds what the measures read, one table or view per FHIR type. In the nested one those tables are the stored data. In the normalized one the stored data is in a fifth schema, `normalized_data_model`, which holds the 84 tables the views read, under the model's own names (`observation`, `coding`). The model schema has no role and no environment tag, so no environment reads its tables as data. They can't sit in the data schema, because the engine reads a table there that is named for a FHIR type as that type (`DATA-ENVIRONMENT-LAYOUT`), and the `observation` table would take the `observation` view's name. Readers get `SELECT` on `normalized_data_model` as well as the default environment's grants, so the one copy also serves analytics. For example, every HbA1c result is one query over a plain table:
 
 ```sql
 SELECT resource_id, code, display
-FROM normalized_model.coding
+FROM normalized_data_model.coding
 WHERE resource_type = 'Observation' AND path = 'code.coding' AND system = 'http://loinc.org' AND code = '4548-4'
 ```
 
@@ -46,7 +46,7 @@ The rules give every element of the struct exactly one home. The 16 types have 1
 
 ## How the Views Rebuild FHIR
 
-Each view in `normalized_data` regroups a type's child rows from `normalized_model` into arrays in `position` order, joins each array to the row it belongs to on `resource_id` and `parent_key`, and builds each complex element only where its presence marker is true. The result has the same columns and the same `resource` struct type as the default environment's table, so the engine reads it by name like any data table (`BIND-PUBLISHED-VIEW`).
+Each view in `normalized_data` regroups a type's child rows from `normalized_data_model` into arrays in `position` order, joins each array to the row it belongs to on `resource_id` and `parent_key`, and builds each complex element only where its presence marker is true. The result has the same columns and the same `resource` struct type as the default environment's table, so the engine reads it by name like any data table (`BIND-PUBLISHED-VIEW`).
 
 The deploy checks the rebuild before it tags the environment. For each type, it compares the view with the data table it came from in both directions with `EXCEPT ALL`, which counts a repeated or missing row, and it compares their column types. Any difference fails the deploy, so a tagged normalized environment always gives back exactly the data it was built from.
 

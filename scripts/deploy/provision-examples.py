@@ -9,7 +9,7 @@ patients in ``nested_data`` (``DATA-SYNTH-EXAMPLE``), from ``examples/`` (``ship
 and role tags, default only if no other environment the deployer can see is the default already.
 
 Then the normalized environment (``shipped_sources.normalized``): the nested environment's data stored as tables in
-``normalized_model``, the views in ``normalized_data`` that rebuild it, checked row for row against the nested data
+``normalized_data_model``, the views in ``normalized_data`` that rebuild it, checked row for row against the nested data
 tables, the same example measures in ``normalized_knowledge``, and its tags, never the default. Then the grants a
 bundle cannot make: ``USE CATALOG`` for the App users' group, on a catalog the bundle does not hold, and ``MANAGE`` on
 each draft schema for the maintenance principal, which ``deploy.sh`` creates.

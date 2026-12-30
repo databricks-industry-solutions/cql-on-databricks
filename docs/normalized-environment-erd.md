@@ -1,6 +1,6 @@
 # Normalized Environment: Tables by Resource Type
 
-One entity-relationship diagram per FHIR type of the normalized environment's tables in `normalized_model` ([normalized-environment.md](normalized-environment.md)). Each diagram shows the type's resource table and every table its lists reach, with keys only. A child row joins the row it belongs to on `resource_id`, and on `parent_key` equal to that row's `element_key` (or on `resource_id` equal to `id` when it belongs to the resource row). A shared table also filters on `resource_type` and `path`. Each link's label lists up to three of the list paths it holds. `model.json` in `scripts/deploy/shipped_sources/src/shipped_sources/normalized/` lists every column.
+One entity-relationship diagram per FHIR type of the normalized environment's tables in `normalized_data_model` ([normalized-environment.md](normalized-environment.md)). Each diagram shows the type's resource table and every table its lists reach, with keys only. A child row joins the row it belongs to on `resource_id`, and on `parent_key` equal to that row's `element_key` (or on `resource_id` equal to `id` when it belongs to the resource row). A shared table also filters on `resource_type` and `path`. Each link's label lists up to three of the list paths it holds. `model.json` in `scripts/deploy/shipped_sources/src/shipped_sources/normalized/` lists every column.
 
 The model has 84 tables: 16 resource tables, 14 shared tables, and 54 tables of their own for lists of backbone elements.
 

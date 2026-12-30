@@ -542,21 +542,21 @@ resources:
           privileges: [USE_SCHEMA, CREATE_TABLE]
 
     # DEPLOY-NORMALIZED-ENVIRONMENT — the normalized environment's schemas: the nested environment's four after
-    # normalized_ instead, with the same comments and grants but the data schema's, and a fifth, normalized_model, that
-    # holds the tables the views read. The model schema has no environment tag, so no environment reads its tables as
-    # data, and readers get SELECT on it so the one copy also serves analytics. scripts/deploy/provision-examples.py
+    # normalized_ instead, with the same comments and grants but the data schema's, and a fifth, normalized_data_model,
+    # that holds the tables the views read. The model schema has no environment tag, so no environment reads its tables
+    # as data, and readers get SELECT on it so the one copy also serves analytics. scripts/deploy/provision-examples.py
     # fills and tags them after the nested environment. The maintenance principal's MANAGE on the draft schema is made
     # there, as for the nested one.
     normalized_environment_data:
       catalog_name: ${var.uc_catalog}
       name: ${var.schema_prefix}normalized_data
-      comment: "Data: one view per FHIR type holding resource and patient_id (BIND-CONTRACT), rebuilt from the tables in normalized_model, and change_log"
+      comment: "Data: one view per FHIR type holding resource and patient_id (BIND-CONTRACT), rebuilt from the tables in normalized_data_model, and change_log"
       grants:
         - principal: ${var.environment_readers}
           privileges: [USE_SCHEMA, SELECT]
-    normalized_environment_model:
+    normalized_environment_data_model:
       catalog_name: ${var.uc_catalog}
-      name: ${var.schema_prefix}normalized_model
+      name: ${var.schema_prefix}normalized_data_model
       comment: "The normalized model: the tables the data schema's views rebuild FHIR from, in no environment"
       grants:
         - principal: ${var.environment_readers}

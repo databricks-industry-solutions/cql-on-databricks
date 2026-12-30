@@ -16,8 +16,8 @@ The model is generated from the ``resource`` struct of each bound type (``resour
 - **VALUE:** a value is stored as the struct holds it.
 
 So every element of the struct has exactly one place in the model, and the views give back every row exactly, which
-the deploy checks. The tables are in a schema of their own, ``normalized_model``, which carries no environment tag, so
-no environment reads a table as data: every table in a data schema is read as the FHIR type it is named for
+the deploy checks. The tables are in a schema of their own, ``normalized_data_model``, which carries no environment
+tag, so no environment reads a table as data: every table in a data schema is read as the FHIR type it is named for
 (`DATA-ENVIRONMENT-LAYOUT`), and the tables keep the model's own names (``patient``, ``coding``). The generated files
 are in ``normalized/`` beside this module, and are not edited by hand:
 
@@ -77,7 +77,7 @@ def view_query(fhir_type: str) -> str:
 
 
 #: DEPLOY-NORMALIZED-ENVIRONMENT — the schema of the normalized tables, after the environment's prefix.
-MODEL_SCHEMA = "model"
+MODEL_SCHEMA = "data_model"
 
 
 def _schema(catalog: str, prefix: str) -> str:

@@ -123,11 +123,11 @@ def test_the_tables_are_replaced_in_the_model_schema_then_filled_from_the_data_t
     statements = normalized.table_statements("c", "pat_")
     assert len(statements) == 2 * len(normalized.model())
     assert not [s for s in statements if "`pat_normalized_data`" in s]
-    create, insert = [s for s in statements if "`c`.`pat_normalized_model`.`coding`" in s.split(" (")[0]]
-    assert create.startswith("CREATE OR REPLACE TABLE `c`.`pat_normalized_model`.`coding` (`resource_type` STRING, "
+    create, insert = [s for s in statements if "`c`.`pat_normalized_data_model`.`coding`" in s.split(" (")[0]]
+    assert create.startswith("CREATE OR REPLACE TABLE `c`.`pat_normalized_data_model`.`coding` (`resource_type` STRING, "
                              "`resource_id` STRING, `path` STRING, `element_key` STRING, `parent_key` STRING, "
                              "`position` INT, ")
-    assert insert.startswith("INSERT INTO `c`.`pat_normalized_model`.`coding` (`resource_type`, `resource_id`, ")
+    assert insert.startswith("INSERT INTO `c`.`pat_normalized_data_model`.`coding` (`resource_type`, `resource_id`, ")
     assert "FROM `c`.`pat_nested_data`.`observation` s" in insert and "${" not in insert
 
 
@@ -136,7 +136,7 @@ def test_each_view_is_named_as_the_default_environment_names_its_table():
     views = normalized.view_statements("c", "pat_")
     assert len(views) == len(RESOURCE_TYPES)
     observation, = [v for v in views if v.startswith("CREATE OR REPLACE VIEW `c`.`pat_normalized_data`.`observation` AS ")]
-    assert "FROM `c`.`pat_normalized_model`.observation r" in observation and "${" not in observation
+    assert "FROM `c`.`pat_normalized_data_model`.observation r" in observation and "${" not in observation
 
 
 def test_the_round_trip_compares_both_ways_and_keeps_duplicates():
