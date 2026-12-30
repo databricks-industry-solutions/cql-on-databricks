@@ -20,8 +20,11 @@ venv_py="$here/.venv/bin/python"
 
 cfg="$(cd "$here" && databricks bundle validate -t "$target" ${profile_args[@]+"${profile_args[@]}"} -o json)"
 var() { printf '%s' "$cfg" | python3 -c "import sys,json;v=json.load(sys.stdin).get('variables') or {};print((v.get(sys.argv[1]) or {}).get('value') or '')" "$1"; }
+# DEPLOY-UNINSTALL — the agent App's name, which tells this deploy's agent connection from another workspace's.
+app() { printf '%s' "$cfg" | python3 -c "import sys,json;a=(json.load(sys.stdin).get('resources') or {}).get('apps') or {};print((a.get(sys.argv[1]) or {}).get('name') or '')" "$1"; }
 
 [ ${#profile_args[@]} -eq 0 ] || export DATABRICKS_CONFIG_PROFILE="${profile_args[1]}"
 "$venv_py" "$here/scripts/deploy/uninstall.py" --target "$target" --audience "$(var audience)" \
   --catalog "$(var uc_catalog)" --warehouse "$(var warehouse_id)" --skills-schema "$(var agent_skills_schema)" \
+  --agent-app "$(app cql_databricks_agent)" --account-profile "$(var agent_account_profile)" \
   --profile "${profile_args[1]:-}" ${yes[@]+"${yes[@]}"}
