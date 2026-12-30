@@ -117,8 +117,8 @@ export interface MeasureScoreDto {
 /** The reported figure, from the CLIENT'S score — never computed here.
  *
  *  RUN-CLIENT-MEASURE-SCORE moved the formula into the client so the Explorer, the agent and a notebook
- *  report one score. Population figures are counted as written; only the score applies the population
- *  cascade, and it carries its own counted numerator and base. Null where there is no score, and where
+ *  report one score. It applies the population cascade and carries its own counted numerator and base,
+ *  the base less the Exceptions too. Null where there is no score, and where
  *  the base is empty: no patient is in the denominator, so there is no rate to state. */
 export function readoutFromScore(score: MeasureScoreDto | null | undefined): Readout {
   if (!score) return null;
@@ -284,8 +284,8 @@ export function scoringMethodology(
 }
 
 /** SPEC-POPULATION-CASCADE — the subjects every criterion under a population is counted among: in every
- *  `allOf` population and in no `noneOf` one. The population's OWN figure is counted as written; only the score, which the client computes, is cascaded. `label` names that cohort; null is every evaluated
- *  subject, which the caller names.
+ *  `allOf` population and in no `noneOf` one, and the cohort the population's own figure is counted among.
+ *  `label` names that cohort; null is every evaluated subject, which the caller names.
  *
  *  HL7 CQF Measures makes each population a subset of the one before it and leaves that to the
  *  evaluator, so a measure's CQL does not say it: a Numerator written as "no HbA1c in the period" is true

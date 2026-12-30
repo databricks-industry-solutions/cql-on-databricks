@@ -138,12 +138,10 @@ export function buildFunnel(run: RunResult | null): Funnel | null {
  *  A run reaches it through `buildFunnel`; the measure's metric set reaches it directly
  *  (`specMetrics.ts`), with the client's score as `readout`.
  *
- *  EVERY POPULATION IS A PLAIN BAR, COUNTED AS WRITTEN (`SPEC-POPULATION-CASCADE`).
- *  A population's own count is its define's subjects, so a removal is not a subset of the bar it is
- *  drawn inside: raw Denominator Exclusions can hold patients who were never in the Denominator, and
- *  "Denominator less Exclusions" drawn from raw counts is a subtraction of two unrelated sets. The
- *  cascade belongs to the SCORE, which the client computes (`RUN-CLIENT-MEASURE-SCORE`) and which
- *  arrives here as `readout` with its own counted numerator and base. */
+ *  EVERY POPULATION IS A PLAIN BAR, drawn from the counts it is given. The metric set gives each
+ *  population counted within the ones before it (`SPEC-POPULATION-CASCADE`). The score, which the client
+ *  computes (`RUN-CLIENT-MEASURE-SCORE`), arrives here as `readout` with its own counted numerator and
+ *  base. */
 export function funnelFromCounts(
   counts: Record<string, number>, subjects = 0, readout: Readout = null,
 ): Funnel | null {

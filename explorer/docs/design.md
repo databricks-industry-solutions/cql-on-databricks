@@ -105,7 +105,7 @@ Each criterion shows dependency counts in both directions, and selecting a crite
 
 An element's metric counts distinct subjects at cohort grain and distinct elements at list grain (`SPEC-METRIC`). Its form follows the ELM result type: a Boolean gives a count, and a List gives a cardinality histogram. An Interval, a Date, a DateTime, and a Time have no metric. A figure always states its base.
 
-The population figures are counted as written, among every evaluated subject. Only the score applies the cascade, since each population is a subset of the one before it (HL7 CQF Measures). The client computes the cascade (`SPEC-POPULATION-CASCADE`, `RUN-CLIENT-MEASURE-SCORE`):
+Each population figure is counted within the populations before it, since each population is a subset of the one before it (HL7 CQF Measures). A population define need not repeat the criteria of the one before it, so a Numerator written as "no HbA1c in the period" is also true for patients without diabetes, and counting it alone would report them. The score applies the same cascade, and the client computes it (`SPEC-POPULATION-CASCADE`, `RUN-CLIENT-MEASURE-SCORE`):
 
 - **Proportion:** The Denominator within the Initial Population, the Exclusions within the Denominator, the Numerator within the Denominator less the Exclusions, and the Exceptions within that and outside the Numerator.
 - **Ratio:** The Denominator and the Numerator within the Initial Population, and each exclusion within what it removes from.
@@ -115,7 +115,7 @@ A criterion is counted among the patients who enter the population it sits under
 
 A criterion's inline figure shows what it did, for example `10,318 → 8,204 patients · 79%`, with a share bar, and the change is in neutral ink (`SPEC-ATTRITION`).
 
-Prose can cite a small chart of a define, either `progress` (its share of its base) or `histogram` (one subject-grain cut of its patients). On a measure's scored Numerator, `progress` and a `{share}` figure read the reported rate (`SPEC-INLINE-CHART`). A histogram draws numeric bins from low to high. Hovering over or focusing a chart opens a card with the numbers behind it.
+Prose can cite a small chart of a define, either `progress` (its share of its base) or `histogram` (one subject-grain cut of its patients). On a measure's scored Numerator, the heading, the nav row, `progress`, and a `{share}` figure all read the reported rate (`SPEC-INLINE-CHART`, `SPEC-POPULATION-CASCADE`), whose base also leaves out the Exceptions. A histogram draws numeric bins from low to high. Hovering over or focusing a chart opens a card with the numbers behind it.
 
 ### Data Requirements
 

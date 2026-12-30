@@ -1590,19 +1590,12 @@ export function HistogramChart({ define, cut }: { define: string; cut: ProfileSt
 
 /** The figure a CITED share reads, with its counts and the base it is a share of.
  *
- *  The scored library's `Numerator` reads the reported rate (`SPEC-REPORTED-RESULT`): the Numerator within the
- *  Denominator after removals, as the client scored it. Its counted share of every patient is not what a
- *  sentence about patients at target means, and the header states the rate two screens up. Every other
- *  define reads its share of its own base (`SPEC-POPULATION-CASCADE`, `SPEC-ATTRITION`). */
+ *  The same resolver the define's heading reads (`resolveMetric`), so the sentence and the heading cannot
+ *  differ: the scored `Numerator` reads the reported rate (`SPEC-REPORTED-RESULT`), and every other define
+ *  its share of the cohort it was counted among (`SPEC-POPULATION-CASCADE`, `SPEC-ATTRITION`). */
 export function citedFraction(metrics: MetricSet | null, ref_: SpecMetricRef):
   { share: number; count: number; base: number; baseName: string } | null {
   if (!metrics) return null;
-  const own = metrics.byKey.get(metricKey(ref_.library, ref_.define));
-  if (!own) return null;
-  const r = metrics.readout;
-  if (ref_.define === "Numerator" && r?.kind === "rate") {
-    return { share: r.value, count: r.numerator, base: r.base, baseName: "the Denominator after removals" };
-  }
   const resolved = resolveMetric(metrics, {
     // A reference names a define; the base rule needs the define's placement, and the only part of a
     // `SpecMetric` this needs is the name to resolve against. Everything else is the renderer's.

@@ -1,5 +1,5 @@
 // SPEC-ATTRITION / SPEC-POPULATION-CASCADE / APP-DESIGN-SYSTEM (PROC-TDD) — the funnel's rendering
-// contract: every population is its own bar, counted as written, and the Numerator's figure is the
+// contract: every population is its own bar, drawn from the counts it is given, and the Numerator's figure is the
 // client's score with its base named (RUN-CLIENT-MEASURE-SCORE).
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
