@@ -166,7 +166,7 @@ How the Explorer picks an environment and shows its knowledge.
 
 | ID | Requirement |
 |---|---|
-| `KNOWLEDGE-LAKE-DIRECT` | The Explorer's backend reads knowledge library and measure metadata directly from an environment's `library` and `measure` tables, as the signed-in user (`SEC-OBO`), never as the App's service principal. It loads each user's corpus of each environment in one eager batch, with no sync job, and holds it in memory until the environment's knowledge tables change, the user reloads the knowledge, or the process restarts. One user's corpus is never handed to another. |
+| `KNOWLEDGE-LAKE-DIRECT` | The Explorer's backend reads knowledge library and measure metadata directly from an environment's `library` and `measure` tables, as the signed-in user (`SEC-OBO`), never as the App's service principal. It loads each user's corpus of each environment in one eager batch, with no sync job, and holds it in memory until the environment's knowledge tables change, the user reloads the knowledge, or the process restarts. Runs and figure reads resolve libraries over that held corpus, so a page's requests load it once. One user's corpus is never handed to another. |
 
 ## Results
 

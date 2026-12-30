@@ -30,6 +30,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from cql_databricks.resolvers.environment import Environment, EnvironmentLookupError, EnvironmentResolver, quoted
+from cql_databricks.resolvers.in_flight import InFlight
 from cql_databricks.resolvers.interfaces import Resolvers
 from cql_databricks.compiler.libraries import LibraryFiles
 from cql_databricks.compiler.resolve import ResolutionError
@@ -94,6 +95,11 @@ class CalculationEnv:
     #: CLIENT-ENVIRONMENT-CACHE — the signed-in user's environments on a runner; the App's is the process's cache
     #: (``cql_databricks_common.environments.user_environments``). Built on the request thread.
     environments: Callable[[Any], EnvironmentResolver] = EnvironmentResolver
+    #: KNOWLEDGE-LAKE-DIRECT — the signed-in user's content of an environment. The App's is the user's corpus its
+    #: knowledge routes hold (``EnvironmentContents``), so a page's runs and figure reads load it once, not once per
+    #: request. Built on the request thread.
+    content: Callable[[Environment, EnvironmentResolver], ContentResolver] = (
+        lambda environment, environments: environments.content(environment))
 
 
 class CalculationRequest(RunRequest):
@@ -233,6 +239,9 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
     router = APIRouter()
     #: APP-RESULT-RECORD — this process's records of each user's last complete runs.
     records = ResultRecords()
+    #: RUN-CLIENT-REQUEST-REOPEN — each user's reopen of a selection while it runs, which the page's other reads of
+    #: that selection wait on.
+    reopening: InFlight = InFlight()
     #: APP-RUN-STOP — the stop of each run this process is streaming, by the key its page sent.
     stops: dict[str, Event] = {}
     stops_lock = Lock()
@@ -246,6 +255,8 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
         content: ContentResolver
         files: LibraryFiles
         environments: EnvironmentResolver
+        #: SEC-OBO — who runs, and on which warehouse.
+        context: RunContext
 
         def resolvers(self, *, capacity: int | None = None) -> Resolvers:
             """CLIENT-RESOLVERS, RUN-CLIENT-DRAFT-RESULTS — the environment's data and terminology, and a store that
@@ -268,11 +279,12 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
         """RUN-CLIENT-SESSION-REUSE — the request's runner and ``Execute`` share the user's held session.
 
         DOC-ENVIRONMENT-PICKER — the environment is found as the user (`CLIENT-ENVIRONMENT-RESOLVER`), and its content
-        is read as the user too."""
+        is the user's held content (`KNOWLEDGE-LAKE-DIRECT`)."""
         run = env.user_session(warehouse).observed(observer)
         environments = env.environments(run)
         picked = environments.resolve(environment)
-        return Acting(env.settings(), run.rows, run, picked, environments.content(picked), env.files(), environments)
+        return Acting(env.settings(), run.rows, run, picked, env.content(picked, environments), env.files(),
+                      environments, env.run_context(warehouse))
 
     def counts(results, root, handle, execute, counted=None):
         """The root library's defines and their counts: ``counted`` when a record holds them, else counted now."""
@@ -546,8 +558,7 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
                 "results": last["results"], "outcomes": last["outcomes"], "resultSet": last["resultSet"]}
 
     def evaluation(a, name, version, handle, period, address):
-        results = recorded(a, address) or open_selection(address, run=a.run, resolvers=a.resolvers(),
-                                                         content=a.content, compiler=compiler, files=a.files)
+        results = recorded(a, address) or reopened(a, address)
         request = results.request
         if not request or list(period) != request["period"]:
             raise SelectionMismatch("complete selection does not match the requested measurement period")
@@ -555,6 +566,15 @@ def router(*, compiler, env: CalculationEnv) -> APIRouter:
         if closure.environment != a.environment.name or closure.libraries[name].scope.version != version:
             raise SelectionMismatch("complete selection does not match the requested library and environment")
         return results, closure
+
+    def reopened(a, address):
+        """RUN-CLIENT-REQUEST-REOPEN — the selection ``address`` names, reopened as the user. A page's figure reads of
+        one selection arrive together, so a read that arrives while the same user's reopen of it on the same warehouse
+        and environment runs waits for that reopen, or its error, instead of recompiling and finding the results
+        again."""
+        key = (a.context.user, a.context.warehouse_id, a.environment.name, json.dumps(address, sort_keys=True))
+        return reopening.run(key, lambda: open_selection(address, run=a.run, resolvers=a.resolvers(),
+                                                         content=a.content, compiler=compiler, files=a.files))
 
     def recorded(a, address):
         """APP-RESULT-RECORD — the user's standing record of the selection ``address`` names, read through this

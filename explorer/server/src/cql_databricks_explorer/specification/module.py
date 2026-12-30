@@ -40,7 +40,7 @@ def mount(host: Host) -> Mount:
         explorer_routes.router(contents=contents),
         # RUN-CLIENT-MIGRATION — caller-owned durable calculations and complete-selection reads.
         runs_routes.router(compiler=compile_provider(config.compiler_endpoint(), config.compiler_token()),
-                           env=calculation_env()),
+                           env=calculation_env(contents)),
         # APP-GENIE-PANEL — Genie One's View, hosted by the Specification; these routes reach Genie One as the user.
         genie_routes.router(),
     )
