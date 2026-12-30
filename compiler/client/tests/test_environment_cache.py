@@ -5,7 +5,9 @@ from __future__ import annotations
 import threading
 import unittest
 import warnings
+from unittest import mock
 
+from cql_databricks.resolvers import in_flight
 from cql_databricks.resolvers import environment
 from cql_databricks.resolvers.environment import (TAGS, EnvironmentCache, EnvironmentLookupError,
                                                    EnvironmentResolver, UngovernedEnvironmentWarning,
@@ -113,6 +115,87 @@ class EnvironmentCacheTest(_Checked):
         with self.assertRaises(EnvironmentLookupError):
             EnvironmentResolver(run).get("gone")
         self.assertEqual(run.reads, 1)
+
+    def test_calls_that_arrive_while_a_list_is_found_share_that_lookup(self):
+        """CLIENT-ENVIRONMENT-CACHE — a page's reads arrive together on a cold cache; one query serves all three."""
+        cache, catalogs = EnvironmentCache(), _Catalogs(("example", "example_cat", True))
+        started, release = threading.Event(), threading.Event()
+        #: Each later call that is waiting, on the first's lookup or, without one to share, on a lookup of its own.
+        arrived = threading.Semaphore(0)
+
+        def slow(sql, params=None):
+            if "governed_tags" not in sql:
+                if started.is_set():
+                    arrived.release()
+                started.set()
+                release.wait(5)
+            return catalogs(sql, params)
+
+        class _Shared(in_flight.Future):
+            def result(self, timeout=None):
+                arrived.release()
+                return super().result(timeout)
+
+        found: list = []
+        first = threading.Thread(target=lambda: found.append(cache.resolver("a", slow).default().name))
+        with mock.patch.object(in_flight, "Future", _Shared):
+            first.start()
+            self.assertTrue(started.wait(5))
+            waiting = [threading.Thread(target=lambda: found.append(cache.resolver("a", slow).default().name))
+                       for _ in range(2)]
+            for thread in waiting:
+                thread.start()
+            for _ in waiting:
+                self.assertTrue(arrived.acquire(timeout=5))
+        release.set()
+        for thread in (first, *waiting):
+            thread.join(5)
+        self.assertEqual(found, ["example"] * 3)
+        self.assertEqual(catalogs.reads, 1)
+
+    def test_calls_waiting_on_a_lookup_that_fails_get_its_error(self):
+        """CLIENT-ENVIRONMENT-CACHE — a failed lookup is no list: every waiting call fails with it, and the next call
+        looks again."""
+        cache, catalogs = EnvironmentCache(), _Catalogs(("example", "example_cat", True))
+        started, release = threading.Event(), threading.Event()
+        arrived = threading.Semaphore(0)
+        lookups: list = []
+
+        def refused(sql, params=None):
+            if "governed_tags" in sql:
+                return GOVERNED
+            lookups.append(sql)
+            if started.is_set():
+                arrived.release()
+            started.set()
+            release.wait(5)
+            raise PermissionError("warehouse refused")
+
+        class _Shared(in_flight.Future):
+            def result(self, timeout=None):
+                arrived.release()
+                return super().result(timeout)
+
+        errors: list = []
+
+        def call() -> None:
+            try:
+                cache.resolver("a", refused).environments()
+            except PermissionError as error:
+                errors.append(str(error))
+
+        first, second = threading.Thread(target=call), threading.Thread(target=call)
+        with mock.patch.object(in_flight, "Future", _Shared):
+            first.start()
+            self.assertTrue(started.wait(5))
+            second.start()
+            self.assertTrue(arrived.acquire(timeout=5))
+        release.set()
+        first.join(5)
+        second.join(5)
+        self.assertEqual(errors, ["warehouse refused"] * 2)
+        self.assertEqual(len(lookups), 1)
+        self.assertEqual(cache.resolver("a", catalogs).default().name, "example")
 
     def test_the_generation_moves_when_a_list_changes_or_is_dropped_only(self):
         """CLIENT-ENVIRONMENT-CACHE — a cache stamp keyed on it is not busted by an expiry that found the same list."""
