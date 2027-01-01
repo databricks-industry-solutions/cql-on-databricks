@@ -5,9 +5,11 @@
 names.
 It runs the preflight (`DEPLOY-PREFLIGHT`) first. A missing answer comes back as data with its choices, as
 ``scripts/install.sh --json`` prints it, and nothing is changed: whoever runs it asks the user to pick one, and runs it
-again. A failed check comes back the same way. Otherwise it runs the deploy's steps, in ``deploy.sh``'s order, each
-the same code the laptop deploy runs except where a notebook cannot (the bundle, `bundle.py`), and ends on the example
-measure's counts and the welcome tour's link (`DEPLOY-FIRST-RUN`). Any other failure raises, naming the step.
+again. A failed check comes back the same way. Otherwise it runs the deploy's steps, each the same code the laptop
+deploy runs except where a notebook cannot (the bundle, `bundle.py`), in ``deploy.sh``'s order but for one overlap that
+saves minutes of waiting on App compute: an App that names no other App is made beside those that do
+(``bundle.ensure_apps``). It ends on the example measure's counts and the welcome tour's link (`DEPLOY-FIRST-RUN`). Any
+other failure raises, naming the step.
 Running it again with the same answers updates the install in place.
 
 ``uninstall(yes=)`` removes what ``install`` made (`DEPLOY-UNINSTALL`): without ``yes`` it only says what that is.
@@ -223,9 +225,8 @@ def _deploy(workspace, work: Path, release_version: str, bundle: dict, *, user: 
     for key in plan.resources["volumes"]:
         bundle_mod.ensure_volume(workspace, plan.resolved("volumes", key))
     step("the three Apps and the maintenance Job (APP-PER-FEATURE, RUN-CLIENT-MAINTENANCE)")
-    for key in plan.resources["apps"]:
-        spec = plan.resolved("apps", key)
-        plan.principals[key] = bundle_mod.ensure_app(workspace, spec)
+    specs = {key: plan.resolved("apps", key) for key in plan.resources["apps"]}
+    plan.principals.update(bundle_mod.ensure_apps(workspace, specs))
     for key in plan.resources.get("jobs") or {}:
         bundle_mod.ensure_job(workspace, plan.resolved("jobs", key), files_root=files_root)
     step("upload the Apps' sources and the Job's script to your workspace folder")

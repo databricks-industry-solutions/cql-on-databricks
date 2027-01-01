@@ -169,3 +169,69 @@ def test_a_schema_that_declares_no_grants_keeps_the_ones_it_has():
     bundle.ensure_schema(workspace, {"catalog_name": "c", "name": "pat_lee_runtime", "comment": "x"}, later=False,
                          log=lambda _: None)
     assert calls == []
+
+
+class _AppsUnderWay:
+    """An Apps API where making an App takes a few polls, recording when each App is made and when its compute is up.
+    The compiler App's compute stays starting until the Explorer App exists, so only an install that makes them side
+    by side finishes."""
+
+    COMPILER, EXPLORER, AGENT = "cql-databricks-compiler", "cql-databricks-explorer", "mcp-cql-databricks"
+
+    def __init__(self, refuse: str = ""):
+        import threading
+        self.lock, self.apps, self.events, self.refuse = threading.Lock(), {}, [], refuse
+        self.api_client = self
+
+    def do(self, method, path, body=None, **_):
+        from databricks.sdk.errors import NotFound, PermissionDenied
+        with self.lock:
+            if method == "POST":
+                if body["name"] == self.refuse:
+                    raise PermissionDenied(f"no CAN CREATE APP for {body['name']}")
+                self.apps[body["name"]] = 0
+                self.events.append(("made", body["name"]))
+                return {"name": body["name"]}
+            name = path.rsplit("/", 1)[-1]
+            if name not in self.apps:
+                raise NotFound(path)
+            self.apps[name] += 1
+            waiting = name == self.COMPILER and self.EXPLORER not in self.apps
+            state = "STARTING" if waiting or self.apps[name] < 3 else "ACTIVE"
+            if state == "ACTIVE" and ("active", name) not in self.events:
+                self.events.append(("active", name))
+            return {"name": name, "service_principal_client_id": f"sp-{name}", "compute_status": {"state": state}}
+
+
+def _app_specs() -> dict:
+    declared = bundle.plan(bundle.load(ROOT), _variables(sandbox_name=""))
+    return {key: declared.resolved("apps", key) for key in declared.resources["apps"]}
+
+
+def _fast_polls(monkeypatch):
+    import time as clock
+    sleep = clock.sleep
+    monkeypatch.setattr(bundle.time, "sleep", lambda _: sleep(0.001))
+
+
+def test_the_compiler_app_is_made_beside_the_apps_that_name_it_and_those_one_after_the_other(monkeypatch):
+    """DEPLOY-WORKSPACE-INSTALLER — the compiler App names no App, so it is made beside the Explorer App, which is made
+    as soon as the compiler App exists. The agent App names the compiler App too, so it waits for the Explorer App."""
+    _fast_polls(monkeypatch)
+    api = _AppsUnderWay()
+    principals = bundle.ensure_apps(api, _app_specs(), log=lambda _: None)
+    assert principals == {"cql_databricks_compiler": f"sp-{api.COMPILER}", "cql_databricks_explorer": f"sp-{api.EXPLORER}",
+                          "cql_databricks_agent": f"sp-{api.AGENT}"}
+    order = api.events.index
+    assert order(("made", api.COMPILER)) < order(("made", api.EXPLORER)) < order(("active", api.COMPILER))
+    assert order(("active", api.EXPLORER)) < order(("made", api.AGENT))
+
+
+def test_an_app_that_cannot_be_made_stops_the_apps_that_name_it(monkeypatch):
+    """DEPLOY-WORKSPACE-INSTALLER — the failure of the App they wait for is raised, and no App that names it is made."""
+    _fast_polls(monkeypatch)
+    api = _AppsUnderWay(refuse=_AppsUnderWay.COMPILER)
+    from databricks.sdk.errors import PermissionDenied
+    with pytest.raises(PermissionDenied, match="no CAN CREATE APP"):
+        bundle.ensure_apps(api, _app_specs(), log=lambda _: None)
+    assert api.events == []

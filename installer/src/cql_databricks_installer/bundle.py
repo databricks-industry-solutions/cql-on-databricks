@@ -262,6 +262,55 @@ def ensure_app(workspace, spec: dict, log=print) -> str:
     raise AssertionError("unreachable")
 
 
+def named_apps(spec: dict) -> list[str]:
+    """The Apps an App names as resources (``app`` resources), by name."""
+    return [r["app"]["name"] for r in spec.get("resources") or [] if "app" in r]
+
+
+def ensure_apps(workspace, specs: dict[str, dict], log=print) -> dict[str, str]:
+    """Every App in ``specs``, made or updated by ``ensure_app``, and each one's service principal's client ID by key.
+
+    Making an App waits minutes for its compute, so the Apps are made side by side where that is safe. The Apps that
+    name another App as a resource are made one after the other, in order, because two that name the same App, made at
+    once, conflict (``ensure_app``). An App that names none is made beside them, and an App is made only once each App
+    it names exists.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    alone = [key for key, spec in specs.items() if not named_apps(spec)]
+    naming = [key for key, spec in specs.items() if named_apps(spec)]
+    principals = {}
+    with ThreadPoolExecutor(max(len(alone), 1), thread_name_prefix="cql-app") as pool:
+        made = {specs[key]["name"]: pool.submit(ensure_app, workspace, specs[key], log) for key in alone}
+        for key in naming:
+            for name in named_apps(specs[key]):
+                _wait_until_made(workspace, name, made.get(name))
+            principals[key] = ensure_app(workspace, specs[key], log)
+        for key in alone:
+            principals[key] = made[specs[key]["name"]].result()
+    return {key: principals[key] for key in specs}
+
+
+def _wait_until_made(workspace, name: str, making, cap: int = 900, every: float = 2) -> None:
+    """Return once the App ``name`` exists. ``making`` is the future of the call making it, when this install makes it:
+    its failure is raised here rather than waited out."""
+    from databricks.sdk.errors import NotFound
+
+    started = time.monotonic()
+    while True:
+        try:
+            workspace.api_client.do("GET", f"/api/2.0/apps/{name}")
+            return
+        except NotFound:
+            pass
+        if making is not None and making.done():
+            making.result()
+            raise RuntimeError(f"the App {name} was made, and then not found")
+        if time.monotonic() - started > cap:
+            raise TimeoutError(f"the App {name} does not exist after {cap} s")
+        time.sleep(every)
+
+
 def wait_for_app(workspace, name: str, done: Callable[[dict], Any], cap: int, log=print, every: int = 10) -> dict:
     started = time.monotonic()
     while True:
