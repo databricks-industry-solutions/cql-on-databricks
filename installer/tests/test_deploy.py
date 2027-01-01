@@ -110,3 +110,100 @@ def test_install_md_gives_genie_code_the_calls_the_package_has():
     for answer in deploy.ANSWERS:
         assert f"{answer}=" in section
     assert guide.index("## In Databricks") < guide.index("## Install")
+
+
+def _fake_steps(monkeypatch, tmp_path, *, load, make_apps):
+    """Every step of ``_deploy`` faked to record its order; ``load`` stands in for the example data and ``make_apps`` for
+    making the Apps. Returns the recorded events and the call that runs the deploy."""
+    import threading
+    from types import ModuleType
+
+    events, lock = [], threading.Lock()
+
+    def note(what):
+        with lock:
+            events.append(what)
+
+    def module(name, **functions):
+        fake = ModuleType(name)
+        for attr, fn in functions.items():
+            setattr(fake, attr, fn)
+        monkeypatch.setitem(sys.modules, name, fake)
+
+    quiet = lambda *a, **k: None  # noqa: E731
+    module("app_grants", run=lambda *a, **k: note("grants"))
+    module("base_environment", publish=quiet)
+    module("check_app_user_authorization", check=lambda *a, **k: [])
+    module("publish_examples", publish=quiet)
+    module("publish_skills", publish_own=lambda *a, **k: note("skills"))
+    module("runtime_artifacts", populate=quiet)
+    monkeypatch.setattr(deploy, "_stage", quiet)
+    monkeypatch.setattr(deploy, "_upload_tree", lambda *a, **k: 2)
+    monkeypatch.setattr(deploy, "_spark", lambda: "spark")
+    monkeypatch.setattr(deploy.payload_mod, "load_script", lambda *a: SimpleNamespace(provision=load))
+    for name in ("ensure_schema", "ensure_volume", "ensure_job"):
+        monkeypatch.setattr(deploy.bundle_mod, name, quiet)
+    monkeypatch.setattr(deploy.bundle_mod, "ensure_apps", make_apps)
+    monkeypatch.setattr(deploy.bundle_mod, "start_and_deploy", lambda *a, **k: note("started"))
+    first_run = SimpleNamespace(run_measure=lambda *a, **k: (note("first run"), ({"Numerator": 1}, 1.0))[1],
+                                summary=lambda *a: [], welcome_url=lambda url: url + "/welcome")
+    workspace = SimpleNamespace(files=None, apps=SimpleNamespace(get=lambda name: SimpleNamespace(url="https://x")))
+    bundle = deploy.bundle_mod.load(ROOT)
+
+    def run():
+        return deploy._deploy(workspace, tmp_path, "0.4.4", bundle, user="pat@synthetic.example",
+                              catalog="synthetic_catalog", sandbox_name="", warehouse="w", first_run=first_run)
+    return events, note, run
+
+
+def test_the_example_data_loads_beside_the_apps_steps(monkeypatch, tmp_path):
+    """DEPLOY-WORKSPACE-INSTALLER, DEPLOY-DEFAULT-ENVIRONMENT — making the Apps waits for their compute, so the example
+    data loads meanwhile, and the first run waits for both."""
+    import threading
+    loading = threading.Event()
+
+    def load(*a, **k):
+        note("load started")
+        loading.set()
+        return "synthetic-population", {"Patient": 10}
+
+    def make_apps(workspace, specs):
+        assert loading.wait(5), "the example data did not start loading beside the Apps' steps"
+        note("apps made")
+        return {key: f"sp-{key}" for key in specs}
+
+    events, note, run = _fake_steps(monkeypatch, tmp_path, load=load, make_apps=make_apps)
+    result = run()
+    assert events.index("load started") < events.index("apps made") < events.index("first run")
+    assert events.index("skills") < events.index("first run")
+    assert result["environment"] == "synthetic-population" and result["counts"] == {"Numerator": 1}
+
+
+def test_a_failed_step_waits_for_the_example_data_and_then_fails_the_install(monkeypatch, tmp_path):
+    """DEPLOY-WORKSPACE-INSTALLER — the load is never left writing under a second attempt, and the step's error stands."""
+    import time as clock
+
+    def load(*a, **k):
+        clock.sleep(0.2)
+        note("load finished")
+        return "synthetic-population", {}
+
+    def make_apps(workspace, specs):
+        raise RuntimeError("the App cql-databricks-compiler's compute failed: quota")
+
+    events, note, run = _fake_steps(monkeypatch, tmp_path, load=load, make_apps=make_apps)
+    with pytest.raises(RuntimeError, match="compute failed: quota"):
+        run()
+    assert events == ["load finished"]
+
+
+def test_a_failed_example_data_load_fails_the_install_before_the_first_run(monkeypatch, tmp_path):
+    """DEPLOY-DEFAULT-ENVIRONMENT — the load's own error is what the install raises."""
+    def load(*a, **k):
+        raise ValueError("a shared deploy needs users_group")
+
+    events, note, run = _fake_steps(monkeypatch, tmp_path, load=load,
+                                    make_apps=lambda workspace, specs: {key: "sp" for key in specs})
+    with pytest.raises(ValueError, match="users_group"):
+        run()
+    assert "first run" not in events
