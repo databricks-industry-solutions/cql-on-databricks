@@ -44,6 +44,59 @@ def test_the_install_runs_only_in_a_databricks_notebook(monkeypatch):
         deploy.install()
 
 
+class _ThrottlingWorkspace:
+    """A workspace whose import API answers 429 for each file's first ``refusals`` uploads, as a per-user rate limit
+    does."""
+
+    def __init__(self, refusals: int, retry_after: int | None = 2):
+        self.refusals, self.retry_after = refusals, retry_after
+        self.attempts: dict[str, int] = {}
+        self.uploaded: dict[str, bytes] = {}
+        self.workspace = self
+
+    def delete(self, path, recursive):
+        from databricks.sdk.errors import NotFound
+        raise NotFound(path)
+
+    def mkdirs(self, path):
+        pass
+
+    def upload(self, path, content, *, format, overwrite):
+        from databricks.sdk.errors import ResourceExhausted
+        self.attempts[path] = self.attempts.get(path, 0) + 1
+        if self.attempts[path] <= self.refusals:
+            raise ResourceExhausted("Too many requests", retry_after_secs=self.retry_after)
+        self.uploaded[path] = content
+
+
+def _sources(tmp_path: Path) -> Path:
+    (tmp_path / "app/static").mkdir(parents=True)
+    (tmp_path / "app/app.yaml").write_text("command: []\n")
+    (tmp_path / "app/static/index.html").write_text("<html></html>\n")
+    return tmp_path / "app"
+
+
+def test_a_rate_limited_upload_waits_as_asked_and_uploads_every_file(tmp_path):
+    """DEPLOY-WORKSPACE-INSTALLER — the SDK sends an upload only once, so the installer retries a 429 itself after the
+    wait its Retry-After asks for, rather than failing the install on the first throttled file."""
+    workspace, waits = _ThrottlingWorkspace(refusals=2), []
+    assert deploy._upload_tree(workspace, _sources(tmp_path), "/Users/u/files/app", sleep=waits.append) == 2
+    assert workspace.uploaded == {"/Users/u/files/app/app.yaml": b"command: []\n",
+                                  "/Users/u/files/app/static/index.html": b"<html></html>\n"}
+    assert set(workspace.attempts.values()) == {3}
+    assert len(waits) == 4 and all(2 <= w < 3 for w in waits)
+
+
+def test_a_rate_limit_that_outlasts_the_wait_fails_the_install_with_the_file(tmp_path):
+    """DEPLOY-WORKSPACE-INSTALLER — a 429 that doesn't clear stops the install with a typed error that includes the
+    file, after waiting no more than THROTTLE_WAIT_SECONDS for it."""
+    workspace, waits = _ThrottlingWorkspace(refusals=10**6, retry_after=None), []
+    with pytest.raises(deploy.InstallError, match=r"refused to take /Users/u/files/app/\S+ .*too many requests"):
+        deploy._upload_tree(workspace, _sources(tmp_path), "/Users/u/files/app", sleep=waits.append)
+    assert workspace.uploaded == {}
+    assert sum(waits) <= 2 * deploy.THROTTLE_WAIT_SECONDS
+
+
 def test_install_md_gives_genie_code_the_calls_the_package_has():
     """DEPLOY-INSTALLER, DEPLOY-WORKSPACE-INSTALLER — the cells INSTALL.md lists install the newest release's installer from
     GitHub and name install()'s arguments."""

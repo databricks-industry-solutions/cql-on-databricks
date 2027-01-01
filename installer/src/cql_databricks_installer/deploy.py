@@ -15,6 +15,7 @@ Running it again with the same answers updates the install in place.
 from __future__ import annotations
 
 import os
+import random
 import shutil
 import subprocess
 import time
@@ -101,10 +102,9 @@ def _stage(work: Path, variables: dict, volume: str, release_version: str) -> No
             raise InstallError(f"{script} failed:\n{done.stdout[-2000:]}\n{done.stderr[-2000:]}")
 
 
-def _upload_tree(workspace, local: Path, remote: str) -> int:
+def _upload_tree(workspace, local: Path, remote: str, *, sleep=time.sleep) -> int:
     """``local`` into the workspace folder ``remote``, replacing what an earlier install put there, file by file."""
     from databricks.sdk.errors import NotFound
-    from databricks.sdk.service.workspace import ImportFormat
 
     try:
         workspace.workspace.delete(remote, recursive=True)
@@ -114,15 +114,38 @@ def _upload_tree(workspace, local: Path, remote: str) -> int:
     for folder in sorted({str(Path(remote) / p.parent.relative_to(local)) for p in files}):
         workspace.workspace.mkdirs(folder)
 
-    def put(p: Path) -> None:
-        # A multipart upload, as the CLI's: a jar near the import API's 10 MB JSON limit fits. Bytes, not a stream, so
-        # the SDK retries a rate-limited request (429) instead of failing the install.
-        workspace.workspace.upload(f"{remote}/{p.relative_to(local)}", p.read_bytes(), format=ImportFormat.AUTO,
-                                   overwrite=True)
-
     with ThreadPoolExecutor(4) as pool:
-        list(pool.map(put, files))
+        list(pool.map(lambda p: _upload_file(workspace, f"{remote}/{p.relative_to(local)}", p.read_bytes(),
+                                             sleep=sleep), files))
     return len(files)
+
+
+#: The longest one file's upload waits out the workspace's rate limit before the install fails.
+THROTTLE_WAIT_SECONDS = 300
+
+
+def _upload_file(workspace, path: str, content: bytes, *, sleep) -> None:
+    """One file, as a multipart upload like the CLI's, so a jar near the import API's 10 MB JSON limit fits.
+
+    The SDK retries a rate-limited JSON call but not this one: it sends the upload's form fields as a dict, which it
+    can't rewind, so it turns its retries off. A 429 is retried here instead, after the wait its ``Retry-After`` asks
+    for, with up to a second of jitter so the parallel uploads don't come back together.
+    """
+    from databricks.sdk.errors import TooManyRequests
+    from databricks.sdk.service.workspace import ImportFormat
+
+    waited = 0.0
+    while True:
+        try:
+            workspace.workspace.upload(path, content, format=ImportFormat.AUTO, overwrite=True)
+            return
+        except TooManyRequests as e:
+            wait = (e.retry_after_secs or 1) + random.random()
+            if waited + wait > THROTTLE_WAIT_SECONDS:
+                raise InstallError(f"the workspace refused to take {path} for {waited:.0f} s because of too many "
+                                   f"requests ({e}). Wait a few minutes, then install again.") from e
+            sleep(wait)
+            waited += wait
 
 
 def _spark():
