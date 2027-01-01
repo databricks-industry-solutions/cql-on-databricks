@@ -11,7 +11,7 @@ The compiler runs as an HTTP service, separate from any UI. It is stateless, hol
 
 Run the local host with `./gradlew :compiler:service:runCompileHost -Dcqldatabricks.hostPort=<port>`.
 
-The App starts from `compiler/server/deploy/bootstrap.py`. Its Java runtime is the `jdk4py` package, it reads the three jars too large for App source from the runtime Volume, and then it starts the JVM. Both hosts call the same `CompileService`.
+The App installs the `cql-databricks-compiler-app` wheel from the runtime Volume. The wheel contains the launcher (`compiler/server/app`) and every jar the compiler runs on. The launcher takes its Java runtime from the `jdk4py` package and starts the JVM. Both hosts call the same `CompileService`.
 
 ## Endpoints
 

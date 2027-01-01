@@ -4,19 +4,18 @@
 # runtime-compiled cql() SDP pipelines call (SVC-APP-TOPOLOGY). It is the ONLY cql-on-databricks-dependent
 # deployable.
 #
-# JAVA-IN-APP hosting (SVC-PACKAGING): an App runs Python (not Java) and its source is Workspace files
-# (10 MB/file). Our jars are all < 10 MB, so they ship as normal app source (lib/); the ONLY oversized
-# artifacts are 3 PUBLIC Maven jars. bootstrap.py reads those from the runtime UC Volume
-# (CQL_DATABRICKS_ARTIFACT_VOLUME, authorized by the App's uc_securable READ_VOLUME grant); a failed read stops the
-# boot. Java is the jdk4py package that requirements.txt pins, with the databricks-sdk for the volume read. Then it
-# execs the JVM. Spark-free (EXEC-SQL-BACKEND).
+# JAVA-IN-APP hosting (SVC-PACKAGING): an App runs Python, not Java. Its source is this descriptor and
+# requirements.txt, which installs the cql-databricks-compiler-app wheel from the runtime UC Volume: the launcher and
+# every jar the compiler runs on, beside jdk4py, the Java runtime. The launcher then execs the JVM. Spark-free
+# (EXEC-SQL-BACKEND).
 
 command:
   - "python"
-  - "bootstrap.py"
+  - "-m"
+  - "cql_databricks_compiler_app"
 
 env:
-  # The App container injects the port; bootstrap.py reads DATABRICKS_APP_PORT and binds it (HostConfig).
+  # The App container injects the port; the launcher reads DATABRICKS_APP_PORT and binds it (HostConfig).
   - name: "PORT"
     value: "8080"
 
@@ -25,7 +24,7 @@ env:
     value: "on"
 
   # SVC-COMPILER-IDENTITY / PIPE-BARRIER-HASH — the identity CQL on Databricks keys its materialization cache on.
-  # stage-compiler.sh substitutes the git sha of the build, so it is STABLE for the life of a deployment:
+  # stage-app.sh substitutes the release's compiler version, so it is STABLE for the life of a deployment:
   # an App restart (scaling, idle wake, crash) must NOT invalidate anyone's result tables, and a new
   # deploy MUST. Left as the placeholder (a local run), the service mints an ephemeral per-startup id
   # instead — correct for local engine iteration, ruinous in a deployment, which is why the deploy stamps
@@ -33,13 +32,5 @@ env:
   - name: "CQL_COMPILER_VERSION"
     value: "__CQL_COMPILER_VERSION__"
 
-  # The runtime UC Volume bootstrap.py pulls the JRE + oversized jars from (SVC-PACKAGING). stage-compiler.sh
-  # substitutes the placeholder with the deploy-resolved /Volumes/<catalog>/<schema>/<volume> path; left as
-  # the placeholder (e.g. a local run) => bootstrap.py ignores it and uses the public URLs.
-  - name: "CQL_DATABRICKS_ARTIFACT_VOLUME"
-    value: "__CQL_DATABRICKS_ARTIFACT_VOLUME__"
-
-  # Optional override (default in bootstrap.py): CQL_DATABRICKS_MAVEN_URL, the base for the 3 oversized public jars
-  # when no volume is configured (a local run).
   # NOTE: no CQL_COMPILER_TOKEN — the Databricks App fronts the endpoint with platform OAuth; add a
   # bearer/OAuth check (SVC-COMPILE-ENDPOINT) when wiring serverless->App token-exchange.

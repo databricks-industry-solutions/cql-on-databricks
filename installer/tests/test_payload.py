@@ -25,7 +25,7 @@ def _covered(path: str, listed: list[str]) -> bool:
 
 def test_every_path_the_staging_scripts_read_is_carried():
     listed = _payload_paths()
-    for script in ("scripts/deploy/stage-app.sh", "scripts/deploy/stage-compiler.sh"):
+    for script in ("scripts/deploy/stage-app.sh",):
         for rel in re.findall(r'\$here/([A-Za-z0-9_./-]+)', (ROOT / script).read_text()):
             rel = rel.rstrip("/")
             if "/build/app" in rel or rel.startswith("build/release") or rel.endswith("/build") or \

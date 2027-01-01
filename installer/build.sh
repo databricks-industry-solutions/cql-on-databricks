@@ -28,7 +28,6 @@ PAYLOAD=(
   scripts/jobs
   compiler/server/deploy
   explorer/server/deploy
-  explorer/server/src
   agent/server/deploy
   common/src
   examples

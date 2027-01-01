@@ -1,8 +1,8 @@
 """APP-EXPLORER-HOST, DEC-SPA-OUTPUT — the SPA the build writes is the SPA the Explorer App serves, deployed and local.
 
-The build writes `explorer/web/dist`. The App serves `config.spa_dist_dir()`, which is `dist/` beside its packages. The
-deploy and `scripts/run-app.sh` each copy the build to that one path. These tests pin each end of both copies, so a
-moved path fails here and not as a 404 in a running App.
+The build writes `explorer/web/dist`. The App serves `spa_dist_dir()`, which is `dist/` inside its package. The release
+build and `scripts/run-app.sh` each copy the build to that one path, and the wheel carries it. These tests pin each end
+of both copies, so a moved path fails here and not as a 404 in a running App.
 """
 from __future__ import annotations
 
@@ -10,8 +10,8 @@ import json
 import re
 from pathlib import Path
 
-import cql_databricks_common
-from cql_databricks_common import config
+import cql_databricks_explorer
+from cql_databricks_explorer.app import spa_dist_dir
 
 
 def _repo_root() -> Path:
@@ -40,20 +40,26 @@ def _build_output() -> Path:
 def test_the_build_writes_explorer_web_dist():
     """DEC-SPA-OUTPUT — the one build of the SPA is `explorer/web/dist`, which the release and the local run copy."""
     assert _build_output() == _WEB / "dist"
-    assert 'cp -R "$here/explorer/web/dist" "$out/explorer-dist"' in (_ROOT / "scripts" / "release" / "build.sh").read_text()
+    assert ('cp -R "$here/explorer/web/dist" "$explorer/src/cql_databricks_explorer/dist"'
+            in (_ROOT / "scripts" / "release" / "build.sh").read_text())
 
 
-def test_the_server_reads_dist_beside_its_packages():
-    """APP-EXPLORER-HOST — the App serves `dist/` beside `cql_databricks_common/`, in a checkout and in a payload alike."""
-    assert config.spa_dist_dir() == Path(cql_databricks_common.__file__).resolve().parent.parent / "dist"
+def test_the_server_reads_dist_inside_its_package():
+    """APP-EXPLORER-HOST — the App serves `dist/` inside `cql_databricks_explorer/`, in a checkout and an installed wheel
+    alike."""
+    assert spa_dist_dir() == Path(cql_databricks_explorer.__file__).resolve().parent / "dist"
 
 
-def test_the_deploy_copies_the_build_beside_the_packages_it_stages():
-    """APP-EXPLORER-HOST — stage-app.sh stages common's packages and the release's copy of the build into one payload root,
-    so `dist/` there is `spa_dist_dir()` in the App."""
-    stage = (_ROOT / "scripts" / "deploy" / "stage-app.sh").read_text()
-    assert 'stage "$out_explorer" "$here/explorer/server/deploy" "$explorer_src" "$common_src"' in stage
-    assert 'cp -R "$release/explorer-dist" "$out_explorer/dist"' in stage
+def test_the_explorer_wheel_carries_the_build_it_serves():
+    """APP-EXPLORER-HOST, SVC-PACKAGING — the release build copies the build into the package before it builds the wheel,
+    and the wheel's package data takes every file of it."""
+    build = (_ROOT / "scripts" / "release" / "build.sh").read_text()
+    assert build.index('cp -R "$here/explorer/web/dist"') < build.index('"$venv_py" -m pip wheel')
+    pyproject = (_ROOT / "explorer" / "server" / "pyproject.toml").read_text()
+    assert '"cql_databricks_explorer" = ["dist/*", "dist/assets/*"]' in pyproject
+    built = _build_output()
+    if built.is_dir():  # a checkout that has built the SPA: no deeper folder than dist/assets/
+        assert {p.parent.relative_to(built).as_posix() for p in built.rglob("*") if p.is_file()} <= {".", "assets"}
 
 
 def test_a_local_run_copies_the_build_to_the_path_the_server_reads():
@@ -61,7 +67,7 @@ def test_a_local_run_copies_the_build_to_the_path_the_server_reads():
     build or the copy is missing."""
     run_app = (_ROOT / "scripts" / "run-app.sh").read_text()
     assert 'shell="$here/explorer/web"' in run_app
-    assert ("from cql_databricks_common.config import spa_dist_dir; print(spa_dist_dir())" in run_app)
+    assert ("from cql_databricks_explorer.app import spa_dist_dir; print(spa_dist_dir())" in run_app)
     assert 'cp -R "$shell/dist" "$spa_dist"' in run_app
     assert '[ ! -f "$shell/dist/index.html" ]' in run_app
     assert '[ ! -f "$spa_dist/index.html" ]' in run_app

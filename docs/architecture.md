@@ -233,7 +233,7 @@ Each App hosts one feature (`SVC-APP-TOPOLOGY`):
 The rest of the deploy connects these Apps to the workspace:
 
 - **Apps by Name:** The Explorer App and the agent App find the compiler App by name, and the agent finds the Explorer App the same way to build its Explorer links. No App uses Lakebase, and every App call that reads data runs on the SQL warehouse as the signed-in user (`SEC-OBO`).
-- **Runtime Schema:** `<uc_catalog>.runtime` holds the `artifacts` Volume, which holds the client wheel (`SVC-CATALOG-LAYOUT`).
+- **Runtime Schema:** `<uc_catalog>.runtime` holds the `artifacts` Volume, which holds the release's wheels: the client, and the code of every App (`SVC-CATALOG-LAYOUT`, `SVC-PACKAGING`).
 - **Base Environment:** The "CQL on Databricks" base environment installs the client from the Volume, so a serverless notebook that selects it needs no install cell (`DEPLOY-BASE-ENVIRONMENT`).
 - **Genie One:** Genie One reaches the agent App only through an MCP Service with a per-user Unity Gateway connection, so each tool call runs as the signed-in user (`DEPLOY-AGENT-REGISTRATION`). [The Agent in Genie One](deploy.md#the-agent-in-genie-one) lists what the deploy creates for it.
 - **Skills:** The deploy publishes each skill from its one `SKILL.md` twice: as a Unity Catalog skill for Genie One and to the workspace skills folder for Genie Code (`DEPLOY-AGENT-SKILLS`).

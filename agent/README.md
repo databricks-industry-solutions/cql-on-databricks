@@ -77,4 +77,4 @@ The agent's requirements are in [docs/requirements.md](docs/requirements.md).
 scripts/run-app.sh --dev                # runs the MCP server locally on :3002/mcp, with the Explorer
 ```
 
-`scripts/setup.sh` installs the three components editable. `scripts/test.sh` runs the agent tests. `scripts/deploy/stage-app.sh` installs all three into the App's payload, `agent/server/build/app`, and into the Explorer's, for deploy.
+`scripts/setup.sh` installs the three components editable. `scripts/test.sh` runs the agent tests. The release build makes a wheel of each, and the agent App installs all three from the runtime Volume when it starts.

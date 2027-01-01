@@ -48,5 +48,11 @@ include = ["cql_databricks_explorer*"]
 # Tests are not part of the distribution.
 exclude = ["*.tests", "*.tests.*"]
 
+# The files the App reads besides its code: the Specification's schema, and the built web SPA, which
+# scripts/release/build.sh copies into the package before it builds the wheel (APP-EXPLORER-HOST, SVC-PACKAGING).
+[tool.setuptools.package-data]
+"cql_databricks_explorer" = ["dist/*", "dist/assets/*"]
+"cql_databricks_explorer.specification" = ["schema/*.xsd", "schema/examples/*.xml"]
+
 [tool.pytest.ini_options]
 testpaths = ["src/cql_databricks_explorer/tests", "src/cql_databricks_explorer/specification/tests"]

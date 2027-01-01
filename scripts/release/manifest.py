@@ -2,19 +2,16 @@
 
 A release is one folder, ``build/release/``, that the deploy reads and nothing else:
 
-- ``compiler-app/``: the compiler App's installed tree, without the three oversized public jars;
-- ``wheels/``: the client wheel and the agent's wheels;
-- ``explorer-dist/``: the Explorer App's built web SPA, with every module;
-- ``manifest.json``: the format, the version, where it was built from, the compiler version the App reports, every
-  file's sha256, and each public Maven jar the deploy fetches itself, with its coordinates and sha256.
+- ``wheels/``: one wheel per package an App runs (``WHEELS``), each at the release's version (``SVC-PACKAGING``). The
+  compiler App's wheel carries every jar it runs on, and the Explorer's carries its web SPA;
+- ``manifest.json``: the format, the version, where it was built from, the compiler version the App reports, and every
+  file's sha256.
 
-Third-party binaries are never in the release: the three Maven jars are pinned here by sha256 and fetched at deploy
-time (``scripts/deploy/maven_jars.py``), and the JRE comes from pip (``SVC-PACKAGING``).
+The Java runtime is not in the release: the compiler App installs it from pip (``SVC-PACKAGING``).
 
 Stdlib only, so plain python3 runs it.
 
-    python3 scripts/release/manifest.py write <root> --version <v> --source <s> --compiler-version <c> \\
-        --maven-dir <installDist lib>
+    python3 scripts/release/manifest.py write <root> --version <v> --source <s> --compiler-version <c>
     python3 scripts/release/manifest.py verify <root> [--version <v>]
     python3 scripts/release/manifest.py get <root> <field>
 """
@@ -22,16 +19,19 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import importlib.util
 import json
 import sys
 from pathlib import Path
 
-FORMAT = 1
+#: 2: the Apps run from wheels alone, and the release carries every jar.
+FORMAT = 2
 MANIFEST = "manifest.json"
 ROOT = Path(__file__).resolve().parents[2]
 #: The layout's top-level folders, each of which a release must hold.
-FOLDERS = ("compiler-app", "wheels", "explorer-dist")
+FOLDERS = ("wheels",)
+#: The wheels a release holds, by their file-name form: every package an App runs (SVC-PACKAGING).
+WHEELS = ("cql_databricks", "cql_databricks_common", "cql_databricks_explorer", "cql_databricks_agent_service",
+          "cql_databricks_agent_skills", "cql_databricks_agent_server", "cql_databricks_compiler_app")
 
 
 class ReleaseError(Exception):
@@ -46,35 +46,18 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def maven_jars() -> list[tuple[str, str, str]]:
-    """The public Maven jars the compiler App reads from the runtime Volume, from their one definition in
-    ``bootstrap.py`` (``SVC-PACKAGING``): ``(group path, artifact, version)``."""
-    spec = importlib.util.spec_from_file_location("bootstrap", ROOT / "compiler/server/deploy/bootstrap.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return list(module.MAVEN_JARS)
-
-
 def _files(root: Path) -> dict[str, str]:
     return {p.relative_to(root).as_posix(): sha256(p) for p in sorted(root.rglob("*"))
             if p.is_file() and p.name != MANIFEST}
 
 
-def write(root: Path, *, version: str, source: str, compiler_version: str, maven_dir: Path) -> dict:
-    """Write ``manifest.json`` over everything under ``root``. The Maven jars' sha256 come from the build's own
-    resolved copies, which Gradle's dependency verification checked."""
+def write(root: Path, *, version: str, source: str, compiler_version: str) -> dict:
+    """Write ``manifest.json`` over everything under ``root``."""
     missing = [f for f in FOLDERS if not (root / f).is_dir()]
     if missing:
         raise ReleaseError(f"{root} has no {', '.join(missing)}; the build did not finish")
-    external = []
-    for group_path, artifact, jar_version in maven_jars():
-        jar = maven_dir / f"{artifact}-{jar_version}.jar"
-        if not jar.is_file():
-            raise ReleaseError(f"{jar} is missing: bootstrap.py MAVEN_JARS and the Gradle dependencies disagree")
-        external.append({"path": f"maven/{jar.name}", "group_path": group_path, "artifact": artifact,
-                         "version": jar_version, "sha256": sha256(jar)})
     body = {"format": FORMAT, "version": version, "source": source, "compiler_version": compiler_version,
-            "files": _files(root), "maven": external}
+            "files": _files(root)}
     (root / MANIFEST).write_text(json.dumps(body, indent=2, sort_keys=True) + "\n")
     return body
 
@@ -113,25 +96,23 @@ def main(argv: list[str] | None = None) -> int:
     w.add_argument("--version", required=True)
     w.add_argument("--source", required=True)
     w.add_argument("--compiler-version", required=True)
-    w.add_argument("--maven-dir", type=Path, required=True)
     v = sub.add_parser("verify")
     v.add_argument("root", type=Path)
     v.add_argument("--version")
     g = sub.add_parser("get")
     g.add_argument("root", type=Path)
-    g.add_argument("field", choices=("version", "source", "compiler_version", "maven"))
+    g.add_argument("field", choices=("version", "source", "compiler_version"))
     args = parser.parse_args(argv)
     try:
         if args.command == "write":
             body = write(args.root, version=args.version, source=args.source,
-                         compiler_version=args.compiler_version, maven_dir=args.maven_dir)
+                         compiler_version=args.compiler_version)
             print(f"==> release {body['version']}: {len(body['files'])} files (DEPLOY-RELEASE-ARTIFACTS)")
         elif args.command == "verify":
             body = verify(args.root, version=args.version)
             print(f"==> release {body['version']} from {body['source']}: every file matches its manifest")
         else:
-            value = read(args.root)[args.field]
-            print(json.dumps(value) if isinstance(value, list) else value)
+            print(read(args.root)[args.field])
     except ReleaseError as e:
         print(f"!!! {e}", file=sys.stderr)
         return 1

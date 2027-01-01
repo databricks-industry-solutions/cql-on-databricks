@@ -42,7 +42,7 @@ Code and docs cite these IDs. This index lists each settled decision with one li
 | `DEC-RUN-LOG-SCOPE` | The run log records Refresh and Automatic runs, including failures, with the measurement period. | [design.md](../../explorer/docs/design.md#the-run-log) |
 | `DEC-RUN-LOG-SHAPE` | The run log is two tables, `explorer.runs` and `explorer.run_steps`, so a run that fails early still has a row. | [design.md](../../explorer/docs/design.md#the-run-log) |
 | `DEC-SAME-ANSWER` | One compiled artifact per library version serves every strategy, and conformance runs each supported strategy. | Index only |
-| `DEC-SPA-OUTPUT` | The Explorer App serves one SPA, the shell with every module, built into `explorer/web/dist` and shipped in the release as `explorer-dist`. | Index only |
+| `DEC-SPA-OUTPUT` | The Explorer App serves one SPA, the shell with every module, built into `explorer/web/dist` and shipped in the release inside the Explorer's wheel. | Index only |
 | `DEC-SPEC-SPLIT` | The Specification document model belongs to the Explorer, and measure repository metadata belongs to Data Bindings. | Index only |
 | `DEC-SPECIFICATION-SCOPE` | Content holds Library and Measure resources only. Specification overlays stay with the Explorer. | Index only |
 | `DEC-STATELESS-SERVICES` | The compiler service is stateless. Shared calling code lives in the Python client and runs as the caller. | Index only |

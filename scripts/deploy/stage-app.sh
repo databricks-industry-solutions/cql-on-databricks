@@ -1,105 +1,37 @@
 #!/usr/bin/env bash
-# Stage the two Python App payloads (SVC-APP-TOPOLOGY, APP-PER-FEATURE, SVC-PACKAGING) for `databricks bundle deploy`.
+# Stage every App's payload (SVC-APP-TOPOLOGY, APP-PER-FEATURE, SVC-PACKAGING) for the bundle and the workspace installer.
 #
-# One payload per Python App, each with its app.yaml at the ROOT (where a Databricks App expects it):
-#   explorer   explorer/server/build/app  — cql_databricks_explorer/ (the Explorer App, every module's routes included)
-#              + common (COMMON-LIBRARY) + the built web SPA (dist/), APP-EXPLORER-HOST
-#   agent      agent/server/build/app     — cql_databricks.agent + common
-# The client (`cql_databricks.compiler`, `.data_bindings`, `.resolvers`, `.result`) arrives in the client wheel each App
-# pip-installs (BINDINGS-INTO-CLIENT, RESULT-INTO-CLIENT), so it is not staged as source.
-# The agent and common are staged INTO the payloads that run them, not installed by the App from wheels: the agent's server
-# declares cql-databricks-common, which is not on PyPI, so pip in the App cannot resolve it (found on the first
-# deploy, 2026-10-03, for the distribution common came from then). Common is copied as source; the agent's
-# three packages are pip-installed into the payload here (stage_agent), because the skills package is mapped
-# from its own folder rather than from a `src/` tree, and its pyproject is the one place that says so.
-# The compiler App's payload is scripts/deploy/stage-compiler.sh's.
+# An App's payload is its two descriptors, app.yaml and requirements.txt, at the ROOT (where a Databricks App expects
+# them). Its code is the release's wheels, which requirements.txt installs from the runtime UC Volume:
+#   compiler   compiler/server/build/app  — cql_databricks_compiler_app: the launcher and every jar (SVC-COMPILE-ENDPOINT)
+#   explorer   explorer/server/build/app  — cql_databricks_explorer with the web SPA, common and the client (APP-EXPLORER-HOST)
+#   agent      agent/server/build/app     — cql_databricks.agent's service, server and skills, common and the client
+# So the payloads are a few small files, and the deploy uploads the code once, to the Volume, as wheels.
 #
-# Each requirements.txt names non-PyPI wheels in the runtime UC Volume (SVC-PACKAGING) whose full /Volumes
-# path this script substitutes. Re-run before each deploy (deploy.sh does).
+# This script fills each descriptor's placeholders: the runtime Volume's path and the release's version in
+# requirements.txt, and the catalog, warehouse and the rest in app.yaml. Re-run before each deploy (deploy.sh does).
 #
-# ONE script for both so the placeholder substitution below runs over every descriptor in one pass:
+# ONE script for every App so the placeholder substitution below runs over every descriptor in one pass:
 # separate copies of it would drift, and the failure mode is an App that starts with an unsubstituted value.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/../.." && pwd)"
-explorer_src="$here/explorer/server/src"
-common_src="$here/common/src"
+out_compiler="$here/compiler/server/build/app"
 out_explorer="$here/explorer/server/build/app"
 out_agent="$here/agent/server/build/app"
-# BUILD-TAXONOMY — the agent's three components are in every payload that serves the agent, from the release's wheels.
-venv_py="$here/.venv/bin/python"
-[ -x "$venv_py" ] || { echo "!!! $venv_py not found — run scripts/setup.sh; staging installs the agent's wheels with it"; exit 1; }
 
-# DEPLOY-RELEASE-ARTIFACTS — the Explorer App's web SPA comes from the release; nothing is built here.
+# DEPLOY-RELEASE-ARTIFACTS — the wheels these descriptors name are the release's; nothing is built here.
 release="$here/build/release"
 python3 "$here/scripts/release/manifest.py" verify "$release" >/dev/null \
   || { echo "!!! build/release/ is not a checked release; scripts/release/prepare.sh makes it"; exit 1; }
 
-# stage <out> <deploy dir> <src root>... — app.yaml + requirements.txt from <deploy dir>, then EVERY
-# top-level `cql_databricks_*` package and EVERY `cql_databricks.*` namespace package under each source
-# root, enumerated by glob rather than by name (SPLIT-PACKAGES): a named list is how a payload silently
-# loses the package added after the list was written, and an App missing one fails at IMPORT, after a
-# green build and a green test run.
+# stage <out> <deploy dir> — the App's app.yaml and requirements.txt, nothing else.
 stage() {
-  local out="$1" deploy="$2"; shift 2
-  rm -rf "$out"; mkdir -p "$out"
-  cp "$deploy/app.yaml" "$out/app.yaml"
-  cp "$deploy/requirements.txt" "$out/requirements.txt"
-  local root pkg
-  for root in "$@"; do
-    for pkg in "$root"/cql_databricks_*; do
-      [ -d "$pkg" ] || continue
-      case "$(basename "$pkg")" in *.egg-info) continue;; esac
-      cp -R "$pkg" "$out/$(basename "$pkg")"
-    done
-    # BUILD-CLIENT-NAMESPACE — the `cql_databricks` PEP 420 namespace, staged with no `__init__.py`: the
-    # client wheel the App pip-installs adds `cql_databricks.compiler` beside it.
-    for pkg in "$root"/cql_databricks/*; do
-      [ -d "$pkg" ] || continue
-      mkdir -p "$out/cql_databricks"
-      cp -R "$pkg" "$out/cql_databricks/$(basename "$pkg")"
-    done
-  done
-  if [ -e "$out/cql_databricks/__init__.py" ]; then
-    echo "!!! $out/cql_databricks/ holds an __init__.py; it must stay a namespace (BUILD-CLIENT-NAMESPACE)"; exit 1
-  fi
-  # Never ship tests or pycache to a deployed App.
-  find "$out" -name '__pycache__' -type d -prune -exec rm -rf {} + 2>/dev/null || true
-  find "$out" -type d -name tests -prune -exec rm -rf {} + 2>/dev/null || true
+  rm -rf "$1"; mkdir -p "$1"
+  cp "$2/app.yaml" "$2/requirements.txt" "$1/"
 }
-
-# stage_agent <out> — the release's wheels of the agent's three packages, installed into a staged payload
-# (`cql_databricks/agent/{service,server,skills}`, with the skill files), so staging builds nothing
-# (DEPLOY-RELEASE-ARTIFACTS). No dependencies: the App installs those from requirements.txt. No network.
-stage_agent() {
-  local out="$1"
-  "$venv_py" -m pip install -q --disable-pip-version-check --no-deps --no-build-isolation --no-compile \
-    --target "$out" "$release"/wheels/cql_databricks_agent_*.whl \
-    || { echo "!!! could not install the agent's packages into $out"; exit 1; }
-  rm -rf "$out"/*.dist-info
-  for f in "$out/cql_databricks/__init__.py" "$out/cql_databricks/agent/__init__.py"; do
-    [ ! -e "$f" ] || { echo "!!! $f exists; it must stay a namespace (BUILD-CLIENT-NAMESPACE)"; exit 1; }
-  done
-}
-
-echo "==> assemble the Explorer App at $out_explorer (+ dist/)"
-# APP-EXPLORER-HOST — the Explorer's server, every module's routes included, then common.
-stage "$out_explorer" "$here/explorer/server/deploy" "$explorer_src" "$common_src"
-cp -R "$release/explorer-dist" "$out_explorer/dist"
-echo "==> assemble the agent App at $out_agent"
-stage "$out_agent" "$here/agent/server/deploy" "$common_src"
-stage_agent "$out_agent"
-
-# SVC-PY311-SYNTAX — every payload must PARSE under the Databricks Apps runtime, which is Python 3.11.
-# The dev venv is 3.12 (databricks-connect 17.3 is `Requires-Python ==3.12.*`), so 3.12-only syntax runs
-# green through the whole local suite and then raises `SyntaxError` at IMPORT in the App — a crashed
-# deployment with a healthy build and a green test run behind it. Observed 2026-08-10: a PEP 701
-# multi-line f-string expression in app.py.
-#
-# `compileall` needs no packages, only the interpreter, so this is a stock python3.11 and one second.
-# A missing interpreter FAILS rather than skipping: a check that quietly passes when it did not run is
-# the class of thing this exists to catch. `brew install python@3.11` on macOS.
-# SVC-PY311-SYNTAX — the release build checked that every source staged here parses under the Apps' Python 3.11
-# (scripts/release/build.sh), and the deploy runs only a release built from this checkout's sources.
+stage "$out_compiler" "$here/compiler/server/deploy"
+stage "$out_explorer" "$here/explorer/server/deploy"
+stage "$out_agent" "$here/agent/server/deploy"
 
 # A copy with no git history, as the workspace installer stages (DEPLOY-WORKSPACE-INSTALLER), sets it to the release.
 if [ -z "${CQL_APP_VERSION:-}" ]; then
@@ -109,12 +41,17 @@ if [ -z "${CQL_APP_VERSION:-}" ]; then
   fi
 fi
 export CQL_APP_VERSION
+# SVC-COMPILER-IDENTITY, PIPE-BARRIER-HASH — the compiler identity CQL on Databricks keys its materialization cache on:
+# the release's, a tag's version or the commit a source build came from. Stable for the life of a deployment: an App
+# restart must not invalidate result tables, and a new deploy must.
+CQL_COMPILER_VERSION="$(python3 "$here/scripts/release/manifest.py" get "$release" compiler_version)"
+export CQL_COMPILER_VERSION
 
 # Substitute placeholder env vars into the STAGED app.yaml. deploy.sh exports
 # BUNDLE_VAR_* before calling
 # this script; a var it leaves unset has its env entry DROPPED from the staged descriptor
 # (PIPE-DEPLOY-NO-PLACEHOLDER-ENV) so config.py's own fallback chain is what applies.
-for y in "$out_explorer/app.yaml" "$out_agent/app.yaml"; do
+for y in "$out_compiler/app.yaml" "$out_explorer/app.yaml" "$out_agent/app.yaml"; do
 python3 -c '
 import os, re, sys
 p = sys.argv[1]
@@ -128,6 +65,7 @@ mapping = {
     # APP-RUN-LOG — the catalog of the shared `explorer` schema, and the build the log records.
     "__CQL_EXPLORER_CATALOG__": os.environ.get("BUNDLE_VAR_explorer_catalog", ""),
     "__CQL_APP_VERSION__": os.environ.get("CQL_APP_VERSION", ""),
+    "__CQL_COMPILER_VERSION__": os.environ.get("CQL_COMPILER_VERSION", ""),
     "__WAREHOUSE_ID__": os.environ.get("BUNDLE_VAR_warehouse_id", ""),
     # APP-GENIE-PANEL, DEPLOY-WITHOUT-ADMIN — whether the Genie panel of the Explorer is set up: true or false.
     "__CQL_GENIE_PANEL__": os.environ.get("BUNDLE_VAR_genie_panel", ""),
@@ -174,10 +112,10 @@ if dropped:
 done
 echo "==> app.yaml catalog vars: UC_CATALOG=${BUNDLE_VAR_uc_catalog:-<dropped>} WAREHOUSE_ID=${BUNDLE_VAR_warehouse_id:-<dropped>}"
 
-# SVC-PACKAGING — bake the runtime Volume path into the staged requirements.txt, so pip installs the
-# cql-databricks wheel from UC. A Databricks App cannot install it any other way: the package is not on
+# SVC-PACKAGING — bake the runtime Volume path into the staged requirements.txt, so pip installs the App's
+# wheels from UC. A Databricks App cannot install them any other way: the packages are not on
 # PyPI, and requirements.txt supports neither relative paths nor env-var references — the full /Volumes
-# path has to be literal. deploy.sh exports CQL_DATABRICKS_ARTIFACT_VOLUME (the same value stage-compiler.sh uses).
+# path has to be literal. deploy.sh exports CQL_DATABRICKS_ARTIFACT_VOLUME.
 # FATAL when unset: unlike app.yaml's placeholders, which degrade to config.py defaults, an unsubstituted
 # wheel path makes pip fail and the App never starts — so a payload that carries one must not be staged.
 vol="${CQL_DATABRICKS_ARTIFACT_VOLUME:-}"
@@ -187,16 +125,12 @@ if [ -z "$vol" ] || [ "$vol" = "__CQL_DATABRICKS_ARTIFACT_VOLUME__" ]; then
   echo "!!! or set CQL_DATABRICKS_ARTIFACT_VOLUME=/Volumes/<catalog>/<schema>/<volume> before staging."
   exit 1
 fi
-# SVC-WHEEL-VERSION — the version deploy-runtime-artifacts.sh builds the wheel under: the pyproject.toml
-# release plus a hash of the wheel's contents. The App keeps its venv across deployments and pip skips a
-# version already installed, so a rebuilt wheel under an unchanged version would never reach the App.
-. "$here/scripts/lib/client-wheel-version.sh"
-client_ver="$(client_wheel_version)"
-[ -n "$client_ver" ] || { echo "!!! could not compute the client wheel version (SVC-WHEEL-VERSION)"; exit 1; }
-# EVERY payload: each one installs the client wheel, and a placeholder left in any of them fails its pip.
-for r in "$out_explorer/requirements.txt" "$out_agent/requirements.txt"; do
-  CQL_DATABRICKS_ARTIFACT_VOLUME="$vol" CQL_SPARK_CLIENT_VERSION="$client_ver" python3 -c 'import os,sys;p=sys.argv[1];s=open(p).read()
-for k in ("CQL_DATABRICKS_ARTIFACT_VOLUME","CQL_SPARK_CLIENT_VERSION"): s=s.replace("__%s__"%k,os.environ[k])
+# SVC-WHEEL-VERSION — every wheel of the release carries the release's version, which is part of each wheel filename.
+release_version="$(python3 "$here/scripts/release/manifest.py" get "$release" version)"
+# EVERY payload: each one installs its wheels, and a placeholder left in any of them fails its pip.
+for r in "$out_compiler/requirements.txt" "$out_explorer/requirements.txt" "$out_agent/requirements.txt"; do
+  CQL_DATABRICKS_ARTIFACT_VOLUME="$vol" CQL_RELEASE_VERSION="$release_version" python3 -c 'import os,sys;p=sys.argv[1];s=open(p).read()
+for k in ("CQL_DATABRICKS_ARTIFACT_VOLUME","CQL_RELEASE_VERSION"): s=s.replace("__%s__"%k,os.environ[k])
 open(p,"w").write(s)' "$r"
   # GUARD, same shape as the app.yaml one (PIPE-DEPLOY-NO-PLACEHOLDER-ENV): a placeholder that survives
   # substitution is not a degraded default here, it is an App that never starts. Check the requirement
@@ -207,8 +141,8 @@ open(p,"w").write(s)' "$r"
     exit 1
   fi
 done
-echo "==> requirements.txt CQL_DATABRICKS_ARTIFACT_VOLUME=$vol (cql_databricks-$client_ver wheel)"
+echo "==> requirements.txt CQL_DATABRICKS_ARTIFACT_VOLUME=$vol (the release's wheels at $release_version)"
 
-for o in "$out_explorer" "$out_agent"; do
+for o in "$out_compiler" "$out_explorer" "$out_agent"; do
   echo "==> staged OK ($(du -sh "$o" | cut -f1)): $o"
 done

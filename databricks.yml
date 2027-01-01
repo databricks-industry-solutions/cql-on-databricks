@@ -6,10 +6,11 @@
 # `databricks auth login` profile (U2M OAuth), and the deployed Apps use their App service principal +
 # serverless->App token-exchange (SVC-DISCOVERY-PLUGIN); static bearer tokens are a local-dev fallback.
 #
-# Three Apps (APP-PER-FEATURE). The JVM-in-App hosting of the compiler
-# service (a Databricks App container ships Python/Node, not Java, so the App bundles a jlink JRE,
-# SVC-PACKAGING) is the one piece to VALIDATE on a real workspace — run `databricks bundle validate -t default`
-# after `databricks auth login`, then `scripts/deploy/deploy.sh`. See docs/deploy.md.
+# Three Apps (APP-PER-FEATURE). Each App's source is its two descriptors, and its code is the release's wheels,
+# which its requirements.txt installs from the runtime Volume (SVC-PACKAGING). The compiler App's wheel carries every
+# jar it runs on, and jdk4py is its Java runtime, since an App container ships Python, not Java. Run
+# `databricks bundle validate -t default` after `databricks auth login`, then `scripts/deploy/deploy.sh`. See
+# docs/deploy.md.
 
 bundle:
   name: cql-databricks
@@ -24,8 +25,8 @@ include:
   - "*.local.yml"
 
 # The Apps' source_code_paths are STAGED payloads under build/ (gitignored, so bundle sync excludes them by
-# default). Force-include them so `bundle deploy` uploads the installDist trees + bootstrap.py. Re-stage
-# (scripts/deploy/stage-compiler.sh, scripts/deploy/stage-app.sh) before each deploy.
+# default). Force-include them so `bundle deploy` uploads each App's two descriptors. Re-stage
+# (scripts/deploy/stage-app.sh) before each deploy.
 sync:
   include:
     - compiler/server/build/app/**
@@ -88,8 +89,8 @@ variables:
     default: ""
   # The runtime LAYER (SVC-CATALOG-LAYOUT): catalog = product, `runtime` schema = the execution machinery
   # (deploy-once / version-pinned, its own grant). The bundle CREATES the schema + volume (resources below);
-  # these three knobs make its location configurable. The volume holds the compiler App's three oversized public
-  # jars and the wheels (the App reads them via its `uc_securable` grant instead of the public internet).
+  # these three knobs make its location configurable. The volume holds the release's wheels, every App's code among
+  # them (each App's pip reads them through its `uc_securable` grant).
   # Path convention: /Volumes/<uc_catalog>/<uc_schema>/<runtime_volume>, e.g. /Volumes/<uc_catalog>/runtime/artifacts.
   # DEPLOY-SANDBOX — who the deploy is for. scripts/install.sh writes sandbox; a databricks.local.yml without it is a
   # shared deploy, as every deploy was before the audience existed.
@@ -123,7 +124,7 @@ variables:
     description: The runtime LAYER schema under uc_catalog (SVC-CATALOG-LAYOUT) — holds the artifact volume. Bundle-created (resources.schemas.cql_databricks_runtime). After schema_prefix in a sandbox (DEPLOY-SANDBOX).
     default: "${var.schema_prefix}runtime"
   runtime_volume:
-    description: Managed volume the bundle creates under uc_catalog.uc_schema (<uc_catalog>.runtime) for the runtime artifacts — a store of the compiler's oversized jars (maven/) and the wheels (wheels/). Named `artifacts` (not `runtime`, which would stutter as runtime.runtime; SVC-CATALOG-LAYOUT).
+    description: Managed volume the bundle creates under uc_catalog.uc_schema (<uc_catalog>.runtime) for the runtime artifacts — a store of the release's wheels (wheels/). Named `artifacts` (not `runtime`, which would stutter as runtime.runtime; SVC-CATALOG-LAYOUT).
     default: "artifacts"
   warehouse_id:
     description: >-
@@ -273,18 +274,17 @@ targets:
 resources:
   apps:
     # --- CQL Compiler Service (JVM) — the only cql-on-databricks-dependent deployable (SVC-COMPILE-ENDPOINT).
-    # source_code_path points at the STAGED payload (scripts/deploy/stage-compiler.sh): the installDist tree
-    # (bin/ + lib/, engine jars baked in) + bootstrap.py + a bundled linux-x64 JRE tarball (jre.tar.gz),
-    # since the App container has no Java (SVC-PACKAGING). app.yaml runs `python bootstrap.py`, which
-    # extracts the JRE and execs the launcher. Spark-free at runtime (EXEC-SQL-BACKEND): compiles
+    # source_code_path points at the STAGED payload (scripts/deploy/stage-app.sh): app.yaml + requirements.txt, which
+    # installs the cql-databricks-compiler-app wheel (the launcher and every jar) from the runtime volume, beside
+    # jdk4py, since the App container has no Java (SVC-PACKAGING). app.yaml runs `python -m
+    # cql_databricks_compiler_app`, which execs the JVM. Spark-free at runtime (EXEC-SQL-BACKEND): compiles
     # CQL/ELM -> SQL text; no SparkSession, touches no data.
     cql_databricks_compiler:
       name: cql-databricks-compiler
       description: "CQL on Databricks Compiler Service — CQL/ELM -> SQL compile endpoint (/translate, /compile-sql, /compile-pipeline, /describe). SVC-COMPILE-ENDPOINT."
       source_code_path: ./compiler/server/build/app
-      # Grant the App's service principal READ on the runtime volume (SVC-PACKAGING). bootstrap.py then
-      # pulls the JRE + 3 oversized jars from the volume via the Databricks SDK (auth is the ambient App
-      # identity) instead of the public internet — falling back to the public URLs if the read fails.
+      # Grant the App's service principal READ on the runtime volume (SVC-PACKAGING): the App's pip reads its wheel
+      # from there as that principal.
       resources:
         - name: runtime_artifacts
           uc_securable:
@@ -296,7 +296,7 @@ resources:
 
     # --- The Explorer App — every module of the Explorer in one App: the web SPA + Python/FastAPI (APP-EXPLORER-HOST,
     # SVC-APP-TOPOLOGY). source_code_path is the STAGED payload (scripts/deploy/stage-app.sh): app.yaml +
-    # cql_databricks_explorer/ + common + the built web SPA (dist/) + requirements.txt. It serves the SPA, its shared
+    # requirements.txt, which installs the Explorer's wheel (with the built web SPA), common's and the client's. It serves the SPA, its shared
     # /api routes and each module's under /api/<id>/ (APP-MODULE-URLS). The Specification's routes proxy /translate to the
     # compiler App (SEC-APP-TO-APP) and run durable calculations through the client (`cql_databricks.result`), all as
     # the signed-in user (`DEC-EVALUATOR-APP-REHOME`).
@@ -373,7 +373,7 @@ resources:
             permission: CAN_USE
         # SVC-PACKAGING — requirements.txt installs the cql-databricks wheel from the runtime volume (not on
         # PyPI, and an App's requirements.txt takes no relative path). pip reads it as the App's service
-        # principal, so the App needs READ_VOLUME, like the compiler for its JRE.
+        # principal, so the App needs READ_VOLUME, like the compiler App for its wheel.
         - name: runtime_artifacts
           description: "Runtime artifact volume (SVC-PACKAGING) — holds the wheels pip installs."
           uc_securable:
@@ -437,7 +437,7 @@ resources:
             permission: CAN_USE
         # SVC-PACKAGING — requirements.txt installs the cql-databricks wheel from the runtime volume (not on
         # PyPI, and an App's requirements.txt takes no relative path). pip reads it as the App's service
-        # principal, so the App needs READ_VOLUME, like the compiler for its JRE.
+        # principal, so the App needs READ_VOLUME, like the compiler App for its wheel.
         - name: runtime_artifacts
           description: "Runtime artifact volume (SVC-PACKAGING) — holds the wheels pip installs."
           uc_securable:
@@ -448,7 +448,7 @@ resources:
   # --- Runtime-artifact store (SVC-PACKAGING). The bundle CREATES the `runtime` layer schema
   # (SVC-CATALOG-LAYOUT) + the `jars` volume under it (`cql-databricks`.`runtime`.`jars`) so
   # `databricks bundle deploy` provisions the whole layer — no manual UC setup beyond the catalog existing.
-  # deploy.sh then uploads the artifacts into it (the compiler's 3 oversized jars and the wheels). Volume references the schema RESOURCE so the bundle
+  # deploy.sh then uploads the artifacts into it (the release's wheels). Volume references the schema RESOURCE so the bundle
   # creates the schema BEFORE the volume (avoids a create race).
   volumes:
     cql_databricks_runtime_volume:

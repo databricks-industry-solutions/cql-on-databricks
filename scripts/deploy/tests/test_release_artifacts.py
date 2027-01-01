@@ -1,16 +1,13 @@
-"""DEPLOY-RELEASE-ARTIFACTS, SVC-PACKAGING — the release layout, its manifest, the fetch, the pinned Maven jars, and a
-deploy that reads the release and builds nothing."""
+"""DEPLOY-RELEASE-ARTIFACTS, SVC-PACKAGING — the release layout, its manifest, the fetch, and a deploy that reads the
+release and builds and fetches nothing."""
 from __future__ import annotations
 
-import base64
 import hashlib
 import importlib.util
 import io
-import json
 import sys
 import tarfile
 from pathlib import Path
-from types import SimpleNamespace as NS
 
 import pytest
 
@@ -27,57 +24,51 @@ def _load(name: str, path: str):
 
 manifest = _load("manifest", "scripts/release/manifest.py")
 fetch_mod = _load("fetch", "scripts/release/fetch.py")
-maven = _load("maven_jars", "scripts/deploy/maven_jars.py")
 channel_mod = _load("channel", "scripts/release/channel.py")
 pack_mod = _load("pack", "scripts/release/pack.py")
-bootstrap = _load("bootstrap", "compiler/server/deploy/bootstrap.py")
 
 
-def _layout(root: Path, maven_dir: Path) -> None:
-    """A release folder with one file per part, and the Maven jars bootstrap.py names in ``maven_dir``."""
-    for rel in ("compiler-app/lib/compiler.jar", "wheels/cql_databricks-1.0-py3-none-any.whl", "explorer-dist/index.html"):
+def _layout(root: Path) -> None:
+    """A release folder with one file per wheel the release holds."""
+    for name in manifest.WHEELS:
+        rel = f"wheels/{name}-1.0-py3-none-any.whl"
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_bytes(rel.encode())
-    maven_dir.mkdir(parents=True, exist_ok=True)
-    for _, artifact, version in manifest.maven_jars():
-        (maven_dir / f"{artifact}-{version}.jar").write_bytes(f"{artifact} {version}".encode())
 
 
 @pytest.fixture
 def release(tmp_path):
-    root, maven_dir = tmp_path / "release", tmp_path / "maven-src"
-    _layout(root, maven_dir)
-    manifest.write(root, version="1.0", source="tag v1.0", compiler_version="1.0", maven_dir=maven_dir)
-    return root, maven_dir
+    root = tmp_path / "release"
+    _layout(root)
+    manifest.write(root, version="1.0", source="tag v1.0", compiler_version="1.0")
+    return root
 
 
 # ------------------------------------------------------------------ the manifest
 
 
-def test_a_written_release_verifies_and_pins_each_maven_jar(release):
-    root, maven_dir = release
-    body = manifest.verify(root, version="1.0")
-    assert set(body["files"]) == {"compiler-app/lib/compiler.jar",
-                                  "wheels/cql_databricks-1.0-py3-none-any.whl", "explorer-dist/index.html"}
-    assert [m["artifact"] for m in body["maven"]] == [a for _, a, _ in manifest.maven_jars()]
-    jar = body["maven"][0]
-    assert jar["sha256"] == manifest.sha256(maven_dir / Path(jar["path"]).name)
+def test_a_written_release_verifies_and_lists_every_wheel(release):
+    body = manifest.verify(release, version="1.0")
+    assert set(body["files"]) == {f"wheels/{name}-1.0-py3-none-any.whl" for name in manifest.WHEELS}
+    assert "maven" not in body
 
 
 @pytest.mark.parametrize("damage, message", [
-    (lambda r: (r / "compiler-app/lib/compiler.jar").write_bytes(b"other"), "changed compiler-app/"),
-    (lambda r: (r / "explorer-dist/index.html").unlink(), "missing explorer-dist/index.html"),
+    (lambda r: (r / "wheels/cql_databricks_compiler_app-1.0-py3-none-any.whl").write_bytes(b"other"),
+     "changed wheels/cql_databricks_compiler_app"),
+    (lambda r: (r / "wheels/cql_databricks_explorer-1.0-py3-none-any.whl").unlink(),
+     "missing wheels/cql_databricks_explorer"),
     (lambda r: (r / "wheels/extra.whl").write_bytes(b"x"), "not in the manifest: wheels/extra.whl"),
 ])
 def test_a_changed_missing_or_extra_file_fails(release, damage, message):
-    root, _ = release
+    root = release
     damage(root)
     with pytest.raises(manifest.ReleaseError, match=message):
         manifest.verify(root)
 
 
 def test_a_release_only_deploys_with_the_version_it_was_built_for(release):
-    root, _ = release
+    root = release
     with pytest.raises(manifest.ReleaseError, match="version 1.0, and this checkout is 1.1"):
         manifest.verify(root, version="1.1")
 
@@ -88,9 +79,9 @@ def test_no_manifest_says_how_to_make_one(tmp_path):
 
 
 def test_a_build_that_did_not_finish_writes_no_manifest(tmp_path):
-    (tmp_path / "release" / "compiler-app").mkdir(parents=True)
+    (tmp_path / "release").mkdir()
     with pytest.raises(manifest.ReleaseError, match="did not finish"):
-        manifest.write(tmp_path / "release", version="1", source="s", compiler_version="1", maven_dir=tmp_path)
+        manifest.write(tmp_path / "release", version="1", source="s", compiler_version="1")
 
 
 # ------------------------------------------------------------------ the fetch
@@ -108,7 +99,7 @@ def _publish(release_root: Path, mirror: Path, tag: str, *, tamper: bool = False
 
 
 def test_a_published_release_is_fetched_and_checked(release, tmp_path):
-    root, _ = release
+    root = release
     _publish(root, tmp_path / "mirror", "v1.0")
     body = fetch_mod.fetch("v1.0", tmp_path / "out", base=(tmp_path / "mirror").as_uri())
     assert body["version"] == "1.0"
@@ -116,7 +107,7 @@ def test_a_published_release_is_fetched_and_checked(release, tmp_path):
 
 
 def test_an_archive_that_differs_from_its_checksum_is_refused_and_nothing_changes(release, tmp_path):
-    root, _ = release
+    root = release
     _publish(root, tmp_path / "mirror", "v1.0", tamper=True)
     (tmp_path / "out").mkdir()
     (tmp_path / "out" / "kept").write_text("earlier release")
@@ -189,7 +180,7 @@ def test_publish_refuses_a_tag_it_cannot_release_and_builds_nothing(tag, message
 
 def test_packed_files_are_what_a_deploy_of_the_tag_fetches_and_checks(release, tmp_path):
     """DEPLOY-RELEASE-ARTIFACTS — pack.py writes the archive and SHA256SUMS that fetch.py accepts, with no ._ files."""
-    root, _ = release
+    root = release
     installer = tmp_path / "cql-databricks-installer.tar.gz"
     installer.write_bytes(b"installer")
     mirror = tmp_path / "mirror"
@@ -206,7 +197,7 @@ def test_packed_files_are_what_a_deploy_of_the_tag_fetches_and_checks(release, t
 
 
 def test_pack_refuses_a_release_of_another_version_or_a_missing_installer(release, tmp_path):
-    root, _ = release
+    root = release
     installer = tmp_path / "cql-databricks-installer.tar.gz"
     with pytest.raises(manifest.ReleaseError, match="version 1.0"):
         pack_mod.pack(root, installer, tmp_path / "dist", "2.0")
@@ -227,107 +218,21 @@ def test_a_download_that_fails_names_the_url_and_the_mirror_setting(tmp_path):
         fetch_mod.fetch("v9.9", tmp_path / "out", base=(tmp_path / "nowhere").as_uri())
 
 
-# ------------------------------------------------------------------ the Maven jars
-
-
-class _Secrets:
-    def __init__(self, value=None, error=None):
-        self.value, self.error = value, error
-
-    def get_secret(self, scope, key):
-        assert (scope, key) == (maven.PACKAGE_SCOPE, maven.MAVEN_KEY)
-        if self.error:
-            raise self.error
-        return NS(value=base64.b64encode(json.dumps(self.value).encode()).decode())
-
-
-def _workspace(**kw):
-    return NS(secrets=_Secrets(**kw))
-
-
-def test_an_explicit_mirror_wins_over_the_workspace():
-    repo = maven.repository(_workspace(value={"primary_repository": {"url": "https://ws"}}),
-                            {"CQL_DATABRICKS_MAVEN_URL": "https://mine/"})
-    assert (repo.url, repo.origin) == ("https://mine", "CQL_DATABRICKS_MAVEN_URL")
-
-
-def test_the_workspaces_default_maven_repository_is_used_with_its_credentials():
-    repo = maven.repository(_workspace(value={"primary_repository": {"url": "https://ws/maven/", "username": "u",
-                                                                     "password": "p"}}), {})
-    assert (repo.url, repo.username, repo.password) == ("https://ws/maven", "u", "p")
-
-
-def test_no_workspace_repository_means_maven_central():
-    from databricks.sdk.errors import NotFound
-    assert maven.repository(_workspace(error=NotFound("no scope")), {}).url == maven.MAVEN_CENTRAL
-
-
-def test_a_workspace_repository_the_deployer_cant_read_stops_the_deploy():
-    from databricks.sdk.errors import PermissionDenied
-    with pytest.raises(maven.ReleaseError, match="READ on that secret scope"):
-        maven.repository(_workspace(error=PermissionDenied("no READ")), {})
-
-
-def _mirror_with(tmp_path: Path, jar: dict, payload: bytes) -> maven.Repository:
-    path = tmp_path / "repo" / jar["group_path"] / jar["artifact"] / jar["version"] / Path(jar["path"]).name
-    path.parent.mkdir(parents=True)
-    path.write_bytes(payload)
-    return maven.Repository((tmp_path / "repo").as_uri(), "a test mirror")
-
-
-def test_a_jar_matching_its_pin_is_fetched_and_reused(release, tmp_path):
-    jar = manifest.read(release[0])["maven"][0]
-    repo = _mirror_with(tmp_path, jar, f"{jar['artifact']} {jar['version']}".encode())
-    [got], downloaded = maven.fetch([jar], tmp_path / "cache", repo)
-    assert manifest.sha256(got) == jar["sha256"] and downloaded == 1
-    gone = maven.Repository((tmp_path / "gone").as_uri(), "nowhere")
-    assert maven.fetch([jar], tmp_path / "cache", gone) == ([got], 0)  # a matching copy needs no download
-
-
-def test_a_jar_that_differs_from_its_pin_is_refused_and_removed(release, tmp_path):
-    jar = manifest.read(release[0])["maven"][0]
-    repo = _mirror_with(tmp_path, jar, b"a different jar")
-    with pytest.raises(maven.ReleaseError, match="not the jar this release was built and tested with"):
-        maven.fetch([jar], tmp_path / "cache", repo)
-    assert not (tmp_path / "cache" / Path(jar["path"]).name).exists()
-
-
-# ------------------------------------------------------------------ the JRE comes from pip
-
-
-def test_the_compiler_app_takes_java_from_jdk4py(monkeypatch, tmp_path):
-    java = tmp_path / "java-runtime" / "bin" / "java"
-    java.parent.mkdir(parents=True)
-    java.write_text("")
-    monkeypatch.setitem(sys.modules, "jdk4py", NS(JAVA=java, JAVA_HOME=tmp_path / "java-runtime",
-                                                  JAVA_VERSION=(21, 0, 13)))
-    assert bootstrap.java_home() == str(tmp_path / "java-runtime")
-
-
-def test_jdk4py_is_pinned_and_no_jre_is_downloaded_or_staged():
-    requirements = (_ROOT / "compiler/server/deploy/requirements.txt").read_text()
-    assert "jdk4py==21.0.13.1" in requirements
-    assert all(rel.startswith("maven/") for _, rel in bootstrap.artifact_manifest())
-    source = (_ROOT / "compiler/server/deploy/bootstrap.py").read_text()
-    assert "CQL_DATABRICKS_JRE_URL" not in source and "temurin" not in source.lower()
-
-
 # ------------------------------------------------------------------ the deploy builds nothing
 
 
-@pytest.mark.parametrize("script", ["scripts/deploy/stage-compiler.sh", "scripts/deploy/stage-app.sh",
-                                    "scripts/deploy/deploy-runtime-artifacts.sh"])
+@pytest.mark.parametrize("script", ["scripts/deploy/stage-app.sh", "scripts/deploy/deploy-runtime-artifacts.sh"])
 def test_the_staging_scripts_read_the_release_and_build_nothing(script):
     lines = [l for l in (_ROOT / script).read_text().splitlines() if not l.lstrip().startswith("#")]
     body = "\n".join(lines)
     assert 'release="$here/build/release"' in body and "manifest.py\" verify" in body
-    for tool in ("gradlew", "npm ", "python3.11", "pip wheel", "curl "):
+    for tool in ("gradlew", "npm ", "python3.11", "pip wheel", "-m pip install", "curl "):
         assert tool not in body, f"{script} runs {tool}"
 
 
 def test_the_deploy_prepares_the_release_before_it_stages():
     deploy = (_ROOT / "scripts/deploy/deploy.sh").read_text()
-    assert deploy.index("scripts/release/prepare.sh") < deploy.index("stage-compiler.sh\"")
+    assert deploy.index("scripts/release/prepare.sh") < deploy.index('"$here/scripts/deploy/stage-app.sh"')
 
 
 def test_a_release_tag_fetches_and_any_other_checkout_builds():
@@ -337,14 +242,17 @@ def test_a_release_tag_fetches_and_any_other_checkout_builds():
     assert prepare.index('"$here/scripts/release/fetch.py"') < prepare.index('"$here/scripts/release/build.sh"')
 
 
-def test_a_source_build_leaves_the_maven_jars_in_the_deploys_cache_not_the_release():
-    """DEPLOY-RELEASE-ARTIFACTS — the deploy reuses them by sha256, so a source build needs no second download."""
+def test_the_release_carries_every_jar_and_the_deploy_fetches_none():
+    """DEPLOY-RELEASE-ARTIFACTS, SVC-PACKAGING — the compiler App's wheel carries every jar the installDist makes, so
+    nothing in the deploy reaches a Maven repository."""
     build = (_ROOT / "scripts/release/build.sh").read_text()
-    runtime = (_ROOT / "scripts/deploy/deploy-runtime-artifacts.sh").read_text()
-    assert 'cache="$here/compiler/server/build/runtime-artifacts/maven"' in build and 'mv "$out/compiler-app/lib/$jar" "$cache/$jar"' in build
-    module = (_ROOT / "scripts/deploy/runtime_artifacts.py").read_text()
-    assert 'cache="$svc/build/runtime-artifacts"' in runtime and '--cache "$cache"' in runtime
-    assert 'cache / "maven"' in module
+    assert ('cp "$here/compiler/server/build/install/compiler-app/lib/"*.jar '
+            '"$compiler_app/src/cql_databricks_compiler_app/lib/"') in build
+    assert 'lib/*.jar' in (_ROOT / "compiler/server/app/pyproject.toml").read_text()
+    for path in ("scripts/deploy/runtime_artifacts.py", "scripts/deploy/deploy-runtime-artifacts.sh",
+                 "scripts/deploy/deploy.sh", "installer/src/cql_databricks_installer/deploy.py"):
+        text = (_ROOT / path).read_text()
+        assert "maven" not in text.lower(), path
 
 
 def test_the_release_build_checks_the_sources_under_python_311():

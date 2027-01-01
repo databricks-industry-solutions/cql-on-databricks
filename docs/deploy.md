@@ -162,7 +162,6 @@ Set these on the machine you deploy from. None of them goes in `databricks.local
 | What | Fetched from | To use a mirror or proxy |
 |---|---|---|
 | The release, for a checkout of a release tag | GitHub Releases | Set `HTTPS_PROXY`, or set `CQL_DATABRICKS_RELEASE_URL` to a mirror that keeps GitHub's `<base>/<tag>/<file>` layout. Every file is checked against the release's checksums (`DEPLOY-RELEASE-ARTIFACTS`) |
-| The Compiler App's three large jars | `CQL_DATABRICKS_MAVEN_URL`, else the workspace's default Maven repository, else Maven Central | Set `CQL_DATABRICKS_MAVEN_URL`, or have a workspace admin set a default Maven repository (Settings, Compute, Default package repositories). Each jar must match the sha256 the release pins |
 | The Compiler App's Java runtime | pip, in the App | The `jdk4py` package. The App installs it through the workspace's default Python package repository when an admin configured one (`SVC-PACKAGING`) |
 | Building a release from source: JVM dependencies | Maven Central | Set `mavenRepoUrl=<url>` in `~/.gradle/gradle.properties`, or pass `-PmavenRepoUrl=<url>`. A mirror that needs auth reads `MAVEN_REPO_USER` and `MAVEN_REPO_TOKEN`. A proxy goes in the same file: `systemProp.https.proxyHost` and `systemProp.https.proxyPort` |
 | Building a release from source: the Explorer's web packages | npm | npm's own `registry` and `https-proxy` settings |

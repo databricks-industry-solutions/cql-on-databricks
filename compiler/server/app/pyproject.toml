@@ -1,0 +1,25 @@
+# The compiler App's package (SVC-PACKAGING, SVC-COMPILE-ENDPOINT): its launcher, and every jar the compiler runs on,
+# which scripts/release/build.sh copies into lib/ from the Gradle installDist before it builds the wheel. The App's
+# requirements.txt installs this wheel from the runtime Volume, beside jdk4py, the Java runtime.
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cql-databricks-compiler-app"
+version = "0.1.0"
+description = "CQL on Databricks compiler App: the launcher and the jars of the compile service."
+requires-python = ">=3.10"
+license = { text = "Databricks License" }
+authors = [{ name = "Databricks, Inc." }]
+
+[project.urls]
+Homepage = "https://github.com/databricks-industry-solutions/cql-on-databricks"
+Repository = "https://github.com/databricks-industry-solutions/cql-on-databricks"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["cql_databricks_compiler_app"]
+
+[tool.setuptools.package-data]
+cql_databricks_compiler_app = ["lib/*.jar"]

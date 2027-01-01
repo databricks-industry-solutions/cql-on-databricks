@@ -90,16 +90,16 @@ def _say_missing(missing: list[dict]) -> None:
 
 
 def _stage(work: Path, variables: dict, volume: str, release_version: str) -> None:
-    """Stage the Apps' payloads with the deploy's own staging scripts, as ``deploy.sh`` exports their inputs."""
-    env = {**os.environ, "CQL_DATABRICKS_ARTIFACT_VOLUME": volume, "CQL_CLIENT_WHEEL_VERSION": release_version,
-           "CQL_APP_VERSION": release_version, "PATH": f"{work / '.venv/bin'}{os.pathsep}{os.environ['PATH']}"}
+    """Stage the Apps' payloads, their descriptors, with the deploy's own staging script, as ``deploy.sh`` exports its
+    inputs."""
+    env = {**os.environ, "CQL_DATABRICKS_ARTIFACT_VOLUME": volume, "CQL_APP_VERSION": release_version,
+           "PATH": f"{work / '.venv/bin'}{os.pathsep}{os.environ['PATH']}"}
     for name in ("uc_catalog", "explorer_catalog", "warehouse_id", "audience", "uc_schema"):
         env[f"BUNDLE_VAR_{name}"] = str(variables[name] or "")
     env["BUNDLE_VAR_genie_panel"] = str(variables["genie_panel"]).lower()
-    for script in ("scripts/deploy/stage-compiler.sh", "scripts/deploy/stage-app.sh"):
-        done = subprocess.run(["bash", str(work / script)], env=env, capture_output=True, text=True)
-        if done.returncode:
-            raise InstallError(f"{script} failed:\n{done.stdout[-2000:]}\n{done.stderr[-2000:]}")
+    done = subprocess.run(["bash", str(work / "scripts/deploy/stage-app.sh")], env=env, capture_output=True, text=True)
+    if done.returncode:
+        raise InstallError(f"scripts/deploy/stage-app.sh failed:\n{done.stdout[-2000:]}\n{done.stderr[-2000:]}")
 
 
 def _upload_tree(workspace, local: Path, remote: str, *, sleep=time.sleep) -> int:
@@ -236,8 +236,7 @@ def _deploy(workspace, work: Path, release_version: str, bundle: dict, *, user: 
         print(f"    {app_names[key]}: {n} files")
     _upload_tree(workspace, work / "scripts/jobs", f"{ws_root}/scripts/jobs")
     step("fill the runtime Volume from the release (SVC-PACKAGING)")
-    runtime_artifacts.populate(workspace, release=release, volume=volume,
-                               cache=work / "compiler/server/build/runtime-artifacts", version=release_version)
+    runtime_artifacts.populate(workspace, release=release, volume=volume, version=release_version)
     step("publish the base environment that carries the client wheel (DEPLOY-BASE-ENVIRONMENT)")
     base_environment.publish(workspace, volume=volume, version=release_version,
                              default=str(variables["default_base_environment"]).lower() == "true")

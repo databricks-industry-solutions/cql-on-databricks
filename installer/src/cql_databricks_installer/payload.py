@@ -1,9 +1,9 @@
 """DEPLOY-WORKSPACE-INSTALLER — the release and the repository files the deploy reads, carried inside this wheel.
 
 ``installer/build.sh`` copies them into ``payload/``: ``build/release/`` (`DEPLOY-RELEASE-ARTIFACTS`), ``databricks.yml``,
-the deploy's own scripts, the Apps' deploy descriptors and sources, the shipped sources and ``examples/``, each at its
-path in the repository. So the deploy's steps run from here as they run from a checkout, and the wheel installs one
-release, the one it was built with. Nothing is fetched but the three Maven jars the release pins.
+the deploy's own scripts, the Apps' deploy descriptors, the shipped sources and ``examples/``, each at its path in the
+repository. So the deploy's steps run from here as they run from a checkout, and the wheel installs one release, the
+one it was built with. Nothing is fetched.
 """
 from __future__ import annotations
 
