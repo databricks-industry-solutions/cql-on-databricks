@@ -6,10 +6,10 @@ names.
 It runs the preflight (`DEPLOY-PREFLIGHT`) first. A missing answer comes back as data with its choices, as
 ``scripts/install.sh --json`` prints it, and nothing is changed: whoever runs it asks the user to pick one, and runs it
 again. A failed check comes back the same way. Otherwise it runs the deploy's steps, each the same code the laptop
-deploy runs except where a notebook cannot (the bundle, `bundle.py`), in ``deploy.sh``'s order but for one overlap that
-saves minutes of waiting on App compute: an App that names no other App is made beside those that do
-(``bundle.ensure_apps``). It ends on the example measure's counts and the welcome tour's link (`DEPLOY-FIRST-RUN`). Any
-other failure raises, naming the step.
+deploy runs except where a notebook cannot (the bundle, `bundle.py`), in ``deploy.sh``'s order but for two overlaps that
+save minutes of waiting on App compute: the example data loads beside the Apps' steps, and an App that names no other
+App is made beside those that do (``bundle.ensure_apps``). It ends on the example measure's counts and the welcome
+tour's link (`DEPLOY-FIRST-RUN`). Any other failure raises, naming the step.
 Running it again with the same answers updates the install in place.
 
 ``uninstall(yes=)`` removes what ``install`` made (`DEPLOY-UNINSTALL`): without ``yes`` it only says what that is.
@@ -196,13 +196,6 @@ def install(catalog: str = "", sandbox_name: str | None = None, warehouse: str =
 
 def _deploy(workspace, work: Path, release_version: str, bundle: dict, *, user: str, catalog: str, sandbox_name: str,
             warehouse: str, first_run) -> dict:
-    import app_grants
-    import base_environment
-    import check_app_user_authorization
-    import publish_examples
-    import publish_skills
-    import runtime_artifacts
-
     variables = bundle_mod.sandbox_variables(bundle, user=user, catalog=catalog, sandbox_name=sandbox_name,
                                              warehouse=warehouse, version=release_version)
     plan = bundle_mod.plan(bundle, variables)
@@ -224,6 +217,43 @@ def _deploy(workspace, work: Path, release_version: str, bundle: dict, *, user: 
         bundle_mod.ensure_schema(workspace, plan.resolved("schemas", key))
     for key in plan.resources["volumes"]:
         bundle_mod.ensure_volume(workspace, plan.resolved("volumes", key))
+    # DEPLOY-WORKSPACE-INSTALLER — the example data needs only the schemas and Volumes above and Spark as the user, and
+    # making the Apps waits minutes for their compute, so the data loads beside steps 3 to 11. Leaving the block waits
+    # for the load even when a step fails, so a failed install never leaves it writing under a second attempt.
+    provision = payload_mod.load_script(work, "scripts/deploy/provision-examples.py", "provision_examples")
+    spark = _spark()
+    with ThreadPoolExecutor(1, thread_name_prefix="cql-example-data") as background:
+        print("==> the example data loads beside steps 3 to 11, as you (DEPLOY-DEFAULT-ENVIRONMENT)", flush=True)
+        example_data = background.submit(provision.provision, spark, workspace.files, catalog=variables["uc_catalog"],
+                                         examples=work / "examples", sandbox_name=sandbox_name)
+        _deploy_apps(workspace, work, plan, variables, app_names, files_root, volume, release, release_version, step)
+        step("the example data, loaded beside steps 3 to 11 (DEPLOY-DEFAULT-ENVIRONMENT)")
+        name, counts = example_data.result()
+    print(f"    {name}: {', '.join(f'{k}={v}' for k, v in sorted(counts.items()))}")
+    step("run one example measure, as you (DEPLOY-FIRST-RUN)")
+    measure, seconds = first_run.run_measure(workspace, catalog=variables["uc_catalog"],
+                                             warehouse=warehouse,
+                                             compiler_app=app_names["cql_databricks_compiler"], sign_in="notebook")
+    for line in first_run.summary(measure, seconds):
+        print(line)
+    welcome = first_run.welcome_url(workspace.apps.get(app_names["cql_databricks_explorer"]).url or "")
+    print(f"==> Open the welcome tour: {welcome}")
+    shutil.rmtree(work, ignore_errors=True)
+    return {"installed": release_version, "sandbox_name": sandbox_name, "catalog": catalog, "environment": name,
+            "counts": measure, "seconds": round(seconds), "welcome": welcome}
+
+
+def _deploy_apps(workspace, work: Path, plan, variables: dict, app_names: dict, files_root: str, volume: str,
+                 release: Path, release_version: str, step) -> None:
+    """Steps 3 to 11: the Apps and the Job, their files, the runtime Volume and base environment, the grants, the
+    example notebooks, the Apps started, and the skills."""
+    import app_grants
+    import base_environment
+    import check_app_user_authorization
+    import publish_examples
+    import publish_skills
+    import runtime_artifacts
+
     step("the three Apps and the maintenance Job (APP-PER-FEATURE, RUN-CLIENT-MAINTENANCE)")
     specs = {key: plan.resolved("apps", key) for key in plan.resources["apps"]}
     plan.principals.update(bundle_mod.ensure_apps(workspace, specs))
@@ -262,22 +292,6 @@ def _deploy(workspace, work: Path, release_version: str, bundle: dict, *, user: 
                            "Databricks Apps, then install again (SEC-OBO).")
     step("publish every skill to your own Genie Code skills folder (DEPLOY-AGENT-SKILLS, DEPLOY-SANDBOX)")
     publish_skills.publish_own(workspace)
-    step("fill the default environment, as you (DEPLOY-DEFAULT-ENVIRONMENT)")
-    provision = payload_mod.load_script(work, "scripts/deploy/provision-examples.py", "provision_examples")
-    name, counts = provision.provision(_spark(), workspace.files, catalog=variables["uc_catalog"],
-                                       examples=work / "examples", sandbox_name=sandbox_name)
-    print(f"    {name}: {', '.join(f'{k}={v}' for k, v in sorted(counts.items()))}")
-    step("run one example measure, as you (DEPLOY-FIRST-RUN)")
-    measure, seconds = first_run.run_measure(workspace, catalog=variables["uc_catalog"],
-                                             warehouse=warehouse,
-                                             compiler_app=app_names["cql_databricks_compiler"], sign_in="notebook")
-    for line in first_run.summary(measure, seconds):
-        print(line)
-    welcome = first_run.welcome_url(workspace.apps.get(app_names["cql_databricks_explorer"]).url or "")
-    print(f"==> Open the welcome tour: {welcome}")
-    shutil.rmtree(work, ignore_errors=True)
-    return {"installed": release_version, "sandbox_name": sandbox_name, "catalog": catalog, "environment": name,
-            "counts": measure, "seconds": round(seconds), "welcome": welcome}
 
 
 def uninstall(sandbox_name: str | None = None, catalog: str = "", *, yes: bool = False,
