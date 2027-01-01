@@ -59,7 +59,7 @@ object CompilerServiceApp {
     * `engineVersion`, for provenance — it is just not something anyone can key on.
     *
     * RESOLUTION (the repo's standard specific-env -> default chain):
-    *   - `CQL_COMPILER_VERSION` when set — the DEPLOYED path. `stage-compiler.sh` stamps the git sha, so
+    *   - `CQL_COMPILER_VERSION` when set — the DEPLOYED path. `stage-app.sh` stamps the release's, so
     *     the identity is stable for the life of a deployment and an App restart (scaling, idle wake,
     *     crash) does NOT invalidate anyone's materializations.
     *   - otherwise a per-JVM id minted here — the LOCAL path. A `val` in an object, so it is computed
@@ -113,7 +113,7 @@ object CompilerServiceApp {
         "because CQL_COMPILER_VERSION is unset. Every restart of this service invalidates cached " +
         "materializations and forces a full recompute (PIPE-BARRIER-HASH). Intended for LOCAL dev, " +
         "where a restart means you rebuilt the engine. A DEPLOYMENT must stamp CQL_COMPILER_VERSION " +
-        "(stage-compiler.sh does) or every App restart will churn the warehouse.")
+        "(stage-app.sh does) or every App restart will churn the warehouse.")
     System.out.flush()
 
     Runtime.getRuntime.addShutdownHook(new Thread(() => server.stop(0)))

@@ -11,6 +11,7 @@ import logging
 import re
 from collections.abc import Iterable, Sequence
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.gzip import GZipMiddleware
@@ -88,6 +89,14 @@ def _check_mount(module: Module, mount: Mount) -> None:
         raise ValueError(f"module {module.id!r} serves routes outside {prefix}: {outside}")
 
 
+def spa_dist_dir() -> Path:
+    """APP-EXPLORER-HOST, DEC-SPA-OUTPUT — the one path the Explorer App serves the built web SPA from: `dist/` inside this
+    package. The build writes `explorer/web/dist`. The release build copies it here before it builds this package's
+    wheel (`scripts/release/build.sh`), and `scripts/run-app.sh` copies the build here for a local run. Absent under
+    `run-app.sh --dev`, where Vite serves the SPA: the App then serves the API only and logs it."""
+    return Path(__file__).resolve().parent / "dist"
+
+
 def create_app(modules: Sequence[Module] | None = None) -> FastAPI:
     """The App. ``modules`` defaults to ``MODULES``; a test passes its own."""
     modules = MODULES if modules is None else tuple(modules)
@@ -158,7 +167,7 @@ def create_app(modules: Sequence[Module] | None = None) -> FastAPI:
     # APP-URL-ROUTING — the SPA uses BrowserRouter (history-based client-side routing). Non-API paths
     # that don't match a static asset must fall back to index.html so the React router can handle them
     # (e.g. /explorer/define or /welcome opened in a new tab or refreshed, `APP-MODULE-URLS`).
-    dist = config.spa_dist_dir()
+    dist = spa_dist_dir()
     if dist.is_dir():
         index_html = dist / "index.html"
         app.mount("/assets", StaticFiles(directory=str(dist / "assets")), name="assets")

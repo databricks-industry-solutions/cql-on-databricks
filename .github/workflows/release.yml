@@ -15,8 +15,8 @@
 # (scripts/release/channel.py), which releases/latest/ skips, so a branch can be tested in a workspace before it is
 # released. A tag whose version is not PEP 440 fails the run.
 #
-# The archive holds only this repository's own build output. The three public Maven jars are pinned in its manifest by
-# sha256 and fetched by the deploy, and the JRE comes from pip, so no third-party binary is redistributed.
+# The archive holds the release's wheels: this repository's own build output, and in the compiler App's wheel the jars
+# it runs on (NOTICE.md lists their licenses). The JRE comes from pip.
 #
 # Actions are pinned to commit SHAs, not tags, as in ci.yml.
 name: Release

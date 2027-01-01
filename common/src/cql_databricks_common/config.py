@@ -6,7 +6,6 @@ contract). Every knob has a sensible local default; a deployed App overrides via
 from __future__ import annotations
 
 import os
-from pathlib import Path
 
 
 def compiler_endpoint() -> str:
@@ -86,14 +85,6 @@ def databricks_serverless() -> bool:
     (`SVC-RUN-DBCONNECT`) instead of a specific all-purpose cluster. Truthy `DATABRICKS_SERVERLESS` wins
     over `databricks_cluster_id()`."""
     return os.environ.get("DATABRICKS_SERVERLESS", "").strip().lower() in {"1", "true", "yes", "on"}
-
-
-def spa_dist_dir() -> Path:
-    """APP-EXPLORER-HOST, DEC-SPA-OUTPUT — the one path the Explorer App serves the built web SPA from: `dist/` beside its
-    packages. The build writes `explorer/web/dist`. The deploy copies the release's copy of it here
-    (`scripts/deploy/stage-app.sh`), and `scripts/run-app.sh` copies the build here for a local run. Absent under
-    `run-app.sh --dev`, where Vite serves the SPA: the App then serves the API only and logs it."""
-    return Path(__file__).resolve().parent.parent / "dist"
 
 
 def target() -> str:

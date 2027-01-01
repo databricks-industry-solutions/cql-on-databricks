@@ -104,10 +104,10 @@ EXPECTED: dict[tuple[str, str], str] = {
 @contextlib.contextmanager
 def _app(spa_dist):
     """`create_app()`, serving the SPA from ``spa_dist``. Always set: `scripts/run-app.sh` copies a real build to
-    `config.spa_dist_dir()`, so the real path holds one or not depending on what ran before (APP-EXPLORER-HOST)."""
+    `spa_dist_dir()`, so the real path holds one or not depending on what ran before (APP-EXPLORER-HOST)."""
     import cql_databricks_explorer.app as app_module
 
-    with mock.patch.object(app_module.config, "spa_dist_dir", return_value=spa_dist):
+    with mock.patch.object(app_module, "spa_dist_dir", return_value=spa_dist):
         yield app_module.create_app()
 
 

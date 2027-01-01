@@ -1,7 +1,8 @@
-# CQL on Databricks Compiler Service App — Python deps for bootstrap.py (SVC-PACKAGING). The App runs a JVM:
+# The compiler App's packages (SVC-PACKAGING). The App runs a JVM:
 # - jdk4py is the Java runtime, pinned. pip installs it like any other package, through the workspace's default
 #   Python package repository when an admin configured one, so no JRE is downloaded or staged.
-# - databricks-sdk reads the three oversized Maven jars from the runtime UC Volume (CQL_DATABRICKS_ARTIFACT_VOLUME),
-#   authed as the ambient App identity.
+# - cql-databricks-compiler-app is the launcher and every jar the compiler runs on. It is not on PyPI, so the App
+#   installs its wheel from the runtime UC Volume by the full /Volumes path, which stage-app.sh substitutes, at the
+#   release's version (SVC-WHEEL-VERSION). Reading it needs the App's `runtime_artifacts` READ_VOLUME grant.
 jdk4py==21.0.13.1
-databricks-sdk>=0.20
+__CQL_DATABRICKS_ARTIFACT_VOLUME__/wheels/cql_databricks_compiler_app-__CQL_RELEASE_VERSION__-py3-none-any.whl

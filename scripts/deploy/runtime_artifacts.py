@@ -1,13 +1,13 @@
-"""SVC-PACKAGING, DEPLOY-RELEASE-ARTIFACTS — fill the runtime Volume from the release: the compiler App's three
-oversized public jars in ``maven/``, and the release's wheels in ``wheels/``, with every wheel no longer in the release
-removed (the notebooks install by glob, so one build per package).
+"""SVC-PACKAGING, DEPLOY-RELEASE-ARTIFACTS — fill the runtime Volume from the release: every wheel the Apps and the
+notebooks install, in ``wheels/``, with every wheel no longer in the release removed (the notebooks install by glob, so
+one build per package).
 
-Everything comes from the checked release; the three Maven jars are fetched and pinned by ``maven_jars.py``. Nothing is
-built. The laptop deploy (``deploy-runtime-artifacts.sh``) and the workspace installer (`DEPLOY-WORKSPACE-INSTALLER`)
-run this one step, after the Volume exists and before the Apps start.
+Everything comes from the checked release. Nothing is built or fetched. The laptop deploy
+(``deploy-runtime-artifacts.sh``) and the workspace installer (`DEPLOY-WORKSPACE-INSTALLER`) run this one step, after
+the Volume exists and before the Apps start.
 
     DATABRICKS_CONFIG_PROFILE=<profile> python scripts/deploy/runtime_artifacts.py --release build/release \\
-        --volume /Volumes/<c>/<s>/<v> --cache compiler/server/build/runtime-artifacts --version <client version>
+        --volume /Volumes/<c>/<s>/<v> --version <release version>
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from pathlib import Path
 _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE.parent / "release"))
 sys.path.insert(0, str(_HERE))
-from manifest import ReleaseError, read, verify  # noqa: E402
+from manifest import ReleaseError, verify  # noqa: E402
 
 
 def _upload(workspace, local: Path, remote: str, log) -> None:
@@ -28,20 +28,13 @@ def _upload(workspace, local: Path, remote: str, log) -> None:
     log(f"    uploaded {remote.split('/', 5)[-1]}")
 
 
-def populate(workspace, *, release: Path, volume: str, cache: Path, version: str, log=print) -> None:
-    """Every upload, in order. A failure stops it: an App started without its jars fails at boot."""
-    import maven_jars
-
+def populate(workspace, *, release: Path, volume: str, version: str, log=print) -> None:
+    """Every upload, in order. A failure stops it: an App whose wheel is missing fails at its install."""
     verify(release)
     if not (release / "wheels" / f"cql_databricks-{version}-py3-none-any.whl").is_file():
         raise ReleaseError(f"the release holds no cql_databricks-{version} wheel; the version and the release disagree "
                            f"(SVC-WHEEL-VERSION)")
-    log("==> [a] the compiler App's three oversized public jars -> volume maven/ (SVC-PACKAGING)")
-    jars, _ = maven_jars.fetch(read(release)["maven"], cache / "maven", maven_jars.repository(workspace))
-    workspace.files.create_directory(f"{volume}/maven")
-    for jar in jars:
-        _upload(workspace, jar, f"{volume}/maven/{jar.name}", log)
-    log("==> [b] the release's wheels -> volume wheels/ (SVC-PACKAGING, SVC-EXAMPLE-NOTEBOOKS)")
+    log("==> the release's wheels -> volume wheels/ (SVC-PACKAGING, SVC-EXAMPLE-NOTEBOOKS)")
     workspace.files.create_directory(f"{volume}/wheels")
     wheels = sorted((release / "wheels").glob("*.whl"))
     names = {w.name for w in wheels}
@@ -58,12 +51,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--release", type=Path, required=True)
     parser.add_argument("--volume", required=True)
-    parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--version", required=True)
     args = parser.parse_args(argv)
     from databricks.sdk import WorkspaceClient
     try:
-        populate(WorkspaceClient(), release=args.release, volume=args.volume, cache=args.cache, version=args.version)
+        populate(WorkspaceClient(), release=args.release, volume=args.volume, version=args.version)
     except ReleaseError as error:
         print(f"!!! {error}", file=sys.stderr)
         return 1

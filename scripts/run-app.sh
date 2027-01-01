@@ -67,13 +67,13 @@ if ! $dev && [ ! -f "$shell/dist/index.html" ]; then
   exit 1
 fi
 
-# APP-EXPLORER-HOST, DEC-SPA-OUTPUT — the Explorer App serves the SPA from one path, config.spa_dist_dir(): `dist/` beside
-# its packages. The deploy copies the release's explorer-dist there (scripts/deploy/stage-app.sh). A local run copies the
-# web build there the same way. `--dev` copies nothing: Vite serves the SPA.
+# APP-EXPLORER-HOST, DEC-SPA-OUTPUT — the Explorer App serves the SPA from one path, spa_dist_dir(): `dist/` inside its
+# package. The release build copies the web build there before it builds the Explorer's wheel
+# (scripts/release/build.sh). A local run copies it there the same way. `--dev` copies nothing: Vite serves the SPA.
 if ! $dev; then
-  spa_dist="$("$venv_py" -c 'from cql_databricks_common.config import spa_dist_dir; print(spa_dist_dir())')"
+  spa_dist="$("$venv_py" -c 'from cql_databricks_explorer.app import spa_dist_dir; print(spa_dist_dir())')"
   if [ "$(basename "$spa_dist")" != dist ]; then
-    echo "ERROR: config.spa_dist_dir() is $spa_dist, not a dist/ folder; refusing to replace it" >&2
+    echo "ERROR: spa_dist_dir() is $spa_dist, not a dist/ folder; refusing to replace it" >&2
     exit 1
   fi
   rm -rf "$spa_dist"

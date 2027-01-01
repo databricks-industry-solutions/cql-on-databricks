@@ -37,7 +37,7 @@ def test_every_app_payload_is_uploaded_prepared_and_staged():
     bundle = yaml.safe_load((_ROOT / "databricks.yml").read_text())
     included = set(bundle["sync"]["include"])
     deploy = (_ROOT / "scripts" / "deploy" / "deploy.sh").read_text()
-    staged = _staged_paths("stage-app.sh") | _staged_paths("stage-compiler.sh")
+    staged = _staged_paths("stage-app.sh")
     for key, path in _payloads().items():
         assert f"{path}/**" in included, f"{key}: {path} is not in sync.include"
         assert f'"$here/{path}"' in deploy, f"{key}: deploy.sh makes no placeholder for {path}"

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Deploy CQL on Databricks as ONE Databricks Asset Bundle (SVC-DEPLOY-BUNDLE) and START its Apps. The whole
 # install/redeploy story in one command. Steps:
-#   2. Stage each App's payload (SVC-PACKAGING) — with the deploy-resolved volume path baked in.
+#   2. Stage each App's payload, its two descriptors (SVC-PACKAGING), with the deploy-resolved volume path baked in.
 #   3. `databricks bundle deploy` — CREATES the runtime schema (SVC-CATALOG-LAYOUT) + volume, the Apps, perms.
-#   4. Populate the runtime volume: the compiler App's JRE + 3 oversized jars (SVC-PACKAGING) and the wheels.
+#   4. Populate the runtime volume with the release's wheels, every App's code among them (SVC-PACKAGING).
 #   4.5 Publish the "CQL on Databricks" base environment over the client wheel just uploaded, and make it the
 #      workspace default when default_base_environment is true (DEPLOY-BASE-ENVIRONMENT).
 #   6. Publish the example notebooks to /Shared/cql_databricks/examples (SVC-EXAMPLE-NOTEBOOKS) — the shared,
@@ -251,28 +251,27 @@ if [ "$_audience" = "shared" ]; then (
 ) else echo "--> sandbox: no project admins"; fi
 
 echo "==> [2/7] stage each App's payload (volume baked into app.yaml)"
-# Export the resolved volume path so stage-compiler.sh substitutes it into the staged app.yaml.
+# Export the resolved volume path so stage-app.sh substitutes it into each staged requirements.txt.
 export CQL_DATABRICKS_ARTIFACT_VOLUME="$volume"
 # DEPLOY-RELEASE-ARTIFACTS — build/release/ holds the release this checkout deploys: a release tag's published
 # release, fetched and checked, or a build of this checkout. Every later step reads it and builds nothing.
-# SVC-WHEEL-VERSION — its version is the client wheel's, so the version stage-app.sh writes into requirements.txt is
-# the wheel step [4/7] uploads.
+# SVC-WHEEL-VERSION — its version is every wheel's, so the version stage-app.sh writes into requirements.txt is the
+# wheels' step [4/7] uploads.
 CQL_CLIENT_WHEEL_VERSION="$("$here/scripts/release/prepare.sh" | tail -1)"; export CQL_CLIENT_WHEEL_VERSION
 [ -n "$CQL_CLIENT_WHEEL_VERSION" ] || { echo "!!! scripts/release/prepare.sh named no release version"; exit 1; }
 # The cql-databricks-explorer-maintenance Job installs this same wheel from the runtime volume.
 export BUNDLE_VAR_client_wheel_version="$CQL_CLIENT_WHEEL_VERSION"
 echo "==> client wheel version=$CQL_CLIENT_WHEEL_VERSION"
-echo "$keys" | grep -qx "cql_databricks_compiler" && "$here/scripts/deploy/stage-compiler.sh"
-# ONE staging call for the two Python Apps (the Explorer App, agent; APP-PER-FEATURE), so the placeholder substitution
-# runs once over every descriptor and cannot drift between them.
-for k in cql_databricks_explorer cql_databricks_agent; do
-  echo "$keys" | grep -qx "$k" || { echo "!!! $k is not in the bundle; stage-app.sh stages both"; exit 1; }
+# ONE staging call for every App (the compiler App, the Explorer App, agent; APP-PER-FEATURE), so the placeholder
+# substitution runs once over every descriptor and cannot drift between them.
+for k in cql_databricks_compiler cql_databricks_explorer cql_databricks_agent; do
+  echo "$keys" | grep -qx "$k" || { echo "!!! $k is not in the bundle; stage-app.sh stages all three"; exit 1; }
 done
 "$here/scripts/deploy/stage-app.sh"
 echo "==> [3/7] validate + deploy the bundle to target=$target (creates the schema + volume + apps)"
 ( cd "$here" && databricks bundle deploy -t "$target" ${profile_args[@]+"${profile_args[@]}"} ${force_lock} ${auto_approve} )
 
-echo "==> [4/7] populate the runtime volume from the release (jars + wheels)"
+echo "==> [4/7] populate the runtime volume from the release (the wheels)"
 "$here/scripts/deploy/deploy-runtime-artifacts.sh" -t "$target" ${profile_args[@]+"${profile_args[@]}"}
 
 echo "==> [4.5] publish the base environment that carries the client wheel (DEPLOY-BASE-ENVIRONMENT)"

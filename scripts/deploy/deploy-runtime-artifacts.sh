@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
-# Populate the runtime UC Volume (SVC-PACKAGING) from the release (DEPLOY-RELEASE-ARTIFACTS): the compiler App's three
-# oversized public jars and the wheels. Called by
-# scripts/deploy/deploy.sh AFTER `bundle deploy` (the volume exists by then) and BEFORE the Apps are started, so the
-# compiler App finds its jars in the volume on first boot. The volume comes from the VALIDATED bundle config.
+# Populate the runtime UC Volume (SVC-PACKAGING) from the release (DEPLOY-RELEASE-ARTIFACTS): every wheel the Apps and
+# the notebooks install. Called by
+# scripts/deploy/deploy.sh AFTER `bundle deploy` (the volume exists by then) and BEFORE the Apps are started, so each
+# App finds its wheels in the volume on first boot. The volume comes from the VALIDATED bundle config.
 #
 # Prereqs: `databricks auth login` / a profile, and build/release/ (scripts/release/prepare.sh).
 # Usage: scripts/deploy/deploy-runtime-artifacts.sh [-t <target>] [-p <profile>]   (default target: default)
 set -euo pipefail
 here="$(cd "$(dirname "$0")/../.." && pwd)"
-svc="$here/compiler/server"
 target="default"; profile_args=()
 while getopts "t:p:" o; do case "$o" in
   t) target="$OPTARG";;
@@ -28,14 +27,10 @@ volume="$(jqpy "v=d.get('variables') or {};f=lambda k:(v.get(k) or {}).get('valu
 case "$volume" in *//*|*/) echo "!!! could not resolve the runtime Volume path from the bundle (got $volume)"; exit 1;; esac
 echo "==> volume=$volume"
 
-cache="$svc/build/runtime-artifacts"   # under build/ (gitignored); reused across deploys to avoid re-download
-mkdir -p "$cache"
-
 # DEPLOY-RELEASE-ARTIFACTS — everything uploaded here comes from build/release/, which scripts/release/prepare.sh made
-# and checked. Nothing is built. The Java runtime is not uploaded: the compiler App installs jdk4py (SVC-PACKAGING).
-# scripts/deploy/runtime_artifacts.py uploads, the same step the workspace installer runs (DEPLOY-WORKSPACE-INSTALLER).
-# The three Maven jars are fetched, pinned by the release's sha256, from CQL_DATABRICKS_MAVEN_URL, else the workspace's
-# default Maven repository, else Maven Central (scripts/deploy/maven_jars.py), into "$cache/maven".
+# and checked. Nothing is built or fetched. The Java runtime is not uploaded: the compiler App installs jdk4py
+# (SVC-PACKAGING). scripts/deploy/runtime_artifacts.py uploads, the same step the workspace installer runs
+# (DEPLOY-WORKSPACE-INSTALLER).
 release="$here/build/release"
 python3 "$here/scripts/release/manifest.py" verify "$release" >/dev/null \
   || { echo "!!! build/release/ is not a checked release; scripts/release/prepare.sh makes it"; exit 1; }
@@ -43,5 +38,5 @@ venv_py="$here/.venv/bin/python"
 [ -x "$venv_py" ] || { echo "!!! venv absent — run scripts/setup.sh"; exit 1; }
 . "$here/scripts/lib/client-wheel-version.sh"
 ( [ ${#profile_args[@]} -eq 0 ] || export DATABRICKS_CONFIG_PROFILE="${profile_args[1]}"
-  "$venv_py" "$here/scripts/deploy/runtime_artifacts.py" --release "$release" --volume "$volume" --cache "$cache" \
+  "$venv_py" "$here/scripts/deploy/runtime_artifacts.py" --release "$release" --volume "$volume" \
     --version "$(client_wheel_version)" )

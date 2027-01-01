@@ -7,8 +7,8 @@ in the deployed App: a missing `cql_databricks` (`SVC-PACKAGING`), for example, 
 from the deployed Explorer.
 
 It compares NAMES only, not version specifiers: the deploy file legitimately pins tighter floors than
-pyproject (`databricks-sdk>=0.122`) and names one dependency as a UC-volume wheel path rather than a PyPI
-requirement, and neither of those is drift.
+pyproject (`databricks-sdk>=0.122`) and names the App's own packages as UC-volume wheel paths rather than PyPI
+requirements, and neither of those is drift.
 """
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def _repo_root() -> Path:
 _ROOT = _repo_root()
 _EXPLORER_ROOT = _ROOT / "explorer" / "server"
 _COMMON = _ROOT / "common" / "pyproject.toml"
-#: BUILD-TAXONOMY — the agent's components; stage-app.sh installs all three into each App that serves the agent.
+#: BUILD-TAXONOMY — the agent's components; the agent App installs all three as the release's wheels.
 _AGENT = ("service", "server", "skills")
 
 #: App -> (its requirements.txt, the pyprojects of the distributions it runs).
@@ -48,15 +48,17 @@ APPS = {
 # Base dependencies an App deliberately does NOT pip install. `local_env.load_local_env()` imports
 # dotenv only when a local `.env` exists (SVC-LOCAL-CONFIG-BUNDLE); a deployed App has no checkout and gets
 # its env injected by the platform, so the import is never reached there.
-_NOT_DEPLOYED = {"python-dotenv",
-                 # COMMON-LIBRARY. stage-app.sh copies its package into each App as SOURCE, so pip
-                 # never installs it.
-                 "cql-databricks-common",
-                 # APP-EXPLORER-HOST — the Explorer's server, staged into the Explorer App as SOURCE as common is.
-                 "cql-databricks-explorer",
-                 # The agent, staged into the payload: its server declares cql-databricks-common, which pip
-                 # in an App cannot resolve (not on PyPI).
-                 "cql-databricks-agent-service", "cql-databricks-agent-server", "cql-databricks-agent-skills"}
+_NOT_DEPLOYED = {"python-dotenv"}
+
+#: App -> its own packages, which its requirements.txt installs as the release's wheels (SVC-PACKAGING).
+OWN_WHEELS = {
+    "compiler": ("cql_databricks_compiler_app",),
+    "explorer": ("cql_databricks", "cql_databricks_common", "cql_databricks_explorer"),
+    "agent": ("cql_databricks", "cql_databricks_common", "cql_databricks_agent_service", "cql_databricks_agent_skills",
+              "cql_databricks_agent_server"),
+}
+_REQUIREMENTS = {"compiler": _ROOT / "compiler" / "server" / "deploy" / "requirements.txt",
+                 **{app: requirements for app, (requirements, _) in APPS.items()}}
 
 
 def _normalize(name: str) -> str:
@@ -103,23 +105,33 @@ def test_every_base_dependency_is_deployed(app):
         "in the deployed App that local dev cannot see.")
 
 
-def test_the_agent_app_stages_the_agent_not_its_wheel():
-    """The agent server's `cql-databricks-common` dependency is not on PyPI, so pip in the App fails on it."""
-    names = _requirements_names(APPS["agent"][0])
-    assert not {n for n in names if n.startswith("cql-databricks-agent")}, names
+@pytest.mark.parametrize("app", sorted(OWN_WHEELS))
+def test_every_app_installs_its_own_packages_as_the_releases_wheels(app):
+    """SVC-PACKAGING — an App's payload is its descriptors; its code is wheels the release builds, in the runtime Volume,
+    each at the release's version (SVC-WHEEL-VERSION)."""
+    import sys
+    sys.path.insert(0, str(_ROOT / "scripts" / "release"))
+    import manifest
+
+    lines = [line.strip() for line in _REQUIREMENTS[app].read_text().splitlines() if line.strip().endswith(".whl")]
+    assert lines == [f"__CQL_DATABRICKS_ARTIFACT_VOLUME__/wheels/{name}-__CQL_RELEASE_VERSION__-py3-none-any.whl"
+                     for name in OWN_WHEELS[app]]
+    assert set(OWN_WHEELS[app]) <= set(manifest.WHEELS)
+
+
+def test_staging_copies_only_each_apps_descriptors():
+    """SVC-PACKAGING — nothing but app.yaml and requirements.txt goes into an App's payload."""
     stage = (_ROOT / "scripts" / "deploy" / "stage-app.sh").read_text()
-    build = (_ROOT / "scripts" / "release" / "build.sh").read_text()
-    assert 'stage_agent "$out_agent"' in stage
-    # DEPLOY-RELEASE-ARTIFACTS — staging installs the release's wheel of each component, which the release build makes.
-    assert '"$release"/wheels/cql_databricks_agent_*.whl' in stage
-    for component in _AGENT:
-        assert f'"$here/agent/{component}"' in build, component
+    assert 'cp "$2/app.yaml" "$2/requirements.txt" "$1/"' in stage
+    for app, deploy in (("compiler", "compiler/server/deploy"), ("explorer", "explorer/server/deploy"),
+                        ("agent", "agent/server/deploy")):
+        assert f'stage "$out_{app}" "$here/{deploy}"' in stage, app
+    code = "\n".join(l for l in stage.splitlines() if not l.lstrip().startswith(("#", "echo")))
+    assert "cp -R" not in code and "-m pip" not in code
 
 
 def test_the_explorer_app_runs_without_the_agent():
     """APP-GENIE-PANEL — the Explorer reaches Genie One, which reaches the agent's App; the Explorer App runs none of the agent."""
-    stage = (_ROOT / "scripts" / "deploy" / "stage-app.sh").read_text()
-    assert 'stage_agent "$out_explorer"' not in stage
     names = _requirements_names(APPS["explorer"][0])
     assert not {n for n in names if n.startswith("cql-databricks-agent") or n in ("fastmcp", "openai")}, names
     source = _EXPLORER_ROOT / "src" / "cql_databricks_explorer"
@@ -137,14 +149,14 @@ def test_volume_wheel_placeholder_is_substituted_at_stage_time():
     for requirements, _ in APPS.values():
         _assert_placeholder_relative(requirements.read_text())
     stage = (_repo_root() / "scripts" / "deploy" / "stage-app.sh").read_text()
-    for token in ("CQL_DATABRICKS_ARTIFACT_VOLUME", "CQL_SPARK_CLIENT_VERSION"):
+    for token in ("CQL_DATABRICKS_ARTIFACT_VOLUME", "CQL_RELEASE_VERSION"):
         assert token in stage, f"scripts/deploy/stage-app.sh must substitute __{token}__ into the staged requirements.txt"
     assert "requirements.txt" in stage
 
 
 def _assert_placeholder_relative(text: str) -> None:
     assert ("__CQL_DATABRICKS_ARTIFACT_VOLUME__/wheels/"
-            "cql_databricks-__CQL_SPARK_CLIENT_VERSION__-py3-none-any.whl") in text, (
+            "cql_databricks-__CQL_RELEASE_VERSION__-py3-none-any.whl") in text, (
         "the cql-databricks wheel line must stay placeholder-relative in source, in BOTH the volume "
         "path and the version (SVC-PACKAGING, SVC-WHEEL-VERSION)")
 
